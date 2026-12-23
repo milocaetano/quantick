@@ -13,6 +13,7 @@
 mod deal_tally;
 mod error;
 pub mod hub;
+mod restart;
 pub mod supervisor;
 mod tape_cache;
 mod tape_out;
@@ -28,6 +29,7 @@ pub use quantick_sources::plugin::{
     PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
     validate_plugin_id,
 };
+pub use restart::{Launch, Launched, RestartPolicy};
 pub use supervisor::{
     HANDSHAKE_TIMEOUT, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT, SessionReader,
     SessionTransport, SessionWriter, SupervisedProcess, connect_accepted_stream,

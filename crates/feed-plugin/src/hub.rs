@@ -15,12 +15,14 @@
 //!   ([`crate::tape_cache`]).
 //! - A subscriber too slow for its prints is told the gap ([`crate::tape_out`]).
 //! - Clean plugin shutdown when the last active subscriber drops.
+//! - A plugin that ends is started again ([`crate::restart`]); its subscribers
+//!   keep what they hold, with the silence marked as a gap.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quantick_engine::{Bar, DealSample, Side, Trade};
 use quantick_orderbook::{
@@ -28,7 +30,7 @@ use quantick_orderbook::{
 };
 use quantick_sources::config::FeedCapabilities;
 use quantick_sources::day_reference::{DayReference, UTC_DAY_MS};
-use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
+use quantick_sources::feed_event::{FeedEvent, FeedGap};
 use quantick_sources::ohlcv::OhlcvSlice;
 use quantick_sources::plugin::{
     HostToPluginMsg, PluginBookLevelWire, PluginCandleWire, PluginManifest, PluginNoticeLevel,
@@ -40,11 +42,15 @@ use tracing::{debug, warn};
 
 use crate::PluginError;
 use crate::deal_tally::DealTally;
+use crate::restart::{Launch, RestartPolicy, Restarts};
 use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
 use crate::tape_cache::TapeCache;
 use crate::tape_out::TapeOut;
+
+mod again;
+use again::Outage;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -83,6 +89,9 @@ pub enum SubscriberCommand {
         before_ms: i64,
         count: usize,
     },
+    /// The trader pressed Reconnect: start a plugin that ended, or one that
+    /// is connected and quiet.
+    Restart,
 }
 
 /// Per-tab subscription channels returned by [`PluginSessionHub::subscribe`].
@@ -138,6 +147,7 @@ pub const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 
 struct SubscriberState {
     symbol: String,
+    backfill_count: Option<usize>,
     /// The way into the tab's events, which marks prints that did not fit.
     tape: TapeOut,
     book_tx: mpsc::Sender<DepthEvent>,
@@ -280,11 +290,57 @@ impl SubscriberState {
     }
 }
 
-struct HubActor {
-    plugin_id: String,
+/// The running plugin session.
+struct Link {
     reader: SessionReader,
     writer: SessionWriter,
     process: Option<SupervisedProcess>,
+    since: Instant,
+    /// When market data last came, or the session began.
+    heard: Instant,
+}
+
+impl Link {
+    fn new(transport: SessionTransport, process: Option<SupervisedProcess>) -> Self {
+        let (reader, writer) = transport.into_split();
+        let since = Instant::now();
+        Self {
+            reader,
+            writer,
+            process,
+            since,
+            heard: since,
+        }
+    }
+}
+
+/// What the running session says next; never, while there is none.
+async fn hear(link: &mut Option<Link>) -> Result<Option<PluginToHostMsg>, PluginError> {
+    match link {
+        Some(link) => link.reader.recv().await,
+        None => std::future::pending().await,
+    }
+}
+
+async fn wait_until(at: Option<Instant>) {
+    match at {
+        Some(at) => tokio::time::sleep_until(at.into()).await,
+        None => std::future::pending().await,
+    }
+}
+
+struct HubActor {
+    plugin_id: String,
+    link: Option<Link>,
+    /// How to start the plugin again; `None` ends the hub with its session.
+    launch: Option<Launch>,
+    restarts: Restarts,
+    retry_at: Option<Instant>,
+    /// Why no session runs, for a tab that joins meanwhile.
+    down: Option<PluginNotice>,
+    /// What the plugin last asked of the trader, a refused login say.
+    asked: Option<(String, String)>,
+    outages: BTreeMap<String, Outage>,
     session_caps: FeedCapabilities,
     symbol_caps: BTreeMap<String, FeedCapabilities>,
     subscribers: BTreeMap<u64, SubscriberState>,
@@ -315,9 +371,28 @@ impl PluginSessionHub {
         manifest: &PluginManifest,
         install_dir: &Path,
     ) -> Result<Self, PluginError> {
-        let (hello, transport, process) =
-            SupervisedProcess::spawn_and_connect(manifest, install_dir).await?;
-        Ok(Self::from_transport(hello, transport, Some(process)))
+        let (manifest, install_dir) = (manifest.clone(), install_dir.to_path_buf());
+        let launch: Launch = Box::new(move || {
+            let (manifest, install_dir) = (manifest.clone(), install_dir.clone());
+            Box::pin(async move {
+                let (hello, transport, process) =
+                    SupervisedProcess::spawn_and_connect(&manifest, &install_dir).await?;
+                Ok((hello, transport, Some(process)))
+            })
+        });
+        Self::launched(launch, RestartPolicy::default()).await
+    }
+
+    /// Start a multiplexed hub over what `launch` starts, and start it again
+    /// by `policy` when it ends.
+    ///
+    /// # Errors
+    ///
+    /// The first launch's error: only a session that ran is started again.
+    pub async fn launched(launch: Launch, policy: RestartPolicy) -> Result<Self, PluginError> {
+        let (hello, transport, process) = launch().await?;
+        let link = Link::new(transport, process);
+        Ok(Self::run(hello, link, Some(launch), policy))
     }
 
     /// Start a multiplexed hub over an already-authenticated
@@ -329,16 +404,24 @@ impl PluginSessionHub {
         transport: SessionTransport,
         process: Option<SupervisedProcess>,
     ) -> Self {
+        let link = Link::new(transport, process);
+        Self::run(hello, link, None, RestartPolicy::default())
+    }
+
+    fn run(hello: PluginHello, link: Link, launch: Option<Launch>, policy: RestartPolicy) -> Self {
         let initial_caps = hello.capabilities.to_feed_capabilities();
         let plugin_id = hello.plugin_id.clone();
         let (control_tx, control_rx) = mpsc::channel(CONTROL_CHANNEL_CAPACITY);
-        let (reader, writer) = transport.into_split();
 
         let actor = HubActor {
             plugin_id: plugin_id.clone(),
-            reader,
-            writer,
-            process,
+            link: Some(link),
+            launch,
+            restarts: Restarts::new(policy),
+            retry_at: None,
+            down: None,
+            asked: None,
+            outages: BTreeMap::new(),
             session_caps: initial_caps,
             symbol_caps: BTreeMap::new(),
             subscribers: BTreeMap::new(),
@@ -454,7 +537,15 @@ impl HubActor {
                 control = control_rx.recv() => {
                     match control {
                         Some(msg) => {
-                            if !self.handle_control(msg).await {
+                            self.handle_control(msg).await;
+                            // A tab that reconnects may leave before it joins again.
+                            while self.launch.is_some()
+                                && self.is_left()
+                                && let Ok(next) = control_rx.try_recv()
+                            {
+                                self.handle_control(next).await;
+                            }
+                            if self.is_left() {
                                 break;
                             }
                         }
@@ -464,28 +555,45 @@ impl HubActor {
                         }
                     }
                 }
-                incoming = self.reader.recv() => {
+                incoming = hear(&mut self.link) => {
                     match incoming {
                         Ok(Some(msg)) => {
                             self.handle_plugin_msg(msg);
                         }
                         Ok(None) => {
                             debug!(plugin_id = %self.plugin_id, "plugin transport reached EOF");
-                            self.handle_disconnect("plugin connection closed");
-                            break;
+                            if !self.session_ended("plugin connection closed").await {
+                                break;
+                            }
                         }
                         Err(err) => {
                             warn!(plugin_id = %self.plugin_id, error = %err, "plugin transport error");
-                            self.handle_disconnect(&err.to_string());
-                            break;
+                            if !self.session_ended(&err.to_string()).await {
+                                break;
+                            }
                         }
                     }
                 }
+                () = wait_until(self.retry_at) => self.start_again().await,
             }
         }
     }
 
-    async fn handle_control(&mut self, msg: HubControl) -> bool {
+    /// Every tab that had joined left.
+    fn is_left(&self) -> bool {
+        self.ever_had_subscriber && self.subscribers.is_empty()
+    }
+
+    /// Tell the plugin `msg`; whether it was sent. A session starting again
+    /// is told every subscription, so one missed here is not lost.
+    async fn tell(&mut self, msg: &HostToPluginMsg) -> bool {
+        match &mut self.link {
+            Some(link) => link.writer.send(msg).await.is_ok(),
+            None => false,
+        }
+    }
+
+    async fn handle_control(&mut self, msg: HubControl) {
         match msg {
             HubControl::Subscribe {
                 sub_id,
@@ -508,6 +616,7 @@ impl HubActor {
                     sub_id,
                     SubscriberState {
                         symbol: symbol.clone(),
+                        backfill_count,
                         tape: TapeOut::new(events_tx),
                         book_tx,
                         notices_tx,
@@ -524,13 +633,11 @@ impl HubActor {
                 let count = self.tape_refcounts.entry(symbol.clone()).or_insert(0);
                 *count += 1;
                 if *count == 1 {
-                    let _ = self
-                        .writer
-                        .send(&HostToPluginMsg::SubscribeTape {
-                            symbol,
-                            backfill_count,
-                        })
-                        .await;
+                    self.tell(&HostToPluginMsg::SubscribeTape {
+                        symbol,
+                        backfill_count,
+                    })
+                    .await;
                 } else if let (Some(replay), Some(sub)) = (
                     self.tape_cache.replay(&symbol),
                     self.subscribers.get_mut(&sub_id),
@@ -542,15 +649,19 @@ impl HubActor {
                         let _ = sub.notices_tx.try_send(PluginNotice::Connected);
                     }
                 }
-                true
+                if let (Some(down), Some(sub)) = (&self.down, self.subscribers.get(&sub_id)) {
+                    let _ = sub.notices_tx.try_send(down.clone());
+                }
+                if self.link.is_none() && self.retry_at.is_none() {
+                    self.restart_asked().await;
+                }
             }
             HubControl::Command { sub_id, command } => {
                 self.handle_subscriber_command(sub_id, command).await;
-                true
             }
             HubControl::Unsubscribe { sub_id } => {
                 let Some(sub) = self.subscribers.remove(&sub_id) else {
-                    return true;
+                    return;
                 };
                 self.pending_ohlcv.retain(|_, (owner, _)| *owner != sub_id);
                 self.pending_load_older.retain(|_, owner| *owner != sub_id);
@@ -560,11 +671,9 @@ impl HubActor {
                 }
                 self.decrement_tape_refcount(&sub.symbol).await;
 
-                if self.subscribers.is_empty() && self.ever_had_subscriber {
+                if self.is_left() {
                     self.shutdown_session().await;
-                    return false;
                 }
-                true
             }
         }
     }
@@ -594,13 +703,11 @@ impl HubActor {
                     let count = self.book_refcounts.entry(symbol.clone()).or_insert(0);
                     *count += 1;
                     if *count == 1 {
-                        let _ = self
-                            .writer
-                            .send(&HostToPluginMsg::SubscribeBook {
-                                symbol,
-                                depth: None,
-                            })
-                            .await;
+                        self.tell(&HostToPluginMsg::SubscribeBook {
+                            symbol,
+                            depth: None,
+                        })
+                        .await;
                     } else if let Some(cached) = self.cached_books.get(&symbol) {
                         // Replay the maintained book image so late subscribers
                         // initialize their local OrderBook before any deltas.
@@ -636,13 +743,11 @@ impl HubActor {
                         generation: initial_generation,
                         status: DepthStatus::Connecting,
                     });
-                    let _ = self
-                        .writer
-                        .send(&HostToPluginMsg::SubscribeBook {
-                            symbol,
-                            depth: None,
-                        })
-                        .await;
+                    self.tell(&HostToPluginMsg::SubscribeBook {
+                        symbol,
+                        depth: None,
+                    })
+                    .await;
                 }
             }
             SubscriberCommand::FetchOhlcv {
@@ -655,9 +760,8 @@ impl HubActor {
                 };
                 let request_id = self.allocate_request_id();
                 self.pending_ohlcv.insert(request_id, (sub_id, interval_ms));
-                if self
-                    .writer
-                    .send(&HostToPluginMsg::FetchOhlcv {
+                if !self
+                    .tell(&HostToPluginMsg::FetchOhlcv {
                         request_id,
                         symbol,
                         interval_ms,
@@ -665,7 +769,6 @@ impl HubActor {
                         before_ms,
                     })
                     .await
-                    .is_err()
                 {
                     self.pending_ohlcv.remove(&request_id);
                     if let Some(sub) = self.subscribers.get(&sub_id) {
@@ -677,22 +780,21 @@ impl HubActor {
                     }
                 }
             }
+            SubscriberCommand::Restart => self.restart_asked().await,
             SubscriberCommand::LoadOlder { before_ms, count } => {
                 let Some(symbol) = self.subscribers.get(&sub_id).map(|s| s.symbol.clone()) else {
                     return;
                 };
                 let request_id = self.allocate_request_id();
                 self.pending_load_older.insert(request_id, sub_id);
-                if self
-                    .writer
-                    .send(&HostToPluginMsg::LoadOlder {
+                if !self
+                    .tell(&HostToPluginMsg::LoadOlder {
                         request_id,
                         symbol,
                         before_ms,
                         count,
                     })
                     .await
-                    .is_err()
                 {
                     self.pending_load_older.remove(&request_id);
                     if let Some(sub) = self.subscribers.get(&sub_id) {
@@ -716,15 +818,30 @@ impl HubActor {
     }
 
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
+        if let Some(link) = &mut self.link
+            && matches!(
+                msg,
+                PluginToHostMsg::Trade { .. }
+                    | PluginToHostMsg::TradesBatch { .. }
+                    | PluginToHostMsg::DealCounter { .. }
+                    | PluginToHostMsg::BookSnapshot { .. }
+                    | PluginToHostMsg::BookDelta { .. }
+            )
+        {
+            link.heard = Instant::now();
+            self.asked = None;
+        }
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
-                let (reading, mut converted) = self.convert_prints(&symbol, &[trade]);
+                let wires = self.live_prints(&symbol, vec![trade]);
+                let (reading, mut converted) = self.convert_prints(&symbol, &wires);
                 self.tape_cache.live(&symbol, &converted);
                 if let Some(trade) = converted.pop() {
                     self.deliver_prints(&symbol, reading, || FeedEvent::Live(trade.clone()));
                 }
             }
             PluginToHostMsg::TradesBatch { symbol, trades } => {
+                let trades = self.live_prints(&symbol, trades);
                 if trades.is_empty() {
                     return;
                 }
@@ -738,10 +855,22 @@ impl HubActor {
                 if !self.tape_refcounts.contains_key(&symbol) {
                     return;
                 }
+                let refill = self.outages.contains_key(&symbol);
+                let (gap, trades) = self.past_outage(&symbol, trades);
+                if let Some(gap) = gap {
+                    self.mark_gap(&symbol, gap);
+                }
+                if refill && trades.is_empty() {
+                    return;
+                }
                 let (reading, converted) = self.convert_prints(&symbol, &trades);
                 self.tape_cache.backfilled(&symbol, &converted);
                 self.deliver_prints(&symbol, reading, || {
-                    FeedEvent::Backfilled(converted.clone())
+                    if refill {
+                        FeedEvent::Refilled(converted.clone())
+                    } else {
+                        FeedEvent::Backfilled(converted.clone())
+                    }
                 });
             }
             PluginToHostMsg::TapeGap {
@@ -749,15 +878,10 @@ impl HubActor {
                 from_ms,
                 to_ms,
             } => {
-                let gap = FeedGap { from_ms, to_ms };
-                self.tape_cache.gap(&symbol, gap);
-                let continuity = FeedContinuity::unrecorded(gap);
-                for sub in self
-                    .subscribers
-                    .values_mut()
-                    .filter(|sub| sub.symbol == symbol)
-                {
-                    sub.tape.send(&symbol, FeedEvent::Continuity(continuity));
+                // A resent backfill repeats the gaps the tabs were told.
+                let floor = self.outages.get(&symbol).map(|outage| outage.floor_ms);
+                if floor.is_none_or(|floor| to_ms > floor) {
+                    self.mark_gap(&symbol, FeedGap { from_ms, to_ms });
                 }
             }
             PluginToHostMsg::BookSnapshot {
@@ -907,6 +1031,15 @@ impl HubActor {
                     _ => {}
                 }
                 let notice = convert_notice(level, headline, next_step, unlisted);
+                self.asked = match &notice {
+                    PluginNotice::Attention {
+                        headline,
+                        next_step,
+                        unlisted: None,
+                    } => Some((headline.clone(), next_step.clone())),
+                    PluginNotice::Attention { .. } => self.asked.take(),
+                    _ => None,
+                };
                 for sub in self.subscribers.values() {
                     if symbol.as_deref().is_none_or(|sym| sym == sub.symbol) {
                         let _ = sub.notices_tx.try_send(notice.clone());
@@ -988,12 +1121,11 @@ impl HubActor {
             if *count == 0 {
                 self.tape_refcounts.remove(symbol);
                 self.tape_cache.forget(symbol);
-                let _ = self
-                    .writer
-                    .send(&HostToPluginMsg::UnsubscribeTape {
-                        symbol: symbol.to_string(),
-                    })
-                    .await;
+                self.outages.remove(symbol);
+                self.tell(&HostToPluginMsg::UnsubscribeTape {
+                    symbol: symbol.to_string(),
+                })
+                .await;
             }
         }
     }
@@ -1004,44 +1136,23 @@ impl HubActor {
             if *count == 0 {
                 self.book_refcounts.remove(symbol);
                 self.cached_books.remove(symbol);
-                let _ = self
-                    .writer
-                    .send(&HostToPluginMsg::UnsubscribeBook {
-                        symbol: symbol.to_string(),
-                    })
-                    .await;
+                self.tell(&HostToPluginMsg::UnsubscribeBook {
+                    symbol: symbol.to_string(),
+                })
+                .await;
             }
         }
     }
 
     async fn shutdown_session(&mut self) {
-        if let Some(mut process) = self.process.take() {
-            process.shutdown(&mut self.writer).await;
-        } else {
-            let _ = self.writer.send(&HostToPluginMsg::Shutdown).await;
-        }
-    }
-
-    fn handle_disconnect(&mut self, reason: &str) {
-        for (_req_id, (sub_id, interval_ms)) in std::mem::take(&mut self.pending_ohlcv) {
-            if let Some(sub) = self.subscribers.get(&sub_id) {
-                sub.tape.pass(FeedEvent::OhlcvHistory {
-                    interval_ms,
-                    bars: Vec::new(),
-                    slice: OhlcvSlice::Last { complete: false },
-                });
-            }
-        }
-        for (_req_id, sub_id) in std::mem::take(&mut self.pending_load_older) {
-            if let Some(sub) = self.subscribers.get(&sub_id) {
-                sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
-            }
-        }
-        let notice = PluginNotice::Reconnecting {
-            headline: format!("Plugin '{}' disconnected: {reason}", self.plugin_id),
+        self.retry_at = None;
+        let Some(mut link) = self.link.take() else {
+            return;
         };
-        for sub in self.subscribers.values() {
-            let _ = sub.notices_tx.try_send(notice.clone());
+        if let Some(mut process) = link.process.take() {
+            process.shutdown(&mut link.writer).await;
+        } else {
+            let _ = link.writer.send(&HostToPluginMsg::Shutdown).await;
         }
     }
 

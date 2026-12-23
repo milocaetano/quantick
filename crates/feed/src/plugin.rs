@@ -359,7 +359,9 @@ fn map_command(cmd: FeedCommand, earliest_trade_ms: Option<i64>) -> Option<Subsc
             before_ms: earliest_trade_ms.unwrap_or(i64::MAX),
             count,
         }),
-        FeedCommand::ResumeAfter(_) | FeedCommand::Replay(_) => None,
+        // Sent by a pressed Reconnect only; the hub keeps the seam itself.
+        FeedCommand::ResumeAfter(_) => Some(SubscriberCommand::Restart),
+        FeedCommand::Replay(_) => None,
     }
 }
 

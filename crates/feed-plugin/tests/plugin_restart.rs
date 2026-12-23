@@ -1,0 +1,343 @@
+//! A plugin that ends, or falls quiet, and is started again: a fake plugin
+//! over loopback, never a real one.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Duration;
+
+use quantick_feed_plugin::{
+    HostToPluginMsg, Launch, PLUGIN_PROTOCOL_VERSION_V1, PluginBookLevelWire,
+    PluginCapabilitiesWire, PluginDataMode, PluginError, PluginNotice, PluginNoticeLevel,
+    PluginSessionHub, PluginSubscription, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
+    RestartPolicy, SubscriberCommand, connect_accepted_stream, generate_secret_hex,
+};
+use quantick_orderbook::{DepthEvent, DepthStatus};
+use quantick_sources::feed_event::FeedEvent;
+use rust_decimal::Decimal;
+use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::mpsc;
+use tokio::time::{sleep, timeout};
+
+const SYMBOL: &str = "WINZ26";
+const LONG: Duration = Duration::from_secs(3_600);
+
+struct Peer(BufReader<TcpStream>);
+
+impl Peer {
+    async fn send(&mut self, msg: &PluginToHostMsg) {
+        let line = serde_json::to_string(msg).unwrap() + "\n";
+        self.0.get_mut().write_all(line.as_bytes()).await.unwrap();
+    }
+
+    async fn told(&mut self) -> HostToPluginMsg {
+        let mut line = String::new();
+        within(self.0.read_line(&mut line)).await.unwrap();
+        serde_json::from_str(line.trim()).unwrap()
+    }
+}
+
+async fn within<T>(what: impl Future<Output = T>) -> T {
+    timeout(Duration::from_secs(5), what)
+        .await
+        .expect("in time")
+}
+
+/// The plugin's starts: how many, each one's peer, and how many fail.
+struct Starts {
+    count: Arc<AtomicUsize>,
+    failing: Arc<AtomicUsize>,
+    peers: mpsc::UnboundedReceiver<Peer>,
+}
+
+impl Starts {
+    fn count(&self) -> usize {
+        self.count.load(Ordering::SeqCst)
+    }
+
+    async fn peer(&mut self) -> Peer {
+        within(self.peers.recv()).await.expect("a started plugin")
+    }
+}
+
+fn starts() -> (Launch, Starts) {
+    let (count, failing) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let (peers_tx, peers) = mpsc::unbounded_channel();
+    let (counted, fails) = (Arc::clone(&count), Arc::clone(&failing));
+    let launch: Launch = Box::new(move || {
+        counted.fetch_add(1, Ordering::SeqCst);
+        let fail = fails.load(Ordering::SeqCst) > 0;
+        if fail {
+            fails.fetch_sub(1, Ordering::SeqCst);
+        }
+        let peers_tx = peers_tx.clone();
+        Box::pin(async move {
+            let plugin_id = "fake".to_owned();
+            if fail {
+                let status = "exit code: 1".to_owned();
+                return Err(PluginError::ExitedBeforeConnect { plugin_id, status });
+            }
+            let listener = TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+            let secret = generate_secret_hex()?;
+            let stream = TcpStream::connect(listener.local_addr().unwrap());
+            let mut peer = Peer(BufReader::new(stream.await.unwrap()));
+            peer.send(&PluginToHostMsg::Hello {
+                protocol: PLUGIN_PROTOCOL_VERSION_V1,
+                plugin_id: plugin_id.clone(),
+                version: "0".to_owned(),
+                secret: secret.clone(),
+                data_mode: PluginDataMode::Realtime,
+                capabilities: PluginCapabilitiesWire::default(),
+            })
+            .await;
+            let (stream, _) = listener.accept().await.unwrap();
+            let (hello, transport) =
+                connect_accepted_stream(stream, &plugin_id, &secret, LONG).await?;
+            peers_tx.send(peer).ok();
+            Ok((hello, transport, None))
+        })
+    });
+    let starts = Starts {
+        count,
+        failing,
+        peers,
+    };
+    (launch, starts)
+}
+
+fn policy(tries: usize, wait: Duration, quiet: Duration) -> RestartPolicy {
+    RestartPolicy {
+        waits: vec![wait; tries],
+        settled: LONG,
+        quiet,
+    }
+}
+
+/// A hub, one tab on it that also wants the book, and the plugin's peer.
+async fn opened(policy: RestartPolicy) -> (PluginSessionHub, PluginSubscription, Peer, Starts) {
+    let (launch, mut starts) = starts();
+    let hub = PluginSessionHub::launched(launch, policy).await.unwrap();
+    let tab = hub.subscribe(SYMBOL, Some(100)).unwrap();
+    let capture = SubscriberCommand::SetBookCapture {
+        enabled: true,
+        initial_generation: 7,
+    };
+    tab.commands.send(capture).await.unwrap();
+    let mut peer = starts.peer().await;
+    assert_asked_for_all(&mut peer).await;
+    (hub, tab, peer, starts)
+}
+
+async fn assert_asked_for_all(peer: &mut Peer) {
+    let tape = HostToPluginMsg::SubscribeTape {
+        symbol: SYMBOL.to_owned(),
+        backfill_count: Some(100),
+    };
+    assert_eq!(peer.told().await, tape);
+    let book = HostToPluginMsg::SubscribeBook {
+        symbol: SYMBOL.to_owned(),
+        depth: None,
+    };
+    assert_eq!(peer.told().await, book);
+}
+
+fn prints(times_ms: &[i64]) -> Vec<PluginTradeWire> {
+    let print = |&timestamp_ms: &i64| PluginTradeWire {
+        timestamp_ms,
+        price: Decimal::from(100),
+        quantity: Decimal::ONE,
+        side: PluginTradeSide::Buy,
+        trade_id: None,
+        deal_count: None,
+    };
+    times_ms.iter().map(print).collect()
+}
+
+fn backfill(times_ms: &[i64]) -> PluginToHostMsg {
+    PluginToHostMsg::TapeBackfill {
+        symbol: SYMBOL.to_owned(),
+        trades: prints(times_ms),
+        complete: true,
+    }
+}
+
+fn snapshot(timestamp_ms: i64) -> PluginToHostMsg {
+    let level = |price: i64| PluginBookLevelWire {
+        price: Decimal::from(price),
+        quantity: Decimal::ONE,
+    };
+    PluginToHostMsg::BookSnapshot {
+        symbol: SYMBOL.to_owned(),
+        timestamp_ms,
+        sequence: None,
+        bids: vec![level(99)],
+        asks: vec![level(101)],
+    }
+}
+
+fn refused_login() -> PluginToHostMsg {
+    PluginToHostMsg::Notice {
+        level: PluginNoticeLevel::Attention,
+        symbol: None,
+        headline: Some("the login was refused".to_owned()),
+        next_step: Some("Check the user and password.".to_owned()),
+        unlisted: None,
+    }
+}
+
+/// What the tab's tape says next, as words.
+async fn tape(tab: &mut PluginSubscription) -> String {
+    let times = |trades: &[quantick_engine::Trade]| -> Vec<i64> {
+        trades.iter().map(|trade| trade.timestamp_ms).collect()
+    };
+    match within(tab.events.recv()).await.expect("an open tape") {
+        FeedEvent::Backfilled(trades) => format!("backfilled {:?}", times(&trades)),
+        FeedEvent::Refilled(trades) => format!("refilled {:?}", times(&trades)),
+        FeedEvent::Live(trade) => format!("live {}", trade.timestamp_ms),
+        FeedEvent::Continuity(event) => {
+            let gap = event.gap.expect("a bounded gap");
+            format!("gap {}..{}", gap.from_ms, gap.to_ms)
+        }
+        other => panic!("unexpected {other:?}"),
+    }
+}
+
+/// The next image of the tab's book and the generation it opens.
+async fn book_image(tab: &mut PluginSubscription) -> u64 {
+    loop {
+        let event = within(tab.book_events.recv()).await.expect("an open book");
+        if let DepthEvent::Snapshot { generation, .. } = event {
+            return generation;
+        }
+    }
+}
+
+async fn book_dropped(tab: &mut PluginSubscription) {
+    loop {
+        let event = within(tab.book_events.recv()).await.expect("an open book");
+        let DepthEvent::Status { status, .. } = event else {
+            continue;
+        };
+        if matches!(status, DepthStatus::Disconnected { .. }) {
+            return;
+        }
+    }
+}
+
+async fn asks_the_trader(tab: &mut PluginSubscription) -> String {
+    loop {
+        let notice = within(tab.notices.recv()).await.expect("open notices");
+        if let PluginNotice::Attention {
+            headline,
+            next_step,
+            ..
+        } = notice
+            && next_step.contains("Reconnect")
+        {
+            return format!("{headline} / {next_step}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_plugin_that_ends_is_started_again_and_its_tab_keeps_what_it_holds() {
+    let wait = Duration::from_millis(10);
+    let (_hub, mut tab, mut peer, mut starts) = opened(policy(5, wait, LONG)).await;
+    peer.send(&backfill(&[1_000, 2_000])).await;
+    peer.send(&snapshot(2_000)).await;
+    assert_eq!(tape(&mut tab).await, "backfilled [1000, 2000]");
+    let first = book_image(&mut tab).await;
+    drop(peer);
+
+    let notice = within(tab.notices.recv()).await.unwrap();
+    assert!(
+        matches!(&notice, PluginNotice::Reconnecting { headline } if headline.contains("again in")),
+        "{notice:?}"
+    );
+    book_dropped(&mut tab).await;
+
+    // The new session reaches back to what the tab holds: no gap, no repeat.
+    let mut peer = starts.peer().await;
+    assert_asked_for_all(&mut peer).await;
+    peer.send(&backfill(&[1_000, 2_000, 3_000])).await;
+    peer.send(&snapshot(3_000)).await;
+    assert_eq!(tape(&mut tab).await, "refilled [3000]");
+    let second = book_image(&mut tab).await;
+    assert!(second > first, "a history takes one image a generation");
+    drop(peer);
+
+    // This one does not: the stretch between is a gap, told once.
+    let mut peer = starts.peer().await;
+    assert_asked_for_all(&mut peer).await;
+    peer.send(&backfill(&[9_000])).await;
+    peer.send(&backfill(&[9_500])).await;
+    let trade = prints(&[10_000]).remove(0);
+    let symbol = SYMBOL.to_owned();
+    peer.send(&PluginToHostMsg::Trade { symbol, trade }).await;
+    for said in [
+        "gap 3000..9000",
+        "refilled [9000]",
+        "refilled [9500]",
+        "live 10000",
+    ] {
+        assert_eq!(tape(&mut tab).await, said);
+    }
+}
+
+#[tokio::test]
+async fn the_tries_end_with_a_word_and_reconnect_starts_it() {
+    let wait = Duration::from_millis(5);
+    let (_hub, mut tab, peer, mut starts) = opened(policy(3, wait, LONG)).await;
+    starts.failing.store(3, Ordering::SeqCst);
+    drop(peer);
+    let said = asks_the_trader(&mut tab).await;
+    assert!(said.contains("not being started again"), "{said}");
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 4, "one start and three tries");
+
+    tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+    assert_asked_for_all(&mut starts.peer().await).await;
+    assert_eq!(starts.count(), 5);
+}
+
+#[tokio::test]
+async fn a_refused_login_waits_for_the_trader() {
+    let (_hub, mut tab, mut peer, mut starts) = opened(policy(3, Duration::ZERO, LONG)).await;
+    peer.send(&refused_login()).await;
+    drop(peer);
+    let said = asks_the_trader(&mut tab).await;
+    assert!(said.contains("the login was refused"), "{said}");
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 1, "never tried again by itself");
+
+    tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+    assert_asked_for_all(&mut starts.peer().await).await;
+}
+
+#[tokio::test]
+async fn reconnect_starts_a_quiet_plugin_again_and_leaves_a_live_one() {
+    for (quiet, restarts) in [(Duration::ZERO, true), (LONG, false)] {
+        let (_hub, tab, mut peer, mut starts) = opened(policy(3, LONG, quiet)).await;
+        tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+        if restarts {
+            assert_eq!(peer.told().await, HostToPluginMsg::Shutdown);
+            assert_asked_for_all(&mut starts.peer().await).await;
+        } else {
+            sleep(Duration::from_millis(100)).await;
+        }
+        assert_eq!(starts.count(), 1 + usize::from(restarts));
+    }
+}
+
+#[tokio::test]
+async fn closing_the_last_tab_ends_the_tries() {
+    let wait = Duration::from_millis(100);
+    let (hub, mut tab, peer, starts) = opened(policy(3, wait, LONG)).await;
+    drop(peer);
+    book_dropped(&mut tab).await;
+    drop(tab);
+    sleep(Duration::from_millis(400)).await;
+    assert_eq!(starts.count(), 1);
+    assert!(hub.is_closed());
+}

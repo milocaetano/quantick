@@ -1,0 +1,234 @@
+//! The hub's half of a restart ([`crate::restart`]).
+//!
+//! Contract: the session that ended is gone, process and all, before the next
+//! starts; its tabs keep what they hold, hear no print twice, and see the
+//! stretch no session covered as a gap.
+
+use std::time::Instant;
+
+use quantick_orderbook::{DepthEvent, DepthStatus};
+use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
+use quantick_sources::ohlcv::OhlcvSlice;
+use quantick_sources::plugin::{HostToPluginMsg, PluginTradeWire};
+use tracing::{debug, warn};
+
+use super::{HubActor, Link, PluginNotice};
+use crate::restart::may_pass;
+
+/// A symbol's seam across a restart: prints at or before `floor_ms` were
+/// delivered by the session that ended.
+pub(super) struct Outage {
+    pub(super) floor_ms: i64,
+    /// The new prints reach back to the floor, or the gap was told.
+    closed: bool,
+}
+
+impl HubActor {
+    /// The trader asked for the plugin: at once when none runs, and in place
+    /// of one that is connected and quiet. One that delivers is left alone.
+    pub(super) async fn restart_asked(&mut self) {
+        if self.launch.is_none() {
+            return;
+        }
+        if let Some(link) = &self.link {
+            if link.heard.elapsed() < self.restarts.policy.quiet {
+                return;
+            }
+            self.lose_session("Reconnect was pressed on a quiet feed")
+                .await;
+        }
+        self.restarts.asked();
+        self.asked = None;
+        self.retry_at = Some(Instant::now());
+        self.say_down(PluginNotice::Working {
+            headline: format!("starting plugin '{}' again", self.plugin_id),
+        });
+    }
+
+    /// The session ended by itself: plan its restart. `false` ends the hub.
+    pub(super) async fn session_ended(&mut self, reason: &str) -> bool {
+        self.lose_session(reason).await;
+        if self.launch.is_none() {
+            self.say_down(PluginNotice::Reconnecting {
+                headline: format!("Plugin '{}' disconnected: {reason}", self.plugin_id),
+            });
+            return false;
+        }
+        self.plan_restart(reason, true);
+        true
+    }
+
+    /// Wait for the next try, or say that there is none and why.
+    fn plan_restart(&mut self, reason: &str, may_pass: bool) {
+        let id = &self.plugin_id;
+        let asked = self.asked.take();
+        let wait = if asked.is_none() && may_pass {
+            self.restarts.next_wait()
+        } else {
+            None
+        };
+        self.retry_at = wait.map(|wait| Instant::now() + wait);
+        let notice = match (wait, asked) {
+            (Some(wait), _) => PluginNotice::Reconnecting {
+                headline: format!(
+                    "Plugin '{id}' stopped: {reason}. Starting it again in {} s",
+                    wait.as_secs()
+                ),
+            },
+            (None, Some((headline, next_step))) => PluginNotice::Attention {
+                headline: format!("Plugin '{id}' stopped: {headline}"),
+                next_step: format!("{next_step} Then press Reconnect to start it again.")
+                    .trim_start()
+                    .to_owned(),
+                unlisted: None,
+            },
+            (None, None) => PluginNotice::Attention {
+                headline: format!("Plugin '{id}' stopped and is not being started again"),
+                next_step: format!("{reason}. Press Reconnect to start it again."),
+                unlisted: None,
+            },
+        };
+        warn!(plugin_id = %id, reason, wait = ?wait, "plugin session ended");
+        self.say_down(notice);
+    }
+
+    /// Start the plugin and ask it for all the tabs still want.
+    pub(super) async fn start_again(&mut self) {
+        self.retry_at = None;
+        let Some(launch) = &self.launch else {
+            return;
+        };
+        let starting = launch();
+        let (hello, transport, process) = match starting.await {
+            Ok(launched) => launched,
+            Err(error) => {
+                self.plan_restart(&error.to_string(), may_pass(&error));
+                return;
+            }
+        };
+        self.link = Some(Link::new(transport, process));
+        self.down = None;
+        self.session_caps = hello.capabilities.to_feed_capabilities();
+        for sub in self.subscribers.values() {
+            if !self.symbol_caps.contains_key(&sub.symbol) {
+                sub.caps_tx.send_replace(self.session_caps);
+            }
+        }
+        for symbol in self.tape_refcounts.keys().cloned().collect::<Vec<_>>() {
+            let tabs = self.subscribers.values().filter(|sub| sub.symbol == symbol);
+            let backfill_count = tabs.filter_map(|sub| sub.backfill_count).max();
+            self.tell(&HostToPluginMsg::SubscribeTape {
+                symbol,
+                backfill_count,
+            })
+            .await;
+        }
+        for symbol in self.book_refcounts.keys().cloned().collect::<Vec<_>>() {
+            self.tell(&HostToPluginMsg::SubscribeBook {
+                symbol,
+                depth: None,
+            })
+            .await;
+        }
+    }
+
+    /// Tell every tab, and the next to join, why no session runs.
+    fn say_down(&mut self, notice: PluginNotice) {
+        for sub in self.subscribers.values() {
+            let _ = sub.notices_tx.try_send(notice.clone());
+        }
+        self.down = Some(notice);
+    }
+
+    /// The prints of `wires` that no earlier session delivered, and the gap
+    /// before them when they do not reach back to it.
+    pub(super) fn past_outage(
+        &mut self,
+        symbol: &str,
+        mut wires: Vec<PluginTradeWire>,
+    ) -> (Option<FeedGap>, Vec<PluginTradeWire>) {
+        let Some(outage) = self.outages.get_mut(symbol) else {
+            return (None, wires);
+        };
+        let known = wires.partition_point(|wire| wire.timestamp_ms <= outage.floor_ms);
+        wires.drain(..known);
+        outage.closed |= known > 0;
+        let first = wires.first().filter(|_| !outage.closed);
+        let gap = first.map(|wire| FeedGap {
+            from_ms: outage.floor_ms,
+            to_ms: wire.timestamp_ms,
+        });
+        outage.closed |= gap.is_some();
+        (gap, wires)
+    }
+
+    /// Mark a stretch of `symbol` nothing recorded, for its tabs and for one
+    /// that joins later.
+    pub(super) fn mark_gap(&mut self, symbol: &str, gap: FeedGap) {
+        self.tape_cache.gap(symbol, gap);
+        let continuity = FeedContinuity::unrecorded(gap);
+        for sub in (self.subscribers.values_mut()).filter(|sub| sub.symbol == symbol) {
+            sub.tape.send(symbol, FeedEvent::Continuity(continuity));
+        }
+    }
+
+    /// Live prints, which end the seam a restart left.
+    pub(super) fn live_prints(
+        &mut self,
+        symbol: &str,
+        wires: Vec<PluginTradeWire>,
+    ) -> Vec<PluginTradeWire> {
+        let (gap, wires) = self.past_outage(symbol, wires);
+        if let Some(gap) = gap {
+            self.mark_gap(symbol, gap);
+        }
+        if !wires.is_empty() {
+            self.outages.remove(symbol);
+        }
+        wires
+    }
+
+    /// The session is over: its process gone, its requests answered empty,
+    /// and what the tabs hold marked as ending here.
+    async fn lose_session(&mut self, reason: &str) {
+        if let Some(link) = &self.link {
+            self.restarts.ended(link.since.elapsed());
+        }
+        self.shutdown_session().await;
+        debug!(plugin_id = %self.plugin_id, reason, "plugin session is over");
+        self.tape_cache.connected(None, false);
+        for symbol in self.tape_refcounts.keys() {
+            if let Some(floor_ms) = self.tape_cache.newest_ms(symbol) {
+                let closed = false;
+                self.outages
+                    .insert(symbol.clone(), Outage { floor_ms, closed });
+            }
+        }
+        self.cached_books.clear();
+        for sub in self.subscribers.values_mut().filter(|sub| sub.book_enabled) {
+            sub.book_synchronized = false;
+            sub.book_needs_resync = false;
+            let _ = sub.book_tx.try_send(DepthEvent::Status {
+                symbol: sub.symbol.clone(),
+                generation: sub.book_generation,
+                status: DepthStatus::Disconnected {
+                    error_class: "plugin_stopped",
+                },
+            });
+        }
+        for (_req_id, (sub_id, interval_ms)) in std::mem::take(&mut self.pending_ohlcv) {
+            if let Some(sub) = self.subscribers.get(&sub_id) {
+                sub.tape.pass(FeedEvent::OhlcvHistory {
+                    interval_ms,
+                    bars: Vec::new(),
+                    slice: OhlcvSlice::Last { complete: false },
+                });
+            }
+        }
+        for (_req_id, sub_id) in std::mem::take(&mut self.pending_load_older) {
+            if let Some(sub) = self.subscribers.get(&sub_id) {
+                sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
+            }
+        }
+    }
+}
