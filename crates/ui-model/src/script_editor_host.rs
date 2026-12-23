@@ -9,10 +9,9 @@
 //! [`validation`] off the frame and hands its receiver to [`completion`].
 //! What the editor reads off the focused pane is [`FocusedPane`]'s.
 use crate::error::ModelError;
-use crate::indicator_layout::{IndicatorPanes, PaneAt, PaneReads, saved_inputs};
+use crate::indicator_layout::{PaneAt, PaneReads, saved_inputs};
 use crate::script_editor::{Effect, Intent};
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
-use quantick_chart::indicator_session::IndicatorSource;
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
 use quantick_control_wire::script_editor::{
@@ -198,22 +197,6 @@ pub fn observe_saved(
         for owner in owners {
             registry.observe_script(owner, modified);
         }
-    }
-}
-
-/// Reload every slot running `document` with its validated source.
-pub fn publish(
-    panes: &mut impl IndicatorPanes,
-    registry: &IndicatorRegistry,
-    store: &LayoutStore,
-    document: &ScriptDocument,
-) {
-    for owner in registry.script_slots(&document.id) {
-        let source = IndicatorSource::Script {
-            name: document.id.clone(),
-            text: document.source.clone(),
-        };
-        crate::script_reload::send_reload(panes, registry, store, owner, source);
     }
 }
 

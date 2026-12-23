@@ -56,9 +56,10 @@ pub enum IndicatorCommand {
         slot: SlotId,
         values: Vec<InputValue>,
     },
-    /// Replace a slot's source wholesale (hot reload). On a compile error
-    /// the last good version keeps running and the UI is told the slot is
-    /// stale — an edit with errors must never take a working chart away.
+    /// Replace a slot's source wholesale (hot reload). On a compile error,
+    /// or a JavaScript version that throws over this pane's bars, the last
+    /// good version keeps running and the UI is told the slot is stale — an
+    /// edit with errors must never take a working chart away.
     Reload {
         slot: SlotId,
         source: IndicatorSource,
@@ -145,7 +146,7 @@ pub enum IndicatorEvent {
         slot: SlotId,
         objects: ObjectSnapshot,
     },
-    /// A hot reload failed to compile; the previous version keeps running
+    /// A hot reload failed to compile or run; the previous version keeps running
     /// ("stale — edit has errors").
     ReloadFailed { slot: SlotId, message: String },
     /// A script's `alertcondition` held on a bar that closed live

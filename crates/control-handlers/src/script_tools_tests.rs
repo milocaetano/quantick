@@ -245,22 +245,38 @@ fn a_save_keeps_each_role_in_its_library() {
     );
 }
 
-/// Run with a source that throws on a bar is refused with its line before
-/// anything is written, so the charts keep the version they draw.
+/// A replacing save whose source does not load, or throws on a bar, is
+/// refused with its line before anything is written, so the charts keep the
+/// version they draw. With no bar loaded yet there is none to throw on, and
+/// every role still saves.
 #[test]
-fn a_replacing_save_that_throws_on_a_bar_is_refused_with_its_line() {
+fn a_replacing_save_that_fails_is_refused_with_its_line_and_writes_nothing() {
     let scratch = crate::scratch::ScratchDir::new("script-save-throws");
-    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    let throws = [
+        ("indicator", "indicator('x');\nthrow boom;"),
+        ("alarm", "indicator('x');\nthrow boom;"),
+        ("strategy", "strategy(\"x\");\nthrow boom;"),
+    ];
+    let save = |window: &mut Window, role: &str, source: &str| {
+        let input = json!({"name": "line.js", "source": source, "role": role, "replace": true});
+        let mut access = FakeAccess::default();
+        let answer = call(docked::<SaveInput, _>(), window, &mut access, input);
+        answer.map_err(|error| error.message)
+    };
+    let mut window = js_window(&scratch);
     window.close_a_bar();
-    let input = json!({
-        "name": "line.js", "source": "indicator('x');\nthrow boom;",
-        "role": "indicator", "replace": true,
-    });
-    let message = call(docked::<SaveInput, _>(), &mut window, &mut access, input)
-        .expect_err("refused")
-        .message;
-    assert!(message.contains("line 2"), "{message}");
-    assert!(window.indicators.written.is_empty(), "nothing written");
+    let load = ("indicator", "indicator('x');\nconst = ;");
+    for (role, source) in throws.into_iter().chain([load]) {
+        let message = save(&mut window, role, source).expect_err(role);
+        assert!(message.contains("line 2"), "{role}: {message}");
+        assert!(window.indicators.written.is_empty(), "{role}");
+        assert!(!scratch.path().join("line.js").exists(), "{role}");
+        assert!(window.strategies.script_readings().is_empty(), "{role}");
+    }
+    let mut empty = js_window(&scratch);
+    for (role, source) in throws {
+        save(&mut empty, role, source).expect(role);
+    }
 }
 
 /// Enabling with no side arms one instance per side under the asked rule;

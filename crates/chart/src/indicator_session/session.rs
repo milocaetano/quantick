@@ -32,8 +32,8 @@ pub(crate) struct SlotMirror {
     pub(crate) synced: bool,
     /// Whether the UI has been told about the current error state.
     pub(crate) error_reported: bool,
-    /// Set when a reload failed to compile: the instance still running is
-    /// older than the file on disk. Cleared by the next good load.
+    /// Set when a reload failed: the instance still running is older than
+    /// the file on disk. Cleared by the next good load.
     pub(crate) stale: Option<String>,
     /// Store revision last published to the UI (0 = nothing yet).
     pub(crate) objects_revision: u64,
@@ -203,6 +203,20 @@ impl IndicatorSession {
                 Ok(indicator) => {
                     let values = indicator.input_values();
                     match mirror.host_id {
+                        // The new version replays the history first and takes
+                        // the slot only if it runs: one that throws leaves the
+                        // version on the chart drawing.
+                        Some(host_id)
+                            if source.is_javascript() && host.error(host_id).is_none() =>
+                        {
+                            if let Err(error) = host.replace_if_sound(host_id, indicator) {
+                                let name = source.fallback_title();
+                                let message = format!("{name}: {}", error.message);
+                                mirror.stale = Some(message.clone());
+                                effects.event(IndicatorEvent::ReloadFailed { slot, message });
+                                return;
+                            }
+                        }
                         Some(host_id) => {
                             host.replace(host_id, indicator);
                         }

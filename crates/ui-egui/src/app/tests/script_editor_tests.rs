@@ -21,7 +21,7 @@ pub(super) fn editor_frame(app: &mut QuantickApp, elapsed_ms: u64) {
         &mut app.surfaces,
         &mut app.runtime.indicators,
         &mut app.runtime.tabs,
-        app.runtime.workspace.files.layouts(),
+        app.runtime.workspace.files.layouts_mut(),
         Vec::new(),
         now,
     );
@@ -771,7 +771,7 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         &mut app.surfaces,
         &mut app.runtime.indicators,
         &mut app.runtime.tabs,
-        app.runtime.workspace.files.layouts(),
+        app.runtime.workspace.files.layouts_mut(),
         vec![
             Action::Open {
                 id: "ema.pine".into(),

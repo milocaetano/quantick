@@ -12,7 +12,7 @@ pub(super) fn frame(
     surfaces: &mut Surfaces,
     indicators: &mut IndicatorManager,
     tabs: &mut ArrangementHost,
-    store: &LayoutStore,
+    store: &mut LayoutStore,
     actions: Vec<ScriptEditorAction>,
     now: Instant,
 ) {

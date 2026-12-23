@@ -353,7 +353,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
     }
 
     /// The origin's own view, for the edit a mirror copies.
-    fn view_at(&self, at: TabSlot) -> Option<&IndicatorView> {
+    pub(crate) fn view_at(&self, at: TabSlot) -> Option<&IndicatorView> {
         let pane = self.panes.pane((at.tab, at.side))?;
         pane.views.all().iter().find(|view| view.slot == at.slot)
     }

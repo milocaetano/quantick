@@ -11,19 +11,22 @@ use quantick_control_wire::command::Invoke;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator::{self as native, SlotOp};
 use quantick_control_wire::script;
+use quantick_indicators::script_runtime::is_javascript;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::script_library::{ScriptDocument, ScriptLibraryPort};
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 use quantick_ui_model::error::ModelError;
-use quantick_ui_model::indicator_layout::IndicatorEdit;
-use quantick_ui_model::indicator_manager::LegendOutcome;
+use quantick_ui_model::indicator_layout::{IndicatorEdit, IndicatorLayout};
+use quantick_ui_model::indicator_manager::{IndicatorManager, LegendOutcome};
 use quantick_ui_model::indicator_picker::{Model as PickerModel, State as PickerState};
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::script_editor_host::{self as editor_host, CompileResult, FocusedPane};
+use quantick_ui_model::script_reload;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::layout_store::LayoutStore;
 
 use crate::workspace_runtime::WorkspaceRuntime;
 
@@ -285,9 +288,9 @@ pub fn library_script_to_add<S: TabShell + 'static>(
         .then_some(index))
 }
 
-/// Write `source` as library file `id`, then reload every slot running it at
-/// once in its own slot, the file's new time marked seen so the watcher does
-/// not reload it again.
+/// Write `source` as library file `id`. A JavaScript one then reloads at once
+/// in every slot running it, the file's new time marked seen so the watcher
+/// does not reload it again; the watcher reloads any other.
 ///
 /// # Errors
 ///
@@ -302,11 +305,31 @@ pub fn write_library_script<S: TabShell + 'static>(
     let document = (indicators.script_library)
         .write(id, source, replace)
         .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
-    let (library, registry) = (&indicators.script_library, &mut indicators.registry);
-    editor_host::observe_saved(library, registry, &document);
-    let (tabs, store) = (&mut Tabs(&mut runtime.tabs), runtime.workspace.files.layouts());
-    editor_host::publish(tabs, registry, store, &document);
+    if is_javascript(id) {
+        let library = &indicators.script_library;
+        editor_host::observe_saved(library, &mut indicators.registry, &document);
+        let store = runtime.workspace.files.layouts_mut();
+        publish_script(&mut runtime.tabs, indicators, store, &document);
+    }
     Ok(())
+}
+
+/// Reload every slot running `document`: what a saved file and a validated
+/// editor source both do.
+pub(crate) fn publish_script<S: TabShell + 'static>(
+    tabs: &mut Arrangement<Tab<S>>,
+    indicators: &mut IndicatorManager,
+    store: &mut LayoutStore,
+    document: &ScriptDocument,
+) {
+    let mut layout = IndicatorLayout {
+        panes: Tabs(tabs),
+        registry: &mut indicators.registry,
+        store,
+        library: &indicators.script_library,
+        now: crate::metrics::instant_now(),
+    };
+    script_reload::publish(&mut layout, document, crate::scripts::script_runtime());
 }
 
 /// Spawn a detached background script validation worker for `document`.

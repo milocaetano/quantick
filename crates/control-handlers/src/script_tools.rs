@@ -452,7 +452,7 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
             id: SAVE_CAPABILITY_ID,
             module: SCRIPT_TOOLS_MODULE_ID,
             title: "Save a script to the library",
-            description: "Runs a JavaScript source on the tab's engine over the flow chart's last 500 closed bars, as script.check does, and, when it runs, keeps it as a .js file: role indicator in the indicator library (attach adds it to the focused chart), role alarm or strategy in the strategy library that script.enable arms from. A strategy must declare strategy(); an indicator or alarm, indicator(). A name already taken is refused unless replace is set; a built-in is never written. With replace, every chart running that indicator reloads it at once in its own slot: this is the editor's Run. A source that does not load or throws on a bar is refused, and the charts keep the version they draw, with each error as `CODE line N: what. Fix: how.` A .pine name is taken for role indicator only, compiled as Pine (errors as structured data) and titled as the library lists it. Journaled as script.saved.",
+            description: "Runs a JavaScript source over the flow chart's last 500 closed bars, as script.check does, then saves it as a .js file. A source that does not load or throws on a bar is refused with each error as `CODE line N: what. Fix: how.`, and nothing changes. Role indicator goes to the indicator library (attach adds it to the focused chart); roles alarm and strategy go to the strategy library that script.enable arms from. A strategy must declare strategy(); an indicator or alarm, indicator(). A name already taken needs replace; a built-in is never written. Replacing an indicator reloads it at once on every chart running it, keeping each input value by its name; a chart where the new version throws keeps drawing the old one and says why. A .pine name is taken for role indicator only, compiled as Pine (errors as structured data) and titled as the library lists it. Journaled as script.saved.",
             permissions: SCRIPT_PERMISSIONS,
             stale_input_safety: Some(SAVED_TWICE),
             posture: SCRIPT,
@@ -491,9 +491,7 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
             if runtime.is_none() {
                 return Err(invalid("this window runs no JavaScript"));
             }
-            // Run over the flow chart's bars as script.check does, so a source
-            // that throws on a bar is refused here and never replaces the
-            // version the charts running it draw.
+            // With no bar loaded, the declaring run is the whole check.
             let history = (panes.first())
                 .map(|pane| script_draft::read_history(&pane.series, 0, CHECK_BARS, |_| None))
                 .unwrap_or_default();
@@ -505,7 +503,10 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
                 runtime,
                 repeat: RepeatPolicy::OncePerBar,
             })
-            .map_err(|errors| invalid(errors.iter().map(ToString::to_string).collect::<Vec<_>>().join(" ")))?;
+            .map_err(|errors| {
+                let errors: Vec<_> = errors.iter().map(ToString::to_string).collect();
+                invalid(errors.join(" "))
+            })?;
             if checked.strategy != (input.role == ScriptRole::Strategy) {
                 return Err(invalid(
                     "role strategy declares strategy(); roles indicator and alarm declare indicator()",

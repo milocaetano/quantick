@@ -25,7 +25,6 @@ use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State as EditorState};
 use quantick_ui_model::script_editor_host::{self as host, CompileResult, EditorHost};
-use quantick_ui_model::tab_layout::Tabs;
 use quantick_workspace::arrangement::Arrangement;
 use quantick_workspace::layout_store::LayoutStore;
 
@@ -63,7 +62,7 @@ pub struct ScriptEditorHost<'a, S: TabShell + 'static> {
     pub compilation: &'a mut Option<(u64, Receiver<CompileResult>)>,
     pub indicators: &'a mut IndicatorManager,
     pub tabs: &'a mut Arrangement<Tab<S>>,
-    pub store: &'a LayoutStore,
+    pub store: &'a mut LayoutStore,
 }
 
 impl<S: TabShell + 'static> EditorHost for ScriptEditorHost<'_, S> {
@@ -82,8 +81,7 @@ impl<S: TabShell + 'static> EditorHost for ScriptEditorHost<'_, S> {
         );
     }
     fn publish(&mut self, document: &ScriptDocument) {
-        let registry = &self.indicators.registry;
-        host::publish(&mut Tabs(&mut *self.tabs), registry, self.store, document);
+        ops::publish_script(self.tabs, self.indicators, self.store, document);
     }
     fn validate(&mut self, revision: u64, document: ScriptDocument) -> Result<(), ModelError> {
         *self.compilation = Some(ops::spawn_script_validator(revision, document)?);
@@ -99,7 +97,7 @@ impl<S: TabShell + 'static, C> WorkspaceOwners<'_, S, C> {
             compilation: &mut *self.compilation,
             indicators: &mut runtime.indicators,
             tabs: &mut runtime.tabs,
-            store: runtime.workspace.files.layouts(),
+            store: runtime.workspace.files.layouts_mut(),
         }
     }
 }
