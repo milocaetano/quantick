@@ -679,3 +679,39 @@ fn a_preset_keeps_each_assets_own_rules() {
     assert_eq!(answer["rules"]["assets"]["BTC"]["enabled"], false);
     assert_eq!(answer["rules"]["daily_loss"]["enabled"], true);
 }
+
+/// The toolbar's and the Discipline window's Lock now, the window's Save and
+/// the banner's Restore are each the very call an agent sends: one id,
+/// version and input, so the registry runs and journals them alike.
+#[test]
+fn the_hands_lock_calls_are_the_agents_wire_calls() {
+    let mut registry = ActionRegistry::<DeskWindow, FakeAccess>::new();
+    crate::trade::register(&mut registry).unwrap();
+    let rules = Preset::Standard.rules(quantick_paper::trading_lock::LockMode::Refuse);
+    let rows = [
+        ("lock now", lock_now(), "trade.lock.lock_now", json!({})),
+        (
+            "save",
+            set_rules(rules.clone()),
+            "trade.lock.set",
+            json!({ "rules": rules }),
+        ),
+        (
+            "restore",
+            restore(),
+            "trade.lock.restore_last_good",
+            json!({}),
+        ),
+    ];
+    for (name, call, id, input) in rows {
+        assert_eq!(
+            (call.id, call.version, &call.input),
+            (id, CAPABILITY_VERSION, &input),
+            "{name}"
+        );
+        assert!(
+            registry.lookup(call.id, call.version).is_some(),
+            "{name} is docked"
+        );
+    }
+}
