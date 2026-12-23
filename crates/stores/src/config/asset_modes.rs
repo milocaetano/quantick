@@ -37,6 +37,27 @@ impl FeedConfig {
         })
     }
 
+    /// The asset of a symbol nothing is declared for, on a feed that names no
+    /// feed-wide look but opens every symbol it does declare on one look, with
+    /// a mode: that look, in the asset's own units, under its own name. A
+    /// family key declares its family alone, so it says nothing of others.
+    pub(super) fn like_the_declared(&self, symbol: &str) -> Option<BubbleAsset> {
+        let look = self.symbol_bubble_presets.values().next()?;
+        let alike = self.symbol_bubble_presets.iter().all(|(key, other)| {
+            other == look
+                && !key.ends_with(super::SYMBOL_FAMILY_WILDCARD)
+                && self.symbol_asset_modes.contains_key(key)
+        });
+        (alike && self.bubble_preset.is_none()).then(|| BubbleAsset {
+            key: symbol.to_owned(),
+            preset: Some(look.clone()),
+            mode: Some(AssetMode {
+                quantity_unit: "units".to_owned(),
+                look_key: Some(symbol.to_owned()),
+            }),
+        })
+    }
+
     pub(super) fn validate_asset_modes(&self) -> Result<(), StoreError> {
         for (symbol, mode) in &self.symbol_asset_modes {
             if !self
@@ -83,7 +104,13 @@ impl AppConfig {
             .filter(offers)
             .or_else(|| self.feeds.iter().find(offers))
             .or(tab_feed)?;
-        feed.mode_asset(symbol).or_else(|| {
+        let declared = (self.feeds.iter()).any(|feed| feed.declared_asset(symbol).is_some());
+        let alike = || {
+            (!declared)
+                .then(|| feed.like_the_declared(symbol))
+                .flatten()
+        };
+        feed.mode_asset(symbol).or_else(alike).or_else(|| {
             if feed.provider != ProviderKind::Plugin
                 || feed.declared_asset(symbol).is_some()
                 || feed.bubble_preset.is_some()

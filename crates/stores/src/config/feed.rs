@@ -205,10 +205,13 @@ impl FeedConfig {
 
     /// The asset `symbol` belongs to on this feed: its [mode](AssetMode)'s when one is
     /// switched on, else the exact key, else the longest family pattern, else the
-    /// symbol alone on the feed-wide declaration.
+    /// symbol alone on the feed-wide declaration, or on the one look every
+    /// declared symbol of the feed shares.
     #[must_use]
     pub fn bubble_asset(&self, symbol: &str) -> BubbleAsset {
+        let undeclared = self.declared_asset(symbol).is_none();
         self.mode_asset(symbol)
+            .or_else(|| undeclared.then(|| self.like_the_declared(symbol))?)
             .unwrap_or_else(|| self.plain_asset(symbol))
     }
 
