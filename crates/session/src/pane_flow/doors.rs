@@ -134,8 +134,12 @@ where
     #[expect(clippy::unreachable, reason = "only gesture intents arrive here")]
     pub fn navigate(&mut self, intent: quantick_chart_interaction::pane::Intent) {
         use quantick_chart::indicator_session::SlotId;
-        use quantick_chart_interaction::pane::{Effect, update};
+        use quantick_chart_interaction::pane::{Effect, Intent, update};
         use quantick_chart_interaction::pane_axis::ScaleTarget;
+        if let Intent::Pan { delta, .. } = &intent {
+            // A button held on a still hand pans by nothing.
+            self.hand_panned |= *delta != [0.0; 2];
+        }
         for effect in update(&mut self.model, intent) {
             match effect {
                 Effect::PanPrice {

@@ -321,9 +321,16 @@ impl Desk {
         Ok(())
     }
 
+    /// The hand `panned` `pane`, taking its axis along: the aim over it starts
+    /// again under the pointer, or the pan's travel would count twice.
+    pub fn follow_pan(&mut self, pane: usize, panned: bool) {
+        (self.gesture.aim_hold).take_if(|held| panned && held.pane == pane);
+    }
+
     /// Carry the held key's aim to this frame's pointer. The axis is read
-    /// afresh only when the aim starts: a key newly held, or a pointer newly
-    /// over this side of this pane, whose price axis is its own.
+    /// afresh only when the aim starts: a key newly held, a pointer newly over
+    /// this side of this pane, whose price axis is its own, or
+    /// [`Self::follow_pan`].
     ///
     /// A docked pane and a floating chart each run a pass in one frame, so a
     /// pass starts an aim only where one may show, and a pane that does not
