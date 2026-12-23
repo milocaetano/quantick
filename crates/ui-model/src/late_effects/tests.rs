@@ -1,6 +1,7 @@
 use super::*;
 use crate::toast::Effects;
 use quantick_alerts::sound::AlertSound;
+use quantick_control_wire::script_editor::{EditorOperation, by_hand};
 
 fn remove(symbol: &str) -> PaletteIntent {
     PaletteIntent::Remove {
@@ -160,10 +161,12 @@ fn picker_and_editor_actions_keep_draw_order() {
             PickerEffect::Active(5, ActiveAction::Settings),
             PickerEffect::Active(6, ActiveAction::Remove),
         ]),
-        HostEffect::ScriptEditor(vec![EditorEffect::Requests {
-            actions: vec![ScriptEditorAction::Close],
-            add_to_chart: Some(3),
-        }]),
+        HostEffect::ScriptEditor(vec![
+            EditorEffect::Requests {
+                actions: vec![ScriptEditorAction::Save],
+            },
+            EditorEffect::Hand(vec![by_hand(EditorOperation::Close)]),
+        ]),
     ]);
     assert_eq!(
         late.indicator_actions,
@@ -173,18 +176,12 @@ fn picker_and_editor_actions_keep_draw_order() {
             ToolbarAction::ToggleIndicatorHidden(4),
             ToolbarAction::OpenIndicatorSettings(5),
             ToolbarAction::RemoveIndicator(6),
-            ToolbarAction::AddScriptIndicator(3),
         ]
     );
-    assert_eq!(
-        late.script_editor_actions,
-        vec![
-            ScriptEditorAction::Open {
-                id: "ema".to_owned()
-            },
-            ScriptEditorAction::Close
-        ]
-    );
+    assert_eq!(late.script_editor_actions, vec![ScriptEditorAction::Save]);
+    let open = EditorOperation::Open { id: "ema".into() };
+    let close = EditorOperation::Close;
+    assert_eq!(late.hand, vec![by_hand(open), by_hand(close)]);
 }
 
 #[test]

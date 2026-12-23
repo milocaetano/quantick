@@ -648,9 +648,13 @@ fn script_editor_survives_workspace_layout_frame_stages() {
     let pane = app.active_tab().flow_pane.id;
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
     let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-    let output = run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![key_press(egui::Key::F10)]);
-    assert!(!app.chrome.window_menu.open, "editor owns menu shortcuts");
-    assert!(painted_text_center(&output, "Editable copy · Saves automatically").is_some());
+    let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
+    let docked = crate::dock::panel_rect(&ctx, id).expect("the panel drew");
+    for maximized in [true, false] {
+        app.surfaces.script_editor.model_state.maximized = maximized;
+        run_frame(&mut app, &ctx);
+    }
+    assert_eq!(crate::dock::panel_rect(&ctx, id), Some(docked));
     edit(
         &mut app,
         Action::ReplaceSource {

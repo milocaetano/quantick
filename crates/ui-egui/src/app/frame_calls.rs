@@ -230,8 +230,9 @@ pub(super) trait FrameCalls: GatewayPort {
             super::drawing_magnet::flip_rail_magnet(self, on);
         }
     }
-    /// The dock's effects begin, then the alert manager draws: it draws every
-    /// frame it is open, whichever way the dock pass ended.
+    /// The dock's effects begin, then the alert manager and the script panel
+    /// draw: each draws every frame it is open, whichever way the dock pass
+    /// ended.
     fn settle_dock(&mut self, ui: &mut egui::Ui, response: SurfaceResponse) {
         let ctx = &ui.ctx().clone();
         let calls = self.workspace_calls();
@@ -249,6 +250,9 @@ pub(super) trait FrameCalls: GatewayPort {
         let calls = self.workspace_calls();
         let asked = super::alerts_runtime::after_dock(calls.runtime, calls.surfaces, ui);
         self.alert_invokes(asked);
+        let calls = self.workspace_calls();
+        let asked = super::script_editor_wiring::panel(calls.surfaces, calls.runtime, ui);
+        hand_calls::run_until_refused(self.as_window(), asked);
         let Ok(response) = begun else { return };
         // The strategy editor is a window of the active tab's ticket, drawn
         // whatever the dock is showing and whether it is showing at all: it
