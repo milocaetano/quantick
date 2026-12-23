@@ -617,7 +617,7 @@ pub fn page(facts: &Facts) -> Page {
     let scope = match &facts.saved_for {
         Some(asset) => format!(
             "Styles and sizes are saved for {asset}, on every chart that shows it. \
-             The Tape's Bubbles and L2 switches are the same on every market."
+             The Tape's Bubbles and L2 switches are kept with the workspace, not the asset."
         ),
         None => {
             "Saving is off for this asset: styles and sizes last until the chart closes.".to_owned()
