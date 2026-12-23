@@ -1285,6 +1285,89 @@ fn a_dragged_setting_never_restarts_the_tape() {
     assert!(view.outgoing.is_none());
 }
 
+/// A setting that leaves every bubble its prints drops no dot of a held tape
+/// while the worker folds its window again, its first pieces there before the
+/// next paint. The new settings' own dots take over once the fold is whole.
+#[test]
+fn a_setting_changed_in_the_past_keeps_the_dots_while_the_window_folds_again() {
+    let prints = hour_of_prints();
+    type Edit = fn(&mut HeatmapConfig);
+    let edits: [(&str, Edit); 2] = [
+        ("averaged over time", |config| {
+            config.live_lane.depth_time_averaging = true;
+        }),
+        ("gamma", |config| config.gamma *= 0.9),
+    ];
+    for (name, edit) in edits {
+        let (mut view, stall, now) = recorded_tape(&prints, (true, false));
+        stall.release();
+        let settled = tape_frame(&mut view, &prints, now);
+        let drawn = dots_painted(&view, &settled);
+        let whole = view.published.past_tape.clone().expect("a settled past");
+        let end_ms = now - 300_000;
+        let mut projection = (*whole.projection).clone();
+        let mut facts = (projection.tape_facts.as_deref().cloned()).expect("folded prints");
+        facts.clusters = (facts.clusters.iter())
+            .filter(|cell| cell.last_timestamp_ms >= end_ms - 60_000)
+            .cloned()
+            .collect();
+        projection.tape_facts = Some(Arc::new(facts));
+        let folding = Arc::new(PastTape {
+            settled_through_ms: i64::MIN,
+            projection: Arc::new(projection),
+            ..(*whole).clone()
+        });
+        view.edit_config(edit);
+        for paint in 0..8 {
+            let frame = tape_frame(&mut view, &prints, now);
+            view.published.past_tape = Some(Arc::clone(&folding));
+            let dots = dots_painted(&view, &frame);
+            assert!(dots >= drawn, "{name}, paint {paint}: {dots} of {drawn}");
+        }
+        let projections = view.tape_projections();
+        let _ = tape_frame(&mut view, &prints, now);
+        view.published.past_tape = Some(whole);
+        assert_eq!(dots_painted(&view, &settled), drawn, "{name}");
+        assert!(view.tape_projections() > projections, "{name}: drawn anew");
+    }
+}
+
+/// Bubbles the trader hides leave a live tape: no dot drawn before stands in
+/// for a projection that rightly holds none.
+#[test]
+fn hiding_both_sides_empties_a_live_tape() {
+    let prints = hour_of_prints();
+    let (mut view, stall, now) = recorded_tape(&prints, (false, false));
+    let frame = tape_frame(&mut view, &prints, now);
+    assert!(dots_painted(&view, &frame) > 0);
+    stall.release();
+    view.edit_config(|config| {
+        config.show_buy_aggressions = false;
+        config.show_sell_aggressions = false;
+    });
+    let emptied = (0..100).any(|_| {
+        view.flush_for_test();
+        std::thread::sleep(std::time::Duration::from_millis(1));
+        let frame = tape_frame(&mut view, &prints, now);
+        dots_painted(&view, &frame) == 0
+    });
+    assert!(emptied, "the dots hidden are still drawn");
+}
+
+/// A drag into the past right after a change of look still carries the live
+/// lane's book: the frame of the look going out has it.
+#[test]
+fn a_drag_right_after_a_change_of_look_carries_the_live_book() {
+    let prints = hour_of_prints();
+    let (mut view, _stall, now) = recorded_tape(&prints, (false, false));
+    let _ = tape_frame(&mut view, &prints, now);
+    view.edit_config(|config| config.max_aggression_primitives /= 2);
+    view.pan_tape(96.0, 640.0);
+    let frame = tape_frame(&mut view, &prints, now);
+    let (_, _, bare) = painted_tape(&view, &frame);
+    assert!(bare < 1.0, "{bare} px bare");
+}
+
 /// A look with no tape of its own cannot stay in the past. The held tape shows
 /// where it was until the worker answers for the live one.
 #[test]

@@ -51,6 +51,7 @@ exact_by_eq!(
     OldTapeFold,
     LaneView,
     crate::heat_profile::HeatProfile,
+    Option<super::HeatColours>,
 );
 
 /// The first field, in declaration order, two values differ in exactly.
@@ -90,7 +91,7 @@ exact_fields! {
         min_unattributed_reduction, min_unattributed_pull_share, liquidity_correlation_ms,
         show_legend, show_status_badge, palette, max_history_runs, max_history_bytes,
         max_aggressions, max_visible_cells, max_aggression_primitives, intensity_mode,
-        heat_profile,
+        heat_profile, heat_colours,
     }
     VolumeDotStyle {
         tick_bubbles, enabled, full_quantity, auto_full, ignore_opening_burst_in_scale,

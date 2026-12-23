@@ -204,8 +204,7 @@ impl OrderflowView {
             }
             .show(ui);
             if ui.button("reset L2 visuals").clicked() {
-                panel.config.reset_l2_visuals();
-                panel.capture_grouping.follow(panel.config.price_grouping);
+                panel.reset_l2_visuals();
             }
         });
         })
