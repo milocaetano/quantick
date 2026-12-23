@@ -70,7 +70,7 @@ key_env = "OPENAI_API_KEY"
 #                   symbol replayed in another tab keeps this feed's mode, key
 #                   and look. Picking a whole preset never changes the
 #                   spheres: they come from the look the asset opens on, or
-#                   from the tick-chart picker. Without a mode, spheres an
+#                   from the Trail's Bubble style row. Without a mode, spheres an
 #                   asset already wears can still be switched off.
 #   default_layout — optional: the canvas layout a tab on this feed opens
 #                   showing — "flow" (the default), "time" (a full-window

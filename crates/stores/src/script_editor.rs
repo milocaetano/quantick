@@ -1,10 +1,35 @@
 //! Editor decisions are deterministic; its adapter supplies elapsed milliseconds.
 use crate::StoreError;
 use crate::script_library::{
-    MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptLibraryPort,
+    MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibraryPort,
 };
+use quantick_indicators::script_runtime::ScriptLanguage;
 
 pub const DEBOUNCE_MS: u64 = 350;
+
+/// The first free name for an editable copy of `id`, in `id`'s language:
+/// `<stem>-copy.js`, then `<stem>-copy-2.js` and on. A character a new name
+/// may not hold becomes `-`, the stem is cut to keep the name within 128
+/// bytes, and names `entries` holds in any case are skipped.
+#[must_use]
+pub fn copy_id(id: &str, entries: &[ScriptEntry]) -> String {
+    let taken = |name: &str| (entries.iter()).any(|entry| entry.name.eq_ignore_ascii_case(name));
+    let extension = (ScriptLanguage::of(id).unwrap_or(ScriptLanguage::JavaScript)).extension();
+    let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
+    let stem: String = (ScriptLanguage::stem(id).unwrap_or(id).chars())
+        .map(|c| if allowed(c) { c } else { '-' })
+        .collect();
+    (1..)
+        .map(|n| {
+            let tail = match n {
+                1 => format!("-copy.{extension}"),
+                n => format!("-copy-{n}.{extension}"),
+            };
+            format!("{}{tail}", &stem[..stem.len().min(128 - tail.len())])
+        })
+        .find(|name| !taken(name))
+        .unwrap_or_default()
+}
 
 #[derive(Default, Debug, PartialEq)]
 pub struct ScriptEditor {
@@ -17,6 +42,8 @@ pub struct ScriptEditor {
     pending_since: Option<u64>,
     pending: bool,
     pending_edit: bool,
+    /// The idle autosave writes this revision, so its publish is owed.
+    autosaved: bool,
 }
 
 impl ScriptEditor {
@@ -30,7 +57,7 @@ impl ScriptEditor {
             ScriptEditorAction::Open { id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
                     return Err(StoreError::invalid(
-                        "save the current source before opening another script",
+                        "the source is not saved yet: wait a moment or Run it, then open",
                     ));
                 }
                 let document = library.read(&id)?;
@@ -39,7 +66,7 @@ impl ScriptEditor {
             ScriptEditorAction::Copy { id, new_id } => {
                 if self.dirty || (self.pending && self.pending_edit) {
                     return Err(StoreError::invalid(
-                        "save the current source before creating a copy",
+                        "the source is not saved yet: wait a moment or Run it, then copy",
                     ));
                 }
                 let document = library.copy(&id, &new_id)?;
@@ -65,6 +92,7 @@ impl ScriptEditor {
                     self.pending_since = None;
                     self.pending = true;
                     self.pending_edit = true;
+                    self.autosaved = false;
                     self.diagnostics = None;
                     self.validated_inputs = None;
                 }
@@ -79,7 +107,19 @@ impl ScriptEditor {
                         "built-in scripts are read-only; create an editable copy",
                     ));
                 }
-                if self.dirty {
+                // A file that already holds this source is not written again.
+                // Unless the autosave wrote it, `script.save` did and applies
+                // it, so validation has nothing left to publish.
+                let written = || {
+                    (library.read(&document.id)).is_ok_and(|file| file.source == document.source)
+                };
+                if self.dirty && written() {
+                    self.pending_edit &= self.autosaved;
+                    // Checked again: a failed autosave left its error behind.
+                    self.diagnostics = None;
+                    self.pending_since = None;
+                    self.pending = true;
+                } else if self.dirty {
                     library.save(document)?;
                     self.pending = true;
                     self.pending_edit = true;
@@ -94,7 +134,7 @@ impl ScriptEditor {
                 }
                 if self.dirty {
                     return Err(StoreError::invalid(
-                        "save the current source before closing",
+                        "the source is not saved yet: wait a moment or Run it, then close",
                     ));
                 }
                 self.reset(None);
@@ -111,6 +151,7 @@ impl ScriptEditor {
         self.pending_since = None;
         self.pending = self.document.is_some();
         self.pending_edit = false;
+        self.autosaved = false;
         self.validated_inputs = None;
     }
     /// At most one outstanding compile; later edits stay pending until it completes.
@@ -123,6 +164,7 @@ impl ScriptEditor {
             return None;
         }
         self.compiling = true;
+        self.autosaved |= self.dirty;
         Some((self.revision, self.document.clone()?))
     }
     /// Reject a completion for an older edit or an editor that has been closed.

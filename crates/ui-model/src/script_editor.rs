@@ -1,6 +1,9 @@
 //! Source validation orchestration; stores remains the document/revision authority.
 use crate::error::ModelError;
 use quantick_control_wire::held::Invariant as _;
+use quantick_control_handlers::script_editor::run_by_hand;
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::script_editor::{EditorOperation, by_hand};
 use quantick_indicators::InputSpec;
 use quantick_stores::{
     script_editor::ScriptEditor,
@@ -12,7 +15,8 @@ pub struct State {
     editor: Option<Box<ScriptEditor>>,
     dirty_save: Option<bool>,
     validation: Option<u64>,
-    pub copy_name: String,
+    /// The panel covers the chart's width.
+    pub maximized: bool,
 }
 impl Default for State {
     fn default() -> Self {
@@ -20,7 +24,7 @@ impl Default for State {
             editor: Some(Box::default()),
             dirty_save: None,
             validation: None,
-            copy_name: String::new(),
+            maximized: false,
         }
     }
 }
@@ -31,14 +35,49 @@ impl State {
             .as_deref()
             .invariant("script action must settle before observation")
     }
+    /// The panel's footer word on a source with no error.
+    pub fn status(&self) -> &'static str {
+        let editor = self.editor();
+        if editor.validation_pending() && !editor.dirty {
+            "Checking source…"
+        } else if editor.dirty {
+            "Waiting for typing to stop…"
+        } else if editor.document.as_ref().is_some_and(|file| file.read_only) {
+            "Make a copy to edit this source."
+        } else {
+            "Saved"
+        }
+    }
+}
+/// Whether the script panel takes the keyboard this frame: it was on screen
+/// last frame, and its source holds the focus or, nothing being focused, the
+/// pointer rests on it with no dialog or popup `covered` over it there.
+/// `source_focused` is `None` when nothing is focused.
+#[must_use]
+pub fn owns_keys(
+    on_screen: bool,
+    source_focused: Option<bool>,
+    pointer_over: bool,
+    covered: bool,
+) -> bool {
+    on_screen && source_focused.unwrap_or(pointer_over && !covered)
 }
 #[derive(Debug)]
 pub enum Intent {
+    /// Typing, sent straight to the editor.
     Requests {
         actions: Vec<ScriptEditorAction>,
-        add_to_chart: Option<usize>,
-        copy_name: String,
     },
+    /// Run, with the draft as the panel holds it.
+    Run {
+        source: String,
+    },
+    /// Make an editable copy of the open built-in named `new_id`.
+    MakeCopy {
+        new_id: String,
+    },
+    Close,
+    ToggleMaximized,
     Action(ScriptEditorAction),
     ActionSettled {
         editor: Box<ScriptEditor>,
@@ -65,8 +104,9 @@ pub enum Intent {
 pub enum Effect {
     Requests {
         actions: Vec<ScriptEditorAction>,
-        add_to_chart: Option<usize>,
     },
+    /// Calls made as the trader's hand, in order.
+    Hand(Vec<Invoke>),
     Dispatch {
         editor: Box<ScriptEditor>,
         action: ScriptEditorAction,
@@ -95,7 +135,10 @@ impl crate::Model for Model {
                 state.editor = Some(editor);
                 let saved = state.dirty_save.take().invariant("action context");
                 let mut effects = Vec::new();
-                if saved && let Ok(Some(document)) = &result {
+                // A Save that found the file already written must leave that
+                // change for the watcher, which is what reloads the charts.
+                let wrote = saved && state.editor().source_edit_pending();
+                if wrote && let Ok(Some(document)) = &result {
                     effects.push(Effect::ObserveSaved(document.clone()));
                 }
                 effects.push(Effect::ActionResult(result));
@@ -107,16 +150,25 @@ impl crate::Model for Model {
                     .as_mut()
                     .invariant("settle action before next intent");
                 match intent {
-                    Intent::Requests {
-                        actions,
-                        add_to_chart,
-                        copy_name,
-                    } => {
-                        state.copy_name = copy_name;
-                        vec![Effect::Requests {
-                            actions,
-                            add_to_chart,
-                        }]
+                    Intent::Requests { actions } => vec![Effect::Requests { actions }],
+                    Intent::Run { source } => (editor.document.as_ref())
+                        .map(|document| {
+                            let on_file = !editor.dirty && source == document.source;
+                            Effect::Hand(run_by_hand(document, &source, on_file))
+                        })
+                        .into_iter()
+                        .collect(),
+                    Intent::MakeCopy { new_id } => (editor.document.as_ref())
+                        .map(|document| {
+                            let id = document.id.clone();
+                            Effect::Hand(vec![by_hand(EditorOperation::Copy { id, new_id })])
+                        })
+                        .into_iter()
+                        .collect(),
+                    Intent::Close => vec![Effect::Hand(vec![by_hand(EditorOperation::Close)])],
+                    Intent::ToggleMaximized => {
+                        state.maximized = !state.maximized;
+                        vec![]
                     }
                     Intent::Action(action) => {
                         state.dirty_save =
