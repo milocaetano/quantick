@@ -122,7 +122,10 @@ impl crate::Model for Model {
                 state.editor = Some(editor);
                 let saved = state.dirty_save.take().invariant("action context");
                 let mut effects = Vec::new();
-                if saved && let Ok(Some(document)) = &result {
+                // A Save that found the file already written must leave that
+                // change for the watcher, which is what reloads the charts.
+                let wrote = saved && state.editor().source_edit_pending();
+                if wrote && let Ok(Some(document)) = &result {
                     effects.push(Effect::ObserveSaved(document.clone()));
                 }
                 effects.push(Effect::ActionResult(result));

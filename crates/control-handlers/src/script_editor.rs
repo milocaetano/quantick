@@ -81,9 +81,9 @@ pub fn run(
 
 /// The calls the script panel's Run makes for `document`, its draft now
 /// `source`: a built-in is added to the focused chart as it is; a library
-/// script is saved over itself with `script.save`, which reloads every chart
-/// running it and adds it to the focused one, and the editor is then told
-/// the file holds its draft.
+/// script is saved over itself with `script.save`, which adds it to the
+/// focused chart, the file change reloading the charts that run it, and the
+/// editor is then told the file holds its draft.
 #[must_use]
 pub fn run_by_hand(document: &ScriptDocument, source: &str) -> Vec<Invoke> {
     let id = document.id.clone();

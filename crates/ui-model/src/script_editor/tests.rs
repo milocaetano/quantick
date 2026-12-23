@@ -323,3 +323,17 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
     assert!(Model::update(&mut state, Intent::ToggleMaximized).is_empty());
     assert!(state.maximized);
 }
+
+#[test]
+fn a_save_that_writes_nothing_leaves_the_file_change_to_the_watcher() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    edit(&mut state, &mut library);
+    // Back to what the file holds, the editor still calling it unsaved.
+    let source = "plot(close)".into();
+    let replace = ScriptEditorAction::ReplaceSource { source };
+    action(&mut state, &mut library, replace);
+    let effects = action(&mut state, &mut library, ScriptEditorAction::Save);
+    assert!(matches!(effects.as_slice(), [Effect::ActionResult(Ok(_))]));
+    assert!(library.saved.is_empty());
+}
