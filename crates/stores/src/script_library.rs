@@ -136,9 +136,9 @@ impl ScriptLibrary {
         }
     }
 
-    /// The strategy library: the embedded scripts plus the `.js` files of `dir`, from one read, for a caller that reports
-    /// how the folder read itself: `Ok(true)` found and listed, `Ok(false)`
-    /// for the default folder (`is_default`) that does not exist — no folder,
+    /// The strategy library: the embedded scripts plus the `.js` files of
+    /// `dir`, from one read, for a caller that reports how the folder read
+    /// itself: `Ok(true)` found and listed, `Ok(false)` for the default folder (`is_default`) that does not exist — no folder,
     /// not a fault. The embedded scripts stand in for both misses.
     ///
     /// # Errors

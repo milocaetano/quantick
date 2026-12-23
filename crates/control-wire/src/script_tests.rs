@@ -28,7 +28,10 @@ fn a_load_error_spans_the_line_the_engine_names() {
             expected,
             "{line:?}"
         );
-        assert_eq!((diagnostic.column, diagnostic.code.as_str()), (1, "JS_SYNTAX"));
+        assert_eq!(
+            (diagnostic.column, diagnostic.code.as_str()),
+            (1, "JS_SYNTAX")
+        );
         assert!(diagnostic.notes[0].starts_with("Fix: "));
     }
 }

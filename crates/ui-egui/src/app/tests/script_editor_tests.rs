@@ -77,6 +77,11 @@ fn counting(inputs: &str, value: &str) -> String {
          {inputs}\nplot({value}, \"value\");\n"
     )
 }
+/// [`counting`] with one input, `length`, from 1 to 30, defaulting to `default`.
+fn ramp(default: i64, value: &str) -> String {
+    let input = format!("const length = input.int(\"Length\", {default}, {{ min: 1, max: 30 }});");
+    counting(&input, value)
+}
 /// The inputs `source` declares, as the editor's validation reads them.
 fn declared(source: &str) -> Vec<quantick_indicators::InputSpec> {
     let engine = quantick_shell_runtime::scripts::script_runtime();
@@ -183,11 +188,8 @@ fn poll_external_reload(app: &mut QuantickApp) {
 fn script_titles_preserve_identity() {
     let (mut app, _commands) = app_with_history(8);
     let directory = crate::scratch::ScratchDir::new("script-titles");
-    std::fs::write(
-        directory.join("legacy_signal.JS"),
-        drawing("Legacy", "close[0]"),
-    )
-    .unwrap();
+    let source = drawing("Legacy", "close[0]");
+    std::fs::write(directory.join("legacy_signal.JS"), source).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
     let entries = app.runtime.indicators.script_library.entries();
     let picker = quantick_stores::indicator_picker::Picker::default();
@@ -351,14 +353,7 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
     use quantick_control_wire::script_editor::NumericValue;
     for explicit in [false, true] {
         let (mut app, directory, _commands) = copy_fixture();
-        compile_edit(
-            &mut app,
-            &counting(
-                "const length = input.int(\"Length\", 9, { min: 1, max: 30 });",
-                "bar * length",
-            ),
-            0,
-        );
+        compile_edit(&mut app, &ramp(9, "bar * length"), 0);
         assert_eq!(
             app.indicator_owners()
                 .script_library_state(0, 64)
@@ -382,14 +377,7 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
                 NumericValue::Int(4)
             );
         }
-        compile_edit(
-            &mut app,
-            &counting(
-                "const length = input.int(\"Length\", 17, { min: 1, max: 30 });",
-                "bar * length + 1",
-            ),
-            1000,
-        );
+        compile_edit(&mut app, &ramp(17, "bar * length + 1"), 1000);
         let expected = if explicit { 4 } else { 17 };
         assert_eq!(
             app.indicator_owners()
@@ -418,14 +406,10 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
 fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
     use quantick_control_wire::script_editor::NumericValue;
     let two = |length: &str, factor: i64| {
-        let factor =
-            format!("const factor = input.int(\"Factor\", {factor}, {{ min: 1, max: 30 }});");
-        counting(&format!("{length}\n{factor}"), "bar * length * factor")
+        let inputs = format!("{length}\nconst factor = input.int(\"Factor\", {factor});");
+        counting(&inputs, "bar * length * factor")
     };
-    let base = two(
-        "const length = input.int(\"Length\", 9, { min: 1, max: 30 });",
-        2,
-    );
+    let base = two("const length = input.int(\"Length\", 9);", 2);
     for declaration in [
         "const length = input.int(\"Period\", 17, { min: 1, max: 30 });",
         "const length = input.float(\"Length\", 17, { min: 1, max: 30 });",
@@ -512,10 +496,8 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
         .map(f64::to_bits)
         .collect();
     let mut external = editor(&app).document.clone().unwrap();
-    external.source = counting(
-        "const factor = input.int(\"Factor\", 5, { min: 1, max: 10 });",
-        "bar * factor",
-    );
+    let factor = "const factor = input.int(\"Factor\", 5, { min: 1, max: 10 });";
+    external.source = counting(factor, "bar * factor");
     app.runtime
         .indicators
         .script_library
@@ -566,11 +548,7 @@ fn script_editor_external_default_changes_match_live_and_restart() {
     use quantick_control_wire::script_editor::NumericValue;
     for explicit in [false, true] {
         let (mut app, directory, _commands) = copy_fixture();
-        compile_edit(
-            &mut app,
-            &counting("const length = input.int(\"Length\", 9);", "bar * length"),
-            0,
-        );
+        compile_edit(&mut app, &ramp(9, "bar * length"), 0);
         if explicit {
             app.indicator_owners()
                 .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
@@ -578,10 +556,7 @@ fn script_editor_external_default_changes_match_live_and_restart() {
             settle_indicators(&mut app);
         }
         let mut external = editor(&app).document.clone().unwrap();
-        external.source = counting(
-            "const length = input.int(\"Length\", 17);",
-            "bar * length + 1",
-        );
+        external.source = ramp(17, "bar * length + 1");
         app.runtime
             .indicators
             .script_library
@@ -605,13 +580,9 @@ fn script_editor_external_default_changes_match_live_and_restart() {
 fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
     use quantick_control_wire::script_editor::NumericValue;
     let (mut app, _directory, _commands) = copy_fixture();
-    compile_edit(
-        &mut app,
-        &counting("const length = input.int(\"Length\", 9);", "bar * length"),
-        0,
-    );
+    compile_edit(&mut app, &ramp(9, "bar * length"), 0);
     let mut external = editor(&app).document.clone().unwrap();
-    external.source = counting("const length = input.int(\"Length\", 17);", "bar * length");
+    external.source = ramp(17, "bar * length");
     app.runtime
         .indicators
         .script_library
@@ -625,7 +596,7 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
     );
     let revision = editor(&app).revision;
     let opened = editor(&app).document.clone().unwrap();
-    external.source = counting("const length = input.int(\"Length\", 23);", "bar * length");
+    external.source = ramp(23, "bar * length");
     app.runtime
         .indicators
         .script_library

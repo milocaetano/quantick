@@ -176,8 +176,8 @@ pub fn declared_inputs(
     if !is_javascript(name) {
         return Err(ControlError::invalid_request(NOT_JAVASCRIPT));
     }
-    let runtime = runtime
-        .ok_or_else(|| ControlError::invalid_request("this window runs no JavaScript"))?;
+    let runtime =
+        runtime.ok_or_else(|| ControlError::invalid_request("this window runs no JavaScript"))?;
     let loaded = JsScript::load(runtime, source).map_err(|error| load_error(&error, source))?;
     Ok((loaded.declaration().inputs.iter())
         .map(|spec| spec.name().to_owned())
@@ -192,7 +192,10 @@ pub fn load_error(error: &JsError, source: &str) -> ControlError {
             let start = (source.split_inclusive('\n').take(line.saturating_sub(1)))
                 .map(str::len)
                 .sum();
-            (start, source.lines().nth(line.saturating_sub(1)).unwrap_or(""))
+            (
+                start,
+                source.lines().nth(line.saturating_sub(1)).unwrap_or(""),
+            )
         }
         None => (0, source),
     };

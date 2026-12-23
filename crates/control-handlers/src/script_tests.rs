@@ -85,7 +85,10 @@ fn a_script_that_does_not_load_never_reaches_the_owner() {
     assert_eq!(error.code.as_str(), codes::INVALID_REQUEST);
     let details = error.context.details.expect("the diagnostics are data");
     let first = &details["diagnostics"][0];
-    assert_eq!((&first["code"], &first["line"]), (&json!("JS_SYNTAX"), &json!(2)));
+    assert_eq!(
+        (&first["code"], &first["line"]),
+        (&json!("JS_SYNTAX"), &json!(2))
+    );
     assert!(window.indicators.attached.is_empty());
     assert!(access.events.is_empty());
 }
@@ -108,7 +111,12 @@ fn a_pine_name_or_a_window_with_no_engine_attaches_nothing() {
             "mine.pine",
             "Pine is no longer supported; convert the script to JavaScript (.js)",
         ),
-        ("no engine", unlent(), "mine.js", "this window runs no JavaScript"),
+        (
+            "no engine",
+            unlent(),
+            "mine.js",
+            "this window runs no JavaScript",
+        ),
     ];
     for (row, mut window, name, expected) in rows {
         let mut access = FakeAccess::with_budget(0);

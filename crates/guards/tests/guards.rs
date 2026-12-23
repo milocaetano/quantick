@@ -439,8 +439,8 @@ fn run_report() -> String {
 }
 
 /// The one-way crate graph. It once lived in one crate's `tests/`,
-/// where it ran only when a session happened to be building that crate — so the check that answers "did I just add a reverse
-/// edge?" was the most expensive question in the repository to ask.
+/// where it ran only when a session happened to be building that crate — so
+/// the check that answers "did I just add a reverse edge?" was the most expensive question in the repository to ask.
 #[test]
 fn the_crate_graph_runs_one_way() {
     assert_clean(TESTED[6]);

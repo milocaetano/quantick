@@ -1,5 +1,5 @@
-//! `alerts.script.history`: the alarms indicator scripts raised this session
-//! (`alertcondition` on a bar that closed on the tab's source, live feed or
+//! `alerts.script.history`: the alarms armed scripts raised this session
+//! (an `alert` on a bar that closed on the tab's source, live feed or
 //! replay), and `alerts.script.fired`, the journal event each one writes as
 //! it is delivered.
 use quantick_control::wire::WireU64;
@@ -34,7 +34,7 @@ crate::define_capability! {
     spec: HISTORY = {
         module: crate::alerts::MODULE_ID,
         title: "Read script alarms",
-        description: "Reads the alarms indicator scripts raised this session, oldest first: each alert condition that held on a bar that closed on the tab's source, once per bar; never on a forming bar, nor for history recomputed on load, backfill, input change or reload. A replay is a source too: its alarms carry source Replay with the recording. Each carries sequence, delivery time, source, symbol, chart (the bars that raised it, e.g. Renko 6), indicator title, alert title and message, and the bar's close time. Every alarm is kept and journaled; the window's sound and toast ring at most once every 3 seconds, naming the newest with (+N) for the others. The newest 256 are kept, not persisted; oldest_sequence shows what was dropped. Pass after = a previous last_sequence for only newer ones; each is also journaled as alerts.script.fired. Changes nothing.",
+        description: "Reads the alarms armed scripts raised this session, oldest first: each alert raised on a bar that closed on the tab's source, once per bar; never on a forming bar, nor for history recomputed on load, backfill, input change or reload. A replay is a source too: its alarms carry source Replay with the recording. Each carries sequence, delivery time, source, symbol, chart (the bars that raised it, e.g. Renko 6), the script (as indicator), its alert text (title and message), and the bar's close time. Every alarm is kept and journaled; the window's sound and toast ring at most once every 3 seconds, naming the newest with (+N) for the others. The newest 256 are kept, not persisted; oldest_sequence shows what was dropped. Pass after = a previous last_sequence for only newer ones; each is also journaled as alerts.script.fired. Changes nothing.",
         permissions: &[
             "observe",
             "observe.market",
@@ -62,11 +62,11 @@ pub struct ScriptAlarm {
     /// `1m`. A script runs on every chart showing its
     /// layout, so the same alarm title can come from several charts.
     pub chart: String,
-    /// The indicator's title, as its legend shows it.
+    /// The script's name.
     pub indicator: String,
-    /// The `alertcondition` title.
+    /// The script's `alert` text, or `fired` when it gave none.
     pub title: String,
-    /// The `alertcondition` message; the title when the script gave none.
+    /// The same text as `title`.
     pub message: String,
     /// Close time of the bar that raised it, exchange milliseconds.
     pub bar_close_ms: i64,

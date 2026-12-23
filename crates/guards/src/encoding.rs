@@ -41,8 +41,8 @@ use crate::walk::{self, Links, Missed};
 /// mangled multi-byte character.
 const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 
-/// Extensions worth scanning. `.txt` earns its place for the guard baselines under `crates/guards/`,
-/// which `--tighten` writes by machine. A rewrite is precisely how a
+/// Extensions worth scanning. `.txt` earns its place for the guard baselines
+/// under `crates/guards/`, which `--tighten` writes by machine. A rewrite is precisely how a
 /// codepage round-trip enters a file, and the em dashes in its rationale are
 /// precisely what such a round-trip mangles.
 const SCANNED: &[&str] = &["rs", "txt"];
