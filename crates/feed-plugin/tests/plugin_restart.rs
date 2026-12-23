@@ -463,7 +463,7 @@ async fn a_running_plugin_that_asks_for_the_trader_starts_again_on_a_press() {
 /// the button say how long is left, and a press before that starts nothing.
 #[tokio::test]
 async fn after_a_refused_login_a_press_waits() {
-    let hold = Duration::from_secs(3);
+    let hold = Duration::from_secs(4);
     for dies in [false, true] {
         let waiting = RestartPolicy {
             hold,
@@ -472,12 +472,14 @@ async fn after_a_refused_login_a_press_waits() {
         let (hub, mut tab, mut peer, mut starts) = opened(waiting).await;
         peer.send(&refused_login()).await;
         let _running = (!dies).then_some(peer);
-        let said = asks_the_trader(&mut tab).await;
+        let mut said = asks_the_trader(&mut tab).await;
         assert!(said.contains("the login was refused"), "{said}");
         for _ in 0..3 {
             press(&tab).await;
         }
-        while !asks_the_trader(&mut tab).await.contains("in 1 s") {}
+        while !said.contains("in 1 s") {
+            said = asks_the_trader(&mut tab).await;
+        }
         assert_eq!(starts.count(), 1);
         assert!(hub.held_until().is_some());
 
