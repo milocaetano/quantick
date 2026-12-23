@@ -154,7 +154,7 @@ fn the_scene_names_what_the_frame_painted() {
         })
         .filter_map(|control| control["capability_id"].as_str())
         .collect();
-    assert_eq!(calls, ["feed.reload", "feed.reconnect"]);
+    assert_eq!(calls, ["feed.reconnect", "feed.reload"]);
 }
 
 /// What the window is showing is what the file records — the arrangement

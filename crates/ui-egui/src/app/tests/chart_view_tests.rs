@@ -317,7 +317,7 @@ fn an_offline_empty_tab_gives_the_overlay_the_whole_canvas() {
 
 /// The word and the state answer the same stall on one frame, and a feed that
 /// is offline offers the one-click Reconnect a script can name too. Quiet does
-/// not: reconnecting an open socket fixes nothing.
+/// not: a closed market is quiet too.
 #[test]
 fn the_status_word_and_the_recovery_on_offer_follow_the_stall() {
     use quantick_sources::stall::ForcedStall;
