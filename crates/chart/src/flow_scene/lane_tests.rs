@@ -7,7 +7,8 @@ use quantick_orderflow::projection::{
     BboPath, MarketTransform, PriceWindow, TapeHorizontalGeometry,
 };
 use quantick_orderflow::{
-    DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveEdge, LiveLaneStyle, RestingSide,
+    DisplayGrouping, EffectiveGrouping, HeatmapCell, HeatmapProjection, LiveEdge, LiveLaneStyle,
+    RestingSide,
 };
 use rust_decimal::Decimal;
 use std::sync::Arc;
@@ -44,12 +45,30 @@ fn segments(prims: &[ScenePrim]) -> usize {
 #[test]
 fn only_a_tape_drawing_averaged_levels_says_so() {
     let viewport = Viewport::new();
-    let projection = projection();
-    for (averaging, depth, says) in [
-        (true, true, true),
-        (false, true, false),
-        (true, false, false),
+    let band = HeatmapCell {
+        generation: 1,
+        side: RestingSide::Bid,
+        price_bucket: Decimal::from(99),
+        quantity: Decimal::from(5),
+        x0: 0.8,
+        x1: 1.0,
+        y0: 0.4,
+        y1: 0.5,
+        intensity: 0.8,
+        alpha: 0.8,
+        carried: false,
+        time_averaged: true,
+        current_book: false,
+        lead_span: None,
+    };
+    for (averaging, depth, bands, says) in [
+        (true, true, vec![band.clone()], true),
+        (true, true, vec![], false),
+        (false, true, vec![band.clone()], false),
+        (true, false, vec![band], false),
     ] {
+        let mut projection = projection();
+        projection.cells = Arc::new(bands);
         let style = OrderflowRenderStyle {
             lane_depth_layer: depth,
             live_lane: LiveLaneStyle {

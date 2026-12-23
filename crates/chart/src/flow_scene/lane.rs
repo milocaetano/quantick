@@ -188,12 +188,12 @@ fn corner_label(lane: FlowRect, text: &str) -> ScenePrim {
 }
 
 /// A live tape whose book is averaged over time says so on its top edge.
-/// `None` when it draws exact levels or no book.
+/// `None` when it draws no averaged band.
 #[must_use]
 pub fn averaged_book_label(frame: FlowFrame<'_>) -> Option<SceneLayer> {
     let (style, lane) = (frame.style, frame.layout.lane_rect());
-    let averaged = style.lane_depth_layer && style.live_lane.depth_time_averaging;
-    (averaged && lane.width() > 0.0)
+    let averages = style.lane_depth_layer && style.live_lane.depth_time_averaging;
+    (averages && (frame.projection.cells.iter()).any(|cell| cell.time_averaged))
         .then(|| layer(lane, vec![corner_label(lane, AVERAGED_BOOK_LABEL)]))
 }
 

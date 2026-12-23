@@ -304,8 +304,10 @@ impl BookEngine {
             lead,
             (bubbles, self.view.held_fold_pieces()),
             |blocks| {
-                let recoloured = held
-                    .is_some_and(|held| held.heat.heat_profile != Some(self.config.heat_profile));
+                let recoloured = held.is_some_and(|held| {
+                    held.heat.heat_profile != Some(self.config.heat_profile)
+                        || (held.reads_beside() && held.from_ms == blocks.0)
+                });
                 #[cfg(test)]
                 let recoloured = recoloured || self.view.reads_beside;
                 let blocks = if recoloured {
@@ -327,8 +329,9 @@ impl BookEngine {
     }
 
     /// `blocks` and one read of them a side, no further than the newest
-    /// book: all a held tape may still draw of other reads. The first read in
-    /// other colours covers it whole, since bands in the colours it replaces
+    /// book: all a held tape may still draw of other reads. Every read in
+    /// other colours covers it whole until the tape leaves its blocks, as the
+    /// pane may miss any one of them: bands in the colours it replaces
     /// never stand beside its own, and a drag right after a switch would show
     /// its edges carried where a book was already read.
     fn with_beside(&self, (from_ms, until_ms): (i64, i64), lead_ms: i64) -> (i64, i64) {

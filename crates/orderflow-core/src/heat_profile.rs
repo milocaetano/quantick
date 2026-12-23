@@ -116,7 +116,7 @@ struct HeatLook {
 }
 
 /// The heat's colours an asset may choose. A look leaves with its file and
-/// its arm here: a saved choice or a config naming it then reads as none.
+/// its names in this one: a saved choice or a config naming it then reads as none.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "&'static str", try_from = "String")]
 pub enum HeatColours {
