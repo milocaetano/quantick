@@ -68,6 +68,27 @@ fn sides_asking_for_different_ranges_in_turn_each_keep_their_own_frame() {
     assert!(trail.bucket_width > tape.bucket_width, "each its own rows");
 }
 
+/// A side hidden and shown again at other prices opens rows there, grouped
+/// for its own span: it answers as an engine that never saw the other side.
+#[test]
+fn a_side_shown_again_elsewhere_reads_its_own_rows() {
+    let fresh = || (session(3, false, 15_000), SideCadences::default());
+    let (mut pane, mut alone) = (fresh(), fresh());
+    let elsewhere = (TAPE.0 + 900.0, TAPE.1 + 900.0);
+    for asked in [
+        (Some(TRAIL), Some(TAPE)),
+        (Some(TRAIL), None),
+        (Some(TRAIL), Some(elsewhere)),
+    ] {
+        paint((&mut pane.0, &mut pane.1), asked);
+    }
+    paint((&mut alone.0, &mut alone.1), (None, Some(elsewhere)));
+    assert!(
+        frame(&pane.0, LaneSide::Tape).projection == frame(&alone.0, LaneSide::Tape).projection,
+        "the tape differs from the one projected alone"
+    );
+}
+
 /// On one axis a single projection answers both sides. Standing apart opens
 /// from it, a still paint rebuilds neither, and the side left alone keeps the
 /// frame it had.
