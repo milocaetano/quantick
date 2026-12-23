@@ -94,6 +94,12 @@ pub fn book_carry(history: &LiquidityHistory, live_edge_ms: i64) -> Option<BookC
 /// The synchronized book's generation and source, while it is still
 /// current at the lane's live edge ([`book_is_current`]).
 fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64, BookSource)> {
+    synced_source(history).filter(|(_, source)| book_is_current(live_edge_ms, source.event_ms))
+}
+
+/// The synchronized book's generation and source, however long ago it last
+/// confirmed: the last known book, until a gap says there is none.
+fn synced_source(history: &LiquidityHistory) -> Option<(u64, BookSource)> {
     let HistoryStatus::Synced {
         generation,
         last_event_ms,
@@ -102,15 +108,13 @@ fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64,
     else {
         return None;
     };
-    book_is_current(live_edge_ms, last_event_ms).then(|| {
-        (
-            generation,
-            BookSource {
-                update_id: history.book().last_update_id(),
-                event_ms: last_event_ms,
-            },
-        )
-    })
+    Some((
+        generation,
+        BookSource {
+            update_id: history.book().last_update_id(),
+            event_ms: last_event_ms,
+        },
+    ))
 }
 
 /// What the lane's live edge at `live_edge_ms` decides of the live book:
@@ -124,8 +128,9 @@ pub(crate) fn carry_state(history: &LiquidityHistory, live_edge_ms: i64) -> (Opt
     )
 }
 
-/// One book's rows over one price window, as [`current_quantities`] reads them.
-type BookRows = Vec<((RestingSide, Decimal), (Decimal, Decimal))>;
+/// One book's rows over one price window: each row's exact quantity
+/// ([`current_quantities`]), and what it is coloured by ([`open_peaks`]).
+type BookRows = Vec<((RestingSide, Decimal), (Decimal, Decimal, i64))>;
 
 /// The current book's rows, read again only when the book, its grouping or
 /// the price window changes: a request over an unchanged book scans
@@ -153,8 +158,15 @@ impl CurrentRows {
             .update_id
             .map(|update_id| (history.epoch(), update_id, grouping, prices));
         if key.is_none() || key != self.key {
+            let peaks = open_peaks(history, prices, grouping);
             self.rows = current_quantities(history.book(), prices, grouping)
                 .into_iter()
+                .map(|(row, (quantity, peak))| {
+                    // A row no run holds yet is dated by the book itself.
+                    let (peak, since_ms) =
+                        (peaks.get(&row).copied()).unwrap_or((peak, source.event_ms));
+                    (row, (quantity, peak, since_ms))
+                })
                 .collect();
             self.key = key;
             #[cfg(test)]
@@ -203,6 +215,37 @@ fn current_quantities(
         *peak = (*peak).max(quantity);
     }
     quantities
+}
+
+/// What each row of the window is coloured by: its largest open run in the
+/// run history and when that run began (the newest of equal ones), as
+/// [`crate::grouping::VisualLiquidityRun::peak`] and `since_ms` are. The
+/// book's exact size breathes inside a run at every update; coloured by the
+/// run, a current row has the colour of the band beside it and changes only
+/// when its own level does.
+fn open_peaks(
+    history: &LiquidityHistory,
+    prices: PriceWindow,
+    grouping: EffectiveGrouping,
+) -> BTreeMap<(RestingSide, Decimal), (Decimal, i64)> {
+    let low = bucket_for_price(prices.low, grouping);
+    let high = bucket_for_price(prices.high, grouping) + grouping.bucket_width;
+    let HistoryStatus::Synced { generation, .. } = history.status() else {
+        return BTreeMap::new();
+    };
+    let mut peaks = BTreeMap::new();
+    for run in history.open_runs() {
+        if run.generation != generation
+            || run.quantity <= Decimal::ZERO
+            || !(low..high).contains(&run.price_bucket)
+        {
+            continue;
+        }
+        let row = (run.side, bucket_for_price(run.price_bucket, grouping));
+        let held = peaks.entry(row).or_insert((run.quantity, run.start_ms));
+        *held = (*held).max((run.quantity, run.start_ms));
+    }
+    peaks
 }
 
 /// The book's bands on the lane of `timeline`, coloured on the scale each
@@ -439,24 +482,30 @@ pub(super) fn project_lane_heat_scaled(
         }
         bands.into_iter().flatten()
     };
-    // Current rows read the authoritative synchronized book, not the churn-tolerant
-    // RLE history. With averaging they fill the lane from the confirmation to the
+    // Current rows read their quantity from the authoritative synchronized
+    // book and their colour from the run history, as the bands beside them
+    // do. With averaging they fill the lane from the confirmation to the
     // live edge; without it they claim no lane time and stand at the edge for the
-    // forward preview alone. They are never carried.
-    let source = (averaging || config.live_lane.forward_book_preview)
-        .then(|| current_source(history, lane_end_ms))
-        .flatten();
+    // forward preview alone. They are never carried. A book with no update
+    // for a while is still the last known book: the preview keeps its rows,
+    // which then claim no lane time either.
+    let confirmed = current_source(history, lane_end_ms);
+    let source = if config.live_lane.forward_book_preview {
+        confirmed.or_else(|| synced_source(history))
+    } else {
+        confirmed.filter(|_| averaging)
+    };
     let mut current = Vec::new();
     if let Some((generation, source)) = source
         && let Some(x1) = x(lane_end_ms)
-        && let Some(x0) = if averaging {
+        && let Some(x0) = if averaging && confirmed.is_some() {
             x(source.event_ms)
         } else {
             Some(x1)
         }
     {
         let read = fold.current.read(history, source, prices, grouping);
-        for &((side, price_bucket), (quantity, peak)) in read {
+        for &((side, price_bucket), (quantity, peak, since_ms)) in read {
             if let Some((y0, y1)) = rows.get(price_bucket) {
                 current.push(DraftCell {
                     generation,
@@ -468,7 +517,7 @@ pub(super) fn project_lane_heat_scaled(
                     x1,
                     y0,
                     y1,
-                    at_ms: source.event_ms,
+                    at_ms: since_ms,
                     carried: false,
                     time_averaged: false,
                     current_book: true,
@@ -491,14 +540,18 @@ pub(super) fn project_lane_heat_scaled(
         .flat_map(|run| bands(run, true, &mut rows))
         .map(|band| band.2)
         .collect();
-    drafts.extend(current);
     let (mut cells, mut dropped) = if averaging {
+        drafts.extend(current);
         finish_with_priority(drafts, heat_key, config, true)
     } else {
-        // The chunks, each cut to its share, leave at least a share of the
-        // cap to the current book.
-        let room = config.max_visible_cells.saturating_sub(sealed.cells.len());
-        let (fresh, dropped) = finish_capped(drafts, heat_key, config, room);
+        // The current book's rows, one a row on screen, come first: the
+        // lane's bands share what they leave of the cap.
+        let (current, cut) = finish_capped(current, heat_key, config, config.max_visible_cells);
+        let room = (config.max_visible_cells)
+            .saturating_sub(sealed.cells.len())
+            .saturating_sub(current.len());
+        let (mut fresh, dropped) = finish_capped(drafts, heat_key, config, room);
+        fresh.extend(current);
         let mut cells = in_sweep_order(sealed.cells, fresh, &orders, dropped == 0);
         // Only a cap below one band a chunk leaves more: cut it across the
         // window.
@@ -506,7 +559,7 @@ pub(super) fn project_lane_heat_scaled(
         if over > 0 {
             finish_coloured(&mut cells, config);
         }
-        (cells, dropped + sealed.dropped + over)
+        (cells, cut + dropped + sealed.dropped + over)
     };
     // The lead only takes what the lane left of the cap, newest first: it
     // never displaces a band of the lane's own window.

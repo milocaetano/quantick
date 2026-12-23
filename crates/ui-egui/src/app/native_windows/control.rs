@@ -37,6 +37,18 @@ pub(super) fn observe(native: &mut NativeWindows, ctx: &egui::Context, window: W
     });
 }
 
+/// Which windows are minimised or focused while none paints; the rest of an
+/// observation stays as last painted.
+pub(super) fn observe_hidden(native: &mut NativeWindows, ctx: &egui::Context) {
+    ctx.input(|input| {
+        for (window, seen) in &mut native.observed {
+            if let Some(info) = input.raw.viewports.get(&super::viewport(*window)) {
+                (seen.focused, seen.minimized) = (info.focused, info.minimized);
+            }
+        }
+    });
+}
+
 impl NativeWindowHost for QuantickApp {
     fn pin_capture_window(&self, requested: Option<WireU64>) -> Result<WireU64, ControlError> {
         target_window(self.runtime.tabs.windows(), requested).map(|window| WireU64::new(window.0))

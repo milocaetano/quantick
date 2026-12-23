@@ -7,11 +7,12 @@
 
 use crate::error::PaperError;
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, EntryKind, Position, RejectReason};
 use rust_decimal::Decimal;
 
 use crate::account::{TicketForm, side_word};
-use crate::format::{fmt_decimal, kind_word, side_word_upper};
+use crate::format::{kind_word, side_word_upper};
 
 /// The order-entry form, as typed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -151,7 +152,7 @@ impl Ticket {
     #[must_use]
     pub fn entry_hover(&self, side: Side) -> String {
         let quantity = match self.quantity_preview() {
-            Some(qty) => format!("quantity {}", fmt_decimal(qty)),
+            Some(qty) => format!("quantity {}", display_decimal(qty)),
             None => "the quantity is not a positive number".to_owned(),
         };
         let bracket = match (
@@ -162,10 +163,10 @@ impl Ticket {
             (Ok(stop), Ok(profit)) => {
                 let mut parts = Vec::new();
                 if let Some(stop) = stop {
-                    parts.push(format!("stop {} pts", fmt_decimal(stop)));
+                    parts.push(format!("stop {} pts", display_decimal(stop)));
                 }
                 if let Some(profit) = profit {
-                    parts.push(format!("target {} pts", fmt_decimal(profit)));
+                    parts.push(format!("target {} pts", display_decimal(profit)));
                 }
                 format!("{} on fill", parts.join(" / "))
             }
@@ -199,7 +200,7 @@ pub fn entry_face(side: Side, quantity: Option<Decimal>) -> String {
     let Some(qty) = quantity else {
         return word.to_owned();
     };
-    let size = fmt_decimal(qty);
+    let size = display_decimal(qty);
     let face = format!("{word} {size}");
     if face.chars().count() <= ENTRY_FACE_MAX_CHARS {
         face
@@ -220,20 +221,20 @@ pub fn entry_label(side: Side, quantity: Option<Decimal>, position: Option<&Posi
     let Some(qty) = quantity else {
         return word.to_owned();
     };
-    let qty_text = fmt_decimal(qty);
+    let qty_text = display_decimal(qty);
     let Some(position) = position else {
         return format!("{word} {qty_text}");
     };
     if position.side == side {
         return format!(
             "{word} {qty_text} (adds to {})",
-            fmt_decimal(position.quantity.saturating_add(qty)),
+            display_decimal(position.quantity.saturating_add(qty)),
         );
     }
     match qty.cmp(&position.quantity) {
         std::cmp::Ordering::Less => format!(
             "{word} {qty_text} (closes {qty_text} of {})",
-            fmt_decimal(position.quantity),
+            display_decimal(position.quantity),
         ),
         std::cmp::Ordering::Equal => format!("{word} {qty_text} (closes)"),
         std::cmp::Ordering::Greater => format!(
@@ -242,7 +243,7 @@ pub fn entry_label(side: Side, quantity: Option<Decimal>, position: Option<&Posi
                 Side::Buy => "long",
                 Side::Sell => "short",
             },
-            fmt_decimal(qty.saturating_sub(position.quantity)),
+            display_decimal(qty.saturating_sub(position.quantity)),
         ),
     }
 }
@@ -268,29 +269,24 @@ pub fn context_entries(
     price: Decimal,
     mark: Decimal,
 ) -> [ContextEntry; 4] {
-    let quantity = quantity.map_or_else(|| "?".to_owned(), fmt_decimal);
+    let quantity = quantity.map_or_else(|| "?".to_owned(), display_decimal);
     [
-        (Side::Buy, EntryKind::Limit, price < mark),
-        (Side::Buy, EntryKind::Stop, price > mark),
-        (Side::Sell, EntryKind::Limit, price > mark),
-        (Side::Sell, EntryKind::Stop, price < mark),
+        (Side::Buy, EntryKind::Limit),
+        (Side::Buy, EntryKind::Stop),
+        (Side::Sell, EntryKind::Limit),
+        (Side::Sell, EntryKind::Stop),
     ]
-    .map(|(side, kind, valid)| ContextEntry {
+    .map(|(side, kind)| ContextEntry {
         side,
         kind,
         label: format!(
             "{} {quantity} {} @ {}",
             side_word_upper(side),
             kind_word(kind),
-            fmt_decimal(price),
+            display_decimal(price),
         ),
-        refusal: (!valid).then(|| {
-            match kind {
-                EntryKind::Limit => RejectReason::LimitOnWrongSide(side),
-                _ => RejectReason::StopOnWrongSide(side),
-            }
-            .to_string()
-        }),
+        refusal: RejectReason::of_resting(side, kind, price, Some(mark))
+            .map(|reason| reason.to_string()),
     })
 }
 
