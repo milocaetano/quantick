@@ -48,6 +48,9 @@ use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_owners::WorkspaceOwners;
 
+#[path = "workspace_runtime_tests/script_replace_tests.rs"]
+mod script_replace_tests;
+
 quantick_test_support::scratch!();
 
 /// Every cockpit file of this test, in its thread's scratch.

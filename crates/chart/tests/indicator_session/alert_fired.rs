@@ -129,6 +129,7 @@ fn only_a_live_close_fires_and_only_once() {
         vec![Command::SetInputs {
             slot: SlotId(1),
             values: Vec::new(),
+            declared: vec![],
         }],
         &mut recorder,
     );

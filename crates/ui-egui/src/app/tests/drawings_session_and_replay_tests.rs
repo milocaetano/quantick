@@ -274,6 +274,9 @@ fn apply_keeps_the_settings_dialog_open_and_lands_the_draft() {
         label.contains("21"),
         "the applied draft rebuilt the indicator: {label}"
     );
+    h.step();
+    let window = (h.state().surfaces.indicator_settings.model_state.dialog()).unwrap();
+    assert_eq!(window.title, label, "the open window follows its chart");
 }
 
 /// Wiring only (the note's lifetime is `quantick_session`'s): the toolbar's

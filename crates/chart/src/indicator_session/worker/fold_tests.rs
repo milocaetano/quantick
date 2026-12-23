@@ -81,6 +81,7 @@ fn inputs_fold_per_slot_and_replays_fold_into_the_newest_replay() {
     let set = |slot, value| IndicatorCommand::SetInputs {
         slot: SlotId(slot),
         values: vec![InputValue::Int(value)],
+        declared: vec![],
     };
     let mut older = set(1, 10);
     assert!(fold_parked(&mut older, set(1, 20)).is_none());
