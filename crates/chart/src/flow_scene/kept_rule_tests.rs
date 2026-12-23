@@ -15,13 +15,13 @@ use quantick_engine::{Bar, Side, Trade};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
 use quantick_orderflow::frame_stages::FrameStage;
-use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE};
 use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk};
 use quantick_orderflow::projection::{
     HELD_CROSSFADE_FRAMES, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
 };
 use quantick_orderflow::{
-    BubbleRenderMode, DisplayGrouping, DotRungMemory, HeatProfile, HeatmapConfig, HeatmapProjection,
+    BubbleRenderMode, DisplayGrouping, DotRungMemory, HeatColours, HeatProfile, HeatmapConfig,
+    HeatmapProjection,
 };
 use rust_decimal::Decimal;
 
@@ -90,11 +90,13 @@ impl Look {
 /// its colours.
 type Heat = (bool, HeatProfile);
 
-const HEATS: [Heat; 4] = [
-    (false, COLOURFUL_HEAT_PROFILE),
-    (false, BLUISH_HEAT_PROFILE),
-    (true, COLOURFUL_HEAT_PROFILE),
-    (true, BLUISH_HEAT_PROFILE),
+const HEATS: [Heat; 6] = [
+    (false, HeatColours::Colourful.profile()),
+    (false, HeatColours::Bluish.profile()),
+    (false, HeatColours::Classic.profile()),
+    (true, HeatColours::Colourful.profile()),
+    (true, HeatColours::Bluish.profile()),
+    (true, HeatColours::Classic.profile()),
 ];
 
 /// The share of a bar's bubbles one paint may change: a crossfade moves a

@@ -37,7 +37,7 @@ fn bands(style: &OrderflowRenderStyle, canvas: PremultipliedRgba) -> Vec<Premult
 /// level never blends into the ground, and the walls (the top two bands)
 /// stand far from the ground and from every ordinary band.
 #[test]
-fn both_colours_read_on_every_ground_with_their_walls_apart() {
+fn every_look_reads_on_every_ground_with_its_walls_apart() {
     let dark = ResolvedTheme::bundled_dark();
     let light = ResolvedTheme::parse(LIGHT).unwrap();
     let grounds = [

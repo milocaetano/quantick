@@ -789,14 +789,21 @@ fn a_tick_or_a_drag_over_read_time_builds_no_tile() {
 /// began on: its chunk is sealed, so it keeps the colour it was drawn with.
 #[test]
 fn a_truncation_before_the_held_window_recolours_nothing_drawn() {
+    // The looks whose cuts read the level above the lowest band.
+    use crate::config::HeatColours;
+    for colours in [HeatColours::Colourful, HeatColours::Classic] {
+        a_truncation_recolours_nothing(colours);
+    }
+}
+
+fn a_truncation_recolours_nothing(colours: crate::config::HeatColours) {
     let level = |price: i64, quantity: i64| {
         BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
     };
     let trades = &tape()[..350];
     let retention_ms = 45_000;
-    // In the colourful cuts, where the level reads above the lowest band.
     let config = HeatmapConfig {
-        heat_profile: crate::heat_profile::COLOURFUL_HEAT_PROFILE,
+        heat_profile: colours.profile(),
         ..config(retention_ms)
     };
     let (mut engine, mut clock) = session_with(&[], config);
@@ -1067,7 +1074,7 @@ fn a_read_over_other_bands_crossfades_in() {
 
 /// A colour switch keeps the held tape and the frame published, reads both
 /// again in the new colours, and gives one level the same colour live and
-/// held, in either look.
+/// held, in every look.
 #[test]
 fn a_colour_switch_repaints_live_and_held_alike_and_drops_neither() {
     use crate::config::HeatColours;
@@ -1075,7 +1082,7 @@ fn a_colour_switch_repaints_live_and_held_alike_and_drops_neither() {
     let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
     let end_ms = latest(&trades) - WINDOW_MS / 2;
     let mut seen = Vec::new();
-    for colours in [HeatColours::Bluish, HeatColours::Colourful] {
+    for &colours in HeatColours::ALL {
         let mut look = engine.config.clone();
         look.heat_colours = Some(colours);
         look.heat_profile = colours.profile();
@@ -1101,10 +1108,9 @@ fn a_colour_switch_repaints_live_and_held_alike_and_drops_neither() {
         }
         seen.push(past);
     }
-    let [bluish, colourful] = &seen[..] else {
-        panic!("two looks")
-    };
-    assert!(!Arc::ptr_eq(&bluish.heat, &colourful.heat), "read again");
+    for pair in seen.windows(2) {
+        assert!(!Arc::ptr_eq(&pair[0].heat, &pair[1].heat), "read again");
+    }
 }
 
 /// A drag right after a colour switch finds every band the tape drew before

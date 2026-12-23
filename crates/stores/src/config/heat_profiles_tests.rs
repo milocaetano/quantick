@@ -117,7 +117,10 @@ ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#6060
     assert_eq!(quiet.band_ranks.share(14), 0.998);
     assert!(quiet.once_per_level && quiet.rank_rows);
     assert_eq!(quiet.ramp_rgb(1.0, false), Some([0xFF; 3]));
-    assert_eq!(config.heat_profile_names(), ["calm", "default", "quiet"]);
+    assert_eq!(
+        config.heat_profile_names(),
+        ["calm", "default", "classic", "quiet"]
+    );
     assert_eq!(config.heat_profile("spot", "BBBUSDT"), BLUISH_HEAT_PROFILE);
 }
 

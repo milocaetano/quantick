@@ -7,6 +7,7 @@
 //! ([`HeatScale::band`](crate::history::HeatScale::band)).
 
 mod bluish;
+mod classic;
 mod colourful;
 
 pub use bluish::BLUISH_HEAT_PROFILE;
@@ -123,15 +124,17 @@ pub enum HeatColours {
     #[default]
     Bluish,
     Colourful,
+    Classic,
 }
 
 impl HeatColours {
-    pub const ALL: &[Self] = &[Self::Bluish, Self::Colourful];
+    pub const ALL: &[Self] = &[Self::Bluish, Self::Colourful, Self::Classic];
 
     const fn look(self) -> HeatLook {
         match self {
             Self::Bluish => bluish::LOOK,
             Self::Colourful => colourful::LOOK,
+            Self::Classic => classic::LOOK,
         }
     }
 
