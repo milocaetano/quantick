@@ -5,7 +5,7 @@ use super::*;
 fn a_built_in_profile_is_found_by_its_name() {
     for (name, profile) in HeatColours::ALL
         .iter()
-        .map(|look| (look.name(), look.profile()))
+        .map(|look| (look.config_name(), look.profile()))
     {
         assert_eq!(HeatProfile::built_in(name), Some(profile));
     }
