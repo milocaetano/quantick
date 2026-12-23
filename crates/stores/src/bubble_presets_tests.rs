@@ -15,21 +15,39 @@ fn the_embedded_file_parses_and_carries_a_valid_active_preset() {
     }
 }
 
+/// Every asset nothing is declared for opens on a look sized by what is on
+/// screen, on every road: a fresh install, a file that names none and one
+/// written before the old look was removed.
 #[test]
-fn the_shipped_default_preset_is_the_code_default() {
-    // The file a new user reads and the behaviour a fresh install gets are
-    // the same thing said twice, so they are asserted to agree. Without
-    // this, changing one default in code silently leaves the published
-    // preset describing a chart the app no longer draws.
-    let shipped = embedded();
-    assert_eq!(
-        shipped.active, "default",
-        "a fresh install opens on the shipped default"
-    );
-    let preset = shipped
-        .get("default")
-        .expect("the shipped file carries a preset named 'default'");
-    assert_eq!(preset.bubbles, BubbleStyle::default());
+fn an_undeclared_asset_opens_on_a_look_sized_by_the_market_on_screen() {
+    let look = opening_look();
+    assert_eq!(look.name, embedded().active);
+    assert_eq!(look.name, "mini index regions");
+    assert_eq!(look.bubbles.size_reference, BubbleSizeReference::VisibleMax);
+    assert!(look.volume_dot_auto_full);
+}
+
+/// A presets file that still ships the removed look loses it alone, and every
+/// name that asks for it reads the active look.
+#[test]
+fn a_file_with_the_retired_look_loses_it_and_keeps_the_rest() {
+    let mut old = embedded();
+    old.active = RETIRED_LOOK.to_owned();
+    for name in [RETIRED_LOOK, "mine"] {
+        let mut preset = old.get("dense tape").unwrap().clone();
+        preset.name = name.to_owned();
+        old.presets.insert(0, preset);
+    }
+    let read = parse(&render(&old).unwrap()).unwrap();
+    assert!(read.presets.iter().all(|look| look.name != RETIRED_LOOK));
+    assert_eq!(read.presets.len(), old.presets.len() - 1);
+    assert_eq!(read.get("mine"), old.get("mine"));
+    assert_eq!(read.active, "mini index regions");
+    assert_eq!(read.get(RETIRED_LOOK), None);
+    assert_eq!(read.pick(RETIRED_LOOK), read.get("mini index regions"));
+
+    let alone = parse("active = 'default'\n[[presets]]\nname = 'default'\n").unwrap();
+    assert!(alone.presets.is_empty() && alone.active.is_empty());
 }
 
 #[test]
@@ -136,32 +154,6 @@ fn a_retired_key_is_named_rather_than_ignored_in_silence() {
              asserting that a comment is not an assignment"
     );
     assert!(retired_keys("# show_consumption_front = true").is_empty());
-}
-
-#[test]
-fn the_shipped_default_aggregates_before_it_draws() {
-    // The calm the visual language buys is spent immediately if every
-    // print still gets its own mark. These three windows are what keep the
-    // count down, and they were once lost by moving `active` to a preset
-    // that inherited the bare code defaults — the layer stayed correct and
-    // became unreadable. Pinned so that cannot happen quietly again.
-    let preset = embedded()
-        .get("default")
-        .cloned()
-        .expect("the shipped default");
-    assert!(
-        preset.cluster_ms >= 500,
-        "compatible prints inside half a second must become one bubble, not {}",
-        preset.cluster_ms
-    );
-    assert!(
-        preset.dust_merge_ms > 0,
-        "prints too small to read must fold into one bubble per price range"
-    );
-    assert!(
-        preset.candle_summary,
-        "a closed bar must summarize into pies; without it history is a wall of specks"
-    );
 }
 
 #[test]
@@ -327,11 +319,11 @@ fn tape_only_is_a_persisted_preset_mode_with_an_unchanged_default() {
     let mut target = HeatmapConfig::default();
     restored.get("tape only").unwrap().apply_to(&mut target);
     assert!(target.live_lane.tape_only, "the mode survives application");
-    embedded().get("default").unwrap().apply_to(&mut target);
-    assert!(!target.live_lane.tape_only, "the default restores candles");
+    embedded().get("dense tape").unwrap().apply_to(&mut target);
+    assert!(!target.live_lane.tape_only, "another look restores candles");
     assert!(
         !target.volume_dots.enabled,
-        "the default keeps legacy bubbles"
+        "dense tape keeps legacy bubbles"
     );
 }
 
@@ -376,10 +368,10 @@ fn the_mini_index_preset_opens_the_tape_without_changing_other_presets() {
         target.native_tape() && !target.tape_only(),
         "the mode survives"
     );
-    embedded().get("default").unwrap().apply_to(&mut target);
+    embedded().get("dense tape").unwrap().apply_to(&mut target);
     assert!(
         !target.native_tape(),
-        "the default restores the ordinary tape"
+        "another look restores the ordinary tape"
     );
 }
 
@@ -592,7 +584,7 @@ fn a_save_writes_a_file_a_human_can_review() {
     // 0.7799999713897705) and every save turns into noise.
     let mut file = BubblePresetFile::default();
     file.upsert(BubblePreset {
-        name: "default".to_owned(),
+        name: "mine".to_owned(),
         palette: quantick_orderflow::config::theme::PaletteChoice::Inherited,
         tick_bubbles: None,
         cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,
@@ -610,7 +602,7 @@ fn a_save_writes_a_file_a_human_can_review() {
         },
         live_lane: LiveLaneStyle::default(),
     });
-    file.active = "default".to_owned();
+    file.active = "mine".to_owned();
 
     let text = render(&file).expect("render");
     assert!(

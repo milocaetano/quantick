@@ -123,6 +123,8 @@ pub(super) fn test_config() -> AppConfig {
                 max_connecting_ms: i64::MAX,
                 ..Default::default()
             },
+            // No native tape until a test turns one on.
+            bubble_preset: Some("dense tape".to_owned()),
             ..FeedConfig::new(
                 "binance",
                 "Binance",
