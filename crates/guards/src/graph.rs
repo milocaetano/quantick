@@ -951,7 +951,6 @@ fn unsigned_consumers(root: &Path) -> Vec<Finding> {
         root,
         EXEMPTIONS_FILE,
         EXEMPTIONS_SECTION,
-        None,
         REMEDY_EXEMPTION,
         &|_| None,
     );

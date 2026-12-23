@@ -35,7 +35,7 @@ use std::path::Path;
 
 use crate::Finding;
 use crate::lex;
-use crate::lex::{is_ident, skip_space, words};
+use crate::lex::{closing_bracket, is_ident, skip_space, words};
 use crate::ratchet::Unmeasured;
 use crate::size;
 use crate::walk::{self, Links, Missed};
@@ -213,7 +213,7 @@ pub fn bodies_in(source: &str) -> usize {
     while let Some(offset) = text[from..].windows(2).position(|pair| pair == b"#[") {
         let at = from + offset;
         from = at + 2;
-        let Some(end) = bracket_end(&text, at + 1) else {
+        let Some(end) = closing_bracket(&text, at + 1) else {
             continue;
         };
         let inner: String = text[at + 2..end]
@@ -228,30 +228,12 @@ pub fn bodies_in(source: &str) -> usize {
     0
 }
 
-/// The `]` closing the attribute bracket opened at `open`.
-fn bracket_end(text: &[u8], open: usize) -> Option<usize> {
-    let mut depth = 0usize;
-    for (offset, byte) in text[open..].iter().enumerate() {
-        match byte {
-            b'[' => depth += 1,
-            b']' => {
-                depth -= 1;
-                if depth == 0 {
-                    return Some(open + offset);
-                }
-            }
-            _ => {}
-        }
-    }
-    None
-}
-
 /// Whether the item at `from` is `[pub(..)] mod name {`, after any further
 /// attributes.
 fn module_body_follows(text: &[u8], from: usize) -> bool {
     let mut at = skip_space(text, from);
     while text[at..].starts_with(b"#[") {
-        let Some(end) = bracket_end(text, at + 1) else {
+        let Some(end) = closing_bracket(text, at + 1) else {
             return false;
         };
         at = skip_space(text, end + 1);
