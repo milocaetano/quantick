@@ -133,15 +133,10 @@ async fn session(hello: &'static str, script: Vec<String>) -> Seen {
         .unwrap();
 
     let mut events = Vec::new();
-    loop {
-        match timeout(WAIT, tab.events.recv()).await.unwrap() {
-            Some(event) => {
-                events.push(describe(&event));
-                if events.last().unwrap().contains("price: 999") {
-                    break;
-                }
-            }
-            None => break,
+    while let Some(event) = timeout(WAIT, tab.events.recv()).await.unwrap() {
+        events.push(describe(&event));
+        if events.last().unwrap().contains("price: 999") {
+            break;
         }
     }
     // Whatever trails the last market line has this long to do harm.

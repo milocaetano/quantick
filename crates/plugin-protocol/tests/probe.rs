@@ -199,7 +199,7 @@ fn hello_recorded_live_from_both_shipped_plugins_reads_unchanged() {
         return;
     }
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-    let scratch = std::env::temp_dir().join(format!("probe-hello-{}", std::process::id()));
+    let scratch = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("probe-hello");
     std::fs::create_dir_all(&scratch).unwrap();
     let secret = scratch.join("secret");
     std::fs::write(&secret, "probe-secret").unwrap();
@@ -362,7 +362,7 @@ fn spec_table(heading: &str) -> Vec<(String, Vec<(String, bool)>)> {
     let section = section.split("\n#").next().unwrap();
     section
         .lines()
-        .filter(|line| line.starts_with("| `"))
+        .filter(|line| line.starts_with("| `") && !line.starts_with("| `type`"))
         .map(|line| {
             let line = line.replace("\\|", "/");
             let cells: Vec<&str> = line.split('|').collect();
