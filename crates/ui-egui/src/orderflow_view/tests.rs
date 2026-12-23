@@ -65,6 +65,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
     // No open animation: the lane section's body paints the frame it opens.
     ctx.global_style_mut(|style| style.animation_time = 0.0);
     let mut view = OrderflowView::new("BTCUSDT");
+    assert!(view.apply_preset("dense tape", false));
     // The bubble controls are disabled while the layer is off.
     view.config.show_aggressions = true;
     view.config.bubble_cluster_ms = 200;

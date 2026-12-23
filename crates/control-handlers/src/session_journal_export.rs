@@ -10,7 +10,6 @@
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{COCKPIT_PERMISSIONS, DURABLE, Spec};
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use schemars::JsonSchema;
@@ -58,7 +57,7 @@ impl ExportRefusal {
         match self {
             Self::NoChart => no_chart_open(),
             Self::Nothing => {
-                let mut error = known_error(
+                let mut error = ControlError::known(
                     codes::CAPABILITY_UNAVAILABLE,
                     "nothing to export yet - close a trade first",
                     false,

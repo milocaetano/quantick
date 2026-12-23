@@ -15,6 +15,14 @@ pub fn pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
     OrderflowPane::new(symbol, worker, (embedded(), PresetSource::Embedded, None))
 }
 
+/// The same wearing a look of print bubbles on the ordinary tape, no dots.
+#[must_use]
+pub fn print_pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
+    let mut pane = pane_on(symbol);
+    assert!(pane.apply_preset("dense tape", false));
+    pane
+}
+
 /// A pane on `BTCUSDT`.
 #[must_use]
 pub fn pane() -> OrderflowPane<TestThreads> {

@@ -20,7 +20,7 @@ use quantick_control::{
     wire::{WireU64, canonical_decimal},
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::{admission::known_error, journal::NewEvent};
+use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::journal_sessions::{
     JOURNAL_DELETE, JOURNAL_DELETE_CAPABILITY_ID, JOURNAL_EXPAND, JOURNAL_EXPAND_CAPABILITY_ID,
     JOURNAL_PICK, JOURNAL_PICK_CAPABILITY_ID, JOURNAL_PICK_EVENT_KIND, JOURNAL_SESSIONS,
@@ -128,7 +128,7 @@ fn pick_refusal(refusal: PickRefusal) -> ControlError {
             "send a row exactly as interaction.selection or session.journal.set's listing reports it",
         ),
     };
-    let mut error = known_error(code, message, false);
+    let mut error = ControlError::known(code, message, false);
     error.context.details = Some(json!({ "code": detail }));
     error.context.next_steps = vec![next_step.to_owned()];
     error
@@ -327,7 +327,7 @@ fn view<A: JournalAccess>(
 ) -> Result<JournalSessionsResult, ControlError> {
     let ledger = paper.active_desk_mut().map(|desk| desk.ledger_view(change));
     let (view, changed) = ledger.ok_or_else(|| {
-        let mut error = known_error(
+        let mut error = ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             "no tab holds a Trades ledger",
             false,
@@ -557,7 +557,7 @@ pub(crate) fn refusal(error: SessionEditError) -> ControlError {
         }
         SessionEditError::Io(_) => "retry; the trades folder refused the write",
     };
-    let mut control = known_error(code, error.to_string(), error.retryable());
+    let mut control = ControlError::known(code, error.to_string(), error.retryable());
     control.context.details = Some(json!({ "code": error.code() }));
     control.context.next_steps = vec![next_step.to_owned()];
     control

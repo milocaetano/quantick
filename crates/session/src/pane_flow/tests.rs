@@ -1,7 +1,7 @@
 //! The order-flow pane's tests, on the test host's threads and the embedded
 //! presets; its control doors' smoke tests sit beside those doors in
 //! control-handlers.
-use super::test_support::{pane, pane_on};
+use super::test_support::{pane, pane_on, print_pane_on};
 use quantick_orderflow::LaneView;
 
 mod asset_look_tests;
@@ -23,7 +23,7 @@ fn a_divider_drag_resizes_the_lane_and_the_menu_door_switches_its_view() {
 /// keeps its event-anchored clock and is never handed the host's instant.
 #[test]
 fn an_ordinary_lane_never_receives_the_new_clock() {
-    let mut pane = pane();
+    let mut pane = print_pane_on("BTCUSDT");
     pane.set_live_clock_at(Some(1_000), 10_000);
     assert_eq!(pane.lane_now_ms(), None);
     pane.set_live_clock_at(Some(1_000), 20_000);
