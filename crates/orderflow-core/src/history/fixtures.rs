@@ -245,21 +245,22 @@ impl BusyBook {
         BookLevel::new(Decimal::new(halves * 5, 1), Decimal::new(size, 3)).unwrap()
     }
 
-    /// The next update: one in seven changes empties its level, and as many
-    /// as the display runs absorb move it by under a tenth.
+    /// The next update: one change in ten empties its level, and four move it
+    /// by under a tenth, which the display runs absorb.
     pub fn update(&mut self) -> BookDelta {
         let mut changed = [
             std::collections::BTreeMap::new(),
             std::collections::BTreeMap::new(),
         ];
-        for _ in 0..BUSY_CHANGES_PER_S as i64 * Self::UPDATE_MS / 1_000 {
+        // Some change nothing: they open a level or empty an empty one.
+        for _ in 0..76 {
             let side = self.below(2) as usize;
             let reach = [150, 1_000, Self::LEVELS as u64][self.below(3) as usize];
             let depth = self.below(reach) as usize;
             let held = self.sizes[side][depth];
             let size = match self.below(100) {
-                0..14 => 0,
-                14..54 if held > 40 => held + held / 25,
+                0..10 => 0,
+                10..50 if held > 40 => held + held / 25,
                 _ => self.size(),
             };
             self.sizes[side][depth] = size;

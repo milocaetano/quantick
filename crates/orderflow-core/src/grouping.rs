@@ -303,7 +303,7 @@ fn collect_groups(
     let mut visual: BTreeMap<Decimal, Option<Decimal>> = BTreeMap::new();
 
     for run in runs {
-        let run = run.borrow();
+        let run: &LiquidityRun = run.borrow();
         if run.start_ms > render_end || run.end_ms.is_some_and(|end_ms| end_ms <= window.start_ms) {
             continue;
         }

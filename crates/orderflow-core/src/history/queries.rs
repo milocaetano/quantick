@@ -165,6 +165,21 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.book_eviction
     }
 
+    /// The book held now; `None` before any was recorded.
+    #[must_use]
+    pub fn book_held(&self) -> Option<BookHeld> {
+        let from_ms = self.coverage.front()?.start_ms;
+        let limit = match self.book_eviction {
+            None => HeldLimit::Start,
+            Some(_) if self.retention_start_ms() >= Some(from_ms) => HeldLimit::Retention,
+            Some(_) => HeldLimit::Memory,
+        };
+        Some(BookHeld {
+            span_ms: self.latest_book_ms?.saturating_sub(from_ms),
+            limit,
+        })
+    }
+
     /// The first instant any stream reached this history: nothing before it
     /// was recorded, so a window that starts earlier is incomplete.
     #[must_use]

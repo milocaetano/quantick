@@ -29,7 +29,7 @@ fn put(bytes: &mut Vec<u8>, mut value: u128) {
 
 /// A signed `value`, small either side of zero.
 fn put_signed(bytes: &mut Vec<u8>, value: i128) {
-    put(bytes, (value << 1 ^ value >> 127) as u128);
+    put(bytes, ((value << 1) ^ (value >> 127)) as u128);
 }
 
 /// [`BLOCK`] packed runs.
@@ -58,7 +58,7 @@ const BEFORE_FIRST: LiquidityRun = LiquidityRun {
 };
 
 impl Unpack<'_> {
-    fn take(&mut self) -> Option<u128> {
+    fn number(&mut self) -> Option<u128> {
         let (mut value, mut shift) = (0, 0);
         loop {
             let byte = *self.bytes.next()?;
@@ -70,8 +70,8 @@ impl Unpack<'_> {
         }
     }
 
-    fn take_signed(&mut self) -> Option<i128> {
-        let value = self.take()?;
+    fn signed(&mut self) -> Option<i128> {
+        let value = self.number()?;
         Some((value >> 1) as i128 ^ -((value & 1) as i128))
     }
 }
@@ -88,14 +88,14 @@ impl Iterator for Unpack<'_> {
             last.quantity.scale(),
         );
         if flags & NEW_SHAPE != 0 {
-            generation = self.take()? as u64;
-            price_scale = self.take()? as u32;
-            quantity_scale = self.take()? as u32;
+            generation = self.number()? as u64;
+            price_scale = self.number()? as u32;
+            quantity_scale = self.number()? as u32;
         }
-        let end_ms = (i128::from(last.end_ms?) + self.take_signed()?) as i64;
-        let start_ms = (i128::from(end_ms) - self.take_signed()?) as i64;
-        let price = last.price_bucket.mantissa() + self.take_signed()?;
-        let quantity = self.take_signed()?;
+        let end_ms = (i128::from(last.end_ms?) + self.signed()?) as i64;
+        let start_ms = (i128::from(end_ms) - self.signed()?) as i64;
+        let price = last.price_bucket.mantissa() + self.signed()?;
+        let quantity = self.signed()?;
         self.last = LiquidityRun {
             generation,
             side: if flags & ASK == 0 {
