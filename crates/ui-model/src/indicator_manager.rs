@@ -51,6 +51,8 @@ pub struct IndicatorManager {
     /// Last hot-reload poll instant (the poll runs about once a second;
     /// file metadata every frame would be waste).
     pub last_script_poll: Instant,
+    /// How the values saved for each reloaded script are ordered.
+    pub input_orders: crate::script_reload::InputOrders,
     /// Named input setups per indicator kind, offered by the settings
     /// dialog's preset picker.
     pub indicator_presets: PresetStore,
@@ -84,6 +86,7 @@ impl IndicatorManager {
             registry: IndicatorRegistry::new(workspace),
             script_library,
             last_script_poll: now,
+            input_orders: Default::default(),
             indicator_presets: PresetStore::load(presets_path),
             hand_calls: Vec::new(),
         }

@@ -256,7 +256,7 @@ fn replace_recomputes_the_full_history() {
 /// takes the running instance's place; one that runs does.
 #[test]
 fn replace_if_sound_swaps_only_for_a_newcomer_that_runs() {
-    let (bars, partial) = bars_and_partial(2);
+    let (bars, partial) = bars_and_partial(5);
     let partial = partial.expect("the fixture leaves a forming bar");
     let mut host = IndicatorHost::new();
     let id = host.add(Box::new(Ema::new(3, SourceId::Close)));

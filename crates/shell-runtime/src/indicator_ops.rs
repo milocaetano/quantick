@@ -11,7 +11,6 @@ use quantick_control_wire::command::Invoke;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator::{self as native, SlotOp};
 use quantick_control_wire::script;
-use quantick_indicators::script_runtime::is_javascript;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::indicator_picker::{Entry, Picker, Request};
@@ -305,7 +304,7 @@ pub fn write_library_script<S: TabShell + 'static>(
     let document = (indicators.script_library)
         .write(id, source, replace)
         .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
-    if is_javascript(id) {
+    if script_reload::reloads_on_save(&document) {
         let library = &indicators.script_library;
         editor_host::observe_saved(library, &mut indicators.registry, &document);
         let store = runtime.workspace.files.layouts_mut();
@@ -329,7 +328,11 @@ pub(crate) fn publish_script<S: TabShell + 'static>(
         library: &indicators.script_library,
         now: crate::metrics::instant_now(),
     };
-    script_reload::publish(&mut layout, document, crate::scripts::script_runtime());
+    let (orders, runtime) = (
+        &mut indicators.input_orders,
+        crate::scripts::script_runtime(),
+    );
+    script_reload::publish(&mut layout, orders, document, runtime);
 }
 
 /// Spawn a detached background script validation worker for `document`.
