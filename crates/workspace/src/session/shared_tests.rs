@@ -393,8 +393,8 @@ fn a_tab_landing_on_a_held_workspace_takes_what_its_tabs_show() {
     desk.on("Swing", &[20]);
     let shown = vec![native("native.cvd")];
     desk.add(11, native("native.cvd"));
-    desk.add(21, script("force_bar.pine"));
-    desk.add(21, script("cvd.pine"));
+    desk.add(21, script("force_bar.js"));
+    desk.add(21, script("cvd.js"));
     desk.frames(2);
     let stored = desk.book.recipe("Scalp").cloned().unwrap();
     assert!(
@@ -465,8 +465,8 @@ fn an_edit_two_tabs_show_is_written_once() {
 /// and autosave writes nothing.
 #[test]
 fn tabs_restored_apart_tie_to_the_first_tab_and_the_heal_is_no_edit() {
-    let first = vec![script("force_bar.pine"), native("native.cvd")];
-    let second = vec![script("force_bar.pine"), script("cvd.pine")];
+    let first = vec![script("force_bar.js"), native("native.cvd")];
+    let second = vec![script("force_bar.js"), script("cvd.js")];
     let stored = showing(first.clone(), Vec::new());
     let tabs = [(20, first.clone()), (10, second)];
     let mut desk = Desk::restored("Scalp", &stored, &tabs, true);
@@ -481,9 +481,9 @@ fn tabs_restored_apart_tie_to_the_first_tab_and_the_heal_is_no_edit() {
 /// The fuller set wins over strip order.
 #[test]
 fn tabs_restored_apart_heal_to_the_fullest_set() {
-    let fuller = vec![script("force_bar.pine"), script("cvd.pine")];
+    let fuller = vec![script("force_bar.js"), script("cvd.js")];
     let stored = showing(fuller.clone(), Vec::new());
-    let tabs = [(20, vec![script("force_bar.pine")]), (10, fuller.clone())];
+    let tabs = [(20, vec![script("force_bar.js")]), (10, fuller.clone())];
     let desk = Desk::restored("Scalp", &stored, &tabs, false);
     assert_eq!(desk.session.layout(11), desk.session.layout(21));
     assert_eq!(

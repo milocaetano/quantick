@@ -30,8 +30,12 @@ impl PaneFlow for Heard {
 
 #[test]
 fn a_backfill_reaches_the_order_flow_as_one_history_batch() {
-    let worker =
-        IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned);
+    let worker = IndicatorWorker::start::<TestThreads>(
+        monotonic(),
+        INDICATOR_EVENT_QUEUE,
+        str::to_owned,
+        Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
+    );
     let mut pane = PaneCore::<TestThreads, Heard>::new(
         1,
         BarSpec::Tick(10).into(),

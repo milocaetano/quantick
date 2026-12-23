@@ -39,7 +39,7 @@ fn fake_hosts_exercise_production_ownership_and_complete_target_cleanup() {
         pane: 200,
         ..Default::default()
     };
-    let source = "indicator(\"probe\")\nplot(close)";
+    let source = "indicator(\"probe\");\nplot(close[0], \"close\");";
     let human = slots.attach_script(
         &mut human_host,
         (7, PaneSide::Flow),
@@ -513,22 +513,22 @@ fn script_slots_and_watchers_are_found_by_name_and_library_index() {
         slot: SlotId(slot),
     };
     let script = |name: &str| SavedKind::Script { name: name.into() };
-    registry.register_restored(at(1), script("zigzag.pine"));
-    registry.register_restored(at(2), SavedKind::native("zigzag.pine"));
-    registry.register_restored(at(3), script("vwap.pine"));
-    registry.register_restored(at(4), script("zigzag.pine"));
+    registry.register_restored(at(1), script("zigzag.js"));
+    registry.register_restored(at(2), SavedKind::native("zigzag.js"));
+    registry.register_restored(at(3), script("vwap.js"));
+    registry.register_restored(at(4), script("zigzag.js"));
     let seen = SystemTime::UNIX_EPOCH;
     registry.watch_script(at(1), 5, seen);
     registry.watch_script(at(3), 6, seen);
     registry.watch_script(at(4), 5, seen);
 
-    let zigzag: Vec<_> = registry.script_slots("zigzag.pine").collect();
+    let zigzag: Vec<_> = registry.script_slots("zigzag.js").collect();
     assert_eq!(
         zigzag,
         [at(1), at(4)],
         "a native with the same id is no script"
     );
-    assert_eq!(registry.script_slots("gone.pine").count(), 0);
+    assert_eq!(registry.script_slots("gone.js").count(), 0);
     let watching: Vec<_> = registry.watching(5).collect();
     assert_eq!(watching, [at(1), at(4)]);
 }

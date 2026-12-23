@@ -3,7 +3,6 @@ use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_chart::indicator_session::IndicatorCommand;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
-use quantick_control_wire::script::validate_script;
 use quantick_stores::script_library::{
     ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
 };
@@ -59,7 +58,31 @@ fn compile_edit(app: &mut QuantickApp, source: &str, at: u64) {
     finish_validation(app, at + 351);
 }
 
-const BASE_PINE: &str = "length = input.int(9, \"Length\")\nplot(close)\n";
+const BASE: &str =
+    "indicator(\"Base\");\nconst length = input.int(\"Length\", 9);\nplot(close[0], \"close\");\n";
+const MY_AVERAGE: &str = "indicator(\"My average\", { overlay: true });\nconst length = input.int(\"Length\", 2);\nplot(close[0] * length, \"value\");\n";
+/// One painted line each: the close, and the high.
+const CLOSE_LINE: &str = "indicator(\"Line\"); plot(close[0], \"line\");";
+const HIGH_LINE: &str = "indicator(\"Line\"); plot(high[0], \"line\");";
+
+/// An indicator titled `title` drawing the expression `value`.
+fn drawing(title: &str, value: &str) -> String {
+    format!("indicator(\"{title}\", {{ overlay: true }});\nplot({value}, \"value\");\n")
+}
+/// An indicator drawing `value`, which may read `bar`, the bar's index, and
+/// what `inputs` declares.
+fn counting(inputs: &str, value: &str) -> String {
+    format!(
+        "indicator(\"Counting\");\nconst bar = state.bars ?? 0;\nstate.bars = bar + 1;\n\
+         {inputs}\nplot({value}, \"value\");\n"
+    )
+}
+/// The inputs `source` declares, as the editor's validation reads them.
+fn declared(source: &str) -> Vec<quantick_indicators::InputSpec> {
+    let engine = quantick_shell_runtime::scripts::script_runtime();
+    let script = quantick_indicators::javascript::JsScript::load(engine, source).unwrap();
+    script.declaration().inputs.clone()
+}
 fn copy_fixture() -> (
     QuantickApp,
     crate::scratch::ScratchDir,
@@ -67,19 +90,19 @@ fn copy_fixture() -> (
 ) {
     let (mut app, commands) = app_with_history(40);
     let directory = crate::scratch::ScratchDir::new("source-editor");
-    std::fs::write(directory.join("base.pine"), BASE_PINE).unwrap();
+    std::fs::write(directory.join("base.js"), BASE).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
     edit(
         &mut app,
         Action::Open {
-            id: "base.pine".into(),
+            id: "base.js".into(),
         },
     );
     edit(
         &mut app,
         Action::Copy {
-            id: "base.pine".into(),
-            new_id: "my-ema.pine".into(),
+            id: "base.js".into(),
+            new_id: "my-ema.js".into(),
         },
     );
     let index = app
@@ -88,7 +111,7 @@ fn copy_fixture() -> (
         .script_library
         .entries()
         .iter()
-        .position(|entry| entry.name == "my-ema.pine")
+        .position(|entry| entry.name == "my-ema.js")
         .unwrap();
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(index));
     settle_indicators(&mut app);
@@ -160,7 +183,11 @@ fn poll_external_reload(app: &mut QuantickApp) {
 fn script_titles_preserve_identity() {
     let (mut app, _commands) = app_with_history(8);
     let directory = crate::scratch::ScratchDir::new("script-titles");
-    std::fs::write(directory.join("legacy_signal.PINE"), "plot(close)\n").unwrap();
+    std::fs::write(
+        directory.join("legacy_signal.JS"),
+        drawing("Legacy", "close[0]"),
+    )
+    .unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
     let entries = app.runtime.indicators.script_library.entries();
     let picker = quantick_stores::indicator_picker::Picker::default();
@@ -168,25 +195,25 @@ fn script_titles_preserve_identity() {
         picker
             .entries(entries)
             .iter()
-            .all(|entry| !entry.name.to_ascii_lowercase().ends_with(".pine"))
+            .all(|entry| !entry.name.to_ascii_lowercase().ends_with(".js"))
     );
     let index = entries
         .iter()
-        .position(|entry| entry.name == "legacy_signal.PINE")
+        .position(|entry| entry.name == "legacy_signal.JS")
         .unwrap();
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(index));
     settle_indicators(&mut app);
     let view = &app.active_tab().flow_pane.indicators.all()[0];
-    assert_eq!(view.label(), "legacy signal");
-    assert_eq!(view.kind.as_ref(), "script.legacy_signal.PINE");
+    assert_eq!(view.label(), "Legacy", "the script's own title");
+    assert_eq!(view.kind.as_ref(), "script.legacy_signal.JS");
     edit(
         &mut app,
         Action::Open {
-            id: "legacy_signal.PINE".into(),
+            id: "legacy_signal.JS".into(),
         },
     );
     let document = editor(&app).document.as_ref().unwrap();
-    assert_eq!(document.id, "legacy_signal.PINE");
+    assert_eq!(document.id, "legacy_signal.JS");
     assert_eq!(document.title, "legacy signal");
     let saved = saved_flow_indicators(&app);
     let (mut reopened, _commands) = app_with_history(8);
@@ -199,24 +226,20 @@ fn script_titles_preserve_identity() {
     settle_indicators(&mut reopened);
     assert_eq!(
         reopened.active_tab().flow_pane.indicators.all()[0].label(),
-        "legacy signal"
+        "Legacy"
     );
     assert_eq!(
         reopened.active_tab().flow_pane.indicators.all()[0]
             .kind
             .as_ref(),
-        "script.legacy_signal.PINE"
+        "script.legacy_signal.JS"
     );
 }
 #[test]
 fn script_editor_live_update() {
     let (mut app, _directory, _commands) = copy_fixture();
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
-    compile_edit(
-        &mut app,
-        "indicator(\"Edited average\", overlay=true)\nplot(close * 2)\n",
-        0,
-    );
+    compile_edit(&mut app, &drawing("Edited average", "close[0] * 2"), 0);
     assert_eq!(app.active_tab().flow_pane.indicators.all().len(), 1);
     assert_eq!(app.active_tab().flow_pane.indicators.all()[0].slot, slot);
     assert_eq!(
@@ -230,7 +253,7 @@ fn script_editor_live_update() {
     edit(
         &mut app,
         Action::ReplaceSource {
-            source: "plot(close * 3)\n".into(),
+            source: drawing("Third", "close[0] * 3"),
         },
     );
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
@@ -249,19 +272,19 @@ fn script_editor_live_update() {
 #[test]
 fn script_editor_manual_save_waits_for_validation() {
     let (mut app, _directory, _commands) = copy_fixture();
-    compile_edit(&mut app, "plot(close * 2)\n", 0);
+    compile_edit(&mut app, &drawing("Double", "close[0] * 2"), 0);
     let good = values(&app);
     edit(
         &mut app,
         Action::ReplaceSource {
-            source: "plot(unknown_value)\n".into(),
+            source: drawing("Unknown", "unknown_value"),
         },
     );
     edit(&mut app, Action::Save);
     edit(
         &mut app,
         Action::ReplaceSource {
-            source: "plot(other_unknown_value)\n".into(),
+            source: drawing("Unknown", "other_unknown_value"),
         },
     );
     app.runtime.indicators.last_script_poll = Instant::now() - Duration::from_secs(2);
@@ -282,12 +305,8 @@ fn script_editor_manual_save_waits_for_validation() {
 fn script_library_end_to_end() {
     let (mut app, directory, _commands) = copy_fixture();
     let original =
-        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "base.pine").unwrap();
-    compile_edit(
-        &mut app,
-        "indicator(\"My average\", overlay=true)\nlength = input.int(2)\nplot(close * length)\n",
-        0,
-    );
+        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "base.js").unwrap();
+    compile_edit(&mut app, MY_AVERAGE, 0);
     let target = app.runtime.indicators.registry.slot_kinds()[0].0;
     let inputs = vec![quantick_indicators::InputValue::Int(4)];
     app.active_tab()
@@ -309,12 +328,12 @@ fn script_library_end_to_end() {
     edit(
         &mut reopened,
         Action::Open {
-            id: "my-ema.pine".into(),
+            id: "my-ema.js".into(),
         },
     );
     assert_eq!(
         editor(&reopened).document.as_ref().unwrap().source,
-        "indicator(\"My average\", overlay=true)\nlength = input.int(2)\nplot(close * length)\n"
+        MY_AVERAGE
     );
     assert_eq!(
         reopened.active_tab().flow_pane.indicators.all()[0].label(),
@@ -322,7 +341,7 @@ fn script_library_end_to_end() {
     );
     assert_eq!(values(&reopened), output);
     assert_eq!(
-        ScriptLibraryPort::read(&reopened.runtime.indicators.script_library, "base.pine").unwrap(),
+        ScriptLibraryPort::read(&reopened.runtime.indicators.script_library, "base.js").unwrap(),
         original
     );
 }
@@ -334,7 +353,10 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
         let (mut app, directory, _commands) = copy_fixture();
         compile_edit(
             &mut app,
-            "length = input.int(9, \"Length\", minval=1, maxval=30)\nplot(bar_index * length)\n",
+            &counting(
+                "const length = input.int(\"Length\", 9, { min: 1, max: 30 });",
+                "bar * length",
+            ),
             0,
         );
         assert_eq!(
@@ -346,11 +368,11 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
         );
         if explicit {
             app.indicator_owners()
-                .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
+                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
                 .unwrap();
             // Immediate retry before worker publication reads the durable setting.
             app.indicator_owners()
-                .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
+                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
                 .unwrap();
             assert_eq!(
                 app.indicator_owners()
@@ -362,7 +384,10 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
         }
         compile_edit(
             &mut app,
-            "length = input.int(17, \"Length\", minval=1, maxval=30)\nplot(bar_index * length + 1)\n",
+            &counting(
+                "const length = input.int(\"Length\", 17, { min: 1, max: 30 });",
+                "bar * length + 1",
+            ),
             1000,
         );
         let expected = if explicit { 4 } else { 17 };
@@ -392,17 +417,23 @@ fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
 #[test]
 fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
     use quantick_control_wire::script_editor::NumericValue;
-    let base = "length = input.int(9, \"Length\", minval=1, maxval=30)\nfactor = input.int(2, \"Factor\", minval=1, maxval=30)\nplot(bar_index * length * factor)\n";
+    let two = |length: &str, factor: i64| {
+        let factor =
+            format!("const factor = input.int(\"Factor\", {factor}, {{ min: 1, max: 30 }});");
+        counting(&format!("{length}\n{factor}"), "bar * length * factor")
+    };
+    let base = two(
+        "const length = input.int(\"Length\", 9, { min: 1, max: 30 });",
+        2,
+    );
     for declaration in [
-        "length = input.int(17, \"Period\", minval=1, maxval=30)",
-        "length = input.float(17.0, \"Length\", minval=1.0, maxval=30.0)",
-        "length = input.int(17, \"Length\", minval=1, maxval=20)",
+        "const length = input.int(\"Period\", 17, { min: 1, max: 30 });",
+        "const length = input.float(\"Length\", 17, { min: 1, max: 30 });",
+        "const length = input.int(\"Length\", 17, { min: 1, max: 20 });",
     ] {
         let (mut app, _directory, _commands) = copy_fixture();
-        compile_edit(&mut app, base, 0);
-        let source = format!(
-            "{declaration}\nfactor = input.int(5, \"Factor\", minval=1, maxval=30)\nplot(bar_index * length * factor)\n"
-        );
+        compile_edit(&mut app, &base, 0);
+        let source = two(declaration, 5);
         edit(
             &mut app,
             Action::ReplaceSource {
@@ -412,7 +443,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         edit(&mut app, Action::Save);
         assert!(
             app.indicator_owners()
-                .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(4))
+                .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
                 .is_err()
         );
         assert!(
@@ -423,7 +454,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         );
         let document = editor(&app).document.clone().unwrap();
         let revision = editor(&app).revision;
-        let inputs = validate_script(&source, &document.title).unwrap();
+        let inputs = declared(&source);
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
         sender.send((revision, document, None, inputs)).unwrap();
         app.surfaces.script_editor.view.compilation = Some((revision, receiver));
@@ -432,7 +463,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         // been drained: its old declaration cannot authorize any input edit.
         assert!(
             app.indicator_owners()
-                .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(4))
+                .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
                 .is_err()
         );
         assert!(
@@ -443,7 +474,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         );
         settle_indicators(&mut app);
         app.indicator_owners()
-            .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(4))
+            .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(4))
             .unwrap();
         settle_indicators(&mut app);
         assert_eq!(
@@ -467,12 +498,12 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
     let (mut app, _directory, _commands) = copy_fixture();
     assert!(
         app.indicator_owners()
-            .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
+            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
             .is_err()
     );
     validate_open_editor(&mut app, 0);
     app.indicator_owners()
-        .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
+        .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
         .unwrap();
     settle_indicators(&mut app);
     let previous_output: Vec<_> = values(&app)
@@ -481,8 +512,10 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
         .map(f64::to_bits)
         .collect();
     let mut external = editor(&app).document.clone().unwrap();
-    external.source =
-        "factor = input.int(5, \"Factor\", minval=1, maxval=10)\nplot(bar_index * factor)\n".into();
+    external.source = counting(
+        "const factor = input.int(\"Factor\", 5, { min: 1, max: 10 });",
+        "bar * factor",
+    );
     app.runtime
         .indicators
         .script_library
@@ -497,7 +530,7 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
     );
     assert!(
         app.indicator_owners()
-            .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(3))
+            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(3))
             .is_err()
     );
     validate_open_editor(&mut app, 1000);
@@ -512,19 +545,19 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
     );
     assert!(
         app.indicator_owners()
-            .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(3))
+            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(3))
             .is_err()
     );
     poll_external_reload(&mut app);
     app.indicator_owners()
-        .set_script_numeric_input("my-ema.pine", "factor", NumericValue::Int(3))
+        .set_script_numeric_input("my-ema.js", "Factor", NumericValue::Int(3))
         .unwrap();
     assert_eq!(
         app.indicator_owners()
             .script_library_state(0, 64)
             .numeric_inputs[0]
             .name,
-        "factor"
+        "Factor"
     );
 }
 
@@ -535,18 +568,20 @@ fn script_editor_external_default_changes_match_live_and_restart() {
         let (mut app, directory, _commands) = copy_fixture();
         compile_edit(
             &mut app,
-            "length = input.int(9, \"Length\")\nplot(bar_index * length)\n",
+            &counting("const length = input.int(\"Length\", 9);", "bar * length"),
             0,
         );
         if explicit {
             app.indicator_owners()
-                .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
+                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
                 .unwrap();
             settle_indicators(&mut app);
         }
         let mut external = editor(&app).document.clone().unwrap();
-        external.source =
-            "length = input.int(17, \"Length\")\nplot(bar_index * length + 1)\n".into();
+        external.source = counting(
+            "const length = input.int(\"Length\", 17);",
+            "bar * length + 1",
+        );
         app.runtime
             .indicators
             .script_library
@@ -572,11 +607,11 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
     let (mut app, _directory, _commands) = copy_fixture();
     compile_edit(
         &mut app,
-        "length = input.int(9, \"Length\")\nplot(bar_index * length)\n",
+        &counting("const length = input.int(\"Length\", 9);", "bar * length"),
         0,
     );
     let mut external = editor(&app).document.clone().unwrap();
-    external.source = "length = input.int(17, \"Length\")\nplot(bar_index * length)\n".into();
+    external.source = counting("const length = input.int(\"Length\", 17);", "bar * length");
     app.runtime
         .indicators
         .script_library
@@ -590,7 +625,7 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
     );
     let revision = editor(&app).revision;
     let opened = editor(&app).document.clone().unwrap();
-    external.source = "length = input.int(23, \"Length\")\nplot(bar_index * length)\n".into();
+    external.source = counting("const length = input.int(\"Length\", 23);", "bar * length");
     app.runtime
         .indicators
         .script_library
@@ -608,7 +643,7 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
             .source,
         external.source
     );
-    let inputs = validate_script(&opened.source, &opened.title).unwrap();
+    let inputs = declared(&opened.source);
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender.send((revision, opened, None, inputs)).unwrap();
     app.surfaces.script_editor.view.compilation = Some((revision, receiver));
@@ -623,7 +658,7 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
     );
     assert!(
         app.indicator_owners()
-            .set_script_numeric_input("my-ema.pine", "length", NumericValue::Int(4))
+            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
             .is_err()
     );
     edit(&mut app, Action::Open { id: external.id });
@@ -654,7 +689,7 @@ fn script_editor_survives_workspace_layout_frame_stages() {
     edit(
         &mut app,
         Action::ReplaceSource {
-            source: "indicator(\"Frame reload\", overlay=true)\nplot(close * 3)\n".into(),
+            source: drawing("Frame reload", "close[0] * 3"),
         },
     );
     let now = Instant::now();
@@ -694,11 +729,11 @@ fn script_editor_survives_workspace_layout_frame_stages() {
 #[test]
 fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refreshes_it() {
     let (mut app, _directory, _commands) = copy_fixture();
-    compile_edit(&mut app, "plot(close)", 0);
+    compile_edit(&mut app, CLOSE_LINE, 0);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
-    let position = painted_text_center(&output, "plot(close)").expect("editable source paints");
+    let position = painted_text_center(&output, CLOSE_LINE).expect("editable source paints");
     click_sized(&mut app, &ctx, TEST_WINDOW, position);
     let revision = editor(&app).revision;
     run_frame_with_events(
@@ -720,7 +755,7 @@ fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refres
     run_frame(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
     assert!(
-        painted_text_center(&output, "plot(close)").is_some(),
+        painted_text_center(&output, CLOSE_LINE).is_some(),
         "rejected edit reverts even without a revision change"
     );
     assert!(
@@ -730,7 +765,7 @@ fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refres
         "real ReplaceSource refusal reached the toast"
     );
     let mut document = editor(&app).document.clone().unwrap();
-    document.source = "plot(high)".into();
+    document.source = HIGH_LINE.into();
     app.runtime
         .indicators
         .script_library
@@ -738,19 +773,19 @@ fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refres
         .unwrap();
     edit(&mut app, Action::Open { id: document.id });
     let output = run_frame(&mut app, &ctx);
-    assert!(painted_text_center(&output, "plot(high)").is_some());
-    assert!(painted_text_center(&output, "plot(close)").is_none());
+    assert!(painted_text_center(&output, HIGH_LINE).is_some());
+    assert!(painted_text_center(&output, CLOSE_LINE).is_none());
 }
 
 /// A held Shift or Ctrl is no keystroke: the editor stays open and keeps the keys.
 #[test]
 fn script_editor_stays_open_and_typing_under_held_shift_and_ctrl() {
     let (mut app, _directory, _commands) = copy_fixture();
-    compile_edit(&mut app, "plot(close)", 0);
+    compile_edit(&mut app, CLOSE_LINE, 0);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     let output = run_frame(&mut app, &ctx);
-    let position = painted_text_center(&output, "plot(close)").expect("editable source paints");
+    let position = painted_text_center(&output, CLOSE_LINE).expect("editable source paints");
     click_sized(&mut app, &ctx, TEST_WINDOW, position);
     hold_shift_then_ctrl(&mut app, &ctx);
     assert!(
@@ -779,14 +814,14 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
                 id: "ema.js".into(),
             },
             Action::ReplaceSource {
-                source: "plot(low)".into(),
+                source: CLOSE_LINE.into(),
             },
             Action::Copy {
                 id: "ema.js".into(),
                 new_id: "batch.js".into(),
             },
             Action::ReplaceSource {
-                source: "plot(high)".into(),
+                source: HIGH_LINE.into(),
             },
             Action::Save,
         ],
@@ -798,7 +833,7 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         .unwrap()
         .unwrap();
     assert_eq!(readback.id, "batch.js");
-    assert_eq!(readback.source, "plot(high)");
+    assert_eq!(readback.source, HIGH_LINE);
     assert_eq!(
         ScriptLibraryPort::read(&app.runtime.indicators.script_library, "batch.js").unwrap(),
         readback

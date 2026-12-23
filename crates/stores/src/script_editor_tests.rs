@@ -13,7 +13,7 @@ fn spec(name: &str) -> InputSpec {
 }
 fn document() -> ScriptDocument {
     ScriptDocument {
-        id: "copy.pine".into(),
+        id: "copy.js".into(),
         title: "Copy".into(),
         source: "plot(close)".into(),
         read_only: false,

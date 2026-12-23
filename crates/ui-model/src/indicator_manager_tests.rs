@@ -86,20 +86,20 @@ fn a_library_pick_attaches_a_read_script_shows_an_unreadable_one_and_skips_an_un
     // (file, bytes or unlisted, attached, error slot, watched)
     let rows = [
         (
-            "read.pine",
+            "read.js",
             Some(b"plot(close)\n".as_slice()),
             true,
             false,
             true,
         ),
         (
-            "unreadable.pine",
+            "unreadable.js",
             Some([0xff, 0xfe].as_slice()),
             false,
             true,
             false,
         ),
-        ("unlisted.pine", None, false, false, false),
+        ("unlisted.js", None, false, false, false),
     ];
     for (file, bytes, attached, error_slot, watched) in rows {
         let dir = ScratchDir::new("library-pick");
@@ -145,10 +145,10 @@ fn a_library_pick_attaches_a_read_script_shows_an_unreadable_one_and_skips_an_un
 #[test]
 fn a_listed_script_whose_file_vanished_shows_an_error_slot_under_its_title() {
     let dir = ScratchDir::new("library-vanished");
-    std::fs::write(dir.join("vanishing.pine"), "plot(close)\n").unwrap();
+    std::fs::write(dir.join("vanishing.js"), "plot(close)\n").unwrap();
     let mut manager = manager(&dir);
-    let index = index(&manager, "vanishing.pine");
-    std::fs::remove_file(dir.join("vanishing.pine")).unwrap();
+    let index = index(&manager, "vanishing.js");
+    std::fs::remove_file(dir.join("vanishing.js")).unwrap();
 
     let mut pane = FakePane::default();
     let (slot, added) = manager
@@ -166,9 +166,9 @@ fn a_listed_script_whose_file_vanished_shows_an_error_slot_under_its_title() {
 #[test]
 fn an_origin_watch_records_the_file_time_when_it_is_registered_not_when_read() {
     let dir = ScratchDir::new("watch-phase");
-    std::fs::write(dir.join("phase.pine"), "plot(close)\n").unwrap();
+    std::fs::write(dir.join("phase.js"), "plot(close)\n").unwrap();
     let mut manager = manager(&dir);
-    let index = index(&manager, "phase.pine");
+    let index = index(&manager, "phase.js");
     let (_, added) = manager
         .add_library(&mut FakePane::default(), (TAB, PaneSide::Flow), index)
         .unwrap();
@@ -179,7 +179,7 @@ fn an_origin_watch_records_the_file_time_when_it_is_registered_not_when_read() {
     let after_read = SystemTime::UNIX_EPOCH + Duration::from_secs(1_700_000_000);
     std::fs::File::options()
         .write(true)
-        .open(dir.join("phase.pine"))
+        .open(dir.join("phase.js"))
         .unwrap()
         .set_times(std::fs::FileTimes::new().set_modified(after_read))
         .unwrap();

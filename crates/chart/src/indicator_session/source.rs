@@ -1,6 +1,6 @@
 use crate::indicator_session::{InputsRebound, SessionEffects};
 use quantick_indicators::javascript::JsIndicator;
-use quantick_indicators::script_runtime::is_javascript;
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript};
 use quantick_indicators::{Indicator, InputSpec, InputValue, native::native};
 
 /// Why an indicator could not be built behind a slot.
@@ -9,8 +9,8 @@ pub enum BuildError {
     /// The catalog id names no native this build ships.
     #[error("`{0}` is not a native indicator this build ships")]
     UnknownNative(String),
-    /// The script does not compile: the full human rendering, every problem
-    /// with its file:line:col and stable code.
+    /// The script does not load: its name, the stable code, the line when the
+    /// engine names one, and why.
     #[error("{0}")]
     Script(String),
 }
@@ -33,7 +33,7 @@ pub enum IndicatorSource {
     /// A script: display name + source text (the UI owns files; the worker
     /// only ever sees text). A `.js` name is a JavaScript indicator, run on
     /// the engine the shell lends ([`SessionEffects::javascript`]); any other
-    /// is Quantick Pine.
+    /// is refused ([`NOT_JAVASCRIPT`]).
     Script { name: String, text: String },
 }
 
@@ -89,9 +89,7 @@ fn bound(
 }
 
 impl IndicatorSource {
-    /// Build the indicator, or explain why the script does not load. The
-    /// error string is the full human rendering — every problem, each with
-    /// file:line:col and its stable code.
+    /// Build the indicator, or explain why the script does not load.
     pub(crate) fn build(
         &self,
         effects: &mut impl SessionEffects,
@@ -143,21 +141,9 @@ impl IndicatorSource {
                     },
                 ))
             }
-            IndicatorSource::Script { name, text } => match quantick_pine::compile(text, name) {
-                Ok(compiled) => Ok(Box::new(
-                    match bound(name, &compiled.inputs, values, effects) {
-                        Some(values) => quantick_pine::ScriptIndicator::with_inputs(
-                            compiled,
-                            text.clone(),
-                            values,
-                        ),
-                        None => quantick_pine::ScriptIndicator::new(compiled, text.clone()),
-                    },
-                )),
-                Err(errors) => Err(BuildError::Script(quantick_pine::render_errors(
-                    &errors, name, text,
-                ))),
-            },
+            IndicatorSource::Script { name, .. } => {
+                Err(BuildError::Script(format!("{name}: {NOT_JAVASCRIPT}")))
+            }
         }
     }
 

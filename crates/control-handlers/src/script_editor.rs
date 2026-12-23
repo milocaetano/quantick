@@ -79,8 +79,8 @@ pub fn run(
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.source.edit",
-    title: "Read, copy and edit Pine source",
-    reach: "the code icon on a script row of the indicator picker (Ctrl+Enter); Pine source window",
+    title: "Read, copy and edit script source",
+    reach: "the code icon on a script row of the indicator picker (Ctrl+Enter); script source window",
     keys: &[(
         Source::Authored,
         "Source code icon / Create editable copy / Save / source text editor",
