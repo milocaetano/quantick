@@ -5,6 +5,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+use quantick_appearance::ResolvedTheme;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
 use quantick_sim::history;
@@ -12,6 +13,7 @@ use quantick_sim::history;
 use super::*;
 use crate::instruments::InstrumentCatalog;
 use crate::pnl::{PnlBook, PnlSettings, UNSET_MONEY};
+use crate::report::row_scene::tiles;
 use crate::report::{LoadedHistory, ReportPeriod, SourceFilter};
 use crate::risk_sizing::InstrumentBook;
 
@@ -158,7 +160,7 @@ fn the_strip_sums_what_is_in_scope_and_says_what_is_held_back() {
     };
     let all = saved.in_scope(world.reader(), Some(&rows), whole);
     assert_eq!((all.trades, all.wins), (3, 2));
-    assert_eq!(all.summary(false, 3), "3 trades · 66% win");
+    assert_eq!(all.summary(false, 3), "3 trades · 67% win");
     let cut = LedgerScopeTotals::Cut {
         kept: &[vec![1]],
         live: Vec::new(),
@@ -611,4 +613,62 @@ fn a_filter_keeps_every_exit_of_a_position_it_admits_one_of() {
     let kept = crate::report::positions::admitted(&rows, |_| true, |row| !row.tags.is_empty());
     let closed: Vec<i64> = kept.iter().map(|row| row.trade.closed_ms).collect();
     assert_eq!(closed, [1_000, 2_000]);
+}
+
+/// The walk's drawdown, pinned over its tie rules, an all-losing run and an
+/// empty one, in money and in points.
+#[test]
+fn the_walk_drawdown_holds_its_ties_in_money_and_points() {
+    type Case = (&'static [i64], Option<(usize, usize, i64)>);
+    let cases: [Case; 5] = [
+        (&[10, -5, 5, -5], Some((1, 2, 5))),
+        (&[10, -5, 5, -6], Some((1, 4, 6))),
+        (&[-3, -4], Some((0, 2, 7))),
+        (&[5, 0, 5], None),
+        (&[], None),
+    ];
+    for primary in [PnlPrimary::Money, PnlPrimary::PointsTimesQty] {
+        for (values, drawdown) in cases {
+            let values = values.iter().map(|&value| Decimal::from(value));
+            let walk = EquityWalk::walk(values, primary, "u".to_owned());
+            let drawdown = drawdown.map(|(peak, trough, depth)| (peak, trough, depth.into()));
+            assert_eq!(walk.drawdown, drawdown, "{primary:?} {:?}", walk.points);
+        }
+    }
+}
+
+/// The strip under the ledger and the headline tile read one win rate:
+/// two of three is 67% on both, and a midpoint (1 of 8) rounds alike.
+#[test]
+fn the_ledger_strip_rounds_the_win_rate_as_the_headline_tile_does() {
+    let theme = ResolvedTheme::parse(quantick_appearance::LIGHT).expect("a bundled theme");
+    let one_in_eight = (0..8)
+        .map(|at| {
+            row(
+                "WINZ26",
+                at * 1_000 + 1,
+                if at == 0 { "5" } else { "-1" },
+                "1",
+            )
+        })
+        .collect();
+    for (rows, shown) in [(win_rows(), "67%"), (one_in_eight, "12%")] {
+        let history = LoadedHistory {
+            rows,
+            files: 1,
+            unreadable_files: 0,
+            problem_rows: 0,
+            sessions: BTreeMap::new(),
+        };
+        let view = ReportView::cut(
+            &history,
+            ReportPeriod::All,
+            SourceFilter::All,
+            &Default::default(),
+            TzOffset::new(0),
+        );
+        let strip = LedgerTotals::of_rows(PnlReader::plain(), &history.rows).summary(false, 0);
+        assert!(strip.ends_with(&format!(" · {shown} win")), "{strip}");
+        assert_eq!(tiles(&view, &theme)[1].value, shown);
+    }
 }

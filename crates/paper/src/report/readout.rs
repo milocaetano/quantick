@@ -10,7 +10,7 @@ use crate::report::ledger_rows::Item;
 use quantick_engine::Side;
 use quantick_engine::civil::CivilDate;
 use quantick_engine::civil::fmt_duration;
-use quantick_trading::{ClosedTrade, Positions};
+use quantick_trading::{ClosedTrade, Positions, deepest_drawdown};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -245,28 +245,17 @@ impl EquityWalk {
         let mut points = vec![Decimal::ZERO];
         let mut plot = vec![0.0_f32];
         let (mut low, mut high) = (0.0_f32, 0.0_f32);
-        let (mut sum, mut peak, mut peak_at) = (Decimal::ZERO, Decimal::ZERO, 0usize);
-        let mut drawdown = None;
-        for (index, value) in values.into_iter().enumerate() {
-            let k = index + 1;
+        let mut sum = Decimal::ZERO;
+        for value in values {
             sum = sum.saturating_add(value);
             points.push(sum);
             let as_f32 = sum.to_f64().unwrap_or_default() as f32;
             low = low.min(as_f32);
             high = high.max(as_f32);
             plot.push(as_f32);
-            // The same rule as the report's own drawdown: a new high moves
-            // the peak, the deepest fall below it is the one kept.
-            if sum > peak {
-                peak = sum;
-                peak_at = k;
-            }
-            let depth = peak.saturating_sub(sum);
-            if drawdown.is_none_or(|(_, _, deepest)| depth > deepest) && depth > Decimal::ZERO {
-                drawdown = Some((peak_at, k, depth));
-            }
         }
         Self {
+            drawdown: deepest_drawdown(&points),
             points,
             plot,
             low,
@@ -274,7 +263,6 @@ impl EquityWalk {
             primary,
             unit,
             fallback: None,
-            drawdown,
             label: String::new(),
         }
     }
@@ -543,10 +531,12 @@ impl LedgerTotals {
         }
     }
 
-    /// Whole-percent win rate; `None` when there is nothing to divide by.
+    /// Whole-percent win rate, rounded as the headline tile rounds it;
+    /// `None` when there is nothing to divide by.
     #[must_use]
     pub fn win_rate(&self) -> Option<usize> {
-        (self.wins * 100).checked_div(self.trades)
+        let percent = Decimal::from(self.wins * 100).checked_div(Decimal::from(self.trades))?;
+        percent.round_dp(0).to_usize()
     }
 
     /// The strip's count line: trades and win rate over everything in
