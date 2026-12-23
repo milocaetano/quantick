@@ -61,6 +61,18 @@ pub fn run_all<H: Hand + Lend<Notify> + ?Sized>(
     }
 }
 
+/// Run `calls` as the trader's hand, each only once the one before it was
+/// accepted: a refusal is toasted and ends the run.
+pub fn run_until_refused<H: Hand + Lend<Notify> + ?Sized>(
+    host: &mut H,
+    calls: impl IntoIterator<Item = Invoke>,
+) {
+    _ = calls.into_iter().all(|call| {
+        let answer = host.invoke(call);
+        toast_refusal(host, answer).is_some()
+    });
+}
+
 /// What the market palette asked: its calls as the trader's hand, or the
 /// owners for an act no call expresses. Answers the toast that closes it.
 ///
@@ -180,3 +192,7 @@ pub fn strategy_desk<H: StrategyHand + ?Sized>(
         Err(sent) => strategy_desk::send_by_hand(host, sent),
     }
 }
+
+#[cfg(test)]
+#[path = "hand_calls_tests.rs"]
+mod hand_calls_tests;
