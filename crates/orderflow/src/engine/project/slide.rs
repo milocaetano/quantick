@@ -31,6 +31,7 @@ pub(super) const LANE_SLIDE_MAX_MS: i64 = 1_000;
 
 /// The live half last built, which a later clock reuses: the edge and the
 /// axis it was built at.
+#[derive(Clone)]
 pub(in crate::engine) struct SlideBase {
     now_ms: i64,
     price_range: (f64, f64),

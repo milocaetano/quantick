@@ -29,6 +29,8 @@ mod settled_blocks_tests;
 mod settled_idle_tests;
 #[path = "engine_settled_tiles_tests.rs"]
 mod settled_tiles_tests;
+#[path = "engine_sides_tests.rs"]
+mod sides_tests;
 
 #[path = "pane_frame_budget_tests.rs"]
 mod pane_frame_budget_tests;
