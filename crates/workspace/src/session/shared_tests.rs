@@ -5,7 +5,7 @@
 //! writes what they all show. Tabs on two workspaces never share.
 use super::*;
 use crate::book_upkeep::{
-    TabRecipeHost, Upkeep, maintain, show_recipe, tab_holdings, take_shown_sets,
+    TabRecipeHost, Upkeep, maintain, show_recipe, show_recipe_as, tab_holdings, take_shown_sets,
 };
 use crate::indicator_document::SavedKind;
 use crate::workspace_book::{SaveOutcome, WorkspaceBook};
@@ -576,7 +576,6 @@ fn a_discard_puts_the_saved_set_back_on_every_tab_showing_the_edit() {
         desk.frames(3);
         if renamed {
             desk.book.rename("Scalp", "Pair").unwrap();
-            desk.frames(3);
         }
         assert!(desk.modified(10) && desk.modified(20), "{row}: held");
         let shown = |desk: &Desk| [11, 21].map(|pane| desk.set(pane));
@@ -584,7 +583,7 @@ fn a_discard_puts_the_saved_set_back_on_every_tab_showing_the_edit() {
         for tab in [10, 20] {
             if desk.book.revert(tab).unwrap().changed {
                 let recipe = desk.book.tab_copy(tab).cloned().unwrap();
-                show_recipe(&mut desk, tab, &recipe);
+                show_recipe_as(&mut desk, tab, &recipe, true);
             }
         }
         desk.frames(2);
@@ -593,10 +592,35 @@ fn a_discard_puts_the_saved_set_back_on_every_tab_showing_the_edit() {
 
         assert!(desk.book.undo_revert(10).unwrap().changed, "{row}");
         let recipe = desk.book.tab_copy(10).cloned().unwrap();
-        show_recipe(&mut desk, 10, &recipe);
+        show_recipe_as(&mut desk, 10, &recipe, true);
         desk.frames(2);
         assert_eq!(shown(&desk), [edited.clone(), edited], "{row}: undone");
         assert!(desk.modified(10) && desk.modified(20), "{row}: held again");
+    }
+}
+
+/// Only a discard or its undo says so: a save from another tab, or a tab that
+/// joins, redraws around an edit no frame has read yet and leaves it on.
+#[test]
+fn a_save_or_a_switch_leaves_an_unread_edit_on_screen() {
+    let edited = [native("native.ema"), native("native.cvd")];
+    for (row, joins) in [("a save", false), ("a switch", true)] {
+        let mut desk = Desk::open(&[10, 20]);
+        desk.add(11, native("native.ema"));
+        desk.on("Scalp", if joins { &[10] } else { &[10, 20] });
+        desk.add(11, native("native.cvd"));
+        if joins {
+            desk.book.set(20, "Scalp").unwrap();
+            let recipe = desk.book.tab_copy(20).cloned().unwrap();
+            show_recipe(&mut desk, 20, &recipe);
+        } else {
+            let mut edit = desk.book.tab_copy(20).cloned().unwrap();
+            edit.flow_collapsed = !edit.flow_collapsed;
+            desk.book.observe(20, &edit).unwrap();
+            desk.save(20);
+        }
+        desk.frames(2);
+        assert_eq!(desk.set(11), edited, "{row}");
     }
 }
 

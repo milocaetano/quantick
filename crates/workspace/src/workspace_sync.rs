@@ -48,6 +48,8 @@ pub enum TabAdoption {
 struct PendingRecipe {
     recipe: WorkspaceRecipe,
     canvas_done: bool,
+    /// The trader asked for these sets by name: a discard, or its undo.
+    told: bool,
 }
 
 /// What the window last read off a tab.
@@ -146,13 +148,26 @@ impl TabRecipeSync {
 
     /// Put `recipe` on its way to `tab`, replacing one still on its way.
     pub fn queue(&mut self, tab: u64, recipe: WorkspaceRecipe) {
+        self.queue_as(tab, recipe, false);
+    }
+
+    /// [`Self::queue`], `told` as
+    /// [`crate::session::LayoutSession::landing_sets`] reads it.
+    pub fn queue_as(&mut self, tab: u64, recipe: WorkspaceRecipe, told: bool) {
         self.pending.insert(
             tab,
             PendingRecipe {
                 recipe,
                 canvas_done: false,
+                told,
             },
         );
+    }
+
+    /// Whether the recipe on its way to `tab` is the trader's own word.
+    #[must_use]
+    pub fn is_told(&self, tab: u64) -> bool {
+        self.pending.get(&tab).is_some_and(|pending| pending.told)
     }
 
     #[must_use]

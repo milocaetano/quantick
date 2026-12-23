@@ -232,12 +232,23 @@ fn settle<H: TabRecipeHost + ?Sized>(host: &mut H, id: u64) {
 /// Queue `recipe` for a tab and carry it as far as the panes allow. The
 /// factory `Default` is laid as a new tab on its feed: never a bare canvas.
 pub fn show_recipe<H: TabRecipeHost + ?Sized>(host: &mut H, id: u64, recipe: &WorkspaceRecipe) {
+    show_recipe_as(host, id, recipe, false);
+}
+
+/// [`show_recipe`], `told` as [`crate::session::LayoutSession::landing_sets`]
+/// reads it.
+pub fn show_recipe_as<H: TabRecipeHost + ?Sized>(
+    host: &mut H,
+    id: u64,
+    recipe: &WorkspaceRecipe,
+    told: bool,
+) {
     let shown = if recipe.is_factory() {
         host.new_tab_recipe(id)
     } else {
         recipe.clone()
     };
-    host.recipe_book_mut().1.queue(id, shown);
+    host.recipe_book_mut().1.queue_as(id, shown, told);
     apply_pending_recipes(host);
 }
 
@@ -246,9 +257,8 @@ pub fn apply_pending_recipes<H: TabRecipeHost + ?Sized>(host: &mut H) {
     for id in host.recipe_book().1.pending_tabs() {
         let (book, sync) = host.recipe_book();
         let on = book.tab_state(id).map(|state| state.workspace);
-        let stands = sync.stands_on(id, on);
-        let told = stands && sync.is_settled(id);
-        let arrived = stands
+        let told = sync.is_told(id);
+        let arrived = sync.stands_on(id, on)
             && host.tab_settled(id)
             && (host
                 .live_recipe(id)
@@ -280,8 +290,8 @@ pub fn apply_pending_recipes<H: TabRecipeHost + ?Sized>(host: &mut H) {
 /// heal beside it marks no one), the sets shown are that edit, the
 /// workspace's, and
 /// every one of them holds it ([`WorkspaceBook::hold_shown`]): each reads
-/// held, a save from any writes it, and a discard on one leaves it with the
-/// rest. With no edit held a landing's heal stays out of every copy.
+/// held, a save from any writes it, and a discard on one takes it from all.
+/// With no edit held a landing's heal stays out of every copy.
 fn share_shown_sets<H: TabRecipeHost + ?Sized>(host: &mut H, landed: u64) {
     let book = host.recipe_book().0;
     let Some(state) = book.tab_state(landed) else {
@@ -320,12 +330,6 @@ pub fn observe_tab<H: TabRecipeHost + ?Sized>(host: &mut H, id: u64) -> bool {
     if !host.recipe_book().1.is_settled(id) {
         settle(host, id);
         return false;
-    }
-    // A rename or a save as moves the tab's workspace under its panes.
-    let (book, sync) = host.recipe_book_mut();
-    let on = book.tab_state(id).map(|state| state.workspace);
-    if let Some(on) = on.filter(|on| !sync.stands_on(id, Some(on))) {
-        sync.settled_on(id, on);
     }
     let signal = host.recipe_signal(id);
     if host.recipe_book().1.is_quiet(id, signal) {
