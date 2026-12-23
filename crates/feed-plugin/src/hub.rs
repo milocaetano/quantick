@@ -43,6 +43,7 @@ use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
 use crate::tape_cache::TapeCache;
+use crate::tape_out::TapeOut;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -137,6 +138,8 @@ pub const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 struct SubscriberState {
     symbol: String,
     events_tx: mpsc::Sender<FeedEvent>,
+    /// The prints' way into `events_tx`, which marks what did not fit.
+    tape: TapeOut,
     book_tx: mpsc::Sender<DepthEvent>,
     notices_tx: mpsc::Sender<PluginNotice>,
     caps_tx: watch::Sender<FeedCapabilities>,
@@ -442,7 +445,12 @@ impl HubActor {
         book_resync.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
-                _ = book_resync.tick() => self.retry_book_images(),
+                _ = book_resync.tick() => {
+                    self.retry_book_images();
+                    for sub in self.subscribers.values_mut() {
+                        sub.tape.mark_gap();
+                    }
+                }
                 control = control_rx.recv() => {
                     match control {
                         Some(msg) => {
@@ -500,6 +508,7 @@ impl HubActor {
                     sub_id,
                     SubscriberState {
                         symbol: symbol.clone(),
+                        tape: TapeOut::new(events_tx.clone()),
                         events_tx,
                         book_tx,
                         notices_tx,
@@ -525,12 +534,10 @@ impl HubActor {
                         .await;
                 } else if let (Some(replay), Some(sub)) = (
                     self.tape_cache.replay(&symbol),
-                    self.subscribers.get(&sub_id),
+                    self.subscribers.get_mut(&sub_id),
                 ) {
                     for event in replay.events {
-                        if sub.events_tx.try_send(event).is_err() {
-                            warn!(symbol = %symbol, "late subscriber's channel full; its backfill replay was cut");
-                        }
+                        sub.tape.send(&symbol, event);
                     }
                     if replay.connected {
                         let _ = sub.notices_tx.try_send(PluginNotice::Connected);
@@ -748,8 +755,12 @@ impl HubActor {
                 let gap = FeedGap { from_ms, to_ms };
                 self.tape_cache.gap(&symbol, gap);
                 let continuity = FeedContinuity::unrecorded(gap);
-                for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
-                    let _ = sub.events_tx.try_send(FeedEvent::Continuity(continuity));
+                for sub in self
+                    .subscribers
+                    .values_mut()
+                    .filter(|sub| sub.symbol == symbol)
+                {
+                    sub.tape.send(&symbol, FeedEvent::Continuity(continuity));
                 }
             }
             PluginToHostMsg::BookSnapshot {
@@ -1070,16 +1081,16 @@ impl HubActor {
 
     /// Send `symbol`'s subscribers the reading, then the prints it stamps.
     fn deliver_prints(
-        &self,
+        &mut self,
         symbol: &str,
         reading: Option<DealSample>,
         prints: impl Fn() -> FeedEvent,
     ) {
-        for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
+        for sub in (self.subscribers.values_mut()).filter(|sub| sub.symbol == symbol) {
             if let Some(reading) = reading {
-                let _ = sub.events_tx.try_send(FeedEvent::DealCounter(reading));
+                sub.tape.send(symbol, FeedEvent::DealCounter(reading));
             }
-            let _ = sub.events_tx.try_send(prints());
+            sub.tape.send(symbol, prints());
         }
     }
 
