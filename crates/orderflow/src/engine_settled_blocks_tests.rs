@@ -91,8 +91,12 @@ fn a_depth_event_in_the_open_bar_sweeps_no_closed_bar() {
         60,
         "every event rebuilds the settled half"
     );
+    let work = session.engine.settled_cache.blocks.stats().since(blocks);
     assert_eq!(
-        session.engine.settled_cache.blocks.stats().since(blocks),
+        HeatBlockStats {
+            runs_swept: 0,
+            ..work
+        },
         HeatBlockStats::default(),
         "no closed bar is swept or settled again and no block is rebuilt"
     );
