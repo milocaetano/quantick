@@ -27,10 +27,9 @@ pub(super) fn facts(
     let header = pane.flow_header_state()?;
     let layer = |toggle| {
         let glyph = pane.header_glyph(toggle, style, capabilities);
-        let blocked = glyph.blocked.is_some();
         Layer {
             on: glyph.on,
-            blocked,
+            blocked: glyph.blocked,
         }
     };
     Some(Facts::read(Reading {

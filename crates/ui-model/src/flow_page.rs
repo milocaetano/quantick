@@ -23,7 +23,7 @@ use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::tape_view_set::{TAPE_VIEW_SET, TapeViewSetInput};
 use quantick_control_wire::tick_bubbles::{TICK_BUBBLES, TickBubblesInput};
-use quantick_layers::ChartLayer;
+use quantick_layers::{ChartLayer, LayerBlock, blocks};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::{HeatmapConfig, LaneSide, LaneView, TickBubbleStyle};
 use quantick_stores::bubble_look::BubbleLook;
@@ -33,6 +33,8 @@ pub const SIZE_STEP: f32 = 0.05;
 
 const TICK_BARS_ONLY: &str = "tick bars only";
 const NOT_ON_THIS_FEED: &str = "not on this feed";
+const WAITING_FOR_TRADES: &str = "waiting for trades";
+const NOT_NOW: &str = "not available now";
 const HIDDEN_SIDE: &str = "this side is hidden";
 const LAST_SIDE: &str = "the only side shown";
 const BUBBLES_OFF: &str = "bubbles are off";
@@ -43,8 +45,8 @@ const CUSTOM_SPHERES: &str = "Custom spheres";
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Layer {
     pub on: bool,
-    /// The feed cannot produce it.
-    pub blocked: bool,
+    /// What keeps it off, whatever the switch says.
+    pub blocked: Option<LayerBlock>,
 }
 
 /// One style a row offers. `name` is the stored look; `None` is the Trail
@@ -345,6 +347,19 @@ pub struct Page {
     pub scope: String,
 }
 
+/// The short words for what keeps a layer off.
+fn why_blocked(block: LayerBlock) -> &'static str {
+    match block {
+        blocks::NO_BOOK | blocks::NO_TRADED_VOLUME | blocks::NO_BOOK_AND_NO_VOLUME => {
+            NOT_ON_THIS_FEED
+        }
+        blocks::TAPE_OFF | blocks::TAPE_ONLY_CANDLES => HIDDEN_SIDE,
+        _ if block.code == "candle_aggression_requires_tick_bars" => TICK_BARS_ONLY,
+        _ if block.code == "candle_aggression_requires_native_prices" => WAITING_FOR_TRADES,
+        _ => NOT_NOW,
+    }
+}
+
 /// One side's rows: the same four on the Tape and on the Trail.
 fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     let own = match side {
@@ -367,7 +382,7 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     };
     let switch = |label, layer: Layer, to| {
         // A hidden side blocks its own layers: that is the reason, not the feed.
-        let off = hidden.or(layer.blocked.then_some(NOT_ON_THIS_FEED));
+        let off = hidden.or(layer.blocked.map(why_blocked));
         let (on, turns) = (layer.on, Turn::Layer(to));
         row(label, Control::Switch { on, turns }, off)
     };
@@ -385,7 +400,8 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     };
     let mut style = row("Bubble style", looks, waits);
     // Off tick bars the Trail has no style of its own and follows the Tape's.
-    style.note = (side == LaneSide::Tape && !facts.tick_chart && facts.view == LaneView::Beside)
+    let follows = !facts.tick_chart && facts.trail.bubbles.blocked.is_none();
+    style.note = (side == LaneSide::Tape && follows && facts.view == LaneView::Beside)
         .then_some("On these bars the Trail's dots follow this style too.");
     vec![
         switch("Bubbles", own.bubbles, bubbles),

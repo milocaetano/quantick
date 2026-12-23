@@ -2,6 +2,7 @@
 //! leaves the pane with nothing on it.
 
 use super::*;
+use quantick_layers::blocks;
 use serde_json::json;
 
 const AT: (u64, u64) = (7, 3);
@@ -17,7 +18,7 @@ fn look(name: Option<&str>, worn: bool) -> Look {
 fn side(looks: Vec<Look>) -> SideFacts {
     let on = Layer {
         on: true,
-        blocked: false,
+        blocked: None,
     };
     SideFacts {
         bubbles: on,
@@ -256,11 +257,39 @@ fn a_market_hold_greys_the_tapes_rows_and_the_trail_switch() {
 fn a_hidden_sides_switches_blame_the_view_and_a_shown_ones_the_feed() {
     let mut facts = facts(true, LaneView::TapeOnly);
     for own in [&mut facts.tape, &mut facts.trail] {
-        (own.bubbles.blocked, own.l2.blocked) = (true, true);
+        (own.bubbles.blocked, own.l2.blocked) = (Some(blocks::NO_BOOK), Some(blocks::NO_BOOK));
     }
     let page = page(&facts);
     for label in ["Bubbles", "L2 (order book)"] {
         assert_eq!(find(&page, "TRAIL", label).off, Some(HIDDEN_SIDE));
         assert_eq!(find(&page, "TAPE", label).off, Some(NOT_ON_THIS_FEED));
+    }
+}
+
+#[test]
+fn a_blocked_layer_is_told_in_its_own_reason_never_as_the_feeds() {
+    let tick_bars = LayerBlock::new("candle_aggression_requires_tick_bars", "");
+    let prices = LayerBlock::new("candle_aggression_requires_native_prices", "");
+    for (block, why) in [
+        (blocks::NO_BOOK, NOT_ON_THIS_FEED),
+        (blocks::NO_TRADED_VOLUME, NOT_ON_THIS_FEED),
+        (blocks::NO_BOOK_AND_NO_VOLUME, NOT_ON_THIS_FEED),
+        (tick_bars, TICK_BARS_ONLY),
+        (prices, WAITING_FOR_TRADES),
+        (blocks::TAPE_OFF, HIDDEN_SIDE),
+        (blocks::TAPE_ONLY_CANDLES, HIDDEN_SIDE),
+        (blocks::NATIVE_TAPE_NEEDS_VOLUME_DOTS, NOT_NOW),
+    ] {
+        let mut facts = facts(false, LaneView::Beside);
+        facts.trail.bubbles.blocked = Some(block);
+        let page = page(&facts);
+        assert_eq!(
+            find(&page, "TRAIL", "Bubbles").off,
+            Some(why),
+            "{}",
+            block.code
+        );
+        let style = find(&page, "TAPE", "Bubble style");
+        assert_eq!(style.note, None, "no dots on the Trail to follow it");
     }
 }
