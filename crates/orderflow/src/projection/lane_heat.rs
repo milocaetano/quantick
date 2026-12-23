@@ -94,6 +94,12 @@ pub fn book_carry(history: &LiquidityHistory, live_edge_ms: i64) -> Option<BookC
 /// The synchronized book's generation and source, while it is still
 /// current at the lane's live edge ([`book_is_current`]).
 fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64, BookSource)> {
+    synced_source(history).filter(|(_, source)| book_is_current(live_edge_ms, source.event_ms))
+}
+
+/// The synchronized book's generation and source, however long ago it last
+/// confirmed: the last known book, until a gap says there is none.
+fn synced_source(history: &LiquidityHistory) -> Option<(u64, BookSource)> {
     let HistoryStatus::Synced {
         generation,
         last_event_ms,
@@ -102,15 +108,13 @@ fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64,
     else {
         return None;
     };
-    book_is_current(live_edge_ms, last_event_ms).then(|| {
-        (
-            generation,
-            BookSource {
-                update_id: history.book().last_update_id(),
-                event_ms: last_event_ms,
-            },
-        )
-    })
+    Some((
+        generation,
+        BookSource {
+            update_id: history.book().last_update_id(),
+            event_ms: last_event_ms,
+        },
+    ))
 }
 
 /// What the lane's live edge at `live_edge_ms` decides of the live book:
@@ -482,14 +486,19 @@ pub(super) fn project_lane_heat_scaled(
     // book and their colour from the run history, as the bands beside them
     // do. With averaging they fill the lane from the confirmation to the
     // live edge; without it they claim no lane time and stand at the edge for the
-    // forward preview alone. They are never carried.
-    let source = (averaging || config.live_lane.forward_book_preview)
-        .then(|| current_source(history, lane_end_ms))
-        .flatten();
+    // forward preview alone. They are never carried. A book with no update
+    // for a while is still the last known book: the preview keeps its rows,
+    // which then claim no lane time either.
+    let confirmed = current_source(history, lane_end_ms);
+    let source = if config.live_lane.forward_book_preview {
+        confirmed.or_else(|| synced_source(history))
+    } else {
+        confirmed.filter(|_| averaging)
+    };
     let mut current = Vec::new();
     if let Some((generation, source)) = source
         && let Some(x1) = x(lane_end_ms)
-        && let Some(x0) = if averaging {
+        && let Some(x0) = if averaging && confirmed.is_some() {
             x(source.event_ms)
         } else {
             Some(x1)

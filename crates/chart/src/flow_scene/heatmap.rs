@@ -65,10 +65,7 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     let style = frame.style.sanitized().painting(frame.projection);
     let palette = palette_of(&style);
     let layout = frame.layout;
-    let previews = quantick_orderflow::projection::forward_book_preview(
-        &style.live_lane,
-        frame.current_book_live,
-    );
+    let previews = style.live_lane.forward_book_preview;
     // Each pane answers for its own canvas, and a run that crosses the divider
     // is cut at it rather than dropped.
     let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
@@ -134,10 +131,7 @@ pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLa
 /// One mesh of every cell's fill, its glow and the current book's preview.
 fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     let layout = frame.layout;
-    let previews = quantick_orderflow::projection::forward_book_preview(
-        &style.live_lane,
-        frame.current_book_live,
-    );
+    let previews = style.live_lane.forward_book_preview;
     let mut mesh = Quads::default();
     mesh.0
         .reserve(frame.projection.heat_cell_count().saturating_mul(2));

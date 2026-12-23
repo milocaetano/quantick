@@ -14,8 +14,14 @@ fn level(price: i64, quantity: i64) -> BookLevel {
 /// [`engine`] with a deeper book and the strip switched on, cut to
 /// `max_visible_cells`.
 fn previewing(max_visible_cells: usize) -> BookEngine {
+    previewing_with(max_visible_cells, false)
+}
+
+/// [`previewing`], its lane's depth averaged over time or not.
+fn previewing_with(max_visible_cells: usize, averaging: bool) -> BookEngine {
     let mut config = config();
     config.live_lane.forward_book_preview = true;
+    config.live_lane.depth_time_averaging = averaging;
     config.max_visible_cells = max_visible_cells;
     let mut engine = BookEngine::new("WINV26");
     engine.set_enabled(true, GENERATION);
@@ -196,4 +202,32 @@ fn the_cell_cap_drops_no_strip_row() {
         BIDS.len() + ASKS.len(),
         "every row of the book: {strip:?}"
     );
+}
+
+/// The whole strip went dark about twice a minute on a live feed: a book
+/// with no update for half a second lost its rows. A lull is no stop: the
+/// last known book keeps every row and its colour, and claims no lane time.
+#[test]
+fn a_lull_keeps_every_row_of_the_last_known_book() {
+    for averaging in [false, true] {
+        let mut engine = previewing_with(10_000, averaging);
+        let (before, _) = frame(&mut engine, 1_100);
+        assert_eq!(
+            before.len(),
+            BIDS.len() + ASKS.len(),
+            "averaging {averaging}"
+        );
+        for now_ms in [1_600, 3_000, 9_000] {
+            let visible = (engine.project(&request(now_ms), SettledAge::Due)).expect("a frame");
+            let rows: Vec<_> = (visible.projection.cells.iter())
+                .filter(|cell| cell.current_book)
+                .collect();
+            assert!(
+                rows.iter().all(|cell| cell.x0 == cell.x1),
+                "averaging {averaging}, {now_ms}: an unconfirmed book claims no lane time"
+            );
+            let (strip, _) = frame(&mut engine, now_ms);
+            assert_eq!(strip, before, "averaging {averaging}, {now_ms}");
+        }
+    }
 }

@@ -388,7 +388,7 @@ fn forward_current_book_preview_pointer_keeps_exact_quantity_and_orientation() {
 /// past the current book's carry, neither the paint nor the readback
 /// shows the preview, before the worker republishes anything.
 #[test]
-fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
+fn the_pointer_and_the_paint_keep_the_last_known_book_through_a_lull() {
     for averaging in [false, true] {
         let mut view = OrderflowView::new("BTCUSDT");
         view.edit_config(|config| {
@@ -468,7 +468,7 @@ fn the_pointer_and_the_paint_agree_on_a_current_book_gone_stale() {
         assert!(!stale.current_book_live);
         assert_eq!(
             strip(&view, &stale),
-            (false, false),
+            (true, true),
             "averaging {averaging}: the cursor reads the strip the painter drew"
         );
     }
