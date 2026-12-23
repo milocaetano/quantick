@@ -231,6 +231,18 @@ fn the_smaller_rules_are_checked_by_type() {
         execution.version = version;
         assert_eq!(execution.validate().is_ok(), accepted, "version {version}");
     }
+
+    use OrderStatus::{
+        Cancelled, Expired, Filled, PartiallyFilled, Queued, Rejected, Unknown, Working,
+    };
+    for (statuses, last) in [
+        ([Filled, Cancelled, Rejected, Expired], true),
+        ([Queued, Working, PartiallyFilled, Unknown], false),
+    ] {
+        for status in statuses {
+            assert_eq!(status.is_final(), last, "{status:?}");
+        }
+    }
 }
 
 #[test]

@@ -196,7 +196,11 @@ increasing within it, and a new session may start again at 1. The plugin sends
    `status: "unknown"` if it does not know it. This check comes before every other
    rule, 8 and 9 included: a repeat is reported `"rejected"` only when that is
    already the order's known final state, because the first send may be live at the
-   broker. A `protect_place` that repeats either id is a repeat as a whole.
+   broker. A `protect_place` that repeats either id is a repeat as a whole, and
+   nothing of it is sent. If its other id is new, that one is reported
+   `"rejected"` with a `text` when the plugin knows it never sent it, and
+   `"unknown"` when it cannot know, as when the repeated id was sent before a
+   plugin restart.
 2. The broker-side id is derived from `id` and back without stored state, so
    reports name `id` after a plugin restart.
 3. `order_cancel` and `flatten` are never queued behind `order_place`.
@@ -213,10 +217,20 @@ increasing within it, and a new session may start again at 1. The plugin sends
    no `request`, so no `request_result` follows.
 9. A `protect_place` with new ids is refused while any order of the symbol's
    earlier set is not known to be final; `"unknown"` is not final.
+10. An order the plugin has queued and not sent is dropped by an `order_cancel` of
+    it, which is answered `ok: true`, and by a `flatten` of its symbol, before the
+    flatten does anything else. A dropped order is reported `"cancelled"` with
+    `filled: "0"` and never reaches the broker: a queued entry or close sent after
+    a flatten would open a position again.
+11. A `flatten` that repeats a `request` of the session does nothing at the broker.
+    The plugin repeats the `request_result` it gave, or gives none while the first
+    is still running.
 
 ### What the Core Does
 
 - It sends each `id` once and never again, and treats an unanswered `id` as unknown.
+- An `id` absent from a complete snapshot stays unknown until the trader
+  acknowledges it: absence does not prove that it never reached the broker.
 - It never trusts `exec_status` to block an exit.
 - It never sends a stop and a target as two sets.
 - While a flatten is pending, it reads a move of the position towards zero as the
@@ -224,12 +238,6 @@ increasing within it, and a new session may start again at 1. The plugin sends
 - It repeats a `flatten`, under a new `request`, only after an `exec_snapshot`
   with `complete: true`, requested after the previous flatten, shows the position
   still open and nothing closing it.
-
-### Conformance
-
-`crates/plugin-conformance` checks these rules against a running plugin, one
-scenario per rule. A plugin's own tests implement its `Broker` trait over a fake
-broker and run every scenario; `fake-exec-plugin` in that crate passes them all.
 
 ### Examples
 
