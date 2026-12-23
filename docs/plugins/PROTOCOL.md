@@ -126,7 +126,9 @@ however the plugin folds them. A plugin sends either `deal_count` or
 ### When a session ends
 
 The host starts a plugin that ended again after 1, 2, 5, 15 and 30 s, then
-stops and says so; a session of a minute gives the tries back. It first waits
+stops and says so; a session of a minute gives the tries back. Only live
+market data proves a login, so a plugin that never delivered any is not started
+again, and two tries in a row without any are the last. The host first waits
 for the old process to be gone, or kills it. The new session gets the same
 subscriptions: a `tape_backfill` that reaches back to the last print closes the
 hole, and one that does not leaves a marked gap. The charts keep their history.

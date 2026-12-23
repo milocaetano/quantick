@@ -298,6 +298,8 @@ struct Link {
     since: Instant,
     /// When market data last came, or the session began.
     heard: Instant,
+    /// Live market data came: the login holds.
+    delivered: bool,
 }
 
 impl Link {
@@ -310,6 +312,7 @@ impl Link {
             process,
             since,
             heard: since,
+            delivered: false,
         }
     }
 }
@@ -829,6 +832,7 @@ impl HubActor {
             )
         {
             link.heard = Instant::now();
+            link.delivered = true;
             self.asked = None;
         }
         match msg {

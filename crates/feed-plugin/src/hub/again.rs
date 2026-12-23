@@ -4,7 +4,7 @@
 //! starts; its tabs keep what they hold, hear no print twice, and see the
 //! stretch no session covered as a gap.
 
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use quantick_orderbook::{DepthEvent, DepthStatus};
 use quantick_sources::feed_event::{FeedContinuity, FeedEvent, FeedGap};
@@ -82,6 +82,14 @@ impl HubActor {
                     .to_owned(),
                 unlisted: None,
             },
+            (None, None) if self.restarts.is_barren() => PluginNotice::Attention {
+                headline: format!("Plugin '{id}' stopped before it sent any market data"),
+                next_step: format!(
+                    "The login or the service may be refusing it ({reason}). \
+                     Press Reconnect to try again."
+                ),
+                unlisted: None,
+            },
             (None, None) => PluginNotice::Attention {
                 headline: format!("Plugin '{id}' stopped and is not being started again"),
                 next_step: format!("{reason}. Press Reconnect to start it again."),
@@ -102,6 +110,7 @@ impl HubActor {
         let (hello, transport, process) = match starting.await {
             Ok(launched) => launched,
             Err(error) => {
+                self.restarts.ended(Duration::ZERO, false);
                 self.plan_restart(&error.to_string(), may_pass(&error));
                 return;
             }
@@ -192,7 +201,7 @@ impl HubActor {
     /// and what the tabs hold marked as ending here.
     async fn lose_session(&mut self, reason: &str) {
         if let Some(link) = &self.link {
-            self.restarts.ended(link.since.elapsed());
+            self.restarts.ended(link.since.elapsed(), link.delivered);
         }
         self.shutdown_session().await;
         debug!(plugin_id = %self.plugin_id, reason, "plugin session is over");

@@ -225,6 +225,13 @@ async fn book_dropped(tab: &mut PluginSubscription) {
     }
 }
 
+/// The plugin delivers live market data, then ends.
+async fn deliver_and_die(mut peer: Peer, tab: &mut PluginSubscription) {
+    peer.send(&snapshot(1_000)).await;
+    drop(peer);
+    book_dropped(tab).await;
+}
+
 async fn asks_the_trader(tab: &mut PluginSubscription) -> String {
     loop {
         let notice = within(tab.notices.recv()).await.expect("open notices");
@@ -288,9 +295,13 @@ async fn a_plugin_that_ends_is_started_again_and_its_tab_keeps_what_it_holds() {
 #[tokio::test]
 async fn the_tries_end_with_a_word_and_reconnect_starts_it() {
     let wait = Duration::from_millis(5);
-    let (_hub, mut tab, peer, mut starts) = opened(policy(3, wait, LONG)).await;
-    starts.failing.store(3, Ordering::SeqCst);
-    drop(peer);
+    let (_hub, mut tab, mut peer, mut starts) = opened(policy(3, wait, LONG)).await;
+    for _ in 0..3 {
+        deliver_and_die(peer, &mut tab).await;
+        peer = starts.peer().await;
+        assert_asked_for_all(&mut peer).await;
+    }
+    deliver_and_die(peer, &mut tab).await;
     let said = asks_the_trader(&mut tab).await;
     assert!(said.contains("not being started again"), "{said}");
     sleep(Duration::from_millis(100)).await;
@@ -301,9 +312,49 @@ async fn the_tries_end_with_a_word_and_reconnect_starts_it() {
     assert_eq!(starts.count(), 5);
 }
 
+/// A venue may block an account after refused logins, and the plugin need
+/// not say that it was refused.
 #[tokio::test]
-async fn a_refused_login_waits_for_the_trader() {
+async fn a_plugin_that_never_delivered_is_not_started_again() {
+    let (_hub, mut tab, mut peer, mut starts) = opened(policy(5, Duration::ZERO, LONG)).await;
+    // Its own store is not the venue: a backfill proves no login.
+    peer.send(&backfill(&[1_000])).await;
+    assert_eq!(tape(&mut tab).await, "backfilled [1000]");
+    drop(peer);
+    let said = asks_the_trader(&mut tab).await;
+    assert!(said.contains("may be refusing"), "{said}");
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 1);
+
+    // Nor is one the trader started that fails the same way.
+    tab.commands.send(SubscriberCommand::Restart).await.unwrap();
+    drop(starts.peer().await);
+    asks_the_trader(&mut tab).await;
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 2);
+}
+
+#[tokio::test]
+async fn two_tries_in_a_row_without_market_data_are_the_last() {
+    // One that connects and one that ends before it does count alike.
+    for failing in [0, 1, 2] {
+        let (_hub, mut tab, peer, mut starts) = opened(policy(5, Duration::ZERO, LONG)).await;
+        starts.failing.store(failing, Ordering::SeqCst);
+        deliver_and_die(peer, &mut tab).await;
+        for _ in failing..2 {
+            drop(starts.peer().await);
+        }
+        let said = asks_the_trader(&mut tab).await;
+        assert!(said.contains("may be refusing"), "{said}");
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(starts.count(), 3, "{failing} failing");
+    }
+}
+
+#[tokio::test]
+async fn a_login_said_to_be_refused_waits_for_the_trader() {
     let (_hub, mut tab, mut peer, mut starts) = opened(policy(3, Duration::ZERO, LONG)).await;
+    peer.send(&snapshot(1_000)).await;
     peer.send(&refused_login()).await;
     drop(peer);
     let said = asks_the_trader(&mut tab).await;
@@ -334,8 +385,7 @@ async fn reconnect_starts_a_quiet_plugin_again_and_leaves_a_live_one() {
 async fn closing_the_last_tab_ends_the_tries() {
     let wait = Duration::from_millis(100);
     let (hub, mut tab, peer, starts) = opened(policy(3, wait, LONG)).await;
-    drop(peer);
-    book_dropped(&mut tab).await;
+    deliver_and_die(peer, &mut tab).await;
     drop(tab);
     sleep(Duration::from_millis(400)).await;
     assert_eq!(starts.count(), 1);
