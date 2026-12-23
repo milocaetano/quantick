@@ -1,4 +1,5 @@
 use super::*;
+use crate::script_library::{ScriptEntry, ScriptOrigin};
 use quantick_indicators::InputSpec;
 fn spec(name: &str) -> InputSpec {
     InputSpec::Int {
@@ -138,13 +139,37 @@ fn a_save_the_file_already_holds_writes_nothing_and_reloads_nothing() {
 }
 #[test]
 fn a_copy_takes_the_first_free_name() {
-    let taken = ["ema-copy.js", "ema-copy-2.js"];
+    let entry = |name: &str| ScriptEntry {
+        name: name.into(),
+        origin: ScriptOrigin::File(name.into()),
+    };
+    let taken = [entry("EMA-Copy.js"), entry("ema-copy-2.js")];
     for (id, held, expected) in [
         ("ema.js", &taken[..0], "ema-copy.js"),
         ("ema.js", &taken[..], "ema-copy-3.js"),
         ("ema.pine", &taken[..1], "ema-copy-2.js"),
     ] {
-        let name = copy_id(id, |name| held.contains(&name));
-        assert_eq!(name, expected, "{id} with {held:?} taken");
+        assert_eq!(copy_id(id, held), expected, "{id}");
     }
+}
+#[test]
+fn a_save_after_the_autosave_wrote_keeps_its_publish() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    let edit = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.into(),
+    };
+    state.dispatch(&mut library, edit("plot(open)")).unwrap();
+    state.dispatch(&mut library, edit("plot(close)")).unwrap();
+    // The autosave is out writing and validating; the file holds the draft.
+    assert!(state.due(0).is_none());
+    assert!(state.due(DEBOUNCE_MS).is_some());
+    state
+        .dispatch(&mut library, ScriptEditorAction::Save)
+        .unwrap();
+    assert!(state.source_edit_pending(), "validation still publishes it");
 }

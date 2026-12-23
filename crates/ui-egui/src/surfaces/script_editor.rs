@@ -6,7 +6,7 @@ use egui_phosphor::regular as icons;
 use quantick_stores::script_editor::copy_id;
 use quantick_stores::script_library::{ScriptEditorAction, ScriptEntry};
 use quantick_ui_model::UpdateSession;
-use quantick_ui_model::script_editor::{Effect, Intent, Model, State};
+use quantick_ui_model::script_editor::{Effect, Intent, Model, State, owns_keys};
 use quantick_ui_model::script_editor_host::CompileResult;
 use std::{sync::mpsc::Receiver, time::Instant};
 
@@ -20,8 +20,10 @@ pub(crate) struct View {
     pub epoch: Instant,
     source: String,
     source_revision: Option<u64>,
-    keyboard: Vec<egui::Event>,
-    keys: std::collections::HashSet<egui::Key>,
+    /// The keys taken this frame, for the panel to read.
+    captured: Option<(Vec<egui::Event>, std::collections::HashSet<egui::Key>)>,
+    /// Where the panel was last painted: viewport, pass, rect and source editor.
+    painted: Option<(egui::ViewportId, u64, egui::Rect, egui::Id)>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -30,25 +32,35 @@ impl Default for View {
             epoch: quantick_shell_runtime::metrics::instant_now(),
             source: String::new(),
             source_revision: None,
-            keyboard: Vec::new(),
-            keys: Default::default(),
+            captured: None,
+            painted: None,
         }
     }
 }
 impl super::View<Model> for View {
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
-        if state.editor().document.is_some() {
-            ctx.input_mut(|input| {
+        // Keys no panel read last frame are stale, never replayed.
+        self.captured = None;
+        let Some((viewport, pass, rect, editor)) = self.painted else {
+            return;
+        };
+        let on_screen = state.editor().document.is_some()
+            && viewport == ctx.viewport_id()
+            && pass + 1 >= ctx.cumulative_pass_nr();
+        let focused = ctx.memory(|memory| memory.focused()).map(|id| id == editor);
+        let pointer = ctx.input(|input| input.pointer.latest_pos());
+        if owns_keys(on_screen, focused, pointer.is_some_and(|at| rect.contains(at))) {
+            self.captured = Some(ctx.input_mut(|input| {
+                let mut taken = Vec::new();
                 input.events.retain(|event| {
-                    if crate::widgets::keyboard_event(event) {
-                        self.keyboard.push(event.clone());
-                        false
-                    } else {
-                        true
+                    let key = crate::widgets::keyboard_event(event);
+                    if key {
+                        taken.push(event.clone());
                     }
+                    !key
                 });
-                self.keys = std::mem::take(&mut input.keys_down);
-            });
+                (taken, std::mem::take(&mut input.keys_down))
+            }));
         }
     }
     fn id(&self) -> &'static str {
@@ -75,16 +87,21 @@ impl View {
             self.source.clone_from(&document.source);
             self.source_revision = Some(editor.revision);
         }
-        ctx.input_mut(|input| {
-            input.events.append(&mut self.keyboard);
-            input.keys_down = std::mem::take(&mut self.keys);
-        });
+        let owns = self.captured.is_some();
+        if let Some((mut events, keys)) = self.captured.take() {
+            ctx.input_mut(|input| {
+                input.events.append(&mut events);
+                input.keys_down = keys;
+            });
+        }
         let palette = crate::theme::get(ctx);
         let mut intents = Vec::new();
-        let run_key =
-            ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let run_key = owns
+            && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        let mut source_id = egui::Id::NULL;
         let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
-        let panel = egui::Panel::right(id).frame(crate::panel_chrome::line_inside(
+        // Each width mode keeps its own stored width.
+        let panel = egui::Panel::right(id.with(state.maximized)).frame(crate::panel_chrome::line_inside(
             egui::Frame::NONE
                 .fill(palette.chrome())
                 .inner_margin(egui::Margin::symmetric(10, 8)),
@@ -124,20 +141,19 @@ impl View {
                 });
             });
             ui.separator();
-            if document.read_only {
-                ui.horizontal_wrapped(|ui| {
+            ui.horizontal_wrapped(|ui| {
+                if document.read_only {
                     let note = "Built-in script: read only.";
                     ui.label(egui::RichText::new(note).color(palette.amber()));
-                    let copy = (ui.button("Make a copy"))
-                        .on_hover_text("an editable copy in your library");
-                    if copy.clicked() {
-                        let taken = |name: &str| entries.iter().any(|entry| entry.name == name);
-                        let new_id = copy_id(&document.id, taken);
-                        intents.push(Intent::MakeCopy { new_id });
-                    }
-                });
-                ui.separator();
-            }
+                }
+                let copy =
+                    (ui.button("Make a copy")).on_hover_text("an editable copy in your library");
+                if copy.clicked() {
+                    let new_id = copy_id(&document.id, entries);
+                    intents.push(Intent::MakeCopy { new_id });
+                }
+            });
+            ui.separator();
             let footer = if editor.diagnostics.is_some() {
                 110.0
             } else {
@@ -159,6 +175,7 @@ impl View {
                             .desired_rows(24)
                             .desired_width(f32::INFINITY),
                     );
+                    source_id = response.id;
                     if response.changed() {
                         // A refused edit restores the document's text.
                         self.source_revision = None;
@@ -179,12 +196,16 @@ impl View {
             }
         });
         crate::dock::note_panel(ctx, id, shown.response.rect);
-        ctx.input_mut(|input| {
-            input
-                .events
-                .retain(|event| !crate::widgets::keyboard_event(event));
-            input.keys_down.clear();
-        });
+        let pass = ctx.cumulative_pass_nr();
+        self.painted = Some((ctx.viewport_id(), pass, shown.response.rect, source_id));
+        if owns {
+            ctx.input_mut(|input| {
+                input
+                    .events
+                    .retain(|event| !crate::widgets::keyboard_event(event));
+                input.keys_down.clear();
+            });
+        }
         if editor.dirty || editor.validation_pending() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }

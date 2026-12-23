@@ -49,6 +49,13 @@ impl State {
         }
     }
 }
+/// Whether the script panel takes the keyboard this frame: it was on screen
+/// last frame, and its source holds the focus or, nothing being focused, the
+/// pointer rests on it. `source_focused` is `None` when nothing is focused.
+#[must_use]
+pub fn owns_keys(on_screen: bool, source_focused: Option<bool>, pointer_over: bool) -> bool {
+    on_screen && source_focused.unwrap_or(pointer_over)
+}
 #[derive(Debug)]
 pub enum Intent {
     /// Typing, sent straight to the editor.
@@ -139,7 +146,10 @@ impl crate::Model for Model {
                 match intent {
                     Intent::Requests { actions } => vec![Effect::Requests { actions }],
                     Intent::Run { source } => (editor.document.as_ref())
-                        .map(|document| Effect::Hand(run_by_hand(document, &source)))
+                        .map(|document| {
+                            let on_file = !editor.dirty && source == document.source;
+                            Effect::Hand(run_by_hand(document, &source, on_file))
+                        })
                         .into_iter()
                         .collect(),
                     Intent::MakeCopy { new_id } => (editor.document.as_ref())

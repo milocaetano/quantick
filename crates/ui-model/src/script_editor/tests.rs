@@ -309,7 +309,7 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
     };
     let new_id = "copy-copy.js".to_owned();
     for (intent, calls) in [
-        (run(), run_by_hand(&document, "plot(open)")),
+        (run(), run_by_hand(&document, "plot(open)", false)),
         (Intent::MakeCopy { new_id }, vec![by_hand(copy)]),
         (Intent::Close, vec![by_hand(EditorOperation::Close)]),
     ] {
@@ -320,6 +320,13 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
             "{name}"
         );
     }
+    // A validated draft is on file already, so Run only adds it.
+    let (revision, saved, _) = due(&mut state, 0);
+    complete(&mut state, revision, saved, None);
+    let source = document.source.clone();
+    let add = run_by_hand(&document, &source, true);
+    let ran = Model::update(&mut state, Intent::Run { source });
+    assert_eq!(ran, [Effect::Hand(add)]);
     assert!(Model::update(&mut state, Intent::ToggleMaximized).is_empty());
     assert!(state.maximized);
 }
@@ -336,4 +343,16 @@ fn a_save_that_writes_nothing_leaves_the_file_change_to_the_watcher() {
     let effects = action(&mut state, &mut library, ScriptEditorAction::Save);
     assert!(matches!(effects.as_slice(), [Effect::ActionResult(Ok(_))]));
     assert!(library.saved.is_empty());
+}
+#[test]
+fn the_panel_takes_the_keys_only_while_it_is_where_the_trader_is() {
+    for (on_screen, focus, over, owns) in [
+        (true, Some(true), false, true),
+        (true, Some(false), true, false),
+        (true, None, true, true),
+        (true, None, false, false),
+        (false, Some(true), true, false),
+    ] {
+        assert_eq!(owns_keys(on_screen, focus, over), owns);
+    }
 }

@@ -35,7 +35,7 @@ fn the_owners_refusal_is_typed() {
 }
 
 #[test]
-fn run_adds_a_built_in_and_saves_a_library_script_over_itself() {
+fn run_writes_only_a_library_draft_its_file_does_not_hold() {
     let document = |read_only| ScriptDocument {
         id: "ema.js".into(),
         title: "EMA".into(),
@@ -47,18 +47,21 @@ fn run_adds_a_built_in_and_saves_a_library_script_over_itself() {
     let save = json!({"name": "ema.js", "source": "new", "role": "indicator",
         "replace": true, "attach": true, "tab_id": null});
     let saved = json!({"operation": {"action": "save"}, "offset": 0, "limit": 1});
-    for (read_only, expected) in [
-        (true, vec![("indicator.library.edit", add)]),
+    let added = vec![("indicator.library.edit", add)];
+    for (read_only, on_file, expected) in [
+        (true, false, added.clone()),
+        (false, true, added),
         (
+            false,
             false,
             vec![("script.save", save), ("indicator.library.edit", saved)],
         ),
     ] {
-        let calls = run_by_hand(&document(read_only), "new");
+        let calls = run_by_hand(&document(read_only), "new", on_file);
         let calls: Vec<_> = calls
             .into_iter()
             .map(|call| (call.id, call.input))
             .collect();
-        assert_eq!(calls, expected, "read_only {read_only}");
+        assert_eq!(calls, expected, "read_only {read_only}, on_file {on_file}");
     }
 }

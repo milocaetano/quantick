@@ -1,15 +1,17 @@
 //! Editor decisions are deterministic; its adapter supplies elapsed milliseconds.
 use crate::StoreError;
 use crate::script_library::{
-    MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptLibraryPort,
+    MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibraryPort,
 };
 
 pub const DEBOUNCE_MS: u64 = 350;
 
 /// The first free name for an editable copy of `id`: `<stem>-copy.js`, then
-/// `<stem>-copy-2.js` and on, skipping every name `taken` answers for.
+/// `<stem>-copy-2.js` and on, skipping every name `entries` holds in any case,
+/// as creating a script compares them.
 #[must_use]
-pub fn copy_id(id: &str, taken: impl Fn(&str) -> bool) -> String {
+pub fn copy_id(id: &str, entries: &[ScriptEntry]) -> String {
+    let taken = |name: &str| (entries.iter()).any(|entry| entry.name.eq_ignore_ascii_case(name));
     let stem = quantick_indicators::script_runtime::ScriptLanguage::stem(id).unwrap_or(id);
     (1..)
         .map(|n| match n {
@@ -31,6 +33,8 @@ pub struct ScriptEditor {
     pending_since: Option<u64>,
     pending: bool,
     pending_edit: bool,
+    /// The idle autosave writes this revision, so its publish is owed.
+    autosaved: bool,
 }
 
 impl ScriptEditor {
@@ -79,6 +83,7 @@ impl ScriptEditor {
                     self.pending_since = None;
                     self.pending = true;
                     self.pending_edit = true;
+                    self.autosaved = false;
                     self.diagnostics = None;
                     self.validated_inputs = None;
                 }
@@ -93,14 +98,14 @@ impl ScriptEditor {
                         "built-in scripts are read-only; create an editable copy",
                     ));
                 }
-                // A file that already holds this source was written and
-                // applied by `script.save`: writing it again would reload
-                // the charts running it a second time.
+                // A file that already holds this source is not written again.
+                // Unless the autosave wrote it, `script.save` did and applies
+                // it, so validation has nothing left to publish.
                 let written = || {
                     (library.read(&document.id)).is_ok_and(|file| file.source == document.source)
                 };
                 if self.dirty && written() {
-                    self.pending_edit = false;
+                    self.pending_edit &= self.autosaved;
                 } else if self.dirty {
                     library.save(document)?;
                     self.pending = true;
@@ -133,6 +138,7 @@ impl ScriptEditor {
         self.pending_since = None;
         self.pending = self.document.is_some();
         self.pending_edit = false;
+        self.autosaved = false;
         self.validated_inputs = None;
     }
     /// At most one outstanding compile; later edits stay pending until it completes.
@@ -145,6 +151,7 @@ impl ScriptEditor {
             return None;
         }
         self.compiling = true;
+        self.autosaved |= self.dirty;
         Some((self.revision, self.document.clone()?))
     }
     /// Reject a completion for an older edit or an editor that has been closed.

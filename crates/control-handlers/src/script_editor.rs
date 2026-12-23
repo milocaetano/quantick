@@ -80,14 +80,14 @@ pub fn run(
 }
 
 /// The calls the script panel's Run makes for `document`, its draft now
-/// `source`: a built-in is added to the focused chart as it is; a library
-/// script is saved over itself with `script.save`, which adds it to the
-/// focused chart, the file change reloading the charts that run it, and the
-/// editor is then told the file holds its draft.
+/// `source`. A built-in, or a draft its file already holds (`on_file`), is
+/// only added to the focused chart: nothing is written. Any other draft is
+/// saved over its file with `script.save`, which adds it to the focused chart,
+/// and the editor is then told the file holds it.
 #[must_use]
-pub fn run_by_hand(document: &ScriptDocument, source: &str) -> Vec<Invoke> {
+pub fn run_by_hand(document: &ScriptDocument, source: &str, on_file: bool) -> Vec<Invoke> {
     let id = document.id.clone();
-    if document.read_only {
+    if document.read_only || on_file {
         return vec![by_hand(EditorOperation::AddToChart { id })];
     }
     let save = SaveInput {

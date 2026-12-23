@@ -2,8 +2,10 @@
 
 Open **Indicators**; a click on a row adds it. On a script row, the code icon
 (or Ctrl+Enter on the selected row) opens its source in the script panel right
-of the chart. The panel widens over the chart and closes from its header.
-Bundled indicators are read-only: **Make a copy** creates an editable copy such
+of the chart. The panel widens over the chart and closes from its header; it
+takes the keyboard only while its source has the focus or the pointer rests on
+it.
+Bundled indicators are read-only. On any script **Make a copy** creates an editable copy such
 as `rsi-copy.js` in the library and opens it. **Run** (Ctrl+Enter) saves the
 source with `script.save` and applies it: the charts running it pick the change
 up (one the new version fails on keeps the last valid one), and the focused
