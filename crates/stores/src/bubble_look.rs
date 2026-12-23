@@ -368,8 +368,8 @@ impl BubbleLook {
     }
 
     /// Apply the stored preset `name` to `config` and file it for the asset;
-    /// an unknown name changes nothing and returns `false`. The Trail keeps
-    /// the style it wears and stays shown or hidden as it was.
+    /// an unknown name changes nothing and returns `false`. Both sizes stay,
+    /// and the Trail keeps the style it wears, shown or hidden as it was.
     pub fn apply_preset(&mut self, name: &str, config: &mut HeatmapConfig) -> bool {
         self.apply_preset_with(
             name,
