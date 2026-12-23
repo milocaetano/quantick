@@ -427,8 +427,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     pub fn flow_execution_frame(&self) -> Option<&FlowTapeFrame> {
         self.flow_execution.frame()
     }
+    /// The executions FLOW draws, once it draws the candles' in the pane's place.
     pub fn flow_execution_handle(&self) -> Option<&std::sync::Arc<FlowTapeFrame>> {
-        self.flow_execution.frame_handle()
+        (self.flow_execution.frame_handle()).filter(|_| self.flow_execution_replaces_history())
     }
     pub fn flow_execution_snapshot_frame(&self) -> Option<std::sync::Arc<FlowTapeFrame>> {
         self.flow_paint.borrow().frame_for(
