@@ -3,20 +3,17 @@
 //! pane into its facts, draws each row by its kind and hands back the acts.
 
 use eframe::egui;
-use quantick_chart::flow_scene::bubble::bubble_colors;
-use quantick_chart::flow_scene::heatmap::palette_of;
-use quantick_chart::flow_scene::style_sample::{tape_sample, trail_sample};
 use quantick_chart::pane_header::LayerToggle;
-use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::{
     HeatmapConfig, LaneSide, MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE,
 };
 use quantick_stores::bubble_look::BubbleLook;
-use quantick_ui_model::flow_page::{self, Act, Control, Facts, Layer, Look, Row, SideFacts};
+use quantick_ui_model::flow_page::{self, Act, Control, Facts, Layer, Look, Reading, Row};
 
+use crate::orderflow_view::PreviewLook;
 use crate::pane::ChartPane;
+use crate::panel_chrome;
 use crate::scene_painter::{self, flow_rect};
-use crate::{panel_chrome, theme};
 
 /// A style picture, and the line of its name under it.
 const PICTURE: egui::Vec2 = egui::vec2(86.0, 44.0);
@@ -34,50 +31,31 @@ pub(super) fn facts(
     let header = pane.flow_header_state()?;
     let layer = |toggle| {
         let glyph = pane.header_glyph(toggle, style, capabilities);
+        let blocked = glyph.blocked.is_some();
         Layer {
             on: glyph.on,
-            blocked: glyph.blocked.is_some(),
+            blocked,
         }
     };
-    let (look, tick) = (view.look(), view.cached_config().volume_dots.tick_bubbles);
-    let worn_tick = look.tick_preset_worn(tick);
-    let offered = |name: &String| look.asset().is_none_or(|asset| asset.offers(name));
-    let spheres = look.tick_presets().into_iter().filter_map(|name| {
-        let worn = worn_tick.as_ref() == Some(&name);
-        (worn || offered(&name)).then_some(Look {
-            name: Some(name),
-            worn,
-        })
-    });
-    let plain = Look {
-        name: None,
-        worn: tick.is_none(),
-    };
-    let tape_looks = look.offered_looks().into_iter().map(|preset| Look {
-        worn: preset.name == look.look_name(),
-        name: Some(preset.name.clone()),
-    });
-    Some(Facts {
+    let side = |bubbles, l2, size| (layer(bubbles), layer(l2), size);
+    Some(Facts::read(Reading {
         tick_chart: pane.series.state.tick_membership().is_some(),
         view: header.view,
-        tape: SideFacts {
-            bubbles: layer(LayerToggle::TapeBubbles),
-            l2: layer(LayerToggle::TapeHeatmap),
-            size: header.tape_sample,
-            looks: tape_looks.collect(),
-            look_worn: look.look_name().to_owned(),
-        },
-        trail: SideFacts {
-            bubbles: layer(LayerToggle::Bubbles),
-            l2: layer(LayerToggle::Heatmap),
-            size: header.candle_sample,
-            looks: std::iter::once(plain).chain(spheres).collect(),
-            look_worn: worn_tick.unwrap_or_default(),
-        },
-        saved_for: (look.asset())
-            .filter(|asset| asset.saves_changes())
-            .map(|asset| asset.key().to_owned()),
-    })
+        sides: [
+            side(
+                LayerToggle::TapeBubbles,
+                LayerToggle::TapeHeatmap,
+                header.tape_sample,
+            ),
+            side(
+                LayerToggle::Bubbles,
+                LayerToggle::Heatmap,
+                header.candle_sample,
+            ),
+        ],
+        look: view.look(),
+        tick: view.cached_config().volume_dots.tick_bubbles,
+    }))
 }
 
 /// What a style's picture is drawn from.
@@ -92,25 +70,10 @@ impl Samples<'_> {
     fn paint(&self, ui: &egui::Ui, side: LaneSide, name: Option<&str>, rect: egui::Rect) {
         let surface = quantick_appearance::ChartSurface::pane(Some(self.lights));
         let palette = theme::surface(ui.ctx(), surface);
-        let canvas = palette.canvas();
-        let preset = name.and_then(|name| self.look.presets().get(name));
-        let prims = match (side, preset) {
-            (LaneSide::Tape, Some(preset)) => {
-                let mut config = self.config.clone();
-                preset.apply_to(&mut config);
-                let mut style =
-                    OrderflowRenderStyle::from_config(&config, canvas.to_array()).sanitized();
-                style.resolve_palette(config.palette, &palette.resolved.orderflow);
-                let colors = bubble_colors(&palette_of(&style), &style.bubbles);
-                tape_sample(flow_rect(rect), &style.bubbles, &colors)
-            }
-            (LaneSide::Tape, None) => return,
-            (LaneSide::Trail, preset) => {
-                let tick = preset.and_then(|preset| preset.tick_bubbles);
-                let look = tick.map(|tick| (tick, self.config.palette));
-                trail_sample(flow_rect(rect), look, canvas.to_array(), &palette.resolved)
-            }
-        };
+        let (canvas, frame) = (palette.canvas(), flow_rect(rect));
+        let style = (self.look, self.config, side, name);
+        let prims = flow_page::sample(style, frame, canvas.to_array(), &palette.resolved);
+        let Some(prims) = prims else { return };
         let painter = ui.painter().with_clip_rect(rect);
         painter.rect_filled(rect, 3.0, canvas);
         scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);

@@ -9,6 +9,12 @@
 //! what its feed and its looks declare.
 //! Owner: `quantick-ui-model`.
 
+use quantick_appearance::ResolvedTheme;
+use quantick_appearance::scene::ScenePrim;
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::flow_scene::bubble::bubble_colors;
+use quantick_chart::flow_scene::heatmap::palette_of;
+use quantick_chart::flow_scene::style_sample::{tape_sample, trail_sample};
 use quantick_control::wire::{WireU64, canonical_f32};
 use quantick_control_wire::bubble_preset::{ApplyInput, BUBBLE_PRESET_APPLY};
 use quantick_control_wire::bubble_scale::{BUBBLE_SCALE, BubbleScaleInput, BubbleScaleTarget};
@@ -17,7 +23,9 @@ use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::tape_view_set::{TAPE_VIEW_SET, TapeViewSetInput};
 use quantick_control_wire::tick_bubbles::{TICK_BUBBLES, TickBubblesInput};
 use quantick_layers::ChartLayer;
-use quantick_orderflow::{LaneSide, LaneView};
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::{HeatmapConfig, LaneSide, LaneView, TickBubbleStyle};
+use quantick_stores::bubble_look::BubbleLook;
 
 /// The step a size slider moves by, so a drag sends few calls.
 pub const SIZE_STEP: f32 = 0.05;
@@ -66,6 +74,92 @@ pub struct Facts {
     pub trail: SideFacts,
     /// The asset whose looks and sizes are saved, when saving is on.
     pub saved_for: Option<String>,
+}
+
+/// What the pane hands [`Facts::read`]: its view, each side's bubbles and L2
+/// switches and bubble size, and the looks its asset may wear.
+pub struct Reading<'a> {
+    pub tick_chart: bool,
+    pub view: LaneView,
+    /// Bubbles, L2 and bubble size of the Tape, then of the Trail.
+    pub sides: [(Layer, Layer, Option<f32>); 2],
+    pub look: &'a BubbleLook,
+    /// The Trail's own style, when it wears one.
+    pub tick: Option<TickBubbleStyle>,
+}
+
+impl Facts {
+    /// The page's facts from what the pane reads. A side is offered the
+    /// looks its asset may wear and always the one it wears.
+    #[must_use]
+    pub fn read(reading: Reading<'_>) -> Self {
+        let Reading {
+            look, tick, sides, ..
+        } = reading;
+        let asset = look.asset();
+        let worn_tick = look.tick_preset_worn(tick);
+        let plain = Look {
+            name: None,
+            worn: tick.is_none(),
+        };
+        let spheres = look.tick_presets().into_iter().filter_map(|name| {
+            let worn = worn_tick.as_ref() == Some(&name);
+            let offered = worn || asset.is_none_or(|asset| asset.offers(&name));
+            let name = Some(name);
+            offered.then_some(Look { name, worn })
+        });
+        let tape_looks = look.offered_looks().into_iter().map(|preset| Look {
+            worn: preset.name == look.look_name(),
+            name: Some(preset.name.clone()),
+        });
+        let [tape, trail] = sides;
+        let side = |(bubbles, l2, size), looks, look_worn| SideFacts {
+            bubbles,
+            l2,
+            size,
+            looks,
+            look_worn,
+        };
+        Self {
+            tick_chart: reading.tick_chart,
+            view: reading.view,
+            tape: side(tape, tape_looks.collect(), look.look_name().to_owned()),
+            trail: side(
+                trail,
+                std::iter::once(plain).chain(spheres).collect(),
+                worn_tick.clone().unwrap_or_default(),
+            ),
+            saved_for: asset
+                .filter(|asset| asset.saves_changes())
+                .map(|asset| asset.key().to_owned()),
+        }
+    }
+}
+
+/// The picture of a side's style, named as the row offers it, inside `rect`
+/// by the chart's own bubble painters; `None` when the Tape has no such look.
+#[must_use]
+pub fn sample(
+    (look, config, side, name): (&BubbleLook, &HeatmapConfig, LaneSide, Option<&str>),
+    rect: FlowRect,
+    canvas: [u8; 4],
+    theme: &ResolvedTheme,
+) -> Option<Vec<ScenePrim>> {
+    let preset = name.and_then(|name| look.presets().get(name));
+    Some(match side {
+        LaneSide::Tape => {
+            let mut config = config.clone();
+            preset?.apply_to(&mut config);
+            let mut style = OrderflowRenderStyle::from_config(&config, canvas).sanitized();
+            style.resolve_palette(config.palette, &theme.orderflow);
+            let colors = bubble_colors(&palette_of(&style), &style.bubbles);
+            tape_sample(rect, &style.bubbles, &colors)
+        }
+        LaneSide::Trail => {
+            let tick = preset.and_then(|preset| preset.tick_bubbles);
+            trail_sample(rect, tick.map(|tick| (tick, config.palette)), canvas, theme)
+        }
+    })
 }
 
 /// A press on a row.
