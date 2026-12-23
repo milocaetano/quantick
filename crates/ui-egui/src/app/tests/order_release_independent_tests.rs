@@ -723,11 +723,7 @@ fn the_size_the_lock_trims_to_is_the_one_shown_and_sent() {
             let rules = serde_json::from_value(rules).expect("rules");
             let handle = LockHandle::new(TradingLock::new(rules, None));
             let app = rig.h.state_mut();
-            app.runtime.lock.handle = handle.clone();
-            app.active_tab_mut()
-                .paper
-                .account_mut()
-                .set_trading_lock(handle);
+            app.runtime.lock.handle = handle;
         };
         let mut rig = Rig::new(entry);
         trims(&mut rig);
@@ -1201,11 +1197,7 @@ fn a_lock_on_either_end_of_the_click_sends_nothing_then_or_later() {
             let set = |rig: &mut Rig, on: bool| {
                 let handle = if on { shut.clone() } else { open() };
                 let app = rig.h.state_mut();
-                app.runtime.lock.handle = handle.clone();
-                app.active_tab_mut()
-                    .paper
-                    .account_mut()
-                    .set_trading_lock(handle);
+                app.runtime.lock.handle = handle;
             };
             set(&mut rig, at_press);
             rig.wait(1);
@@ -1289,7 +1281,12 @@ fn a_floating_chart_clicks_and_one_that_appears_over_the_press_sends_nothing() {
         probe.down();
         probe.none("press on the float");
         probe.up();
-        assert!(probe.orders().len() <= 1);
+        let orders = probe.orders();
+        assert!(orders.len() <= 1, "{entry:?} float: {orders:?}");
+        if let Some(label) = label {
+            let sent: Vec<_> = orders.iter().map(|order| order.2).collect();
+            assert_eq!(sent, [label], "{entry:?} float: the label's price");
+        }
     });
 }
 
