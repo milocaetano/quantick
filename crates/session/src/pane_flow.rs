@@ -860,12 +860,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                 .get_mut()
                 .start_over(self.tape_dots.get_mut());
         }
-        // Carried dots stay through a change of the lane's window or the
-        // heat's colours alone.
+        // Carried dots stay the answer through a change of the lane's window
+        // or the heat's colours alone, else until others are drawn.
         let mut windowed = before.in_colours_of(&self.config);
         windowed.live_lane.window = self.config.live_lane.window;
         if windowed != self.config {
-            self.tape_motion.get_mut().clear();
+            self.tape_motion.get_mut().restyle();
         }
         self.capture_grouping.take(commit.grouping);
         self.worker.send(BookCommand::ApplyVisualConfig(Box::new(

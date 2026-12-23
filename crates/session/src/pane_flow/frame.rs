@@ -368,7 +368,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Carry the live lane's book onto the tape held out of live
     /// ([`PastHeat::from_live_lane`]): the switch keeps every band it showed.
     fn seed_held_heat(&mut self) {
-        let frame = self.published.frame.as_deref();
+        let frame = self.last_frame();
         if let Some(heat) =
             frame.and_then(|frame| PastHeat::from_live_lane(&frame.projection, frame.slot_count))
         {
