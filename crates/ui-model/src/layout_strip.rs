@@ -37,12 +37,12 @@ pub struct PaneStrip {
 
 /// What the app hands the strip each frame.
 pub struct StripModel<'a> {
-    pub layouts: &'a [ChartLayout],
+    layouts: &'a [ChartLayout],
     /// The layout this strip's own pane shows — the one it lights.
     pub active: LayoutId,
     /// The layout under rename and its draft when this pane owns the editor.
     /// Other pane strips keep drawing the shared catalogue normally.
-    pub rename: Option<(LayoutId, String)>,
+    rename: Option<(LayoutId, String)>,
     /// Whether another layout may be added.
     pub can_add: bool,
     /// Whether a layout may be deleted (never the last).
@@ -101,8 +101,13 @@ impl StripTab<'_> {
 
 /// What the layout dialogs asked of the host in `effects`.
 pub fn dialog_requests(effects: Vec<HostEffect>) -> impl Iterator<Item = Effects> {
-    effects.into_iter().filter_map(|effect| match effect {
-        HostEffect::LayoutDialogs(effect) if effect != Effects::None => Some(effect),
-        _ => None,
+    effects.into_iter().filter_map(|effect| {
+        if let HostEffect::LayoutDialogs(effect) = effect
+            && effect != Effects::None
+        {
+            Some(effect)
+        } else {
+            None
+        }
     })
 }
