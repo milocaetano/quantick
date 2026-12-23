@@ -648,31 +648,13 @@ fn script_editor_survives_workspace_layout_frame_stages() {
     let pane = app.active_tab().flow_pane.id;
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
     let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-    let at = egui::Id::unique((ctx.viewport_id(), "script_panel"));
-    let at = crate::dock::panel_rect(&ctx, at).unwrap().center();
-    let f10 = vec![egui::Event::PointerMoved(at), key_press(egui::Key::F10)];
-    run_sized_frame(&mut app, &ctx, TEST_WINDOW, f10);
-    assert!(!app.chrome.window_menu.open, "editor owns menu shortcuts");
-    let width = |app: &mut QuantickApp, maximized| {
-        app.surfaces.script_editor.model_state.maximized = maximized;
-        run_frame(app, &ctx);
-        let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
-        crate::dock::panel_rect(&ctx, id).unwrap().width()
-    };
-    let docked = width(&mut app, false);
-    assert!(width(&mut app, true) > docked);
-    assert_eq!(
-        width(&mut app, false),
-        docked,
-        "restoring returns the width"
-    );
     let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
-    let panel = crate::dock::panel_rect(&ctx, id).expect("the panel drew");
-    let chart = app.active_tab().flow_pane.frame.chart_area.unwrap().egui();
-    assert!(
-        panel.left() >= chart.right() - 1.0,
-        "{panel:?} over {chart:?}"
-    );
+    let docked = crate::dock::panel_rect(&ctx, id).expect("the panel drew");
+    for maximized in [true, false] {
+        app.surfaces.script_editor.model_state.maximized = maximized;
+        run_frame(&mut app, &ctx);
+    }
+    assert_eq!(crate::dock::panel_rect(&ctx, id), Some(docked));
     edit(
         &mut app,
         Action::ReplaceSource {

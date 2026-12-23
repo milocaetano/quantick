@@ -51,14 +51,9 @@ impl super::View<Model> for View {
         let pointer = ctx.input(|input| input.pointer.latest_pos());
         if owns_keys(on_screen, focused, pointer.is_some_and(|at| rect.contains(at))) {
             self.captured = Some(ctx.input_mut(|input| {
-                let mut taken = Vec::new();
-                input.events.retain(|event| {
-                    let key = crate::widgets::keyboard_event(event);
-                    if key {
-                        taken.push(event.clone());
-                    }
-                    !key
-                });
+                let events = std::mem::take(&mut input.events).into_iter();
+                let (taken, left) = events.partition(crate::widgets::keyboard_event);
+                input.events = left;
                 (taken, std::mem::take(&mut input.keys_down))
             }));
         }
