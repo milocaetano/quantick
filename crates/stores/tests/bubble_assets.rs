@@ -3,7 +3,7 @@
 //! a filed asset reopens exactly as it was left.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
+use quantick_orderflow::{HeatColours, HeatModel, HeatmapConfig, LaneFold, LaneView, LaneWindow};
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
 use quantick_stores::bubble_look::BubbleLook;
@@ -733,6 +733,63 @@ fn a_stored_asset_without_a_fold_reopens_open() {
     look.wear(stored, false, &mut screen);
     assert_eq!(screen.live_lane.view(), LaneView::CandlesOnly, "not moved");
     assert_eq!(stored.fold, LaneFold::Open, "no fold reads open");
+}
+
+/// The heat's colours are filed with the asset and worn again; no preset pick
+/// nor bubble reset moves them or the heat's model, which the L2 reset takes
+/// back to the asset's own.
+#[test]
+fn the_heats_look_is_the_assets_and_no_bubble_look_moves_it() {
+    let store = memory();
+    let (binding, declared) = bind(&store, "BTCUSDT");
+    assert_eq!(declared.heat_colours, None);
+    let (mut look, mut config) = btc_screen(&declared);
+    look.bind(binding);
+    let opened = config.heat_model();
+    assert_eq!(opened, HeatModel::Smoothed);
+    assert_eq!(look.factory_heat_model(), opened);
+    config.heat_colours = Some(HeatColours::Colourful);
+    config.set_heat_model(HeatModel::Detailed);
+
+    assert!(look.apply_preset(NATIVE_PRESET, &mut config));
+    look.restore_factory(&mut config);
+    assert_eq!(config.heat_colours, Some(HeatColours::Colourful));
+    assert_eq!(config.heat_model(), HeatModel::Detailed);
+
+    let mut file = AssetBubblesFile::default();
+    let settings = look.settings(&config, false, false);
+    assert!(file.record("BTCUSDT", &settings, &declared));
+    let text = bubble_assets::render(&file).expect("the store renders");
+    assert!(text.contains("heat_colours = \"colourful\""), "{text}");
+    let reread = bubble_assets::parse(&text).expect("the store reads");
+    let (_, worn) = btc_screen(reread.get("BTCUSDT").expect("filed"));
+    assert_eq!(worn.heat_colours, Some(HeatColours::Colourful));
+    assert_eq!(worn.heat_model(), HeatModel::Detailed);
+}
+
+/// A file written before the heat's colours, or by a build with colours this
+/// one does not know, loads whole and follows the app config.
+#[test]
+fn a_file_without_known_heat_colours_loads_whole() {
+    let old = old_store_entry("open");
+    assert_eq!(old.heat_colours, None);
+    let (_, declared) = bind(&memory(), "BTCUSDT");
+    let mut file = AssetBubblesFile::default();
+    let colourful = AssetBubbles {
+        bubbles: false,
+        heat_colours: Some(HeatColours::Colourful),
+        ..declared.clone()
+    };
+    assert!(file.record("BTCUSDT", &colourful, &declared));
+    let text = bubble_assets::render(&file).expect("the store renders");
+    for unknown in ["\"infrared\"", "7"] {
+        let newer = text.replace("\"colourful\"", unknown);
+        assert_ne!(newer, text);
+        let read = bubble_assets::parse(&newer).expect("a newer store reads");
+        let entry = read.get("BTCUSDT").expect("its entry");
+        assert_eq!(entry.heat_colours, None);
+        assert!(!entry.bubbles, "the rest of the entry is kept");
+    }
 }
 
 /// A file saved while five assets wore the removed look opens with each on

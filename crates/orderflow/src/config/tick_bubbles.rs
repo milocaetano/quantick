@@ -44,7 +44,7 @@ impl super::HeatmapConfig {
     /// cells ([`TapeSeal`](crate::projection::TapeSeal)).
     #[must_use]
     pub fn tape_fold(&self) -> Self {
-        let mut fold = self.without_painter_only();
+        let mut fold = self.without_painter_only().in_colours_of(&Self::default());
         fold.live_lane.width_share = Default::default();
         if self.native_tape() {
             fold.live_lane.window = Default::default();
@@ -94,11 +94,11 @@ impl super::HeatmapConfig {
 
     /// Whether a change keeps the tape's painted groups
     /// ([`TapeDotMemory`](crate::projection::TapeDotMemory)): the same tape
-    /// settings but for the lane's width share. Native tape groups also survive
+    /// settings but for the lane's width share and the heat's colours. Native tape groups also survive
     /// a window change; other lanes regroup on zoom.
     #[must_use]
     pub fn same_tape_grouping(&self, other: &Self) -> bool {
-        let mut compared = other.clone();
+        let mut compared = other.in_colours_of(self);
         compared.live_lane.width_share = self.live_lane.width_share;
         compared.live_lane.fold_market_closed = self.live_lane.fold_market_closed;
         compared.live_lane.market_hold = self.live_lane.market_hold;

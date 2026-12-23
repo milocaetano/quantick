@@ -687,3 +687,27 @@ fn a_sliding_depth_only_front_keeps_its_pixel_size() {
         }
     }
 }
+
+/// A frame ranked in one look's cuts paints on that look's ramp after the
+/// switch, until the worker's next frame says otherwise.
+#[test]
+fn a_frame_paints_in_the_colours_it_was_ranked_for() {
+    use quantick_orderflow::HeatColours;
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 60, 56, 5, 300.0);
+    let mut drawn = projection();
+    drawn.cells = Arc::new(vec![cell([0.2, 0.4], [0.4, 0.5], false)]);
+    let paint = |projection: &HeatmapProjection, chosen: HeatColours| {
+        let style = OrderflowRenderStyle {
+            heat_profile: chosen.profile(),
+            depth_layer: true,
+            ..Default::default()
+        };
+        let scene = heatmap_background(frame(projection, layout, &style, false), None);
+        format!("{:?}", scene.expect("a band").prims)
+    };
+    let before = paint(&drawn, HeatColours::Bluish);
+    assert_ne!(before, paint(&drawn, HeatColours::Colourful));
+    drawn.heat_profile = Some(HeatColours::Bluish.profile());
+    assert_eq!(before, paint(&drawn, HeatColours::Colourful));
+}

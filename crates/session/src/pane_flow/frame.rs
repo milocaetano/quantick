@@ -226,7 +226,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// A projection that lands no dot while the dots carried still show on
     /// this clock, a regroup or a read still running, paints those instead
     /// and keeps them: the tape never drops the dots it drew. A past tape
-    /// folded over the whole window is believed when it holds none.
+    /// folded over the whole window is believed when it holds none, a live one
+    /// once no regroup runs.
     fn project_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
         *self.tape_style.borrow_mut() = Some(pass.style.clone());
         let painted = pane::painted_bubbles(pass);
@@ -236,10 +237,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                 .is_some_and(|tape| tape.marks.iter().any(|mark| mark.live))
         };
         let folded = |window: (i64, i64)| {
-            !pass.tape_live
-                && (self.published.past_tape.as_ref())
-                    .filter(|past| !past.is_partial())
-                    .is_some_and(|past| past.from_ms <= window.0 && window.1 <= past.until_ms)
+            if pass.tape_live {
+                return !self.tape_rebuilds.borrow().is_running();
+            }
+            (self.published.past_tape.as_ref())
+                .filter(|past| !past.is_partial())
+                .is_some_and(|past| past.from_ms <= window.0 && window.1 <= past.until_ms)
         };
         if pass.carried.is_none()
             && let Some(edge) = pass.tape_edge
@@ -368,7 +371,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Carry the live lane's book onto the tape held out of live
     /// ([`PastHeat::from_live_lane`]): the switch keeps every band it showed.
     fn seed_held_heat(&mut self) {
-        let frame = self.published.frame.as_deref();
+        let frame = self.last_frame();
         if let Some(heat) =
             frame.and_then(|frame| PastHeat::from_live_lane(&frame.projection, frame.slot_count))
         {

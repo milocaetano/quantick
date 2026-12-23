@@ -30,6 +30,7 @@ fn paint(
 ) {
     let onto = MarketTransform::IDENTITY.onto_axis_from(picture.price_window(), axis);
     let run = (layout.bars_only(slots.start, slots.len())).with_transform(onto);
+    let style = &picture.painting(style);
     let own = (!past_newest_only).then(|| picture.bands());
     let carried = picture.carried_bands();
     let bands = || own.iter().flat_map(|own| own.iter()).chain(&carried);

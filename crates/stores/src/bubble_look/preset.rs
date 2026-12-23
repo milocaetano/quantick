@@ -1,7 +1,8 @@
 //! Validated whole-look application and bounded picker discovery.
 use super::BubbleLook;
 use crate::StoreError;
-use quantick_orderflow::HeatmapConfig;
+use crate::bubble_presets::BubblePreset;
+use quantick_orderflow::{HeatModel, HeatmapConfig};
 
 pub const PRESET_PAGE_MAX: usize = 64;
 
@@ -63,6 +64,21 @@ impl BubbleLook {
         Ok(true)
     }
 
+    /// The heat's model the bound asset opens on, for the L2 reset.
+    #[must_use]
+    pub fn factory_heat_model(&self) -> HeatModel {
+        let mut config = HeatmapConfig::default();
+        self.factory_look().apply_to(&mut config);
+        config.heat_model()
+    }
+
+    fn factory_look(&self) -> BubblePreset {
+        match &self.asset {
+            Some(binding) => binding.factory_look(&self.presets),
+            None => super::unbound_look(&self.presets),
+        }
+    }
+
     /// The panel's reset: put the bound asset's factory look
     /// ([`AssetBinding::factory_look`]), or the active one unbound, on
     /// `config`; tape-only, the pane's view, stays. Returns whether anything
@@ -70,14 +86,13 @@ impl BubbleLook {
     ///
     /// [`AssetBinding::factory_look`]: crate::bubble_asset_store::AssetBinding::factory_look
     pub fn restore_factory(&mut self, config: &mut HeatmapConfig) -> bool {
-        let (look, key) = match self.asset.as_ref() {
-            Some(binding) => (binding.factory_look(&self.presets), binding.key()),
-            None => (super::unbound_look(&self.presets), "this view"),
-        };
+        let look = self.factory_look();
+        let key = (self.asset.as_ref()).map_or("this view", |binding| binding.key());
         let key = key.to_owned();
         let mut desired = config.clone();
         look.apply_to(&mut desired);
         desired.live_lane.tape_only = config.live_lane.tape_only;
+        desired.set_heat_model(config.heat_model());
         desired.sanitize();
         if desired == *config && self.look_name == look.name {
             self.status = Some(format!(

@@ -1,9 +1,15 @@
 use super::*;
 use quantick_appearance::{ChartSurface, LIGHT, ResolvedTheme};
 
+/// A profile without a ramp for white, as the config defines one.
+fn unlit(mut style: OrderflowRenderStyle) -> OrderflowRenderStyle {
+    style.heat_profile.lit_ramp = None;
+    style
+}
+
 /// The lit flow pane's palette outranks any the pane picked for the island,
-/// reads its ramp on its own stops and rims its bubbles; the island keeps
-/// the trader's pick.
+/// reads its ramp on its own stops under a profile with none for white, and
+/// rims its bubbles; the island keeps the trader's pick.
 #[test]
 fn the_lit_palette_outranks_a_picked_one_and_reads_its_own_stops() {
     let light = ResolvedTheme::parse(LIGHT).unwrap();
@@ -21,7 +27,7 @@ fn the_lit_palette_outranks_a_picked_one_and_reads_its_own_stops() {
         assert_eq!(choice.resolve(&lit), lit);
         assert_eq!(choice.under(&island), choice);
     }
-    let mut style = OrderflowRenderStyle::default();
+    let mut style = unlit(OrderflowRenderStyle::default());
     style.resolve_palette(PaletteChoice::Inherited, &lit);
     assert_eq!(style.thermal_rgb(0.0), [255, 255, 255]);
     assert_eq!(style.thermal_rgb(0.15), [0xF1, 0xF2, 0xF4]);
@@ -41,7 +47,7 @@ fn the_lit_palette_outranks_a_picked_one_and_reads_its_own_stops() {
 fn the_lit_palette_lifts_weak_liquidity_and_paints_it_opaque() {
     use super::super::theme::heat_fill_parts;
     let light = ResolvedTheme::parse(LIGHT).unwrap();
-    let mut lit = OrderflowRenderStyle::default();
+    let mut lit = unlit(OrderflowRenderStyle::default());
     let lit_palette = light.surface(ChartSurface::LitFlow).orderflow;
     lit.resolve_palette(PaletteChoice::Inherited, &lit_palette);
     assert!(

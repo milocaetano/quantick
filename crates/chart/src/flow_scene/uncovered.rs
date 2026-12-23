@@ -203,7 +203,7 @@ pub fn uncovered_depth(
     if bands.is_empty() {
         return None;
     }
-    let style = style.sanitized();
+    let style = style.sanitized().painting(&frame.projection);
     let palette = palette_of(&style);
     // The forward preview already paints the current book past the frame.
     let previewed = forward_book_preview(&style.live_lane, frame.current_book_live)

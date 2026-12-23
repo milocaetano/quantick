@@ -356,6 +356,9 @@ impl GapPrimitive {
 /// Complete pure output for one chart frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct HeatmapProjection {
+    /// The heat profile the bands were ranked in, whose ramp paints them;
+    /// `None` leaves it to the painter's settings.
+    pub heat_profile: Option<crate::heat_profile::HeatProfile>,
     /// Whether the feature was enabled in sanitized configuration.
     pub enabled: bool,
     /// Exact quantity the trader's own display floor
@@ -488,6 +491,7 @@ impl HeatmapProjection {
     /// Not `cfg(test)`: those tests live in the crate that links this one.
     pub fn empty(enabled: bool, effective_grouping: EffectiveGrouping) -> Self {
         Self {
+            heat_profile: None,
             enabled,
             summarized: false,
             floored_quantity: Decimal::ZERO,
@@ -629,7 +633,6 @@ impl SettledProjection {
     /// zooming the candles out empty the tape.
     #[must_use]
     pub fn with_live(&self, live: LiveMarks, config: &HeatmapConfig) -> HeatmapProjection {
-        let _ = config;
         let folded_aggressions = self.folded_aggressions + live.folded_aggressions;
         // Folded first, then ordered by time, so a chart over the budget stacks its
         // bubbles the same way as one under it; dots, smallest first. This half
@@ -675,6 +678,7 @@ impl SettledProjection {
         };
 
         HeatmapProjection {
+            heat_profile: Some(config.heat_profile),
             enabled: self.enabled,
             summarized: self.summarized,
             floored_quantity: self.floored_quantity + live.floored_quantity,

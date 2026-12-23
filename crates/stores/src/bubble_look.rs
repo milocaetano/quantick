@@ -210,6 +210,7 @@ impl BubbleLook {
             flow_ignore_opening,
             fold: self.old_tape_kept(config),
             fold_market_closed: config.live_lane.fold_market_closed,
+            heat_colours: config.heat_colours,
             look: BubblePreset::capture(&self.look_name, config),
         }
     }
@@ -252,6 +253,7 @@ impl BubbleLook {
             }
         }
         config.live_lane.fold_market_closed = settings.fold_market_closed;
+        config.heat_colours = settings.heat_colours;
         config.show_aggressions = settings.bubbles;
         self.held.wear(config);
         self.look_name.clone_from(&settings.look.name);
@@ -556,15 +558,17 @@ fn unbound_look(presets: &BubblePresetFile) -> BubblePreset {
 /// Dress `config` in a whole-preset pick. What is the trader's and not the
 /// style's stays as worn: the Trail's own style
 /// (`orderflow.bubbles.tick.set`), whether it shows
-/// (`orderflow.tape.view.set`), and the Tape's window and width.
+/// (`orderflow.tape.view.set`), the Tape's window and width, and the heat's
+/// model, which is the L2 settings' choice.
 fn dress(
     preset: &BubblePreset,
     config: &mut HeatmapConfig,
     appearance: &quantick_appearance::orderflow::OrderflowAppearance,
 ) {
-    let worn = config.volume_dots.tick_bubbles;
+    let (worn, model) = (config.volume_dots.tick_bubbles, config.heat_model());
     let lane = config.live_lane.clone();
     preset.apply_to(config);
+    config.set_heat_model(model);
     config.live_lane.tape_only = lane.tape_only;
     config.live_lane.window = lane.window;
     config.live_lane.width_share = lane.width_share;
