@@ -59,9 +59,9 @@ impl super::View<Model> for View {
                             .small()
                             .color(palette.text_support()),
                     );
-                    if ui.button("Dismiss").clicked() {
-                        dismissed = true;
-                    }
+                    // The second click of a pair would hit the next popup, unread.
+                    let dismiss = ui.button("Dismiss");
+                    dismissed = dismiss.clicked() && !dismiss.double_clicked();
                 });
         }
         if dismissed {

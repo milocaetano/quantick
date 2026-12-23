@@ -103,3 +103,27 @@ fn painted_dismiss_and_window_close_clear_the_registered_popup() {
         assert!(painted_text_center(&after, "Dismiss").is_none());
     }
 }
+
+#[test]
+fn a_double_click_dismisses_one_popup_not_the_one_behind_it() {
+    let ctx = egui::Context::default();
+    let mut registry = Surfaces::default();
+    let popup = || AgentPopup {
+        title: "Assistant".to_owned(),
+        message: "Inspect the latest volume".to_owned(),
+        author: "popup regression".to_owned(),
+    };
+    let _ = registry.agent_popup.update(Intent::Show(popup()));
+    let _ = registry.agent_popup.update(Intent::Hold(popup()));
+    for _ in 0..3 {
+        frame(&mut registry, &ctx, vec![]);
+    }
+    let painted = frame(&mut registry, &ctx, vec![]);
+    let pos = painted_text_center(&painted, "Dismiss").expect("Dismiss is painted");
+    for pressed in [true, false, true, false] {
+        let click = pointer_button(pos, pressed);
+        frame(&mut registry, &ctx, vec![egui::Event::PointerMoved(pos), click]);
+    }
+    let left = &registry.agent_popup.model_state;
+    assert!(left.pending().is_some(), "the one behind stays");
+}

@@ -105,6 +105,8 @@ fn a_position_closed_meanwhile_is_taken_away_once_that_is_read() {
     tabs.active = 1;
     quiet(&mut desk, &mut tabs, LIVE, 300);
     script.borrow_mut().silent = false;
+    let first = said(&mut desk, &mut tabs, LIVE, 900);
+    assert_eq!(first, None, "one state without it is not enough");
     gone(said(&mut desk, &mut tabs, LIVE, 1_000));
     let toast = desk.take_toast().unwrap_or_default();
     assert!(
@@ -202,6 +204,58 @@ fn a_logout_says_its_own_reason_and_what_the_route_does_after_it() {
         gone(said(&mut desk, &mut tabs, LIVE, after + 1_000));
         assert_eq!(script.borrow().writes, 0, "it sends nothing");
     }
+}
+
+/// A terminal on its way out lists no position first, or cannot list any.
+#[test]
+fn a_logout_after_a_state_without_the_position_is_still_said() {
+    for unread in [false, true] {
+        let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
+        script.borrow_mut().position_on = Some("nothing".to_owned());
+        script.borrow_mut().reconcile.account_unread = unread;
+        let states = if unread { 5 } else { 1 };
+        for tick in 0..states {
+            let notice = said(&mut desk, &mut tabs, LIVE, 200 + tick * 100);
+            assert_eq!(notice, None, "nothing yet");
+        }
+        script.borrow_mut().logged_out = true;
+        let notice = said(&mut desk, &mut tabs, LIVE, 1_000).expect("said");
+        assert!(notice.message.contains("the terminal is logged out"));
+        assert_eq!(script.borrow().writes, 0, "it sends nothing");
+    }
+}
+
+/// One state without the position is a close when the trader then moves on.
+#[test]
+fn a_close_read_once_before_a_switch_says_nothing() {
+    let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
+    script.borrow_mut().position_on = Some("nothing".to_owned());
+    assert_eq!(said(&mut desk, &mut tabs, LIVE, 200), None);
+    tabs.active = 2;
+    quiet(&mut desk, &mut tabs, LIVE, 300);
+}
+
+/// A dismissal covers what was on screen: a later logout is news.
+#[test]
+fn a_logout_has_a_key_the_tab_change_did_not_have() {
+    let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
+    tabs.active = 2;
+    let moved = said(&mut desk, &mut tabs, LIVE, 200).expect("said");
+    tabs.active = 1;
+    gone(said(&mut desk, &mut tabs, LIVE, 300));
+    script.borrow_mut().logged_out = true;
+    let out = said(&mut desk, &mut tabs, LIVE, 400).expect("said");
+    assert!(
+        out.positions
+            .iter()
+            .any(|key| !moved.positions.contains(key))
+    );
+    assert!(
+        moved
+            .positions
+            .iter()
+            .all(|key| out.positions.contains(key))
+    );
 }
 
 #[test]

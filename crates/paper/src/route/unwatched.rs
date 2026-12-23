@@ -18,8 +18,9 @@ use crate::format::{fmt_decimal, position_word};
 pub struct UnwatchedNotice {
     pub title: String,
     pub message: String,
-    /// One key per position in it, so a dismissed one stays dismissed. Empty
-    /// once every position is watched again or known to be closed.
+    /// The keys of the positions in it, so a dismissed one stays dismissed
+    /// while it is the same size and no logout comes on top. Empty once every
+    /// position is watched again or known to be closed.
     pub positions: Vec<String>,
 }
 
@@ -58,12 +59,24 @@ struct Held {
     quantity: Decimal,
     /// The lock closed it by itself while it was in sight.
     locked: bool,
+    /// One state came without it: closed, unless the account goes next. A
+    /// terminal that is logging out can list nothing first.
+    missing: bool,
 }
 
 impl Held {
-    fn key(&self) -> String {
+    /// A logout has a key of its own beside the position's.
+    fn keys(&self, why: Why) -> impl Iterator<Item = String> {
+        let (login, symbol) = (self.account.login, &self.symbol);
         let ticket = self.ticket.unwrap_or_default();
-        format!("{}:{}:{ticket}", self.account.login, self.symbol)
+        let size = fmt_decimal(self.quantity);
+        let key = format!(
+            "{login}:{symbol}:{ticket}:{}:{size}",
+            position_word(self.side)
+        );
+        let out = matches!(why, Why::LoggedOut | Why::LoggedOutToSimulated)
+            .then(|| format!("{key}:logout"));
+        std::iter::once(key).chain(out)
     }
 }
 
@@ -75,7 +88,7 @@ pub(super) struct Unwatched {
     /// The account and symbol read now, and the state count up to which "no
     /// position" may only mean that nothing was read yet.
     reading: Option<(AccountKey, String, u64)>,
-    told: Vec<(String, Why)>,
+    told: Vec<(Held, Why)>,
     toast: Option<String>,
 }
 
@@ -132,11 +145,19 @@ impl Unwatched {
             side: open.side,
             quantity: open.quantity,
             locked: home.lock_closes(),
+            missing: false,
         });
+        let unread = open.is_none() && broker.reconcile().account_unread;
         let since = (self.reading.as_ref())
-            .filter(|(of, on, _)| open.is_none() && *of == account && on == symbol)
+            .filter(|(of, on, _)| open.is_none() && !unread && *of == account && on == symbol)
             .map_or(reads, |(_, _, since)| *since);
-        if open.is_some() || since != reads {
+        let missing = reads.saturating_sub(since);
+        if missing == 1
+            && let Some(held) = &mut self.watched
+        {
+            held.missing = true;
+        }
+        if open.is_some() || missing > 1 {
             let here = |held: &Held| held.account == account && held.symbol == symbol;
             if open.is_none()
                 && let Some((held, _)) = self.lost.iter().find(|(held, _)| here(held))
@@ -156,6 +177,9 @@ impl Unwatched {
         let Some(held) = self.watched.take() else {
             return;
         };
+        if held.missing && !matches!(why, Why::LoggedOut | Why::OtherAccount) {
+            return;
+        }
         if held.locked {
             self.lost.push((held, why));
         } else {
@@ -177,13 +201,10 @@ impl Unwatched {
 
     /// The popup's content, if it is not what was told last.
     pub(super) fn news(&mut self) -> Option<UnwatchedNotice> {
-        let now: Vec<_> = (self.lost.iter())
-            .map(|(held, why)| (held.key(), *why))
-            .collect();
-        if now == self.told {
+        if self.lost == self.told {
             return None;
         }
-        self.told = now;
+        self.told.clone_from(&self.lost);
         let title = match self.lost.as_slice() {
             [] => return Some(UnwatchedNotice::default()),
             [(held, _)] => format!(
@@ -211,7 +232,9 @@ impl Unwatched {
                 "{}\nThis may still be open, and the trading lock sends no close for it while it is out of sight. Stops already at the broker stay there. To have it watched again, put that asset on screen with its broker account selected.",
                 lines.join("\n")
             ),
-            positions: self.lost.iter().map(|(held, _)| held.key()).collect(),
+            positions: (self.lost.iter())
+                .flat_map(|(held, why)| held.keys(*why))
+                .collect(),
         })
     }
 }
