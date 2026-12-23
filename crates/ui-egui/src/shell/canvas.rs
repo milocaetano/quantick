@@ -674,8 +674,6 @@ fn draw_panes(
     if !rects.solo {
         chrome.paper.clear_cmd_preview();
     }
-    // Context panes carry addresses `1..`, the flow pane `0` — the order
-    // `Tab::pane_at` uses, never the order they sit in.
     let pane_styles: SmallVec<[_; MAX_CANVAS_PANES]> = time_panes
         .iter()
         .chain(std::iter::once(&*flow_pane))

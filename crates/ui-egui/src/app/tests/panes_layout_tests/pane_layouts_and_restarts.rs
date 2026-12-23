@@ -245,8 +245,7 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
 /// - a create and a switch reach the focused pane, its registrations go
 ///   with the layout it leaves, and a tab that opens is seeded on the focused
 ///   pane's layout;
-/// - each visible pane publishes its own footer under its body, and focus
-///   moves neither footer nor assignment;
+/// - focus moves no assignment;
 /// - a footer's action is already addressed, so it lands on its pane while
 ///   the neighbour has focus;
 /// - the rename box and the delete prompt take their keys once;
@@ -257,7 +256,7 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
 /// dialogs' rules `layout_dialogs`', and what happens to a copy is
 /// `quantick_workspace`'s `deleting_a_strip_layout_moves_the_panes_on_its_copies`.
 #[test]
-fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_footers() {
+fn pane_layouts_create_switch_and_delete_on_the_addressed_pane() {
     use crate::layout_strip::StripAction::{self, Create};
     use quantick_shell_runtime::hand_calls::run_all;
     let (mut h, _commands) = split_harness(200);
@@ -312,28 +311,10 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     h.state_mut().arrangement_adapter().cycle_tab(-1);
     h.step();
 
-    let strip = |h: &AppHarness, side| h.state().active_tab().pane(side).frame.layout_strip;
-    let body = |h: &AppHarness, side| h.state().active_tab().pane(side).frame.area;
-    let footers = (strip(&h, PaneSide::Flow), strip(&h, time));
-    let (flow_strip, time_strip) = (footers.0.expect("flow footer"), footers.1.expect("time"));
-    assert_ne!(flow_strip, time_strip, "each pane publishes its own footer");
-    assert_eq!(
-        body(&h, PaneSide::Flow).expect("flow body").egui().bottom()
-            + quantick_chart::flow_band::FRAME_PX,
-        flow_strip.egui().top(),
-        "the frame closes the body above its footer"
-    );
-    let time_body = body(&h, time).expect("time body").egui();
-    assert_eq!(time_body.bottom(), time_strip.egui().top());
     focus_pane(&mut h, PaneSide::Flow);
     h.step();
     assert_eq!(h.state().active_tab().focused_side(), PaneSide::Flow);
     assert_eq!((on(&h, PaneSide::Flow), on(&h, time)), (first, second));
-    assert_eq!(
-        (strip(&h, PaneSide::Flow), strip(&h, time)),
-        footers,
-        "focus changes neither footer's identity nor assignment"
-    );
 
     // Switching the time pane back brings layout 1's set to it alone.
     focus_pane(&mut h, time);

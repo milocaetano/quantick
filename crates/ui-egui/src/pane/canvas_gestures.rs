@@ -26,16 +26,17 @@ pub(super) struct CanvasInput<'r> {
 }
 
 impl ChartPane {
-    /// Tell the pane what the trader's hand does on it. A chart or a widget
-    /// that floats over the pane is a place of its own, not a dialog on it.
+    /// Tell the pane what the trader's hand does on it. A chart or a widget that
+    /// floats over it, or its layout strip, is a place of its own, no dialog on it.
     pub(super) fn take_the_hand(&mut self, ui: &egui::Ui, area: egui::Rect) {
         let ctx = ui.ctx();
         let mark = |layer: egui::Id| layer.with("chart");
         let here = ui.layer_id().id;
         ctx.data_mut(|data| data.insert_temp(mark(here), true));
+        let strip = egui::Id::unique(("layout_foot", self.id));
         let elsewhere = |id: egui::Id| {
             let chart = ctx.data(|data| data.get_temp::<bool>(mark(id)).is_some());
-            id != here && (chart || crate::widget_surfaces::is_window(id))
+            id != here && (chart || id == strip || crate::widget_surfaces::is_window(id))
         };
         let on_pane = |at: Option<egui::Pos2>| {
             let at = at.filter(|at| area.contains(*at))?;

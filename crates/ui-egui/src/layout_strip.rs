@@ -55,7 +55,8 @@ pub fn draw_foot(
     let text = (ui.painter()).layout_no_wrap(text, font, egui::Color32::PLACEHOLDER);
     let width = text.size().x + LABEL_PAD_PX;
     note_label(ctx, strip.at, width);
-    let rect = [label_rect(strip.rect, width + LABEL_PAD_PX), strip.rect][usize::from(open)].egui();
+    let label = label_rect(strip.rect, width + LABEL_PAD_PX);
+    let rect = (if open { strip.rect } else { label }).egui();
     let id = egui::Id::unique(("layout_foot", strip.pane));
     let layer = (egui::Area::new(id).order(egui::Order::Background)).fixed_pos(rect.min);
     let layer = layer.constrain(false).fade_in(false).show(ctx, |ui| {

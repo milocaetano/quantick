@@ -131,7 +131,7 @@ struct OpenStrip {
     entered: bool,
     /// Its pane switched layout: it closes, once no second click can follow.
     picked: bool,
-    /// Its `+` was pressed: the switch that follows is no pick.
+    /// Its `+` was pressed last frame: the switch that follows is no pick.
     created: bool,
     closes_at: Option<f64>,
 }
@@ -175,9 +175,10 @@ impl Door {
             let over = (frame.pointer.zip(strip)).is_some_and(|(at, (rect, _))| holds(rect, at));
             open.entered |= over;
             let lit = |frame: &StripFrame| frame.strip(open.at).map(|(_, lit)| lit);
-            if lit(&frame) != lit(&self.frame) {
-                open.picked |= !std::mem::take(&mut open.created);
-            }
+            let switched = lit(&frame) != lit(&self.frame);
+            // The new layout lights by the next frame; a failed one never does.
+            open.picked |= switched && !open.created;
+            open.created = false;
             open.picked &= !renaming;
             let kept = over || frame.menu || frame.held || renaming || !open.entered;
             if kept && !open.picked {

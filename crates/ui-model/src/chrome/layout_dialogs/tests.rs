@@ -385,6 +385,16 @@ fn a_new_layout_leaves_the_strip_open_and_the_next_pick_closes_it() {
     assert!(show(&mut state, switched(3.0, ON)), "added, not picked");
     show(&mut state, frame(4.0, ON, false));
     assert!(!show(&mut state, frame(4.5, ON, false)), "picked");
+
+    let mut state = opened();
+    show(&mut state, frame(2.0, ON, false));
+    state.take_strip(vec![StripAction::Create]);
+    show(&mut state, frame(2.1, ON, false));
+    show(&mut state, switched(3.0, ON));
+    assert!(
+        !show(&mut state, switched(3.5, ON)),
+        "picked after a failed `+`"
+    );
 }
 
 /// Just after the strip opens, a double click on the label reaches a tab or
