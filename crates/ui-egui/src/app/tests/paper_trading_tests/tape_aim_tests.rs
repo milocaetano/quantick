@@ -46,27 +46,21 @@ fn tape_app(mode: TapeMode) -> AppHarness {
     h
 }
 
+/// The flow pane's plot, tape lane included.
+fn plot(app: &QuantickApp) -> egui::Rect {
+    let area = app.active_tab().flow_pane.frame.chart_area;
+    area.expect("the pane laid out").egui()
+}
+
 /// A quarter down the plot, at `x`: above the mark in every mode's fit.
 fn at_x(app: &QuantickApp, x: f32) -> egui::Pos2 {
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the pane laid out")
-        .egui();
+    let chart = plot(app);
     egui::pos2(x, chart.top() + chart.height() * 0.25)
 }
 
 /// The middle of the tape lane, a quarter down the plot.
 fn on_the_tape(app: &QuantickApp) -> egui::Pos2 {
-    let pane = &app.active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the pane laid out").egui();
-    let divider = pane
-        .frame
-        .lane_divider_x
-        .expect("a tape lane on the flow pane");
-    at_x(app, (divider + chart.right()) / 2.0)
+    at_x(app, (divider_x(app) + plot(app).right()) / 2.0)
 }
 
 /// The price a press at `at` should rest at: the pane's own axis, snapped
@@ -74,6 +68,12 @@ fn on_the_tape(app: &QuantickApp) -> egui::Pos2 {
 fn pointer_price(app: &QuantickApp, at: egui::Pos2) -> Decimal {
     let raw = price_at_y(app, PaneSide::Flow, at.y);
     app.active_tab().paper.account().snap(raw)
+}
+
+/// The row an order at `price` paints on.
+fn row_of(app: &QuantickApp, price: Decimal) -> f32 {
+    let price = rust_decimal::prelude::ToPrimitive::to_f64(&price).expect("a price");
+    price_y(app, PaneSide::Flow, price)
 }
 
 /// The one working order, as (side, price).
@@ -119,10 +119,11 @@ fn shift_and_alt_rest_an_order_at_the_pointer_price_over_the_tape() {
 #[test]
 fn tape_only_aims_across_the_whole_plot() {
     let mut h = tape_app(TapeMode::Only);
-    let pane = &h.state().active_tab().flow_pane;
-    let chart = pane.frame.chart_area.expect("the pane laid out").egui();
-    let divider = pane.frame.lane_divider_x.expect("the tape takes the plot");
-    assert!((divider - chart.left()).abs() < 1.0, "no candles beside it");
+    let chart = plot(h.state());
+    assert!(
+        (divider_x(h.state()) - chart.left()).abs() < 1.0,
+        "no candles beside it"
+    );
     let at = at_x(h.state(), chart.left() + chart.width() * 0.1);
     let price = pointer_price(h.state(), at);
     click_with(&mut h, at, egui::Modifiers::SHIFT);
@@ -130,29 +131,24 @@ fn tape_only_aims_across_the_whole_plot() {
 }
 
 /// A drag with the buy key down pans the pane under the aim: once it is let
-/// go, the next click rests at the pointer's price, not where the pan took the
-/// aim.
+/// go, the next click rests at the pointer's price.
 #[test]
 fn a_click_after_a_shift_drag_rests_at_the_pointer_price() {
     for mode in [TapeMode::Chart, TapeMode::Only, TapeMode::Native] {
         for travel in [60.0, -60.0] {
             let mut h = tape_app(mode);
             let start = on_the_tape(h.state());
-            let end = start + egui::vec2(0.0, travel);
+            let [end, at] = [1.0, 1.5].map(|far| start + egui::vec2(0.0, travel * far));
             let before = pointer_price(h.state(), end);
-            move_with(&mut h, start, egui::Modifiers::SHIFT);
             drag_with(&mut h, start, end, egui::Modifiers::SHIFT);
-            let after = pointer_price(h.state(), end);
-            assert_ne!(after, before, "{mode:?} {travel}: the drag pans");
+            assert_ne!(pointer_price(h.state(), end), before, "{mode:?}: it pans");
             // Off the order the drag's own press rested.
-            let at = end + egui::vec2(0.0, travel / 2.0);
             move_with(&mut h, at, egui::Modifiers::SHIFT);
             let price = pointer_price(h.state(), at);
             click_with(&mut h, at, egui::Modifiers::SHIFT);
             let orders = h.state().active_tab().paper.working_orders();
-            let last = orders.last().and_then(|order| order.price);
-            assert_eq!(orders.len(), 2, "{mode:?} {travel}: {orders:?}");
-            assert_eq!(last, Some(price), "{mode:?} {travel}");
+            let prices: Vec<_> = orders.iter().skip(1).map(|order| order.price).collect();
+            assert_eq!(prices, [Some(price)], "{mode:?} {travel}");
         }
     }
 }
@@ -222,14 +218,7 @@ fn an_order_line_drags_over_the_tape() {
         let at = on_the_tape(h.state());
         click_with(&mut h, at, egui::Modifiers::SHIFT);
         let (_, placed) = the_order(h.state());
-        let line = egui::pos2(
-            at.x,
-            price_y(
-                h.state(),
-                PaneSide::Flow,
-                rust_decimal::prelude::ToPrimitive::to_f64(&placed).expect("a price"),
-            ),
-        );
+        let line = egui::pos2(at.x, row_of(h.state(), placed));
         let lower = line + egui::vec2(0.0, 30.0);
         drag_on(&mut h, line, lower);
         let (_, moved) = the_order(h.state());
@@ -250,17 +239,8 @@ fn tape_only_cancels_from_the_tag_inside_the_plot() {
     let at = on_the_tape(h.state());
     click_with(&mut h, at, egui::Modifiers::SHIFT);
     let (_, placed) = the_order(h.state());
-    let chart = (h.state().active_tab())
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the pane laid out")
-        .egui();
-    let y = price_y(
-        h.state(),
-        PaneSide::Flow,
-        rust_decimal::prelude::ToPrimitive::to_f64(&placed).expect("a price"),
-    );
+    let chart = plot(h.state());
+    let y = row_of(h.state(), placed);
     let center = quantick_paper::desk::geometry::clamp_tag_center(y, chart.top(), chart.bottom());
     let cross = quantick_paper::desk::geometry::close_button_rect(chart.right(), center).center();
     let cross = egui::pos2(cross.x, cross.y);
@@ -275,11 +255,8 @@ fn tape_only_cancels_from_the_tag_inside_the_plot() {
 
 /// The lane divider's x on the flow pane.
 fn divider_x(app: &QuantickApp) -> f32 {
-    app.active_tab()
-        .flow_pane
-        .frame
-        .lane_divider_x
-        .expect("a tape lane on the flow pane")
+    let divider = app.active_tab().flow_pane.frame.lane_divider_x;
+    divider.expect("a tape lane on the flow pane")
 }
 
 /// Arm the ticket's sell limit: a level above the mark is a price it takes.
@@ -338,12 +315,7 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
             .tape_mut()
             .set_lane_fold(fold);
         h.step();
-        let chart = (h.state().active_tab())
-            .flow_pane
-            .frame
-            .chart_area
-            .expect("laid out")
-            .egui();
+        let chart = plot(h.state());
         let rail = match fold {
             LaneFold::Candles => chart.left() + 4.0,
             _ => chart.right() - 4.0,
