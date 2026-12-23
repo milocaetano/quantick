@@ -167,15 +167,42 @@ fn only_a_pressed_or_dragging_range_is_held() {
 }
 
 #[test]
-fn leaving_the_owning_tab_drops_even_an_unreleased_range() {
+fn losing_the_owning_pane_drops_even_an_unreleased_range() {
     let mut model = QuickRangeModel::default();
     let ctx = context();
-    press(&mut model, ctx);
-    model.observe(Event::ActiveTab(8), ctx);
-    assert!(!model.present());
-    selected(&mut model, ctx);
-    model.observe(Event::PaneRemoved(ctx.owner.pane), ctx);
-    assert!(!model.present());
+    for start in [press, selected] {
+        start(&mut model, ctx);
+        model.observe(Event::PaneRemoved(ctx.owner.pane + 1), ctx);
+        assert!(model.present(), "another pane's removal is not this one's");
+        model.observe(Event::PaneRemoved(ctx.owner.pane), ctx);
+        assert!(!model.present());
+    }
+}
+
+/// Every window reports its own tab's selection each frame, in turn.
+#[test]
+fn only_a_new_selection_on_the_owning_tab_releases_the_range() {
+    let ctx = context();
+    let (own, other) = (ctx.owner.tab, ctx.owner.tab + 1);
+    let on = |pane, drawing| Some(Selection { pane, drawing });
+    for start in [press, selected] {
+        let mut model = QuickRangeModel::default();
+        let windows = |model: &mut QuickRangeModel, mine, theirs| {
+            for (tab, selected) in [(own, mine), (other, theirs)] {
+                model.observe(Event::Selection { tab, selected }, ctx);
+            }
+        };
+        windows(&mut model, on(3, 12), None);
+        start(&mut model, ctx);
+        for theirs in [None, on(9, 40), on(9, 41), None] {
+            windows(&mut model, on(3, 12), theirs);
+            assert!(model.present(), "{theirs:?} is the other window's");
+        }
+        windows(&mut model, None, None);
+        assert!(model.present(), "clearing a selection releases nothing");
+        windows(&mut model, on(3, 12), None);
+        assert!(!model.present(), "selecting again on the owning tab does");
+    }
 }
 
 #[test]
@@ -236,10 +263,13 @@ fn changed_layout_and_persistent_selection_release_temporary_chrome() {
     assert!(!model.present());
     selected(&mut model, ctx);
     model.observe(
-        Event::Selection(Some(Selection {
-            pane: 99,
-            drawing: 12,
-        })),
+        Event::Selection {
+            tab: ctx.owner.tab,
+            selected: Some(Selection {
+                pane: 99,
+                drawing: 12,
+            }),
+        },
         ctx,
     );
     assert!(!model.present());

@@ -132,7 +132,10 @@ impl DrawingControllerAccess<'_> {
                 // Any other question keeps its own Esc: the ladder stops here.
                 pending || crate::widgets::confirm_pending(ctx)
             }
-            EscapeLayer::QuickRange => self.chrome.quick_range().dismiss(),
+            EscapeLayer::QuickRange => {
+                let (mut quick, tab) = (self.chrome.quick_range(), host.target().0);
+                quick.owner().is_some_and(|range| range.tab == tab) && quick.dismiss()
+            }
             EscapeLayer::InlineText => {
                 let editing = self.chrome.inline_text_editing().is_some();
                 if editing {

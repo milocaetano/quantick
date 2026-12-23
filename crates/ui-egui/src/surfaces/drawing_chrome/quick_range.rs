@@ -76,8 +76,9 @@ impl QuickRange<'_> {
         self.model().owner()
     }
 
-    pub fn note_selection(&mut self, pane: u64, selected: Option<u64>) {
-        self.emit(Intent::Selection { pane, selected });
+    pub fn note_selection(&mut self, tab: u64, pane: u64, selected: Option<u64>) {
+        let selected = selected.map(|drawing| core::Selection { pane, drawing });
+        self.emit(Intent::Selection { tab, selected });
     }
 
     pub fn press(
@@ -144,13 +145,6 @@ impl QuickRange<'_> {
         let consumed = self.model().present();
         self.emit(Intent::Dismiss);
         consumed
-    }
-
-    pub fn reconcile_tab(&mut self, tab: u64) -> Option<bool> {
-        self.emit(Intent::ActiveTab(tab));
-        self.model()
-            .view()
-            .map(|view| view.phase != Phase::Dragging)
     }
 
     pub fn remember_geometry(

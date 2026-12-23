@@ -449,15 +449,15 @@ impl Chrome<'_> {
         env: &DrawingEnv<'_>,
         current_owner: Option<QuickRangeOwner>,
     ) -> DrawingChromeAsk {
-        self.quick_range().reconcile_tab(env.facts.tab);
         if self.quick_range().owner().is_some() {
             self.quick_range().reconcile(current_owner);
         }
         self.quick_range().note_selection(
+            env.facts.tab,
             env.facts.pane_id,
             env.selected.as_ref().map(|selected| selected.drawing.id.0),
         );
-        let mut ask = match self.quick_range().reconcile_tab(env.facts.tab) {
+        let mut ask = match self.state().quick_range.settled_on(env.facts.tab) {
             Some(true) => quick_range::draw(&mut self.quick_range(), ctx, env),
             // A temporary ruler is already the active chart selection. Its
             // own action arrives on release; unrelated object chrome stands

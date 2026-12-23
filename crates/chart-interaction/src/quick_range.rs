@@ -1,7 +1,8 @@
 //! One temporary range and its feature-scoped commands.
 //!
 //! All coordinates, owner facts and revisions are supplied by the caller.
-//! Updates allocate nothing; drawing construction happens only through effects.
+//! Updates allocate only to remember a tab's selection; drawing construction
+//! happens only through effects.
 //!
 //! A range lives on one band: the value axis the press landed on, the
 //! candles' price or one indicator pane's own values. The band rides the
@@ -9,6 +10,7 @@
 //! it was measured and never reads a CVD value as a price.
 
 use crate::drawing_model::{DrawingBand, PaneKey};
+use std::collections::BTreeMap;
 
 pub mod conversion_plan;
 
@@ -293,9 +295,14 @@ pub enum Command {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {
     Reconcile,
-    ActiveTab(u64),
+    /// The owning pane is gone, or its tab left the front of its window.
     PaneRemoved(u64),
-    Selection(Option<Selection>),
+    /// What `tab` has selected. Several windows each show a tab, so only the
+    /// owning tab's own new selection releases the range.
+    Selection {
+        tab: u64,
+        selected: Option<Selection>,
+    },
     Completed(u64),
     Refused(u64),
 }
@@ -333,7 +340,8 @@ pub struct QuickRangeModel {
     /// The band of the current range; meaningful only while one is present.
     band: DrawingBand,
     next_request: u64,
-    selection: Option<Selection>,
+    /// The last selection seen on each tab that has one.
+    selections: BTreeMap<u64, Selection>,
 }
 
 impl QuickRangeModel {
@@ -504,17 +512,20 @@ impl QuickRangeModel {
         self.reconcile(context);
         let mut result = Transition::default();
         match event {
-            Event::ActiveTab(tab) if self.context().is_some_and(|c| c.owner.tab != tab) => {
-                self.state = State::Idle;
-            }
             Event::PaneRemoved(pane) if self.context().is_some_and(|c| c.owner.pane == pane) => {
                 self.state = State::Idle;
             }
-            Event::Selection(selection) => {
-                if selection != self.selection && selection.is_some() {
+            Event::Selection { tab, selected } => {
+                let before = match selected {
+                    Some(now) => self.selections.insert(tab, now),
+                    None => self.selections.remove(&tab),
+                };
+                if selected.is_some()
+                    && selected != before
+                    && self.context().is_some_and(|c| c.owner.tab == tab)
+                {
                     self.state = State::Idle;
                 }
-                self.selection = selection;
             }
             Event::Completed(id) if self.view().is_some_and(|v| v.phase == Phase::Pending(id)) => {
                 self.state = State::Idle;
