@@ -8,20 +8,7 @@ fn horizontal_line_is_selectable_from_anywhere_on_its_stroke() {
     let payload = line.default_payload();
     let points = [pos2(100.0, 120.0)];
     let anchors = anchors_for(&points, &scale);
-    let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: payload.as_ref(),
-        anchors: &anchors,
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
-    };
+    let ctxt = DrawContext::base(payload.as_ref(), &anchors, &scale);
     assert!(line.hit_test(chart, &points, pos2(450.0, 123.0), 5.0, &ctxt));
 }
 
