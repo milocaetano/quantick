@@ -9,7 +9,6 @@
 use crate::invalid;
 use crate::trade::{SetInstrumentMoneyInput, SetRiskInput};
 use quantick_control::error::{ControlError, codes};
-use quantick_control_host::admission::known_error;
 use quantick_paper::account::{PaperAccount, RiskEdit, RiskEditText};
 use quantick_paper::route::Actor;
 
@@ -62,7 +61,7 @@ pub fn declare_money(
         .map_err(invalid)?;
     account
         .apply_money_edit(edit, actor)
-        .map_err(|refusal| known_error(codes::PERMISSION_DENIED, refusal.to_string(), false))
+        .map_err(|refusal| ControlError::known(codes::PERMISSION_DENIED, refusal.to_string(), false))
 }
 
 #[cfg(test)]

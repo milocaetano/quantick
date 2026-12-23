@@ -14,7 +14,6 @@ use quantick_control::envelope::{ActorContext, ActorKind};
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::{IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Posture, READ, Spec, TRADE_MODULE_ID};
 use quantick_control_host::journal::NewEvent;
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -176,7 +175,7 @@ pub fn refusal_error(refusal: Refusal) -> ControlError {
         Refusal::ExposureNeedsChoice => codes::INVALID_REQUEST,
         _ => codes::CAPABILITY_UNAVAILABLE,
     };
-    let mut error = known_error(code, refusal.sentence(), false);
+    let mut error = ControlError::known(code, refusal.sentence(), false);
     error.context.details = Some(json!({ "route_code": refusal.code() }));
     error
 }
@@ -236,7 +235,7 @@ fn leave_of(choice: Option<LeaveChoice>) -> Option<Leave> {
 
 fn current(paper: &mut dyn PaperOwner) -> Result<AccountRouteResult, ControlError> {
     paper.account_route().ok_or_else(|| {
-        known_error(
+        ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             "this window has no account route",
             false,
