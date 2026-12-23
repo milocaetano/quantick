@@ -59,9 +59,9 @@ pub fn declare_money(
             input.currency.as_deref(),
         )
         .map_err(invalid)?;
-    account
-        .apply_money_edit(edit, actor)
-        .map_err(|refusal| ControlError::known(codes::PERMISSION_DENIED, refusal.to_string(), false))
+    account.apply_money_edit(edit, actor).map_err(|refusal| {
+        ControlError::known(codes::PERMISSION_DENIED, refusal.to_string(), false)
+    })
 }
 
 #[cfg(test)]
