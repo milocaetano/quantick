@@ -223,10 +223,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.tape_only.toggle",
         title: "Give the tape its own canvas without candles",
-        reach: "pane right-click layer menu; Bubbles settings, Tape only (hide trail)",
+        reach: "pane right-click layer menu; Order flow settings, Show Trail (candles)",
         keys: &[(
             Source::Authored,
-            "the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries",
+            "the per-pane order-flow menu and the settings page's switch are not pane header LayerToggle entries",
         )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },

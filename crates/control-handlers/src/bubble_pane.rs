@@ -52,6 +52,10 @@ pub trait AssetSave {
     fn switch_asset_save(&mut self, on: bool) -> Option<SaveSwitch>;
 }
 
+/// What the panel's "Peak spheres" switch does.
+pub const PEAK_SPHERES_HINT: &str = "one sphere per peak of each zoom region's volume by price; \
+     sized by rank among the spheres on screen, vivid when one-sided";
+
 /// What the tick sphere rule reads about a pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TickSpherePane {
@@ -79,18 +83,6 @@ impl TickSpherePane {
         self.tick_chart && self.asset_mode
     }
 
-    /// What the settings picker offers, by the same rule: the asset's
-    /// `presets` where spheres may be chosen; only the switch-off where they
-    /// may not but the pane is `wearing` some; no picker otherwise.
-    #[must_use]
-    pub fn offered(self, presets: Vec<String>, wearing: bool) -> Option<Vec<String>> {
-        if self.may_choose() {
-            Some(presets)
-        } else {
-            wearing.then(Vec::new)
-        }
-    }
-
     /// Whether the spheres a pane wears may be tuned (peak spheres, opacity),
     /// from the settings panel or `orderflow.bubbles.tick.set`. The call tunes
     /// a named preset, so the panel may tune exactly when the pane wears one
@@ -103,6 +95,14 @@ impl TickSpherePane {
     pub fn tune(self, worn: Option<&str>) -> Result<(), SphereRefusal> {
         let worn = worn.ok_or(SphereRefusal::NoNamedPreset)?;
         self.admit(Some(worn))
+    }
+
+    /// The panel's tuning rows for a pane `wearing` spheres or not, `worn`
+    /// naming their preset: none when the pane has no spheres to show a row
+    /// for, else [`Self::tune`].
+    #[must_use]
+    pub fn tuning(self, worn: Option<&str>, wearing: bool) -> Option<Result<(), SphereRefusal>> {
+        (self.may_choose() || wearing).then(|| self.tune(worn))
     }
 
     /// Whether `preset` may be worn. Dropping spheres always may, whatever

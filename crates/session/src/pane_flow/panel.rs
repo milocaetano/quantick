@@ -8,6 +8,7 @@ use quantick_orderflow::engine::BookPublished;
 use quantick_orderflow::{HeatmapConfig, TickTuning};
 use quantick_stores::StoreError;
 use quantick_stores::bubble_look::{BubbleLook, LoadedPresets};
+use quantick_workspace::orderflow_panel::PanelSection;
 
 use super::OrderflowPane;
 
@@ -43,6 +44,17 @@ impl PanelEdit<'_> {
 }
 
 impl<T: WorkerThreads> OrderflowPane<T> {
+    /// A section header's state: the status line's first words, or the look.
+    #[must_use]
+    pub fn panel_section_state(&self, section: PanelSection) -> String {
+        match section {
+            PanelSection::L2 => {
+                quantick_chart::pane_header::book_headline(&self.published().status)
+            }
+            PanelSection::Bubbles => self.look().look_name().to_owned(),
+        }
+    }
+
     /// Lend the panel's controls what they write, then commit the change as
     /// one setting. Answers whether capture must restart because the base
     /// capture resolution changed.

@@ -433,6 +433,18 @@ impl HeatmapConfig {
                 || (self.live_lane.native_tape && self.volume_dots.enabled))
     }
 
+    /// Whether the native tape draws volume dots, and whether those keep one
+    /// fixed size: a stable lane, no automatic full size, a fixed reference.
+    #[must_use]
+    pub fn native_dots(&self) -> (bool, bool) {
+        let native = self.native_tape() && self.volume_dots.enabled;
+        let fixed = native
+            && self.live_lane.stable_size
+            && !self.volume_dots.auto_full
+            && self.bubbles.size_reference == BubbleSizeReference::Fixed;
+        (native, fixed)
+    }
+
     /// Whether the pane draws a print on the frame it arrives, before the
     /// worker publishes it: a native tape of volume dots.
     #[must_use]

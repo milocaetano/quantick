@@ -14,7 +14,6 @@ use quantick_shell_runtime::operator_home::operator_paths;
 
 use crate::panel_chrome;
 use quantick_stores::bubble_presets;
-use quantick_stores::ui_state::PanelSection;
 
 use super::OrderflowView;
 use quantick_chart::flow_words::status_appearance::status_token;
@@ -91,29 +90,12 @@ fn draw_asset_save(look: &mut quantick_stores::bubble_look::BubbleLook, ui: &mut
         let mut save = asset.saves_changes();
         if ui
             .checkbox(&mut save, "Save changes for this asset")
-            .on_hover_text(format!(
-                "On: a change here is saved for {key} alone and shown in every tab on {key}. \
-                     Off: a change stays on this tab for this session only — not saved, not shown \
-                     in other tabs; another market and back, or a restart, brings back what is \
-                     saved. Back on, what this tab shows is saved for {key} — unless another tab \
-                     or an import changed what is saved meanwhile: then this tab shows that.",
-                key = asset.key()
-            ))
+            .on_hover_text(asset.save_switch_words())
             .changed()
         {
             save_switched = Some(save);
         }
-        let saved = asset
-            .unsaved()
-            .map_or_else(String::new, |why| format!(" — not saved: {why}"));
-        crate::theme::supporting_label(
-            ui,
-            format!(
-                "settings kept for asset {} only ({}){saved}",
-                asset.key(),
-                asset.source().as_str()
-            ),
-        );
+        crate::theme::supporting_label(ui, asset.kept_words());
     }
     if let Some(on) = save_switched {
         look.set_save_changes(on);
@@ -123,16 +105,6 @@ fn draw_asset_save(look: &mut quantick_stores::bubble_look::BubbleLook, ui: &mut
     }
 }
 impl OrderflowView {
-    /// A section header's state: the status line's first words, or the look.
-    pub(crate) fn panel_section_state(&self, section: PanelSection) -> String {
-        match section {
-            PanelSection::L2 => {
-                quantick_chart::pane_header::book_headline(&self.published().status)
-            }
-            PanelSection::Bubbles => self.look().look_name().to_owned(),
-        }
-    }
-
     /// The panel's L2 body: everything the depth map owns. Returns
     /// whether capture must restart because the base capture resolution
     /// changed.
@@ -246,11 +218,7 @@ fn draw_bubble_controls(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
         lane: &mut config.live_lane,
     }
     .show(ui);
-    let native_tape = config.native_tape() && config.volume_dots.enabled;
-    let fixed_tape_size = native_tape
-        && config.live_lane.stable_size
-        && !config.volume_dots.auto_full
-        && config.bubbles.size_reference == quantick_orderflow::BubbleSizeReference::Fixed;
+    let (native_tape, fixed_tape_size) = config.native_dots();
     let bubbles = &mut config.bubbles;
     SizePlacementSection {
         bubbles: &mut *bubbles,
@@ -275,19 +243,16 @@ fn draw_bubble_controls(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
 /// The tuning of the Trail spheres the page above picked.
 fn draw_tick_bubbles(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, rule: TickSpherePane) {
     let current = panel.config.volume_dots.tick_bubbles;
-    if (rule.offered(panel.look.tick_presets(), current.is_some())).is_none() {
+    let worn = panel.look.tick_preset_worn(current);
+    let Some(tune) = rule.tuning(worn.as_deref(), current.is_some()) else {
         return;
-    }
-    let selected = panel.look.tick_preset_worn(current);
-    let tune = rule.tune(selected.as_deref());
+    };
     if let Some(style) = &mut panel.config.volume_dots.tick_bubbles {
         ui.add_enabled_ui(tune.is_ok(), |ui| {
             let mut peaks = style.peaks();
-            let hint = "one sphere per peak of each zoom region's volume by price; \
-                            sized by rank among the spheres on screen, vivid when one-sided";
             if ui
                 .checkbox(&mut peaks, "Peak spheres")
-                .on_hover_text(hint)
+                .on_hover_text(quantick_control_handlers::bubble_pane::PEAK_SPHERES_HINT)
                 .changed()
             {
                 style.peak_spheres = Some(peaks);

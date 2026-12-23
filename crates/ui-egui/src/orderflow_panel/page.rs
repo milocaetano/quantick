@@ -3,10 +3,9 @@
 //! pane into its facts, draws each row by its kind and hands back the acts.
 
 use eframe::egui;
-use quantick_chart::pane_header::LayerToggle;
 use quantick_orderflow::{HeatmapConfig, MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE};
 use quantick_stores::bubble_look::BubbleLook;
-use quantick_ui_model::flow_page::{self, Act, Control, Facts, Layer, Picture, Reading, Row};
+use quantick_ui_model::flow_page::{self, Act, Control, Facts, Picture, Reading, Row};
 
 use crate::pane::ChartPane;
 use crate::scene_painter::{self, flow_rect};
@@ -23,24 +22,10 @@ pub(super) fn facts(
     lit_theme: bool,
 ) -> Option<Facts> {
     let view = pane.orderflow.as_ref()?;
-    let header = pane.flow_header_state()?;
-    let layer = |toggle| {
-        let glyph = pane.header_glyph(toggle, style, capabilities);
-        Layer {
-            on: glyph.on,
-            blocked: glyph.blocked,
-        }
-    };
     Some(Facts::read(Reading {
         tick_chart: pane.series.state.tick_membership().is_some(),
-        header,
-        layers: [
-            (
-                layer(LayerToggle::TapeBubbles),
-                layer(LayerToggle::TapeHeatmap),
-            ),
-            (layer(LayerToggle::Bubbles), layer(LayerToggle::Heatmap)),
-        ],
+        header: pane.flow_header_state()?,
+        glyph: &|toggle| pane.header_glyph(toggle, style, capabilities),
         look: view.look(),
         config: view.cached_config(),
         lights: lit_theme.then(|| view.settings_panel.lights_on()),
@@ -57,8 +42,8 @@ fn paint(ui: &egui::Ui, samples: &Samples<'_>, picture: &Picture, rect: egui::Re
         return;
     }
     let &(look, config, lights) = samples;
-    let lit = picture.what.lit(lights);
-    let palette = theme::surface(ui.ctx(), quantick_appearance::ChartSurface::pane(Some(lit)));
+    let surface = quantick_appearance::ChartSurface::pane(Some(picture.what.lit(lights)));
+    let palette = theme::surface(ui.ctx(), surface);
     let (canvas, frame) = (palette.canvas(), flow_rect(rect));
     let looks = (look, config);
     let prims = (picture.what).prims(looks, frame, canvas.to_array(), &palette.resolved);
