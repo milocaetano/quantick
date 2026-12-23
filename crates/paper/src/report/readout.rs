@@ -471,12 +471,14 @@ impl LedgerTotals {
         let journals = exits
             .iter()
             .map(|&(pnl, session, trade)| ((pnl.symbol, session), trade));
-        let mut totals = Self::default();
-        for position in Positions::group(journals).all() {
-            totals.trades += 1;
-            if position.total.net_points() > Decimal::ZERO {
-                totals.wins += 1;
-            }
+        let positions = Positions::group(journals);
+        let tally = positions.tally();
+        let mut totals = Self {
+            trades: tally.count as usize,
+            wins: tally.wins as usize,
+            ..Self::default()
+        };
+        for position in positions.all() {
             exits[position.exits[0]]
                 .0
                 .add_to(&mut totals.net, &position.total);
@@ -535,8 +537,8 @@ impl LedgerTotals {
     /// `None` when there is nothing to divide by.
     #[must_use]
     pub fn win_rate(&self) -> Option<usize> {
-        let percent = Decimal::from(self.wins * 100).checked_div(Decimal::from(self.trades))?;
-        percent.round_dp(0).to_usize()
+        let rate = Positions::whole_win_rate(self.wins as u64, self.trades as u64)?;
+        usize::try_from(rate).ok()
     }
 
     /// The strip's count line: trades and win rate over everything in
