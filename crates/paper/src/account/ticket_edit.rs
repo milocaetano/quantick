@@ -8,6 +8,7 @@
 //! ([`MoneyEdit::loosening`]); the trader's own edit is never judged.
 
 use crate::error::PaperError;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Currency, InstrumentMoney};
 use rust_decimal::Decimal;
 
@@ -140,13 +141,13 @@ impl RiskEdit {
             RiskBasis::Amount if raised(self.amount, risk.amount) => {
                 return Some(format!(
                     "an agent may not raise the risk per trade above {}",
-                    crate::format::fmt_decimal(risk.amount)
+                    display_decimal(risk.amount)
                 ));
             }
             RiskBasis::PercentOfCapital if raised(self.percent, risk.percent) => {
                 return Some(format!(
                     "an agent may not raise the risk per trade above {}%",
-                    crate::format::fmt_decimal(risk.percent)
+                    display_decimal(risk.percent)
                 ));
             }
             _ => {}
@@ -403,7 +404,7 @@ impl MoneyEdit {
         if now.point_value < was.point_value {
             return Some(format!(
                 "an agent may not lower what a point of {symbol} is worth below {} {}",
-                crate::format::fmt_decimal(was.point_value),
+                display_decimal(was.point_value),
                 was.currency.code()
             ));
         }

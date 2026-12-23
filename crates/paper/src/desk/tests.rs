@@ -21,7 +21,9 @@ use super::geometry::{
     Bounds, CHIP_CLEAR_PX, Point, TAG_HEIGHT_PX, clamp_tag_center, close_button_rect,
     dodged_chip_y, tag_band,
 };
-use super::gesture::{ArmedPlacement, ChartCommand, ChartFrame, CursorHint, Gesture, PaperDrag};
+use super::gesture::{
+    ArmedPlacement, ChartCommand, ChartFrame, ClickPass, CursorHint, Gesture, PaperDrag,
+};
 use super::leg_tag::{AimLeg, LegPaint, aim_leg_text, leg_tag_text};
 use super::ruler::{RULER_MAX_NOTCHES, Ruler};
 use super::ticket::{
@@ -87,7 +89,8 @@ pub(super) fn chart() -> Bounds {
     Bounds::from_min_max(Point::new(0.0, 0.0), Point::new(800.0, 400.0))
 }
 
-/// One frame with the pointer at `pointer`, Shift held when `aiming`.
+/// One frame with the pointer at `pointer`, Shift held when `aiming`; pressed
+/// while aiming is a whole click, let go in the same frame.
 pub(super) fn frame(pointer: Point, aiming: bool, pressed: bool) -> ChartFrame {
     ChartFrame {
         pane: 0,
@@ -97,7 +100,8 @@ pub(super) fn frame(pointer: Point, aiming: bool, pressed: bool) -> ChartFrame {
         pointer: Some(pointer),
         primary_pressed: pressed,
         primary_down: false,
-        primary_released: false,
+        primary_released: pressed && aiming,
+        click: ClickPass::default(),
         keys: HeldKeys {
             shift: aiming,
             ..HeldKeys::default()

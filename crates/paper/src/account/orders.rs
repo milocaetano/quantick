@@ -6,7 +6,7 @@
 
 use quantick_engine::Side;
 use quantick_trading::{
-    Bracket, BracketTarget, Command, EntryKind, OrderId, OrderIntent, VenueEvent,
+    Bracket, BracketTarget, Command, EntryKind, OrderId, OrderIntent, RejectReason, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -16,6 +16,8 @@ use crate::trading_lock::LockRefusal;
 
 impl PaperAccount {
     /// Rest an entry at `price`, protected by `ticket`; answers whether anything rests.
+    /// One already through the market is refused here, on every route: a broker's
+    /// adapter sends it as it is, and the broker decides.
     pub fn place_resting(
         &mut self,
         side: Side,
@@ -34,6 +36,10 @@ impl PaperAccount {
                 return false;
             }
         };
+        if let Some(reason) = RejectReason::of_resting(side, kind, price, self.mark_price()) {
+            self.handle_events(vec![VenueEvent::Rejected(reason)]);
+            return false;
+        }
         let quantity = admit.quantity;
         let command = match kind {
             EntryKind::Limit => Command::PlaceLimit {
