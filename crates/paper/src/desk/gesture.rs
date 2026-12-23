@@ -252,8 +252,8 @@ pub struct AimHold {
     /// The market as the last pass read it, behind the label on screen, and as
     /// this one does.
     pub marks: [Option<Decimal>; 2],
-    /// The labels those two passes made.
-    pub labels: [Option<CmdPreview>; 2],
+    /// The last label this aim showed, before this pass's own.
+    pub label: Option<CmdPreview>,
 }
 
 /// A press that may end as the click that sends an entry. The press alone

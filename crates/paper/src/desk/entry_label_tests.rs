@@ -29,6 +29,13 @@ enum Change {
 }
 use Change::{FinerPrint, Middle, Nothing, Roll};
 
+/// What each pass finds, and the distance sent, if an order is.
+type Row = (
+    &'static str,
+    &'static [([bool; 3], Change)],
+    Option<Decimal>,
+);
+
 impl Hand {
     /// One pass of the button, with `change` in its frame.
     fn pass(
@@ -83,7 +90,7 @@ fn rested(
 /// showed is sent; what comes with the release is not, and the trader is told.
 #[test]
 fn a_ruler_that_moves_is_sent_only_once_its_label_showed() {
-    let rows: [(&str, &[([bool; 3], Change)], Option<Decimal>); 10] = [
+    let rows: [Row; 11] = [
         (
             "nothing",
             &[(PRESS, Nothing), (HOLD, Nothing), (RELEASE, Nothing)],
@@ -126,11 +133,18 @@ fn a_ruler_that_moves_is_sent_only_once_its_label_showed() {
         ),
         ("one frame", &[(WHOLE, Nothing)], Some(Decimal::TWO)),
         ("one frame with a roll", &[(WHOLE, Roll)], None),
+        (
+            "one frame right after a refused roll",
+            &[(PRESS, Nothing), (RELEASE, Roll), (WHOLE, Nothing)],
+            None,
+        ),
     ];
     let mut wrong = Wrong::default();
-    for hand in hands().into_iter().filter(|hand| !hand.armed) {
+    let aims = hands().into_iter().filter(|hand| !hand.armed);
+    // Alone, and floating over a docked chart that runs its own pass first.
+    for (hand, floats) in aims.flat_map(|hand| [(hand, false), (hand, true)]) {
         for (what, passes, distance) in rows {
-            let row = format!("{hand:?}: {what}");
+            let row = format!("{hand:?}, floating {floats}: {what}");
             let dir = ScratchDir::new("entry-label-ruler");
             let mut account = marked_account(&dir);
             let mut desk = hand.desk();
@@ -138,6 +152,14 @@ fn a_ruler_that_moves_is_sent_only_once_its_label_showed() {
             hand.pass(&mut desk, &mut account, IDLE, Nothing);
             let mut sent = None;
             for (button, change) in passes {
+                if floats {
+                    let docked = ChartFrame {
+                        pane: 7,
+                        on_chrome: true,
+                        ..hand.frame(*button)
+                    };
+                    desk.handle_input(&account, &docked, Some(&LinearAxis));
+                }
                 sent = hand.pass(&mut desk, &mut account, *button, *change);
                 let shown = (desk.gesture.cmd_preview).map(|aim| aim.bracket);
                 let refused = ChartCommand::Refuse(ClickRefusal::ProtectionChanged);

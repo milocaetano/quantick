@@ -394,7 +394,7 @@ impl Desk {
             let mark = account.mark_price();
             self.gesture.aim_hold = Some(AimHold {
                 marks: [held.map_or(mark, |held| held.marks[1]), mark],
-                labels: [held.and_then(|held| held.labels[1]), None],
+                label: held.and_then(|held| held.label),
                 pane: frame.pane,
                 tape: frame.tape,
                 hand,
@@ -600,10 +600,6 @@ impl Desk {
             self.gesture.cmd_preview = self.compute_cmd_preview(account, frame, axis);
         }
 
-        if let Some(held) = &mut self.gesture.aim_hold {
-            held.labels[1] = self.gesture.cmd_preview;
-        }
-
         // A new press, a hidden layer or the hand over another pane ends the
         // press on an entry; a pass the hand is not over leaves it alone.
         self.gesture.entry_press.take_if(|press| {
@@ -623,7 +619,15 @@ impl Desk {
                 command: None,
             };
         }
-        self.press(account, frame, axis)
+        let outcome = self.press(account, frame, axis);
+        // Only now: the press reads the label of the pass before, a refused click
+        // shows none, and another pane's pass says nothing about this aim.
+        if let Some(held) = &mut self.gesture.aim_hold
+            && held.pane == frame.pane
+        {
+            held.label = self.gesture.cmd_preview.or(held.label);
+        }
+        outcome
     }
 
     /// The press half of [`Self::handle_input`], once the frame's facts are
@@ -802,10 +806,10 @@ impl Desk {
         Some((entry, refusal))
     }
 
-    /// What the label of the pass before holds against a whole click that fitted
-    /// in one frame: its own label comes too late to be read.
+    /// What the last label shown holds against a whole click that fitted in one
+    /// frame: its own label comes too late to be read.
     fn unlike_label(&self, entry: &PressedEntry) -> Option<ClickRefusal> {
-        let label = (self.gesture.aim_hold?.labels[0])
+        let label = (self.gesture.aim_hold?.label)
             .filter(|label| entry.armed.is_none() && label.side == entry.side)?;
         if label.quantity != entry.quantity {
             return Some(ClickRefusal::SizeChanged);
