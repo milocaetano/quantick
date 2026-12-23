@@ -15,7 +15,7 @@ use quantick_engine::{Bar, Side, Trade};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, ProjectionRequest, SettledAge, VisibleOrderflow};
 use quantick_orderflow::frame_stages::FrameStage;
-use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
+use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE};
 use quantick_orderflow::kept_screen::{KeptScreen, PaintAsk};
 use quantick_orderflow::projection::{
     HELD_CROSSFADE_FRAMES, TapeDotFrame, TapeDotMemory, TapeFrameInputs,
@@ -91,10 +91,10 @@ impl Look {
 type Heat = (bool, HeatProfile);
 
 const HEATS: [Heat; 4] = [
-    (false, DEFAULT_HEAT_PROFILE),
-    (false, CALM_HEAT_PROFILE),
-    (true, DEFAULT_HEAT_PROFILE),
-    (true, CALM_HEAT_PROFILE),
+    (false, COLOURFUL_HEAT_PROFILE),
+    (false, BLUISH_HEAT_PROFILE),
+    (true, COLOURFUL_HEAT_PROFILE),
+    (true, BLUISH_HEAT_PROFILE),
 ];
 
 /// The share of a bar's bubbles one paint may change: a crossfade moves a

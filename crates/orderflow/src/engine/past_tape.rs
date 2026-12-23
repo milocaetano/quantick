@@ -300,6 +300,13 @@ impl BookEngine {
             lead,
             (bubbles, self.view.held_fold_pieces()),
             |blocks| {
+                let recoloured = held
+                    .is_some_and(|held| held.heat.heat_profile != Some(self.config.heat_profile));
+                let blocks = if recoloured {
+                    self.with_beside(blocks, lead.0)
+                } else {
+                    blocks
+                };
                 let heat = book(&self.history, blocks, lead, window_ms, grouping);
                 // The same bands keep their address, so nothing downstream
                 // places them again.
@@ -311,5 +318,19 @@ impl BookEngine {
             tape.projection = Arc::clone(&held.projection);
         }
         Some((Arc::new(tape), outcome, pass))
+    }
+
+    /// `blocks` and one read of them a side, no further than the newest
+    /// book: all a held tape may still draw of other reads. The first read in
+    /// other colours covers it whole, since bands in the colours it replaces
+    /// never stand beside its own, and a drag right after a switch would show
+    /// its edges carried where a book was already read.
+    fn with_beside(&self, (from_ms, until_ms): (i64, i64), lead_ms: i64) -> (i64, i64) {
+        let span = (until_ms - from_ms).saturating_add(2 * lead_ms.max(0));
+        let newest = self.history.latest_book_ms().unwrap_or(until_ms);
+        (
+            from_ms.saturating_sub(span),
+            until_ms.max(newest.min(until_ms.saturating_add(span))),
+        )
     }
 }

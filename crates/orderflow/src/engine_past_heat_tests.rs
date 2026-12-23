@@ -1106,3 +1106,51 @@ fn a_colour_switch_repaints_live_and_held_alike_and_drops_neither() {
     };
     assert!(!Arc::ptr_eq(&bluish.heat, &colourful.heat), "read again");
 }
+
+/// A drag right after a colour switch finds every band the tape drew before
+/// it read again in the new colours, never an edge carried over a stretch
+/// already read.
+#[test]
+fn a_drag_after_a_colour_switch_carries_no_edge() {
+    use crate::config::HeatColours;
+    let trades = tape();
+    let mut engine = engine(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let mut placed = PlacedPastHeat::default();
+    let first = latest(&trades) - 5 * WINDOW_MS;
+    let second = first + WINDOW_MS / 2;
+    let mut drawn = None;
+    for end_ms in [first, second] {
+        let (past, slots) = panned(&mut engine, &trades, end_ms);
+        let clock = (end_ms, past.window_ms, slots);
+        placed.place(Some(&past.heat), clock, past.heat.effective_grouping);
+        drawn = Some(past);
+    }
+    let drawn = drawn.expect("two reads");
+    let mut look = engine.config.clone();
+    look.heat_colours = Some(HeatColours::Colourful);
+    look.heat_profile = HeatColours::Colourful.profile();
+    engine.apply_visual_config(look);
+    let (switched, slots) = panned(&mut engine, &trades, second);
+    assert_ne!(drawn.heat.heat_profile, switched.heat.heat_profile);
+
+    let grouping = switched.heat.effective_grouping;
+    for end_ms in [second, first, second + WINDOW_MS / 2] {
+        let clock = (end_ms, switched.window_ms, slots);
+        let held = placed.place(Some(&switched.heat), clock, grouping);
+        assert_eq!(unread_on_lane(&held, lane_from(slots)), vec![], "{end_ms}");
+        let now = switched.heat.placed(end_ms, switched.window_ms, slots);
+        assert!(!now.cells.is_empty());
+        assert!(
+            now.cells
+                .iter()
+                .all(|cell| !cell.carried || cell.lead_span.is_some()),
+            "{end_ms}: an edge is carried over the window"
+        );
+    }
+    let (next, _) = panned(&mut engine, &trades, first);
+    let span = |heat: &PastHeat| heat.until_ms - heat.from_ms;
+    assert!(
+        span(&next.heat) < span(&switched.heat),
+        "only the first read"
+    );
+}
