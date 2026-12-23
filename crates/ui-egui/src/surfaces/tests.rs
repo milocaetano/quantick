@@ -71,11 +71,7 @@ fn borrowed_domain_rows_reborrow_in_catalog_order() {
                 response = crate::panel_test_support::in_root(ctx, |target| {
                     registry.draw_slot_unscoped_with_env(slot, target, env.as_deref_mut())
                 });
-                egui::CentralPanel::default()
-                    .frame(egui::Frame::NONE)
-                    .show_in_root(ctx, |ui| {
-                        canvas = ui.max_rect();
-                    });
+                canvas = crate::panel_test_support::rest_of(ctx);
             },
         );
         (response, canvas)
@@ -262,11 +258,7 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
             response = crate::panel_test_support::in_root(ctx, |target| {
                 registry.draw_slot_unscoped(Slot::EdgePanels, target)
             });
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show_in_root(ctx, |ui| {
-                    canvas = ui.max_rect();
-                });
+            canvas = crate::panel_test_support::rest_of(ctx);
         },
     );
     let first = registry
@@ -323,11 +315,7 @@ fn edge_panels_dock_in_catalog_order_before_canvas() {
             response = crate::panel_test_support::in_root(ctx, |target| {
                 registry.draw_slot_unscoped(Slot::EdgePanels, target)
             });
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show_in_root(ctx, |ui| {
-                    canvas = ui.max_rect();
-                });
+            canvas = crate::panel_test_support::rest_of(ctx);
         },
     );
     assert!(registry.chrome_edge_first.view.painted.is_none());
@@ -406,11 +394,7 @@ fn early_edge_panels_dispatch_in_order_before_rail_and_dock() {
                 .show_in_root(ctx, |_| {})
                 .response
                 .rect;
-            egui::CentralPanel::default()
-                .frame(egui::Frame::NONE)
-                .show_in_root(ctx, |ui| {
-                    canvas = ui.max_rect();
-                });
+            canvas = crate::panel_test_support::rest_of(ctx);
         },
     );
     let first = registry.chrome_early_first.view.painted.unwrap();
