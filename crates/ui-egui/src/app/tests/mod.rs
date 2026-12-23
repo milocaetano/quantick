@@ -137,6 +137,7 @@ mod menu_call_tests;
 mod native_resize_tests;
 mod native_split_pane_tests;
 mod objects_menu_tests;
+mod order_release_independent_tests;
 mod orderflow_tests;
 mod pane_focus_click_tests;
 mod pane_menu_tests;
