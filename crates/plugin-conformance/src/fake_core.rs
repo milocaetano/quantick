@@ -91,7 +91,7 @@ pub struct FakeCore {
     plugin: PluginCommand,
     child: OwnedChild,
     stream: TcpStream,
-    inbox: Receiver<Result<PluginToHostMsg, String>>,
+    inbox: Receiver<serde_json::Result<PluginToHostMsg>>,
     log: Vec<PluginToHostMsg>,
     /// The first message in `log` that arrived after the last send.
     mark: usize,
@@ -369,7 +369,7 @@ fn accept(listener: &TcpListener, child: &mut OwnedChild) -> Result<TcpStream, F
 }
 
 /// The reader thread ends with the connection, which ends with the child.
-fn read_lines(stream: TcpStream) -> Receiver<Result<PluginToHostMsg, String>> {
+fn read_lines(stream: TcpStream) -> Receiver<serde_json::Result<PluginToHostMsg>> {
     let (sender, inbox) = mpsc::channel();
     thread::spawn(move || {
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
@@ -386,10 +386,10 @@ fn read_lines(stream: TcpStream) -> Receiver<Result<PluginToHostMsg, String>> {
 
 /// One line as an execution session reads it: the last price of a
 /// `quote_reference` is held to the exact reading too.
-fn read_message(line: &str) -> Result<PluginToHostMsg, String> {
-    let message: PluginToHostMsg = serde_json::from_str(line).map_err(|error| error.to_string())?;
+fn read_message(line: &str) -> serde_json::Result<PluginToHostMsg> {
+    let message: PluginToHostMsg = serde_json::from_str(line)?;
     if matches!(message, PluginToHostMsg::QuoteReference { .. }) {
-        serde_json::from_str::<ExecutionQuote>(line).map_err(|error| error.to_string())?;
+        serde_json::from_str::<ExecutionQuote>(line)?;
     }
     Ok(message)
 }
