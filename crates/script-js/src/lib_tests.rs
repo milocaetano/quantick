@@ -305,14 +305,3 @@ fn the_checker_knows_exactly_the_engines_globals() {
     engine.sort_unstable();
     assert_eq!(engine, quantick_script_lint::JS_GLOBALS);
 }
-
-#[test]
-fn hang_probe() {
-    let fault = QuickJs
-        .load(
-            "async function* g(){ for(;;){} } for(;;){ g().next(); }",
-            LIMITS,
-        )
-        .err();
-    println!("{fault:?}");
-}

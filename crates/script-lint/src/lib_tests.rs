@@ -186,3 +186,20 @@ fn what_would_make_a_promise_is_an_error_at_its_line() {
     let words = "// async await import\nconst note = 'import';\nconst asyncly = note;";
     assert_eq!(first_promise(words), None);
 }
+
+/// The engine's check reads the wrapped source, longer than a checked draft.
+#[test]
+fn the_longest_wrapped_source_is_read_and_a_longer_one_refused() {
+    for piece in ["(", "[", "-", "{", "a=>", "x?y:"] {
+        let mut source = "// await\n".to_owned();
+        while source.len() + piece.len() <= MAX_WRAPPED_BYTES {
+            source.push_str(piece);
+        }
+        assert!(first_promise(&source).is_some(), "{piece}");
+    }
+    let regex = format!("// await\n/{}", "(".repeat(MAX_WRAPPED_BYTES - 16));
+    assert!(first_promise(&regex).is_some());
+    let long = "// await\n".repeat(MAX_WRAPPED_BYTES);
+    let message = first_promise(&long).map(|d| d.message).unwrap_or_default();
+    assert!(message.starts_with("a script this long"), "{message}");
+}

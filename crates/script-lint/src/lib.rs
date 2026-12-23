@@ -142,10 +142,15 @@ pub fn check(source: &str) -> Vec<Diagnostic> {
 pub const NO_PROMISES: &str =
     "`async`, `await` and `import` are not available: a script runs to its end on each bar";
 
+/// The longest source [`first_promise`] parses: a script of [`MAX_BYTES`] as
+/// the host wraps it, with room to spare, and no more than the stack holds.
+pub const MAX_WRAPPED_BYTES: usize = 2 * MAX_BYTES;
+
 /// The first place `source` asks for a promise, for the engine to refuse at
 /// load: an `async` function, an `await` or an `import`. A source too broken
 /// to parse answers its first syntax error, and one that could not be read is
-/// refused too, so nothing passes unread. Any length is read.
+/// refused too, so nothing passes unread; so is one of those words in a source
+/// over [`MAX_WRAPPED_BYTES`].
 #[must_use]
 pub fn first_promise(source: &str) -> Option<Diagnostic> {
     // None of the three words can be written with escapes.
@@ -154,6 +159,12 @@ pub fn first_promise(source: &str) -> Option<Diagnostic> {
         .any(|word| source.contains(word))
     {
         return None;
+    }
+    if source.len() > MAX_WRAPPED_BYTES {
+        let message = format!(
+            "a script this long cannot use `async`, `await` or `import`, even in a comment: keep it under {MAX_BYTES} bytes"
+        );
+        return Some(unread(Severity::Error, message));
     }
     let found = on_deep_stack(|| {
         let allocator = Allocator::default();
