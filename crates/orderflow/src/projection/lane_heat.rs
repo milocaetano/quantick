@@ -124,8 +124,9 @@ pub(crate) fn carry_state(history: &LiquidityHistory, live_edge_ms: i64) -> (Opt
     )
 }
 
-/// One book's rows over one price window, as [`current_quantities`] reads them.
-type BookRows = Vec<((RestingSide, Decimal), (Decimal, Decimal))>;
+/// One book's rows over one price window: each row's exact quantity
+/// ([`current_quantities`]), and what it is coloured by ([`open_peaks`]).
+type BookRows = Vec<((RestingSide, Decimal), (Decimal, Decimal, i64))>;
 
 /// The current book's rows, read again only when the book, its grouping or
 /// the price window changes: a request over an unchanged book scans
@@ -153,8 +154,15 @@ impl CurrentRows {
             .update_id
             .map(|update_id| (history.epoch(), update_id, grouping, prices));
         if key.is_none() || key != self.key {
+            let peaks = open_peaks(history, prices, grouping);
             self.rows = current_quantities(history.book(), prices, grouping)
                 .into_iter()
+                .map(|(row, (quantity, peak))| {
+                    // A row no run holds yet is dated by the book itself.
+                    let (peak, since_ms) =
+                        (peaks.get(&row).copied()).unwrap_or((peak, source.event_ms));
+                    (row, (quantity, peak, since_ms))
+                })
                 .collect();
             self.key = key;
             #[cfg(test)]
@@ -203,6 +211,37 @@ fn current_quantities(
         *peak = (*peak).max(quantity);
     }
     quantities
+}
+
+/// What each row of the window is coloured by: its largest open run in the
+/// run history and when that run began (the newest of equal ones), as
+/// [`crate::grouping::VisualLiquidityRun::peak`] and `since_ms` are. The
+/// book's exact size breathes inside a run at every update; coloured by the
+/// run, a current row has the colour of the band beside it and changes only
+/// when its own level does.
+fn open_peaks(
+    history: &LiquidityHistory,
+    prices: PriceWindow,
+    grouping: EffectiveGrouping,
+) -> BTreeMap<(RestingSide, Decimal), (Decimal, i64)> {
+    let low = bucket_for_price(prices.low, grouping);
+    let high = bucket_for_price(prices.high, grouping) + grouping.bucket_width;
+    let HistoryStatus::Synced { generation, .. } = history.status() else {
+        return BTreeMap::new();
+    };
+    let mut peaks = BTreeMap::new();
+    for run in history.open_runs() {
+        if run.generation != generation
+            || run.quantity <= Decimal::ZERO
+            || !(low..high).contains(&run.price_bucket)
+        {
+            continue;
+        }
+        let row = (run.side, bucket_for_price(run.price_bucket, grouping));
+        let held = peaks.entry(row).or_insert((run.quantity, run.start_ms));
+        *held = (*held).max((run.quantity, run.start_ms));
+    }
+    peaks
 }
 
 /// The book's bands on the lane of `timeline`, coloured on the scale each
@@ -439,8 +478,9 @@ pub(super) fn project_lane_heat_scaled(
         }
         bands.into_iter().flatten()
     };
-    // Current rows read the authoritative synchronized book, not the churn-tolerant
-    // RLE history. With averaging they fill the lane from the confirmation to the
+    // Current rows read their quantity from the authoritative synchronized
+    // book and their colour from the run history, as the bands beside them
+    // do. With averaging they fill the lane from the confirmation to the
     // live edge; without it they claim no lane time and stand at the edge for the
     // forward preview alone. They are never carried.
     let source = (averaging || config.live_lane.forward_book_preview)
@@ -456,7 +496,7 @@ pub(super) fn project_lane_heat_scaled(
         }
     {
         let read = fold.current.read(history, source, prices, grouping);
-        for &((side, price_bucket), (quantity, peak)) in read {
+        for &((side, price_bucket), (quantity, peak, since_ms)) in read {
             if let Some((y0, y1)) = rows.get(price_bucket) {
                 current.push(DraftCell {
                     generation,
@@ -468,7 +508,7 @@ pub(super) fn project_lane_heat_scaled(
                     x1,
                     y0,
                     y1,
-                    at_ms: source.event_ms,
+                    at_ms: since_ms,
                     carried: false,
                     time_averaged: false,
                     current_book: true,
@@ -491,14 +531,18 @@ pub(super) fn project_lane_heat_scaled(
         .flat_map(|run| bands(run, true, &mut rows))
         .map(|band| band.2)
         .collect();
-    drafts.extend(current);
     let (mut cells, mut dropped) = if averaging {
+        drafts.extend(current);
         finish_with_priority(drafts, heat_key, config, true)
     } else {
-        // The chunks, each cut to its share, leave at least a share of the
-        // cap to the current book.
-        let room = config.max_visible_cells.saturating_sub(sealed.cells.len());
-        let (fresh, dropped) = finish_capped(drafts, heat_key, config, room);
+        // The current book's rows are one a row on screen and are kept
+        // whole: the lane's bands share what they leave of the cap.
+        let (current, _) = finish_capped(current, heat_key, config, config.max_visible_cells);
+        let room = (config.max_visible_cells)
+            .saturating_sub(sealed.cells.len())
+            .saturating_sub(current.len());
+        let (mut fresh, dropped) = finish_capped(drafts, heat_key, config, room);
+        fresh.extend(current);
         let mut cells = in_sweep_order(sealed.cells, fresh, &orders, dropped == 0);
         // Only a cap below one band a chunk leaves more: cut it across the
         // window.
