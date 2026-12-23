@@ -81,6 +81,8 @@ impl<R: HistoryRunner> HistoryPublication<R> {
     pub fn cancel_recut(&mut self) {
         if self.recut.take().is_some() {
             self.abandon();
+            self.failed = false;
+            self.failures = 0;
         }
     }
 
@@ -220,8 +222,10 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         active.ready = false;
         let candidate = recut(active.result.as_mut());
         // Samples may arrive while the worker runs. Readings are ingested
-        // before their tail, as on the ordinary chart path.
-        candidate.observe_deals_batch(&displayed.deal_samples()[active.samples..]);
+        // before their tail, as on the ordinary chart path, builder included.
+        for sample in &displayed.deal_samples()[active.samples..] {
+            candidate.observe_deals(*sample);
+        }
         active.samples = displayed.deal_samples().len();
         active.last_sample = displayed.deal_samples().last().copied();
         let end = (active.caught_up + LIVE_CATCHUP_TRADES).min(displayed.trades().len());
@@ -273,13 +277,19 @@ impl<R: HistoryRunner> HistoryPublication<R> {
         self.failed = self.failures >= MAX_WORKER_FAILURES;
     }
 
+    /// Whether the pages cannot be shown until [`Self::retry`].
     pub fn failed(&self) -> bool {
-        self.failed
+        self.failed && self.recut.is_none()
+    }
+
+    /// Whether the worker gave the bar rule up: the caller cuts it itself.
+    pub fn recut_failed(&self) -> bool {
+        self.failed && self.recut.is_some()
     }
 
     /// Retry retained pages without fetching or losing them.
     pub fn retry(&mut self) -> bool {
-        if !self.failed {
+        if !self.failed() {
             return false;
         }
         self.failed = false;

@@ -846,24 +846,44 @@ impl<S: TabShell> Tab<S> {
         if let Some(desired) = self.stack_mut().settle_spec(index) {
             self.recut_on_spec(index, desired);
         }
-        let Some(pane) = self.pane_at_mut(index) else {
-            return;
-        };
-        if pane.series.state.spec() == &pane.spec.spec() {
+        if let Some(pane) = self.pane_at_mut(index)
+            && pane.series.state.spec() == &pane.spec.spec()
+        {
             pane.cancel_recut();
         }
-        // Nothing moves under a hand holding the chart, a drawing or an order.
-        if !pane.hand.held
-            && let Some(cut) = pane.take_recut()
-        {
-            let reason = quantick_strategy::DisarmReason::BarSpecChanged;
-            self.recut_pane_with(index, reason, |pane| pane.install_recut(cut));
+    }
+
+    /// Show the bars that were cut beside the frame and are complete. Every
+    /// drain asks, so a tab behind another gets its own too. While the
+    /// trader's hand holds the chart, a drawing or an order on any pane, all
+    /// wait: nothing moves under it.
+    pub(super) fn land_recuts(&mut self) {
+        // A pane drawn says so again each frame; one no longer drawn cannot.
+        let held = (self.panes_mut()).fold(false, |held, pane| {
+            std::mem::take(&mut pane.hand.held) | held
+        });
+        if held || self.panes().all(|(pane, _)| pane.recut_pending().is_none()) {
+            return;
         }
+        let reason = quantick_strategy::DisarmReason::BarSpecChanged;
+        for index in 0..self.pane_count() {
+            let Some(pane) = self.pane_at_mut(index) else {
+                continue;
+            };
+            if pane.recut_failed() {
+                let spec = pane.spec.spec();
+                pane.cancel_recut();
+                self.recut_pane_with(index, reason, |pane| pane.set_spec(spec));
+            } else if let Some(cut) = pane.take_recut() {
+                self.recut_pane_with(index, reason, |pane| pane.install_recut(cut));
+            }
+        }
+        self.sync_bar_rebuild();
     }
 
     /// Re-cut the pane at `index` on `spec`, as every spec change does. A long
     /// tape is cut beside the frame: the strategies disarm now, and the chart
-    /// changes when [`Self::apply_spec_changes`] finds the new bars.
+    /// changes when [`Self::land_recuts`] finds the new bars.
     fn recut_on_spec(&mut self, index: PaneIndex, spec: quantick_chart::state::BarConfiguration) {
         let reason = quantick_strategy::DisarmReason::BarSpecChanged;
         let Some(pane) = self.pane_at_mut(index) else {

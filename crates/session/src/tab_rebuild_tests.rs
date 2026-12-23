@@ -1,7 +1,8 @@
 //! A bar-spec change settles over two frames and re-cuts the series, keeping
 //! the marks and the trader's place on the market clock.
 
-use super::test_support::{Silent, tab, tab_with_history};
+use super::test_support::{Silent, TestPane, TestTab, tab, tab_with_history};
+use crate::pane_stack::TabPane as _;
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::state::BarSpec;
@@ -319,14 +320,14 @@ fn a_background_tab_clears_the_rebuild_after_a_restored_layout_lands() {
 }
 
 /// More prints than a frame recuts in place, the cut held back at first.
-fn tab_with_a_long_tape() -> super::test_support::TestTab {
+fn tab_with_a_long_tape() -> TestTab {
     let mut tab = tab_with_history(HISTORY_WORKER_TRADES as u64 + 10_000);
     tab.flow_pane.hold_history_publication(true);
     tab
 }
 
 /// Frames until the flow pane shows `spec`.
-fn frames_until_shown(tab: &mut super::test_support::TestTab, spec: BarSpec) {
+fn frames_until_shown(tab: &mut TestTab, spec: BarSpec) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
     while tab.flow_pane.series.state.spec() != &spec {
         assert!(
@@ -334,7 +335,7 @@ fn frames_until_shown(tab: &mut super::test_support::TestTab, spec: BarSpec) {
             "the bars never landed"
         );
         std::thread::yield_now();
-        tab.apply_spec_changes();
+        tab.drain_feed(0);
     }
 }
 
@@ -345,6 +346,7 @@ fn a_long_tape_keeps_its_bars_until_the_new_ones_land() {
     tab.flow_pane.spec.retain(BarSpec::Tick(100));
     for _ in 0..50 {
         tab.apply_spec_changes();
+        tab.drain_feed(0);
         assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
         assert_eq!(tab.flow_pane.series.state.bars().len(), shown, "no blank");
         assert!(
@@ -376,6 +378,7 @@ fn a_switch_taken_back_before_it_lands_changes_nothing() {
 fn late_bars_move_neither_the_price_zoom_nor_the_view_under_a_hand() {
     use quantick_orderflow::LaneSide;
     let mut tab = tab_with_a_long_tape();
+    tab.time_panes.push(TestPane::time(100, 60_000));
     let slots = tab.flow_pane.slots();
     let view = &mut tab.flow_pane.model.viewport;
     view.pan_pixels(20_000.0 * view.px_per_bar(), slots);
@@ -389,7 +392,6 @@ fn late_bars_move_neither_the_price_zoom_nor_the_view_under_a_hand() {
     );
     assert!(edge.is_some(), "the view is in the past");
 
-    tab.flow_pane.hand.held = true;
     tab.flow_pane.hold_history_publication(false);
     assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(10)).unwrap());
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
@@ -401,12 +403,13 @@ fn late_bars_move_neither_the_price_zoom_nor_the_view_under_a_hand() {
         std::thread::yield_now();
     }
     for _ in 0..10 {
-        tab.apply_spec_changes();
+        // Whichever pane the hand is on, it is one hand.
+        tab.time_panes[0].hand.held = true;
+        tab.drain_feed(0);
         assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
         assert_eq!(tab.flow_pane.right_edge_time(), edge);
     }
-    tab.flow_pane.hand.held = false;
-    tab.apply_spec_changes();
+    tab.drain_feed(0);
     assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(10));
     let (was, now) = (edge.unwrap(), tab.flow_pane.right_edge_time().unwrap());
     let late = tab.flow_pane.series.state.bars().iter();
@@ -435,7 +438,7 @@ fn strategies_disarm_when_the_switch_is_asked_for() {
     tab.arm_strategy_instance(&mut Silent, side, drawing, &form, "test".to_owned())
         .expect("the form compiles and the drawing exists");
     let pane = tab.flow_pane.id;
-    let armed = |tab: &super::test_support::TestTab| {
+    let armed = |tab: &TestTab| {
         let anchors = tab.core.market.strategies.anchors(pane).expect("anchored");
         anchors.instances[0].watching()
     };
@@ -443,4 +446,27 @@ fn strategies_disarm_when_the_switch_is_asked_for() {
     assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(100)).unwrap());
     assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
     assert!(!armed(&tab), "at the click, not when the bars land");
+}
+
+/// The worker gives up after two failures; the switch the trader asked for
+/// still happens, in the frame as a short tape's does.
+#[test]
+fn a_switch_the_worker_gave_up_is_cut_in_the_frame() {
+    let mut tab = tab_with_a_long_tape();
+    assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(100)).unwrap());
+    tab.flow_pane.fail_history_publication();
+    tab.drain_feed(0);
+    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(100));
+    assert!(tab.flow_pane.recut_pending().is_none());
+    assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
+}
+
+/// Shown bars lag the choice; what is saved must not.
+#[test]
+fn the_rule_being_cut_is_the_one_a_record_keeps() {
+    let mut tab = tab_with_a_long_tape();
+    assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(100)).unwrap());
+    let chosen = BarSpec::Tick(100).to_config_string();
+    assert_eq!(tab.flow_pane.chosen_bars(), chosen);
+    assert_ne!(tab.flow_pane.series.bar_config(), chosen);
 }
