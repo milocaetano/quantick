@@ -124,7 +124,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     settle_indicators(&mut app);
     assert_eq!(app.active_tab().focused_pane().indicators.all().len(), 1);
     crate::app::tests::script_editor_tests::validate_open_editor(&mut app, 1000);
-    let numeric = json!({"operation":{"action":"set_numeric_input","id":"control-copy.js","name":"length","value":{"type":"int","value":4}}});
+    let numeric = json!({"operation":{"action":"set_numeric_input","id":"control-copy.js","name":"Length","value":{"type":"int","value":4}}});
     let first_numeric = keyed_call(
         &mut app,
         &mut client,
@@ -147,7 +147,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
         success_result(&first_numeric),
         success_result(&retry_numeric)
     );
-    let expected_inputs = json!([{"name":"length","value":{"type":"int","value":4}}]);
+    let expected_inputs = json!([{"name":"Length","value":{"type":"int","value":4}}]);
     assert_eq!(
         success_result(&first_numeric)["numeric_inputs"],
         expected_inputs
@@ -155,8 +155,8 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     let repeated = unkeyed_call(&mut app, &mut client, capability, numeric).0;
     assert_eq!(success_result(&repeated)["numeric_inputs"], expected_inputs);
     for (name, value) in [
-        ("length", json!({"type":"int","value":0})),
-        ("length", json!({"type":"float","value":"4"})),
+        ("Length", json!({"type":"int","value":0})),
+        ("Length", json!({"type":"float","value":"4"})),
         ("missing", json!({"type":"int","value":4})),
     ] {
         let refused = unkeyed_call(&mut app, &mut client, capability, json!({"operation":{"action":"set_numeric_input","id":"control-copy.js","name":name,"value":value}})).0;

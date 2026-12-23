@@ -777,14 +777,14 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         app.runtime.workspace.files.layouts(),
         vec![
             Action::Open {
-                id: "base.pine".into(),
+                id: "ema.js".into(),
             },
             Action::ReplaceSource {
                 source: "plot(low)".into(),
             },
             Action::Copy {
-                id: "base.pine".into(),
-                new_id: "batch.pine".into(),
+                id: "ema.js".into(),
+                new_id: "batch.js".into(),
             },
             Action::ReplaceSource {
                 source: "plot(high)".into(),
@@ -798,10 +798,10 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         .script_editor(Action::Inspect)
         .unwrap()
         .unwrap();
-    assert_eq!(readback.id, "batch.pine");
+    assert_eq!(readback.id, "batch.js");
     assert_eq!(readback.source, "plot(high)");
     assert_eq!(
-        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "batch.pine").unwrap(),
+        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "batch.js").unwrap(),
         readback
     );
     assert!(app.indicator_owners().script_editor(Action::Close).is_err());
