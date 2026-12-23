@@ -514,6 +514,14 @@ impl PaperAccount {
         }
     }
 
+    /// Hand the attached broker the time before waiting prints drain: one of
+    /// them may order a flatten, which must not leave already expired.
+    pub fn tell_broker_time(&mut self, now_ms: i64) {
+        if let Some(guarded) = self.venue.broker.as_mut() {
+            guarded.venue.clock(now_ms);
+        }
+    }
+
     /// Drain the attached broker, routed or parked, hand it `now_ms` (a silent link
     /// is declared lost there), and return its notices for the route.
     pub fn poll_broker(&mut self, now_ms: i64) -> Vec<VenueNotice> {

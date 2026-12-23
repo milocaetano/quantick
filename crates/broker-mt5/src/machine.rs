@@ -809,6 +809,15 @@ impl BrokerCore {
         events
     }
 
+    /// The time alone: what a request sent next expires by ([`Self::expiry`]).
+    /// Only [`Self::on_clock`] starts the clock; until then writes stay
+    /// refused ([`NO_CLOCK`]).
+    pub fn tell_time(&mut self, now_ms: i64) {
+        if let Some(clock) = &mut self.silence.clock {
+            *clock = now_ms;
+        }
+    }
+
     /// When a request sent now stops being waited for: the earliest moment
     /// [`Self::on_clock`] could declare the link lost if the bridge says
     /// nothing more. Heard since the clock last read, it is alive from that
