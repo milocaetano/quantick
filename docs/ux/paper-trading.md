@@ -262,7 +262,8 @@ those, whatever the axis or a trembling hand did. The wheel still walks the stop
 and target while the button is down, and the order carries the ones the label
 last showed. If the market reaches the price, or the size or the order type
 setting changes, or a stop or target changes too late for the label to show it,
-nothing is sent and a message says why. The chart click armed by `BUY` or `SELL`
+nothing is sent and a message says why. A press and release in one slow frame
+send only an order an earlier label had already shown. The chart click armed by `BUY` or `SELL`
 follows the same rule, and having no label it takes no change of stop or target
 at all; a drag leaves the ticket armed.
 

@@ -325,6 +325,8 @@ pub enum ClickRefusal {
     KindChanged,
     /// The stop or target is not the one last shown.
     ProtectionChanged,
+    /// The whole click fitted in one frame, and no earlier label said its order.
+    NotShown,
 }
 
 impl std::fmt::Display for ClickRefusal {
@@ -355,6 +357,7 @@ impl std::fmt::Display for ClickRefusal {
                 f,
                 "nothing sent - the stop or target changed during the click"
             ),
+            Self::NotShown => write!(f, "nothing sent - the label had not shown this order yet"),
         }
     }
 }

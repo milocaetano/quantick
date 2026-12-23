@@ -383,7 +383,10 @@ fn a_hand_that_trembles_keeps_the_pressed_price() {
     let whole = [true, false, true];
     for hand in hands() {
         for travel in [-CLICK_TRAVEL_PX, CLICK_TRAVEL_PX] {
-            for (what, buttons) in [("frames", vec![PRESS, HOLD, RELEASE]), ("one", vec![whole])] {
+            for (what, buttons) in [
+                ("frames", vec![PRESS, HOLD, RELEASE]),
+                ("one", vec![IDLE, whole]),
+            ] {
                 let dir = ScratchDir::new("entry-press-tremble");
                 let account = marked_account(&dir);
                 let mut desk = hand.desk();
@@ -391,7 +394,11 @@ fn a_hand_that_trembles_keeps_the_pressed_price() {
                 for button in buttons {
                     let still = hand.frame(button);
                     let frame = ChartFrame {
-                        pointer: Some(Point::new(400.0, hand.y + travel)),
+                        pointer: if button == IDLE {
+                            still.pointer
+                        } else {
+                            Some(Point::new(400.0, hand.y + travel))
+                        },
                         click: ClickPass {
                             pressed_at: still.pointer.filter(|_| button[0]),
                             ..ClickPass::default()

@@ -5,10 +5,11 @@ use quantick_engine::Trade;
 use quantick_trading::{Bracket, EntryKind};
 use rust_decimal::Decimal;
 
-use super::cmd::CmdEntryKind;
+use super::cmd::{CmdEntryKind, HeldKeys};
 use super::entry_click_tests::{HOLD, IDLE, PRESS, RELEASE, Wrong};
 use super::entry_press_tests::{Hand, hands};
-use super::gesture::{ChartCommand, ChartFrame, ClickRefusal};
+use super::geometry::Point;
+use super::gesture::{ChartCommand, ChartFrame, ClickPass, ClickRefusal};
 use super::tests::{LinearAxis, marked_account, print};
 use super::{Desk, PaperAccount};
 use crate::scratch::ScratchDir;
@@ -162,8 +163,13 @@ fn a_ruler_that_moves_is_sent_only_once_its_label_showed() {
                 }
                 sent = hand.pass(&mut desk, &mut account, *button, *change);
                 let shown = (desk.gesture.cmd_preview).map(|aim| aim.bracket);
-                let refused = ChartCommand::Refuse(ClickRefusal::ProtectionChanged);
-                wrong.check(&shown.is_none(), &(sent == Some(refused)), &row);
+                let refusal = if *button == WHOLE {
+                    ClickRefusal::NotShown
+                } else {
+                    ClickRefusal::ProtectionChanged
+                };
+                let refused = sent == Some(ChartCommand::Refuse(refusal));
+                wrong.check(&shown.is_none(), &refused, &row);
             }
             let last = desk.gesture.cmd_preview.map(|aim| aim.bracket);
             let want: Vec<_> = (distance.into_iter())
@@ -178,6 +184,101 @@ fn a_ruler_that_moves_is_sent_only_once_its_label_showed() {
             wrong.check(&last.into_iter().collect(), &want, &row);
             let resting = rested(&mut desk, &mut account, sent);
             wrong.check(&resting, &want, &row);
+        }
+    }
+    wrong.none();
+}
+
+/// A press and release in one frame send only what an earlier label said, to the
+/// tick. An armed ticket has no label, and sends.
+#[test]
+fn a_whole_click_in_one_frame_sends_only_what_a_label_showed() {
+    type Before = fn(&mut ChartFrame);
+    let rows: [(&str, Option<Before>, bool); 6] = [
+        ("no frame before", None, false),
+        ("the very order", Some(|_| ()), true),
+        ("no key yet", Some(|f| f.keys = HeldKeys::default()), false),
+        (
+            "the other key",
+            Some(|f| (f.keys.shift, f.keys.alt) = (f.keys.alt, f.keys.shift)),
+            false,
+        ),
+        ("a tick away", Some(|f| move_to(f, |y| y + 10.0)), false),
+        // The market's other side, so the other kind too.
+        (
+            "across the market",
+            Some(|f| move_to(f, |y| 400.0 - y)),
+            false,
+        ),
+    ];
+    let mut wrong = Wrong::default();
+    for hand in hands() {
+        for (what, before, shown) in rows {
+            let dir = ScratchDir::new("entry-label-whole");
+            let mut account = marked_account(&dir);
+            let mut desk = hand.desk();
+            if let Some(before) = before {
+                let mut frame = hand.frame(IDLE);
+                before(&mut frame);
+                desk.handle_input(&account, &frame, Some(&LinearAxis));
+            }
+            let sent = hand.pass(&mut desk, &mut account, WHOLE, Nothing);
+            let want = if shown || hand.armed {
+                hand.order()
+            } else {
+                ChartCommand::Refuse(ClickRefusal::NotShown)
+            };
+            wrong.check(&sent, &Some(want), &format!("{hand:?}: {what}"));
+        }
+    }
+    wrong.none();
+}
+
+fn move_to(frame: &mut ChartFrame, row: fn(f32) -> f32) {
+    frame.pointer = frame.pointer.map(|at| Point::new(at.x, row(at.y)));
+}
+
+/// An ordinary click of 80 ms, by a hand that crosses the chart and the market
+/// until the button goes down, at 60 and at 20 frames a second and wherever the
+/// frames fall: the press and the release never share a frame, so the order the
+/// button went down on is always sent.
+#[test]
+fn a_fast_click_by_a_moving_hand_is_never_refused() {
+    let mut wrong = Wrong::default();
+    for hand in hands() {
+        for (every, starts) in [(17, 0..17), (50, 0..50)] {
+            for start in starts {
+                let dir = ScratchDir::new("entry-label-pace");
+                let mut account = marked_account(&dir);
+                let mut desk = hand.desk();
+                // Milliseconds: down at 200, up at 280.
+                let row = |now: u16| {
+                    let left = f32::from(200_u16.saturating_sub(now)) / 200.0;
+                    hand.y + (400.0 - 2.0 * hand.y) * left
+                };
+                let (mut sent, mut last) = (vec![], 0);
+                for (pass, now) in (0..).zip((start..400).step_by(every)) {
+                    let within = |at| last < at && at <= now;
+                    let button = [within(200), (200..280).contains(&now), within(280)];
+                    let at = Point::new(400.0, row(now));
+                    let frame = ChartFrame {
+                        pointer: Some(at),
+                        click: ClickPass {
+                            pass,
+                            pressed_at: button[0].then_some(Point::new(400.0, hand.y)),
+                            lost: false,
+                        },
+                        ..hand.frame(button)
+                    };
+                    let outcome = desk.handle_input(&account, &frame, Some(&LinearAxis));
+                    sent.extend(outcome.command);
+                    last = now;
+                }
+                let what = format!("{hand:?}: a frame every {every} ms from {start}");
+                wrong.check(&sent, &vec![hand.order()], &what);
+                let resting = sent.pop();
+                wrong.check(&rested(&mut desk, &mut account, resting).len(), &1, &what);
+            }
         }
     }
     wrong.none();
@@ -303,17 +404,27 @@ fn each_refusal_names_what_changed() {
     let mut account = marked_account(&dir);
     let mut desk = Desk::default();
     for (refusal, words) in [
-        (ClickRefusal::SizeChanged, "the order's size changed"),
-        (ClickRefusal::KindChanged, "the order type setting changed"),
+        (
+            ClickRefusal::SizeChanged,
+            "the order's size changed during the click",
+        ),
+        (
+            ClickRefusal::KindChanged,
+            "the order type setting changed during the click",
+        ),
         (
             ClickRefusal::ProtectionChanged,
-            "the stop or target changed",
+            "the stop or target changed during the click",
+        ),
+        (
+            ClickRefusal::NotShown,
+            "the label had not shown this order yet",
         ),
     ] {
         let told = desk.carry_out(&mut account, ChartCommand::Refuse(refusal));
         assert_eq!(
             told.map_err(|message| message.to_string()),
-            Err(format!("SIM: nothing sent - {words} during the click"))
+            Err(format!("SIM: nothing sent - {words}"))
         );
     }
 }

@@ -144,7 +144,7 @@ fn a_click_is_read_where_the_button_moved() {
         let moved = |to| vec![egui::Event::PointerMoved(to)];
         let [down, up] = [true, false].map(|down| press_at(at, down));
         let back = vec![down.clone(), [moved(far), up.clone()].concat()];
-        let click = vec![[down.clone(), up.clone(), moved(far)].concat()];
+        let click = vec![moved(at), [down.clone(), up.clone(), moved(far)].concat()];
         let key_up = vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)];
         let late = vec![down.clone(), [up, key_up, moved(far)].concat()];
         let mut slow = vec![vec![]; 60];
@@ -152,7 +152,7 @@ fn a_click_is_read_where_the_button_moved() {
         slow.extend([moved(near), vec![], press_at(near, false)]);
         for (what, frames, sent) in [
             ("gone and back in the release's frame", back, None),
-            ("a click in one frame", click, Some(at)),
+            ("a click in one frame, its label seen", click, Some(at)),
             ("hand and key gone in the release's frame", late, Some(at)),
             ("held for a second, trembling", slow, Some(at)),
         ] {

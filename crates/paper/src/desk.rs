@@ -143,14 +143,6 @@ pub struct Desk {
     pnl_flipped: bool,
 }
 
-/// Each part of `bracket`: its share, and how far its legs stand from `price`.
-fn distances(bracket: &Bracket, price: Decimal) -> Vec<[Option<Decimal>; 3]> {
-    let away = |level: Option<Decimal>| level.map(|level| level - price);
-    (bracket.parts())
-        .map(|part| [part.quantity, away(part.stop_loss), away(part.take_profit)])
-        .collect()
-}
-
 impl Desk {
     /// Install cmd-trading settings: the host's fan-out on boot and on any tab's change.
     pub fn set_cmd_trading(&mut self, settings: CmdTradingSettings) {
@@ -806,17 +798,18 @@ impl Desk {
         Some((entry, refusal))
     }
 
-    /// What the last label shown holds against a whole click that fitted in one
-    /// frame: its own label comes too late to be read.
-    fn unlike_label(&self, entry: &PressedEntry) -> Option<ClickRefusal> {
-        let label = (self.gesture.aim_hold?.label)
-            .filter(|label| entry.armed.is_none() && label.side == entry.side)?;
-        if label.quantity != entry.quantity {
-            return Some(ClickRefusal::SizeChanged);
-        }
-        let shown = distances(&label.bracket, label.price);
-        (distances(&entry.bracket?, entry.price) != shown)
-            .then_some(ClickRefusal::ProtectionChanged)
+    /// Whether an earlier pass's label already said this very order. An armed
+    /// ticket has no label to ask.
+    fn was_shown(&self, entry: &PressedEntry) -> bool {
+        let label = self.gesture.aim_hold.and_then(|held| held.label);
+        entry.armed.is_some()
+            || label.is_some_and(|label| {
+                (label.side, Some(label.kind), label.price)
+                    == (entry.side, entry.kind, entry.price)
+                    && label.quantity == entry.quantity
+                    // A refused entry has no bracket, and the account says why.
+                    && entry.bracket.is_none_or(|bracket| bracket == label.bracket)
+            })
     }
 
     /// What this frame holds against the entry pressed earlier.
@@ -868,8 +861,8 @@ impl Desk {
             let (entry, refusal) = self.pressed_entry(account, frame, axis)?;
             // Button up again: the whole click fitted in this one frame.
             let let_go = frame.primary_released && !frame.primary_down;
-            let unlike = || let_go.then(|| self.unlike_label(&entry)).flatten();
-            let refusal = refusal.or_else(unlike);
+            let unseen = let_go && !self.was_shown(&entry);
+            let refusal = refusal.or(unseen.then_some(ClickRefusal::NotShown));
             let press = EntryPress {
                 pane: frame.pane,
                 pass: click.pass,
