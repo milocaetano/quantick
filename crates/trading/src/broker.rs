@@ -151,6 +151,12 @@ pub trait BrokerVenue: TradingVenue {
     /// Why a new entry would be refused right now, if it would.
     fn entry_block(&self) -> Option<&'static str>;
 
+    /// The venue's own words on its state, where it has any: why it takes no
+    /// entries now, or what is wrong with its link. For reading only.
+    fn status_line(&self) -> Option<&str> {
+        None
+    }
+
     /// Positions and working orders on the symbol that belong to someone
     /// else (another magic, the terminal's own hand): shown, never touched.
     fn foreign_counts(&self) -> (usize, usize);
@@ -206,7 +212,7 @@ pub struct ChartRoute<'a> {
 /// takes to reach it. Ending the implementor ends what it started.
 pub trait BrokerConnector {
     /// The venue's name, shown until its account says a better one.
-    fn label(&self) -> &'static str {
+    fn label(&self) -> &str {
         "broker"
     }
 

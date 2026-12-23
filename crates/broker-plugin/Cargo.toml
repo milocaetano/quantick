@@ -1,0 +1,20 @@
+[package]
+name = "quantick-broker-plugin"
+description = "A TradingVenue that executes through an out-of-process plugin, over the execution extension of the plugin protocol"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+quantick-engine = { path = "../engine" }
+quantick-plugin-protocol = { path = "../plugin-protocol" }
+quantick-trading = { path = "../trading" }
+rust_decimal = { workspace = true }
+
+[dev-dependencies]
+# `quantick_trading::fake`, the second venue the port tests run against.
+quantick-trading = { path = "../trading", features = ["fake"] }
+
+[lints]
+workspace = true

@@ -88,6 +88,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("strategy", 3),
     ("alerts", 2),
     ("broker-mt5", 2),
+    ("broker-plugin", 2),
     ("chart-interaction", 2),
     ("feed-binance", 2),
     ("feed-hyperliquid", 2),
@@ -191,6 +192,7 @@ const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     // port in `indicators`.
     ("script-js", &["shell-runtime"]),
     ("broker-mt5", &["ui-egui", "feed"]),
+    ("broker-plugin", &["feed"]),
     ("feed-*", &["ui-egui", "feed"]),
 ];
 

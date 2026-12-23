@@ -39,6 +39,7 @@ Load only relevant `.agents/skills/` adapters.
 | `sim` | `TradingVenue` impl; fills only on tape, never quotes. |
 | `trading` | Orders, `TradingVenue` port, rates. |
 | `broker-mt5` | MT5 broker `TradingVenue`; owns one socket. |
+| `broker-plugin` | `TradingVenue` over an execution plugin: pure machine and link seam; told the time. |
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
 | `plugin-protocol` | The provider plugin wire: manifest, messages, execution types; links no sibling. |
