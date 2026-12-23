@@ -75,19 +75,10 @@ fn a_channel_far_past_the_chart_paints_only_the_midline_it_can_see() {
     let chart = PxRect::from_min_size(Px::ZERO, vec2(800.0, 600.0));
     let points = [pos2(-1.0e6, 100.0), pos2(1.0e6, 100.0), pos2(-1.0e6, 160.0)];
     let scale = quantick_chart::geometry::PriceScale::from_range(0.0, 600.0, 0.0, 600.0);
+    let payload = ChannelPayload::default();
     let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: &ChannelPayload::default(),
-        anchors: &[],
-        scale: &scale,
         px_per_bar: 1.0,
-        unit: super::super::ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
+        ..DrawContext::base(&payload, &[], &scale)
     };
     let mut scene = MarkScene::default();
     TOOL.paint(&mut scene, chart, DrawingStyle::default(), &points, &ctxt);

@@ -1,3 +1,4 @@
+use crate::event_test_support::key_press;
 use super::*;
 
 #[test]
@@ -36,13 +37,7 @@ fn dragging_the_real_grip_docks_at_each_screen_edge_and_escape_keeps_the_dock() 
         frame(rail, vec![egui::Event::PointerMoved(target)]);
         if escape {
             assert!(rail.drag_active());
-            let escape = egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            };
+            let escape = key_press(egui::Key::Escape);
             frame(rail, vec![escape]);
             assert!(!rail.drag_active());
         }

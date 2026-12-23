@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use quantick_layers::OrderflowSwitch;
 
@@ -7,7 +7,7 @@ mod placement_characterization {
 
     #[test]
     fn the_real_menu_places_at_its_captured_anchor_and_commits_one_undo() {
-        let (mut app, _commands) = app_with_history(200);
+        let (mut app, _commands) = bare_app_with_history(200);
         let ctx = egui::Context::default();
         run_frame(&mut app, &ctx);
         let pane = &app.active_tab().flow_pane;
@@ -37,14 +37,7 @@ mod placement_characterization {
             action, target,
             "the menu click is not the captured chart pointer"
         );
-        run_frame_with_events(
-            &mut app,
-            &ctx,
-            vec![
-                egui::Event::PointerMoved(action),
-                pointer_button(action, true),
-            ],
-        );
+        run_frame_with_events(&mut app, &ctx, press_at(action, true));
         run_frame_with_events(&mut app, &ctx, vec![pointer_button(action, false)]);
         let pane = &app.active_tab().flow_pane;
         assert_eq!(pane.drawings.items().len(), 1);
@@ -72,7 +65,7 @@ mod placement_characterization {
 #[test]
 fn a_secondary_drag_is_temporary_until_it_is_dismissed_or_converted() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let chart = app
         .active_tab()
@@ -164,7 +157,7 @@ fn independent_annotations_do_not_run_the_temporary_conversion_plan() {
         (crate::control::FIB_PROJECTION_CAPABILITY_ID, 1, 3),
     ] {
         let ctx = egui::Context::default();
-        let (mut app, _commands) = app_with_history(200);
+        let (mut app, _commands) = bare_app_with_history(200);
         run_frame_at(&mut app, &ctx, TEST_WINDOW);
         let (_, start, end) = quick_range_ends(&app);
         drag_quick_range(&mut app, &ctx, start, end);
@@ -204,7 +197,7 @@ fn independent_annotations_do_not_run_the_temporary_conversion_plan() {
 fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
     use crate::surfaces::drawing_chrome::{DrawingChromeAsk, QuickRangeAction, QuickRangeOwner};
     use quantick_chart_interaction::quick_range::{GestureArea, GestureEligibility};
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let pane = app.active_tab().drawing_pane();
     let owner = QuickRangeOwner {
         tab: app.runtime.tabs.active_id(),
@@ -277,7 +270,7 @@ fn quick_range_serialization_failure_keeps_range_without_refusal_toast() {
 fn quick_range_action_refusal_finishes_the_token_and_explains_the_retry() {
     use crate::surfaces::drawing_chrome::{DrawingChromeAsk, QuickRangeAction};
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let (_, start, end) = quick_range_ends(&app);
     drag_quick_range(&mut app, &ctx, start, end);
@@ -312,7 +305,7 @@ fn quick_range_action_refusal_finishes_the_token_and_explains_the_retry() {
 #[test]
 fn a_secondary_drag_measures_the_bars_it_crossed_without_panning() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let (_, start, end) = quick_range_ends(&app);
 
@@ -348,7 +341,7 @@ fn a_secondary_drag_measures_the_bars_it_crossed_without_panning() {
 #[test]
 fn hiding_the_pane_that_owns_a_range_takes_its_action_bar_away() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let (_, start, end) = quick_range_ends(&app);
     drag_quick_range(&mut app, &ctx, start, end);
@@ -369,15 +362,10 @@ fn hiding_the_pane_that_owns_a_range_takes_its_action_bar_away() {
 #[test]
 fn a_middle_drag_pans_with_the_pointer_not_twice_as_far() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let (_, start, _) = quick_range_ends(&app);
-    let middle = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Middle,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let middle = |position: egui::Pos2, pressed: bool| middle_button(position, pressed);
     run_frame_with_events(
         &mut app,
         &ctx,
@@ -408,7 +396,7 @@ fn a_middle_drag_pans_with_the_pointer_not_twice_as_far() {
 #[test]
 fn a_right_click_that_slips_within_the_click_distance_raises_no_range() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let (_, start, _) = quick_range_ends(&app);
     let click_distance_px = ctx.options(|options| options.input_options.max_click_dist);
@@ -428,7 +416,7 @@ fn a_right_click_that_slips_within_the_click_distance_raises_no_range() {
 #[test]
 fn drawing_controller_registered_conversion_precedes_ordinary_deletion() {
     use crate::surfaces::drawing_chrome::QuickRangeAction;
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     let (_, start, end) = quick_range_ends(&app);
@@ -507,7 +495,7 @@ fn a_quick_range_profile_released_past_the_newest_tick_bar_is_placed() {
 #[test]
 fn quick_range_never_starts_in_the_live_tape_lane() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     app.active_tab_mut()
         .tape_mut()
         .switch_layer(OrderflowSwitch::Tape, true);
@@ -531,7 +519,7 @@ fn quick_range_never_starts_in_the_live_tape_lane() {
 #[test]
 fn shift_levels_a_secondary_drag_and_never_rests_an_order() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     run_frame_at(&mut app, &ctx, TEST_WINDOW);
     let (_, start, end) = quick_range_ends(&app);
     let shift = egui::Modifiers::SHIFT;

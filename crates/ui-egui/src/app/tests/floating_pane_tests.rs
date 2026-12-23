@@ -450,13 +450,7 @@ fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
     let at = |held| before.iter().find(|(slot, _)| *slot == held).unwrap().1;
     let button = drawn(h.state(), &format!("pane_menu.{chart}")).expect("the chart wears its ⋯");
     let press = button.center();
-    step_with(
-        &mut h,
-        [vec![
-            egui::Event::PointerMoved(press),
-            pointer_button(press, true),
-        ]],
-    );
+    step_with(&mut h, [press_at(press, true)]);
     step_with(
         &mut h,
         [vec![egui::Event::PointerMoved(
@@ -474,13 +468,7 @@ fn a_dragged_menu_button_lifts_and_swaps_a_docked_chart() {
     let place = at(flow);
     let centre = egui::pos2(place.x + place.w / 2.0, place.y + place.h / 2.0);
     step_with(&mut h, [vec![egui::Event::PointerMoved(centre)]]);
-    step_with(
-        &mut h,
-        [vec![
-            egui::Event::PointerMoved(centre),
-            pointer_button(centre, false),
-        ]],
-    );
+    step_with(&mut h, [press_at(centre, false)]);
     h.run_steps(3);
     let state = &h.state().active_tab().canvas.state;
     assert_eq!(
@@ -543,13 +531,7 @@ fn docked_title_space_lifts_the_addressed_pane_and_publishes_the_hovered_guides(
             .expect("destination pane");
         let header = drawn(h.state(), &format!("pane_title.{source}")).expect("title drag region");
         let start = header.center();
-        step_with(
-            &mut h,
-            [vec![
-                egui::Event::PointerMoved(start),
-                pointer_button(start, true),
-            ]],
-        );
+        step_with(&mut h, [press_at(start, true)]);
         step_with(
             &mut h,
             [vec![egui::Event::PointerMoved(

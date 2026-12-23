@@ -383,12 +383,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
         .unwrap()
         .1;
     let target = egui::pos2(third.right() - 4.0, third.center().y);
-    let button = |pos, pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let button = |pos, pressed| pointer_button(pos, pressed);
     frame(
         &mut app,
         vec![egui::Event::PointerMoved(first), button(first, true)],

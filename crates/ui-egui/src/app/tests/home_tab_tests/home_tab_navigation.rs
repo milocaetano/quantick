@@ -139,18 +139,8 @@ fn opening_a_market_or_a_new_route_leaves_home_and_the_picker_opens_from_the_pag
     let output = frame(&mut app, &ctx);
     let open = painted_text_center(&output, "Open a market").expect("the page offers a market");
     assert!(painted_text_center(&output, "Market Shelf not built yet").is_some());
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        WINDOW,
-        vec![egui::Event::PointerMoved(open), pointer_button(open, true)],
-    );
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        WINDOW,
-        vec![egui::Event::PointerMoved(open), pointer_button(open, false)],
-    );
+    run_sized_frame(&mut app, &ctx, WINDOW, press_at(open, true));
+    run_sized_frame(&mut app, &ctx, WINDOW, press_at(open, false));
     assert!(app.surfaces.market_palette.model_state.is_open());
     frame(&mut app, &ctx);
     let query = egui::Id::unique("market_palette").with("query");

@@ -230,10 +230,10 @@ fn a_tree_seam_grabbed_off_centre_moves_only_as_far_as_the_pointer() {
         seam.rect.y + seam.rect.h / 2.0,
     );
     let frames = [
-        vec![egui::Event::PointerMoved(grab), pointer_button(grab, true)],
+        press_at(grab, true),
         vec![egui::Event::PointerMoved(grab + egui::vec2(40.0, 0.0))],
         vec![egui::Event::PointerMoved(grab)],
-        vec![egui::Event::PointerMoved(grab), pointer_button(grab, false)],
+        press_at(grab, false),
     ];
     step_with(&mut h, frames);
     let after = shares(h.state());

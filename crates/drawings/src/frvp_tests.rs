@@ -5,15 +5,11 @@ use crate::anchored::FrvpEmpty;
 use crate::anchored::RangeProfile as FrvpCache;
 use crate::{ChartPoint, DRAWING_TOOLS};
 use quantick_chart::state::BarSpec;
+use quantick_engine::test_support::dec;
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
-use std::str::FromStr as _;
 
 type Drawings = crate::Drawings<DrawingTool>;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 fn trade(agg_id: u64, price: &str, quantity: &str, side: Side) -> Trade {
     Trade {

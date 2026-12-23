@@ -258,10 +258,6 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
             schema::<DockTabInput>(),
         ),
         (
-            "window-open-input-v1.schema.json",
-            schema::<WindowOpenInput>(),
-        ),
-        (
             "window-indicator-settings-input-v1.schema.json",
             schema::<IndicatorSettingsInput>(),
         ),

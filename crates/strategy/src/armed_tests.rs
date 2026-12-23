@@ -2,12 +2,8 @@ use super::*;
 use crate::force::ForceParams;
 use crate::region::Region;
 use crate::trigger::{ForceTrigger, Signal, TriggerContext};
-use core::str::FromStr;
+use quantick_engine::test_support::dec;
 use quantick_trading::{Command, VenueEvent};
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 fn bar(open: &str, close: &str) -> Bar {
     let open = dec(open);

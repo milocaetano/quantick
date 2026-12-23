@@ -1,11 +1,7 @@
 use super::*;
 use crate::capture::CaptureConfig;
+use quantick_engine::test_support::dec;
 use quantick_orderbook::{BookCoverage, BookLevel};
-use std::str::FromStr as _;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn level(price: &str, quantity: &str) -> BookLevel {
     BookLevel::new(dec(price), dec(quantity)).unwrap()

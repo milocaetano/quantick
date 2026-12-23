@@ -26,7 +26,6 @@
 use quantick_control::error::{ControlError, codes};
 use quantick_control::registry::{EffectPersistence, IdempotencyPolicy, RegistryError};
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{
     COCKPIT_PERMISSIONS, DURABLE, Posture, READ, Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID,
 };
@@ -70,7 +69,7 @@ pub struct LockReadInput {}
 /// message, the rule's id in `details.trading_lock`. Nothing was sent.
 #[must_use]
 pub fn locked_error(refusal: &LockRefusal) -> ControlError {
-    let mut error = known_error(codes::PERMISSION_DENIED, &refusal.sentence, false);
+    let mut error = ControlError::known(codes::PERMISSION_DENIED, &refusal.sentence, false);
     error.context.details = Some(json!({ "trading_lock": refusal.rule.id() }));
     error.context.next_steps = vec![format!(
         "call {READ_CAPABILITY_ID} to see what stands and until when"
@@ -98,7 +97,7 @@ fn active_lock<H: Lend<Paper> + ?Sized>(host: &mut H) -> Result<LockHandle, Cont
     let owner = host.lend();
     let desk = owner.active_desk().ok_or_else(no_chart_open)?;
     desk.account().trading_lock().cloned().ok_or_else(|| {
-        known_error(
+        ControlError::known(
             codes::CAPABILITY_UNAVAILABLE,
             "this window keeps no trading lock",
             false,
@@ -281,7 +280,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockNowInput {
         let owner = host.lend();
         let account = owner.active_desk().ok_or_else(no_chart_open)?.account();
         let lock = account.trading_lock().cloned().ok_or_else(|| {
-            known_error(
+            ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "this window keeps no trading lock",
                 false,
