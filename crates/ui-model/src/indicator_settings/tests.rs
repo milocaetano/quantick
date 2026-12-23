@@ -582,3 +582,9 @@ mod numeric_controls {
         );
     }
 }
+
+#[test]
+fn a_pending_preview_renames_the_closing_button() {
+    assert_eq!(crate::indicator_settings::close_words(true).0, "Discard");
+    assert_eq!(crate::indicator_settings::close_words(false).0, "Close");
+}
