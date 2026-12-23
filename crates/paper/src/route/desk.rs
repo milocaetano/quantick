@@ -199,11 +199,18 @@ impl BrokerDesk {
                 facts.link_up,
             ));
         }
+        if let Some(left) = self.unwatched.take_toast() {
+            self.toast = Some(match self.toast.take() {
+                Some(why) => format!("{why}. {left}"),
+                None => left,
+            });
+        }
     }
 
     fn watch(&mut self, port: &dyn AccountsPort) {
         let home = self.home.and_then(|home| port.account(home));
-        self.unwatched.observe(home, self.loose.is_some());
+        let on_sim = !self.route.route().is_broker();
+        self.unwatched.observe(home, self.loose.is_some(), on_sim);
     }
 
     /// A named or clicked request for `route`.

@@ -777,6 +777,16 @@ impl TradingLock {
         self.due.get(&at.into().key()).copied()
     }
 
+    /// Whether the day's rules close a position in `asset` by themselves:
+    /// refuse mode, with the daily limit and its auto-flatten on.
+    #[must_use]
+    pub fn closes(&self, asset: &str) -> bool {
+        (self.day.as_ref()).is_some_and(|day| {
+            let rules = day.rules.for_asset(asset);
+            rules.mode == LockMode::Refuse && rules.daily_loss.enabled && rules.auto_flatten.enabled
+        })
+    }
+
     /// Claim `route`'s due flatten for the broker venue that holds the
     /// route: `true` once per firing. The venue moves between accounts as
     /// the trader switches tabs, so the claim is the route's, not an
@@ -1150,6 +1160,12 @@ impl LockHandle {
     #[must_use]
     pub fn flatten_due<'a>(&self, at: impl Into<RouteAsset<'a>>) -> Option<i64> {
         self.0.borrow().flatten_due(at)
+    }
+
+    /// [`TradingLock::closes`].
+    #[must_use]
+    pub fn closes(&self, asset: &str) -> bool {
+        self.0.borrow().closes(asset)
     }
 
     /// [`TradingLock::claim_flatten`].

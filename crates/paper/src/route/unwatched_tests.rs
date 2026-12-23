@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::route::UnwatchedNotice;
+use crate::trading_lock::{ClockTime, LockHandle, LockMode, LockRules, TradingLock};
 
 const REPLAY: SourceFacts = SourceFacts {
     source_routes: false,
@@ -10,10 +11,22 @@ const REPLAY: SourceFacts = SourceFacts {
     ..LIVE
 };
 
-/// Long 1 WINZ26 on `mode`, watched.
+/// Long 1 WINZ26 on `mode`, watched by a lock that would close it.
 fn long_on_win(mode: TradeMode) -> (BrokerDesk, Tabs, Rc<RefCell<Script>>) {
+    let mut rules = LockRules::default();
+    rules.daily_loss.enabled = true;
+    long_on_win_under(mode, rules)
+}
+
+fn long_on_win_under(mode: TradeMode, rules: LockRules) -> (BrokerDesk, Tabs, Rc<RefCell<Script>>) {
     let (mut desk, mut tabs, script) = armed(mode);
     let _ = (tabs.accounts.get_mut(&2).expect("tab 2")).set_symbol("WDOZ26");
+    let lock = LockHandle::new(TradingLock::new(rules, None));
+    let date = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 3);
+    lock.tell(0, date, ClockTime::hm(9, 0));
+    for account in tabs.accounts.values_mut() {
+        account.set_trading_lock(lock.clone());
+    }
     go_long(tabs.active());
     script.borrow_mut().position_on = Some("WINZ26".to_owned());
     script.borrow_mut().writes = 0;
@@ -63,7 +76,7 @@ fn another_tab_or_asset_leaves_the_position_unwatched_until_it_is_back() {
         for part in [
             "last known LONG 1",
             "moved to another asset",
-            "will not close it",
+            "sends no close for it while it is out of sight",
             "Stops already at the broker stay there",
             "put that asset on screen",
         ] {
@@ -93,7 +106,63 @@ fn a_position_closed_meanwhile_is_taken_away_once_that_is_read() {
     quiet(&mut desk, &mut tabs, LIVE, 300);
     script.borrow_mut().silent = false;
     gone(said(&mut desk, &mut tabs, LIVE, 1_000));
+    let toast = desk.take_toast().unwrap_or_default();
+    assert!(
+        toast.ends_with("REAL: the broker reports no open position in WINZ26"),
+        "{toast}"
+    );
     assert_eq!(script.borrow().writes, 0, "it sends nothing");
+}
+
+/// With nothing the lock would close by itself, no popup and no word of the
+/// lock: a toast, once.
+#[test]
+fn a_position_the_lock_would_not_close_gets_only_a_toast() {
+    let limit = |change: fn(&mut LockRules)| {
+        let mut rules = LockRules::default();
+        rules.daily_loss.enabled = true;
+        change(&mut rules);
+        rules
+    };
+    for rules in [
+        limit(|rules| rules.daily_loss.enabled = false),
+        limit(|rules| rules.auto_flatten.enabled = false),
+        limit(|rules| rules.enabled = false),
+        limit(|rules| rules.mode = LockMode::Warn),
+    ] {
+        for logout in [false, true] {
+            let (mut desk, mut tabs, script) = long_on_win_under(TradeMode::Demo, rules.clone());
+            if logout {
+                script.borrow_mut().logged_out = true;
+            } else {
+                tabs.active = 2;
+            }
+            assert_eq!(said(&mut desk, &mut tabs, LIVE, 200), None, "no popup");
+            let toast = desk.take_toast().unwrap_or_default();
+            let left = "DEMO: Quantick no longer reads WINZ26 (last known LONG 1)";
+            assert!(toast.ends_with(left), "{toast}");
+            assert_eq!(toast.contains("logged out"), logout, "{toast}");
+            assert!(!toast.contains("lock"), "{toast}");
+            quiet(&mut desk, &mut tabs, LIVE, 300);
+            assert_eq!(desk.take_toast(), None, "once");
+            assert_eq!(script.borrow().writes, 0, "it sends nothing");
+        }
+    }
+}
+
+/// Logged out on WIN, logged in again with WDO on screen: the logout is no
+/// longer what hides the position.
+#[test]
+fn a_login_on_another_asset_changes_the_reason() {
+    let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
+    script.borrow_mut().logged_out = true;
+    assert!(said(&mut desk, &mut tabs, LIVE, 200).is_some());
+    tabs.active = 2;
+    quiet(&mut desk, &mut tabs, LIVE, 300);
+    script.borrow_mut().logged_out = false;
+    let notice = said(&mut desk, &mut tabs, LIVE, 1_000).expect("another reason");
+    assert!(notice.message.contains("moved to another asset"));
+    assert!(!notice.message.contains("logged out"));
 }
 
 #[test]
@@ -116,7 +185,7 @@ fn a_logout_says_its_own_reason_and_what_the_route_does_after_it() {
         let after = 5_000 + RECONNECT_GRACE_MS;
         let fallen = said(&mut desk, &mut tabs, LIVE, after).expect("its reason changed");
         assert_eq!(fallen.positions, notice.positions, "the same position");
-        assert!(fallen.message.contains("went back to Simulated"));
+        assert!(fallen.message.contains("orders now go to Simulated"));
         assert_eq!(desk.route().last_disarm(), Some((Disarm::LoggedOut, 5_000)));
         let toast = desk.take_toast().unwrap_or_default();
         assert!(toast.contains("the terminal is logged out"), "{toast}");

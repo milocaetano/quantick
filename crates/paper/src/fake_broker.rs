@@ -39,7 +39,7 @@ pub struct Script {
     pub loses_flattens: bool,
     /// The symbol whose states list the position; every one when unset.
     pub position_on: Option<String>,
-    /// Orders, changes, cancels and closes the account sent.
+    /// Everything the account sent: orders, changes, cancels, closes, halts.
     pub writes: u32,
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
@@ -102,9 +102,11 @@ impl TradingVenue for FakeBroker {
         self.sim.flatten()
     }
     fn halt(&mut self) -> Vec<VenueEvent> {
+        self.script.borrow_mut().writes += 1;
         self.sim.halt()
     }
     fn resume(&mut self) -> Vec<VenueEvent> {
+        self.script.borrow_mut().writes += 1;
         self.sim.resume()
     }
     fn halted(&self) -> bool {
