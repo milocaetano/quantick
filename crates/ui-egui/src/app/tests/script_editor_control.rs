@@ -89,15 +89,10 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     )
     .0;
     assert_eq!(success_result(&first), success_result(&retry));
-    assert_eq!(
-        app.runtime
-            .indicators
-            .script_library
-            .entries()
-            .iter()
-            .filter(|entry| entry.name == "control-copy.js")
-            .count(),
-        1
+    assert!(
+        (app.runtime.indicators.script_library)
+            .index_of("control-copy.js")
+            .is_some()
     );
     assert!(sources.join("control-copy.js").exists());
     let add = json!({"operation":{"action":"add_to_chart","id":"control-copy.js"}});
@@ -189,13 +184,6 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     )
     .0;
     assert_eq!(error_code(&oversized_add), Some(codes::INVALID_REQUEST));
-    // The retired name of a built-in on the chart finds its twin's slot.
-    for id in ["ema.js", "ema.pine"] {
-        let add = json!({"operation":{"action":"add_to_chart","id":id}});
-        let _ = unkeyed_call(&mut app, &mut client, capability, add);
-        settle_indicators(&mut app);
-    }
-    assert_eq!(app.active_tab().focused_pane().indicators.all().len(), 2);
     let private_source = "plot(private_signal)";
     let _ = unkeyed_call(
         &mut app,

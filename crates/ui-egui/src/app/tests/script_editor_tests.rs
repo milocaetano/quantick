@@ -59,7 +59,7 @@ fn compile_edit(app: &mut QuantickApp, source: &str, at: u64) {
     finish_validation(app, at + 351);
 }
 
-const BASE_PINE: &str = "indicator(\"EMA\", overlay=true)\nlength = input.int(9, \"Length\", minval=1)\nplot(ta.ema(close, length))\n";
+const BASE_PINE: &str = "length = input.int(9, \"Length\")\nplot(close)\n";
 fn copy_fixture() -> (
     QuantickApp,
     crate::scratch::ScratchDir,
@@ -67,7 +67,6 @@ fn copy_fixture() -> (
 ) {
     let (mut app, commands) = app_with_history(40);
     let directory = crate::scratch::ScratchDir::new("source-editor");
-    // The library bundles no Pine script: copy one from the scripts folder.
     std::fs::write(directory.join("base.pine"), BASE_PINE).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
     edit(
