@@ -154,7 +154,7 @@ pub struct CaptureConfig {
     /// Maximum number of closed RLE runs retained. Active levels are separate.
     pub max_history_runs: usize,
     /// Approximate byte budget for the whole retained history, split
-    /// ([`Self::history_byte_split`]): a quarter for the exact level log's
+    /// ([`Self::history_byte_split`]): a third for the exact level log's
     /// closed records, the rest for closed display runs, aggressions and the
     /// session scales.
     pub max_history_bytes: usize,
@@ -180,7 +180,9 @@ impl Default for CaptureConfig {
             retention_ms: DEFAULT_RETENTION_MS,
             bubble_cluster_ms: DEFAULT_BUBBLE_CLUSTER_MS,
             liquidity_correlation_ms: DEFAULT_LIQUIDITY_CORRELATION_MS,
-            max_history_runs: 500_000,
+            // Two hours of the busiest crypto book measured, 372 runs a second,
+            // and a margin. An exact record costs no count, only bytes.
+            max_history_runs: 3_000_000,
             // A WIN day is several hundred thousand aggressions after deal coalescing.
             max_history_bytes: 160 * 1024 * 1024,
             max_aggressions: 1_000_000,
@@ -196,9 +198,8 @@ impl Default for CaptureConfig {
 }
 
 /// The exact level log's share of [`CaptureConfig::max_history_bytes`], as a
-/// divisor. A quarter of the default cap holds about as many records as the
-/// default run cap, so neither cap binds far before the other.
-const EXACT_LOG_BYTE_DIVISOR: usize = 4;
+/// divisor: the bytes that book's exact records take over the same hours.
+const EXACT_LOG_BYTE_DIVISOR: usize = 3;
 
 impl CaptureConfig {
     /// [`Self::max_history_bytes`] split as `(display, exact)`: the budget of

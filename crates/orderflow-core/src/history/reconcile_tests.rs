@@ -192,12 +192,9 @@ fn run_scenario(scenario: &Scenario) -> Seen {
         let closed_before = full.counters.runs_closed;
         let got = incremental.apply_delta(timestamp_ms, &delta).unwrap();
         let want = apply_full(&mut full, timestamp_ms, &delta);
-        let closed = usize::try_from(full.counters.runs_closed - closed_before).unwrap();
         seen.left_view += full
-            .archived
-            .iter()
-            .rev()
-            .take(closed)
+            .runs_closed_since(closed_before)
+            .unwrap()
             .filter(|run| run.left_view)
             .count();
         assert_eq!(got, want, "seed {} step {step}: outcome", scenario.seed);

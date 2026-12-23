@@ -124,7 +124,6 @@ fn window_intersection_is_exact() {
     let mut expected: Vec<_> = history
         .runs()
         .filter(|run| run.start_ms < 300 && run.end_ms.unwrap_or(400) > 200)
-        .cloned()
         .collect();
     expected.sort_by_key(|run| (run.end_ms.unwrap_or(400).min(300), run.start_ms));
     assert_eq!(runs.len(), expected.len(), "runs: {runs:?}");

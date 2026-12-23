@@ -78,6 +78,7 @@
 //! - A run never bridges a coverage gap: runs never cross a generation, and the
 //!   gaps themselves are read through [`FlowRead::gaps`].
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
@@ -391,8 +392,8 @@ enum Paged {
 
 /// Visit `items`, in key order, after passing over `window.skip` of them,
 /// until the cap is reached; it pulls at most `window.needed()` of them.
-fn page<'h, T: 'h>(
-    items: impl IntoIterator<Item = (i64, &'h T)>,
+fn page<T>(
+    items: impl IntoIterator<Item = (i64, impl Borrow<T>)>,
     window: FlowWindow,
     visit: &mut Visit<'_, T>,
 ) -> Paged {
@@ -415,7 +416,7 @@ fn page<'h, T: 'h>(
         if index < window.skip {
             continue;
         }
-        if visit(item).is_break() {
+        if visit(item.borrow()).is_break() {
             return Paged::Stopped;
         }
         visited += 1;
@@ -430,7 +431,7 @@ fn resting_items<C: CaptureSettings>(
     history: &LiquidityHistory<C>,
     from_ms: i64,
     until_ms: i64,
-) -> impl Iterator<Item = (i64, &LiquidityRun)> {
+) -> impl Iterator<Item = (i64, LiquidityRun)> {
     // The same effective end `runs_intersecting` tests, so a resumed read
     // admits exactly the runs this one did not visit.
     let latest = history.latest_book_ms().unwrap_or(until_ms);
