@@ -810,7 +810,10 @@ impl PaperAccount {
             }
             self.note_broker(&event);
             match event {
-                VenueEvent::Rejected(reason) => self.set_toast(format!("{word}: {reason}")),
+                VenueEvent::Rejected(reason) => {
+                    let leaves = self.refusal_leaves(&reason);
+                    self.set_toast(format!("{word}: {reason}{leaves}"));
+                }
                 VenueEvent::BracketDropped { reason } => {
                     self.set_toast(format!("{word}: dropped at the fill - {reason}"));
                 }

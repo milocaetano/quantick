@@ -159,7 +159,7 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             // stamp its prints and depth take, and what its ages are judged at.
             let now_ms = wall_clock_ms();
             tab.core.now.wall_ms = now_ms;
-            BorrowMut::<PaperAccount>::borrow_mut(tab.paper.account_mut()).tell_broker_time(now_ms);
+            tab.paper.tell_broker_time(now_ms);
             tab.tell_feed();
             tab.drain_frame_observed(tab_id, config, policy, &mut self.alerts);
             // The drain's end, read once: each live print it carried records

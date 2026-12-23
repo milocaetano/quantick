@@ -145,6 +145,25 @@ fn a_close_after_the_caller_was_away_expires_by_the_time_told_before_the_drain()
     assert_eq!(close["expires_ms"], restored + STALE_AFTER_MS);
 }
 
+/// With no line waiting the link is not known alive since the last tick that
+/// heard it: the close keeps that expiry, so the bridge refuses it.
+#[test]
+fn a_close_after_a_silent_absence_still_expires_by_when_the_link_was_last_alive() {
+    let (mut venue, bridge) = connected();
+    bridge.push(
+        &Snapshot::new()
+            .position(position(77, "buy", 1, 100, MAGIC))
+            .line(),
+    );
+    venue.poll();
+    venue.tick(1_000);
+
+    BrokerVenue::clock(&mut venue, 1_000 + 21 * 60_000);
+    venue.flatten();
+    let close = only(&bridge.take_sent(), "close");
+    assert_eq!(close["expires_ms"], 1_000 + STALE_AFTER_MS);
+}
+
 /// Every order request carries the moment the link could first be declared
 /// lost; the bridge executes nothing at or past it, so a request can never
 /// run after the venue stopped waiting for it.
@@ -182,9 +201,11 @@ fn nothing_reaches_the_bridge_before_the_venue_is_handed_the_time() {
     bridge.push(&Snapshot::new().line());
     venue.poll();
     bridge.take_sent();
+    BrokerVenue::clock(&mut venue, 5_000);
     assert_eq!(
         venue.submit(OrderIntent::market(Side::Buy, dec(1))),
-        vec![VenueEvent::Rejected(RejectReason::Blocked(NO_CLOCK))]
+        vec![VenueEvent::Rejected(RejectReason::Blocked(NO_CLOCK))],
+        "told the time ahead of a drain, it still waits for its first tick"
     );
     assert!(bridge.take_sent().is_empty());
     assert!(venue.tick(0).is_empty());

@@ -15,12 +15,36 @@
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
-use quantick_trading::{BrokerVenue, LinkState, OrderId};
+use quantick_trading::{BrokerVenue, LinkState, OrderId, RejectReason, VenueRequest};
 
 use super::PaperAccount;
 use crate::trading_lock::RouteAsset;
 
+/// What the lock's notice adds on a broker route.
+const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the position by hand";
+
+/// What a refused close adds while the position is still shown open.
+const STILL_OPEN: &str =
+    " - the position is still open and nothing is sent again: close it by hand";
+
 impl PaperAccount {
+    /// What the toast of a refusal adds: a close the broker refused, the
+    /// lock's or the trader's, leaves the position to the trader.
+    pub(super) fn refusal_leaves(&self, reason: &RejectReason) -> &'static str {
+        let close = matches!(
+            reason,
+            RejectReason::Venue {
+                request: Some(VenueRequest::Close),
+                ..
+            }
+        );
+        if close && self.position_summary().is_some() {
+            STILL_OPEN
+        } else {
+            ""
+        }
+    }
+
     /// Tell the lock this account's open result, and flatten once when its
     /// route's auto-flatten is due.
     pub(super) fn watch_lock(&mut self) {
@@ -41,7 +65,12 @@ impl PaperAccount {
                 route = route.id(),
                 "{sentence}"
             );
-            self.set_toast(format!("{}: {sentence}", route.word()));
+            let sent_once = if route.is_broker() && lock.flatten_due(at).is_some() {
+                SENT_ONCE
+            } else {
+                ""
+            };
+            self.set_toast(format!("{}: {sentence}{sent_once}", route.word()));
         }
         let Some(fired) = lock.flatten_due(at) else {
             return;
