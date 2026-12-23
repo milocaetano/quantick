@@ -165,6 +165,8 @@ fn the_launch_window_hook_holds_through_a_switch_and_files_nothing() {
         ..AppLaunch::default()
     };
     let (mut app, _evt, _cmd, _book) = test_app_with_launch(launch);
+    let filed = crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE);
+    let before = std::fs::read_to_string(&filed).expect("the fixture's own file");
     let held = LaneWindow::Fixed { ms: 90_000 };
     assert_eq!(app.active_tab().tape().live_lane_window(), held);
     app.config = shipped_config();
@@ -175,8 +177,9 @@ fn the_launch_window_hook_holds_through_a_switch_and_files_nothing() {
     assert_eq!(tape.live_lane_window(), held, "the held window too");
     maintain(&mut app);
     assert_eq!(source(&app), AssetSource::Declared);
-    assert!(
-        !crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE).exists(),
+    assert_eq!(
+        std::fs::read_to_string(&filed).unwrap(),
+        before,
         "a launch hook writes nothing"
     );
 }

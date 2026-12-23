@@ -576,7 +576,7 @@ fn an_unbound_view_resets_to_its_opening_look() {
 fn no_look_is_saved_under_a_removed_name() {
     let mut screen = Screen::open(embedded());
     for name in [
-        crate::bubble_presets::RETIRED_LOOK,
+        crate::removed_looks::RETIRED_LOOK,
         "dense tape",
         "Binance BTC Spot spheres",
     ] {

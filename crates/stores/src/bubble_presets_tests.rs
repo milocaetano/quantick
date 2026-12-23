@@ -1,4 +1,5 @@
 use super::*;
+use crate::removed_looks::RETIRED_LOOK;
 use quantick_orderflow::{BubbleSizeReference, INV_PHI};
 
 #[test]

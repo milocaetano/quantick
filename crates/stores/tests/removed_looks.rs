@@ -159,6 +159,14 @@ fn each_removed_look_gives_way_to_its_venues_and_keeps_what_is_the_traders() {
             "{key}"
         );
         let kept = shipped(to);
+        // The trader's own bubble size, or the kept look's where none was set.
+        let sized = &old.look.bubbles.display_scale;
+        let scale = if sized.is_identity() {
+            &kept.bubbles.display_scale
+        } else {
+            sized
+        };
+        assert_eq!(&new.look.bubbles.display_scale, scale, "{key}");
         assert_eq!(new.look.cluster_ms, kept.cluster_ms, "{key}");
         assert_eq!(new.look.overlap_merge, kept.overlap_merge, "{key}");
         assert!(new.look.live_lane.native_tape, "{key}");
@@ -170,6 +178,8 @@ fn each_removed_look_gives_way_to_its_venues_and_keeps_what_is_the_traders() {
         assert_eq!(line.len(), 1, "{key}: {lines}");
         assert!(line[0].contains(from) && line[0].contains(to), "{line:?}");
     }
+    let size = after.get("BTCUSDT").unwrap().look.bubbles.display_scale;
+    assert_eq!((size.tape, size.candle), (1.9, 0.8));
     let named: Vec<_> = moves.iter().map(|(_, from, _)| *from).collect();
     assert!(REMOVED.iter().all(|name| named.contains(name)));
     // The removed look's own consumption colour is not taken for the trader's.
@@ -297,6 +307,7 @@ fn a_made_look_stays_unless_it_asks_for_a_removed_drawing() {
                 (bubbles.min_radius, bubbles.max_radius),
                 (bubbles.label_min_radius, bubbles.front_color),
                 (look.live_lane.radius_scale, look.palette),
+                bubbles.display_scale,
             )
         };
         assert_eq!(sizes(&new.look), sizes(&old.look), "{key}");

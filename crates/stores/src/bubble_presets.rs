@@ -18,6 +18,8 @@ use quantick_orderflow::{
     config::{DEFAULT_BUBBLE_CLUSTER_MS, DEFAULT_BUBBLE_DUST_MERGE_MS, DEFAULT_BUBBLE_REGION_MS},
 };
 
+pub(crate) mod keep;
+
 /// Tracked presets file, read and written relative to the working directory.
 pub const PRESETS_PATH: &str = "config/bubbles.toml";
 
@@ -49,11 +51,6 @@ pub fn save_operator(
 
 /// Built-in presets, compiled in so the app works with no external file.
 const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/bubbles.toml");
-
-/// The look every asset once opened on, removed: its bubbles regrouped while a
-/// bar formed. Like every removed look ([`is_removed_look`]), a file still
-/// holding it loses it and a pick by its name reads the active look.
-pub const RETIRED_LOOK: &str = "default";
 
 /// The built-in presets, parsed once.
 #[must_use]
@@ -371,7 +368,7 @@ pub fn parse(text: &str) -> Result<BubblePresetFile, StoreError> {
     file.sanitize();
     for (name, asks) in presets_asking_for_removed(text) {
         if let Some(made) = file.presets.iter_mut().find(|preset| preset.name == name) {
-            removed_looks::redraw_made_look(made, &asks);
+            keep::redraw_made_look(made, &asks);
         }
     }
     Ok(file)

@@ -22,6 +22,8 @@ use crate::bubble_presets::{BubblePreset, BubblePresetFile};
 use crate::config::{AppConfig, BubbleAsset};
 use crate::removed_looks;
 
+mod replacement;
+
 #[cfg(test)]
 #[path = "asset_mode_tests.rs"]
 mod asset_mode_tests;
@@ -118,7 +120,7 @@ impl AssetBubblesStore {
     fn replace_removed_looks(&mut self, config: &AppConfig) {
         for (key, settings) in &mut self.file.assets {
             let asks = self.removed.asks.remove(key).unwrap_or_default();
-            let look = removed_looks::replacement(config, key, &settings.look, &asks);
+            let look = replacement::replacement(config, key, &settings.look, &asks);
             let Some(look) = look else {
                 continue;
             };
