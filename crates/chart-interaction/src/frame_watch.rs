@@ -42,7 +42,8 @@ struct OpenFrame {
     thread_cpu: Option<Duration>,
     marked: Instant,
     slowest: (&'static str, u64, Duration),
-    /// A stage ran: a hidden window's frame has none, and is owed no other.
+    /// A window painted. A hidden one's stages are timed too, but the wait
+    /// for its next frame is nobody's.
     shown: bool,
 }
 
@@ -93,7 +94,6 @@ impl FrameWatch {
             shown: false,
         };
         if let Some(stall) = (self.open.replace(next))
-            .filter(|frame| frame.shown)
             .map(|frame| frame.close(now, start, self.repaint))
             .filter(|frame| frame.total >= STALLED_FRAME)
         {
@@ -117,6 +117,13 @@ impl FrameWatch {
                 frame.slowest = (stage, window, took);
             }
             frame.marked = now;
+        }
+    }
+
+    /// The stages of `window` begin `now`: this frame is shown.
+    pub fn window_began(&mut self, window: u64, now: Instant) {
+        self.ended("BetweenWindows", window, now);
+        if let Some(frame) = &mut self.open {
             frame.shown = true;
         }
     }
@@ -134,9 +141,14 @@ impl FrameWatch {
 impl OpenFrame {
     fn close(self, now: Instant, start: FrameStart, repaint: Duration) -> StalledFrame {
         let stages = self.marked.saturating_duration_since(self.began);
-        let paint = (start.measured).map(|measured| measured.saturating_sub(stages));
+        let paint =
+            (start.measured.filter(|_| self.shown)).map(|measured| measured.saturating_sub(stages));
         let late = (now.saturating_duration_since(self.marked)).saturating_sub(repaint);
-        let after_stages = late.max(paint.unwrap_or_default());
+        let after_stages = if self.shown {
+            late.max(paint.unwrap_or_default())
+        } else {
+            Duration::ZERO
+        };
         let (slowest, window, slowest_time) = if after_stages > self.slowest.2 {
             (AFTER_STAGES, 0, after_stages)
         } else {
