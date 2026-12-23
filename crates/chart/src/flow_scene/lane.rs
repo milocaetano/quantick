@@ -11,7 +11,9 @@ use quantick_orderflow::config::painting::{
 };
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
-use quantick_orderflow::tape_view::{PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, retained_edge_fraction};
+use quantick_orderflow::tape_view::{
+    AVERAGED_BOOK_LABEL, PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, retained_edge_fraction,
+};
 
 use super::context::RenderContext;
 use super::heatmap::{FlowFrame, GAP_DASH_PX, palette_of};
@@ -168,6 +170,33 @@ pub fn feed_gap_marks(context: &RenderContext<'_>) -> Option<SceneLayer> {
     Some(layer(lane, prims))
 }
 
+fn tape_label(at: [f32; 2], text: &str, align: Align) -> ScenePrim {
+    ScenePrim::Text(TextRun {
+        at,
+        text: text.to_owned(),
+        ink: Ink::Token(Token::TapeLabel, 1.0),
+        align,
+        font: FontRole::ChartLabel,
+        size: PAST_TAPE_LABEL_FONT_PX,
+    })
+}
+
+/// `text` in the lane's top left corner.
+fn corner_label(lane: FlowRect, text: &str) -> ScenePrim {
+    let [x, y] = PAST_TAPE_LABEL_INSET;
+    tape_label([lane.left + x, lane.top + y], text, Align::TopLeft)
+}
+
+/// A live tape whose book is averaged over time says so on its top edge.
+/// `None` when it draws exact levels or no book.
+#[must_use]
+pub fn averaged_book_label(frame: FlowFrame<'_>) -> Option<SceneLayer> {
+    let (style, lane) = (frame.style, frame.layout.lane_rect());
+    let averaged = style.lane_depth_layer && style.live_lane.depth_time_averaging;
+    (averaged && lane.width() > 0.0)
+        .then(|| layer(lane, vec![corner_label(lane, AVERAGED_BOOK_LABEL)]))
+}
+
 /// A held tape says so on its top edge; where the retained tape begins inside
 /// its window, a line marks it and the stretch before it is shaded, labelled.
 /// `held` is `Some` for a held tape, with where its retained tape begins
@@ -181,21 +210,7 @@ pub fn past_tape_edge(
     let (retained_from_ms, edge) = (held?, tape_edge?);
     let lane = frame.layout.lane_rect();
     let color = Ink::Token(Token::TapeLabel, 1.0);
-    let label = |at, text: &str, align| {
-        ScenePrim::Text(TextRun {
-            at,
-            text: text.to_owned(),
-            ink: color,
-            align,
-            font: FontRole::ChartLabel,
-            size: PAST_TAPE_LABEL_FONT_PX,
-        })
-    };
-    let top_left = [
-        lane.left + PAST_TAPE_LABEL_INSET[0],
-        lane.top + PAST_TAPE_LABEL_INSET[1],
-    ];
-    let mut prims = vec![label(top_left, PAST_TAPE_LABEL, Align::TopLeft)];
+    let mut prims = vec![corner_label(lane, PAST_TAPE_LABEL)];
     let edge_at = retained_edge_fraction(edge.now_ms, edge.window_ms, retained_from_ms);
     if let Some(fraction) = edge_at {
         let geometry =
@@ -216,7 +231,7 @@ pub fn past_tape_edge(
             x - RETAINED_EDGE_LABEL_GAP_PX,
             lane.top + RETAINED_EDGE_LABEL_TOP_PX,
         ];
-        prims.push(label(at, RETAINED_EDGE_LABEL, Align::TopRight));
+        prims.push(tape_label(at, RETAINED_EDGE_LABEL, Align::TopRight));
     }
     Some(layer(lane, prims))
 }

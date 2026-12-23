@@ -7,6 +7,9 @@ pub use crate::constants::RETAINED_EDGE_SHARE;
 /// What a held tape says on its top edge: it is not now.
 pub const PAST_TAPE_LABEL: &str = "past · double-click for live";
 
+/// What a live tape says on its top edge while its book is averaged.
+pub const AVERAGED_BOOK_LABEL: &str = "L2 averaged over time";
+
 /// What the retained tape's first instant says inside a past window.
 pub const RETAINED_EDGE_LABEL: &str = "no tape retained before";
 

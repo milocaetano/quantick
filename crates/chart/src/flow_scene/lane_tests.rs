@@ -15,7 +15,9 @@ use std::sync::Arc;
 use super::bbo_lines::{BboFade, BboView, bbo_lines};
 use super::context::RenderContext;
 use super::heatmap::FlowFrame;
-use super::lane::{FEED_GAP_LABEL, feed_gap_marks, live_lane_marks, tape_path};
+use super::lane::{
+    FEED_GAP_LABEL, averaged_book_label, feed_gap_marks, live_lane_marks, tape_path,
+};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::viewport::Viewport;
 
@@ -35,6 +37,35 @@ fn segments(prims: &[ScenePrim]) -> usize {
         .iter()
         .filter(|prim| matches!(prim, ScenePrim::Segment(..)))
         .count()
+}
+
+/// Averaged levels are named on the tape; exact ones, and a tape drawing no
+/// book, say nothing.
+#[test]
+fn only_a_tape_drawing_averaged_levels_says_so() {
+    let viewport = Viewport::new();
+    let projection = projection();
+    for (averaging, depth, says) in [
+        (true, true, true),
+        (false, true, false),
+        (true, false, false),
+    ] {
+        let style = OrderflowRenderStyle {
+            lane_depth_layer: depth,
+            live_lane: LiveLaneStyle {
+                depth_time_averaging: averaging,
+                ..LiveLaneStyle::default()
+            },
+            ..OrderflowRenderStyle::default()
+        };
+        let said = averaged_book_label(FlowFrame {
+            projection: &projection,
+            layout: ProjectedLayout::new(chart(1000.0, 100.0), &viewport, 4, 0, 4, 5.0),
+            style: &style,
+            current_book_live: true,
+        });
+        assert_eq!(said.is_some(), says, "averaging {averaging}, book {depth}");
+    }
 }
 
 /// Layout owns the boundary; only the time marker needs a live edge.

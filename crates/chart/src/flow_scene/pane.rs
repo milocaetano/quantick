@@ -26,7 +26,7 @@ use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
 use super::heatmap::{arriving_veil, fading_bands, gap_layer, heatmap_background};
 use super::kept_bars::{marks_band, marks_layout};
-use super::lane::{feed_gap_marks, live_lane_marks, past_tape_edge};
+use super::lane::{averaged_book_label, feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
 use super::uncovered::{KeptHeat, replaced_heat, uncovered_depth, uncovered_slots};
@@ -320,6 +320,9 @@ pub fn bubble_layers(
         let edge = context.tape_time.map(|(edge, _)| edge);
         let retained = held.then(|| past.and_then(|past| past.retained_from_ms));
         layers.extend(past_tape_edge(context.heat_frame(), edge, retained));
+        if !held {
+            layers.extend(averaged_book_label(context.heat_frame()));
+        }
         layers.extend(feed_gap_marks(context));
         layers
     })
