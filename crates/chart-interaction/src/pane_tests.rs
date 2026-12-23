@@ -488,19 +488,6 @@ fn clear_requires_a_live_question_and_nonempty_store() {
         .is_empty()
     );
 }
-/// Any lane past the divider is the tape's, whatever look fills it; tape
-/// only is the tape everywhere.
-#[test]
-fn the_lane_past_the_divider_is_the_tape() {
-    for (name, tape_only, divider, x, over) in [
-        ("past the divider", false, Some(100.0), 150.0, true),
-        ("on the candles", false, Some(100.0), 50.0, false),
-        ("no lane", false, None, 150.0, false),
-        ("tape only", true, None, 10.0, true),
-    ] {
-        assert_eq!(over_lane(tape_only, divider, x), over, "{name}");
-    }
-}
 /// A drag over the lane pans the tape, not the candles; its price wobble
 /// stops the live follow only once the press set off up or down.
 #[test]

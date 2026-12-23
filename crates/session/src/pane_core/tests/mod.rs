@@ -15,6 +15,7 @@ mod alert_observation_tests;
 mod flow_history_tests;
 mod lane_transport_tests;
 mod layer_reads_tests;
+mod price_side_tests;
 mod renko_tests;
 
 /// The fixture tape's first print.
