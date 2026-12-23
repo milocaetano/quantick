@@ -123,7 +123,7 @@ pub(crate) fn plan_command(cmd: Option<FeedCommand>, book: Slot, ohlcv: Slot) ->
         Some(FeedCommand::Replay(_)) => CommandPlan::Ignore,
         // A venue that replays its own recent window has nothing to refill:
         // the tab's resume floor already filters that window.
-        Some(FeedCommand::ResumeAfter(_)) => CommandPlan::Ignore,
+        Some(FeedCommand::ResumeAfter(_) | FeedCommand::Pressed { .. }) => CommandPlan::Ignore,
     }
 }
 

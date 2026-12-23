@@ -290,6 +290,6 @@ pub(super) async fn answer_command(
         // Transport commands belong to a recorded session; a live bridge has
         // no playhead to move. Ignored rather than refused — the UI only shows
         // the transport while a replay is the source.
-        FeedCommand::Replay(_) => true,
+        FeedCommand::Replay(_) | FeedCommand::Pressed { .. } => true,
     }
 }

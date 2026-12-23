@@ -19,6 +19,9 @@ pub enum LinkRequest {
     Book(BookCommand),
     /// Refill a reconnected feed from where the chart's tape ends.
     ResumeAfter(ResumeSeam),
+    /// The trader pressed Reconnect or Reload: a source that stopped, or that
+    /// is connected and quiet, may start again.
+    Pressed,
 }
 
 /// A history request, phrased by the session and sent by the shell.

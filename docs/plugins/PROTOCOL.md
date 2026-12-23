@@ -122,3 +122,20 @@ Prints with a `deal_count` feed the host's own deal counter: one reading per
 tape second (a batch delivers only its newest), counted from the first such print, so `trades` bars cut on deals
 however the plugin folds them. A plugin sends either `deal_count` or
 `deal_counter` messages for a symbol, never both.
+
+### When a session ends
+
+The host starts a plugin that ended again after 1, 2, 5, 15 and 30 s, then
+stops and says so; a session of a minute gives the tries back. Only live
+market data proves a login, so a plugin that never delivered any is not started
+again, and two tries in a row without any are the last. The host first waits
+for the old process to be gone, or kills it. The new session gets the same
+subscriptions: a `tape_backfill` that reaches back to the last print closes the
+hole, and one that does not leaves a marked gap. The charts keep their history.
+
+A plugin whose login is refused sends an `attention` notice before it exits.
+While that notice stands the host does not start it again; Reconnect and Reload
+do, also when the plugin is still running. They also start a plugin again that
+has sent no market data for two minutes, on every tab it serves. Both wait 10 s
+after a start or such a notice, unless live market data came since, and the
+chart says how long is left.

@@ -52,6 +52,7 @@ mod venue_loop;
 pub mod worker_threads;
 
 use std::path::PathBuf;
+use std::time::Instant;
 
 use tokio::sync::{mpsc, watch};
 
@@ -81,6 +82,9 @@ pub enum FeedCommand {
     /// a feed that can refill a reconnect hole starts from there instead of
     /// from an empty chart. Ignored by feeds that cannot.
     ResumeAfter(ResumeSeam),
+    /// The trader pressed Reconnect or Reload at `at`. Only a provider
+    /// plugin, which may have stopped for good, acts on it.
+    Pressed { at: Instant },
     /// Enable or disable synchronized order-book capture.
     SetBookCapture {
         /// Whether capture should be running.
@@ -195,6 +199,7 @@ impl From<LinkRequest> for FeedCommand {
                 Self::RestartBookCapture { initial_generation }
             }
             LinkRequest::ResumeAfter(seam) => Self::ResumeAfter(seam),
+            LinkRequest::Pressed => Self::Pressed { at: Instant::now() },
         }
     }
 }

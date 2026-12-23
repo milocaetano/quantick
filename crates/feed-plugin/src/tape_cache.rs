@@ -46,6 +46,13 @@ impl TapeCache {
         Self::extend(tape, &trades[fresh..]);
     }
 
+    /// The newest print held for `symbol`.
+    #[must_use]
+    pub fn newest_ms(&self, symbol: &str) -> Option<i64> {
+        let tape = self.by_symbol.get(symbol)?;
+        tape.trades.last().map(|trade| trade.timestamp_ms)
+    }
+
     /// Live prints join a symbol whose backfill was held; before it there is nothing to join.
     pub fn live(&mut self, symbol: &str, trades: &[Trade]) {
         if let Some(tape) = self.by_symbol.get_mut(symbol) {
