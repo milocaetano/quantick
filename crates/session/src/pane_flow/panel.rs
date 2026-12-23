@@ -44,6 +44,17 @@ impl PanelEdit<'_> {
 }
 
 impl<T: WorkerThreads> OrderflowPane<T> {
+    /// A section header's state: the status line's first words, or the look.
+    #[must_use]
+    pub fn panel_section_state(&self, section: PanelSection) -> String {
+        match section {
+            PanelSection::L2 => {
+                quantick_chart::pane_header::book_headline(&self.published().status)
+            }
+            PanelSection::Bubbles => self.look().look_name().to_owned(),
+        }
+    }
+
     /// Lend the panel's controls what they write, then commit the change as
     /// one setting. Answers whether capture must restart because the base
     /// capture resolution changed.
@@ -95,17 +106,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 /// drawing it: each door is the operation the control itself calls.
 #[cfg(any(test, feature = "test-support"))]
 impl<T: WorkerThreads> OrderflowPane<T> {
-    /// A section header's state: the status line's first words, or the look.
-    #[must_use]
-    pub fn panel_section_state(&self, section: PanelSection) -> String {
-        match section {
-            PanelSection::L2 => {
-                quantick_chart::pane_header::book_headline(&self.published().status)
-            }
-            PanelSection::Bubbles => self.look().look_name().to_owned(),
-        }
-    }
-
     /// A panel control's change, through the door the panel's draw takes.
     pub fn edit_config_for_test(&mut self, edit: impl FnOnce(&mut HeatmapConfig)) {
         let before = self.config.clone();

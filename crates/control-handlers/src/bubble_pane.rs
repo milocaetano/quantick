@@ -83,18 +83,6 @@ impl TickSpherePane {
         self.tick_chart && self.asset_mode
     }
 
-    /// What the settings picker offers, by the same rule: the asset's
-    /// `presets` where spheres may be chosen; only the switch-off where they
-    /// may not but the pane is `wearing` some; no picker otherwise.
-    #[must_use]
-    pub fn offered(self, presets: Vec<String>, wearing: bool) -> Option<Vec<String>> {
-        if self.may_choose() {
-            Some(presets)
-        } else {
-            wearing.then(Vec::new)
-        }
-    }
-
     /// Whether the spheres a pane wears may be tuned (peak spheres, opacity),
     /// from the settings panel or `orderflow.bubbles.tick.set`. The call tunes
     /// a named preset, so the panel may tune exactly when the pane wears one
