@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::key_press;
 use crate::panel_test_support::TestPass as _;
 
 fn plot(title: &str) -> PlotSpec {
@@ -238,13 +239,7 @@ fn escape_closes_the_dialog() {
     });
 
     let mut input = egui::RawInput::default();
-    input.events.push(egui::Event::Key {
-        key: egui::Key::Escape,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::default(),
-    });
+    input.events.push(key_press(egui::Key::Escape));
     let mut closed = false;
     let _ = ctx.test_pass(input, |ctx| {
         closed = matches!(

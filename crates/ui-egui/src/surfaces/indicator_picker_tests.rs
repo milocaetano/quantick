@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::{key_press, key_press_with, pointer_button};
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surface;
 use crate::toolbar::ToolbarAction;
@@ -120,18 +121,7 @@ fn picker_focuses_search_filters_and_escape_dismisses_at_compact_size() {
     );
     let (output, _) = frame(&mut surface, &ctx, vec![], size);
     assert!(text_rect(&output, "No indicators match your search.").is_some());
-    frame(
-        &mut surface,
-        &ctx,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-        size,
-    );
+    frame(&mut surface, &ctx, vec![key_press(egui::Key::Escape)], size);
     assert!(surface.model_state.picker.target.is_none());
 }
 /// A held Shift or Ctrl, as egui-winit sends it (the modifier state plus the
@@ -202,12 +192,7 @@ fn filtered_native_click_returns_original_toolbar_action() {
     let at = text_rect(&output, "CVD pane")
         .expect("filtered row visible")
         .center();
-    let pointer = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let pointer = |pressed| pointer_button(at, pressed);
     frame(
         &mut surface,
         &ctx,
@@ -295,15 +280,7 @@ fn a_drag_on_the_scrim_leaves_the_window_reachable() {
     );
 }
 fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(at),
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        },
-    ]
+    vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
 }
 #[test]
 fn picker_active_controls_preserve_slot_actions_and_error_stale_status() {
@@ -394,13 +371,7 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
     ] {
         let mut surface = IndicatorPickerSurface::new(View::default(), effects);
         open(&mut surface, &ctx);
-        let enter = egui::Event::Key {
-            key: egui::Key::Enter,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers,
-        };
+        let enter = key_press_with(egui::Key::Enter, modifiers);
         let (_, response) =
             frame_with_entries(&mut surface, &ctx, vec![enter], size, &[], &scripts);
         let late = response.late();

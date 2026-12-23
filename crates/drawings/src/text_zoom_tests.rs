@@ -344,18 +344,10 @@ fn paint_editor_bounds_and_hit_testing_share_zoomed_layout() {
         payload.appearance.wrap_width_px = rich.then_some(240.0);
         for zoom in [20.0, 10.0, 20.0] {
             let context = DrawContext {
-                appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-                payload,
-                anchors: &drawing.points,
-                scale: &scale,
                 px_per_bar: zoom,
-                unit: ValueUnit::Price,
-                primary_band: true,
                 style: drawing.style,
-                selected: false,
-                halo: false,
-                content_editing: false,
                 text: &Metrics,
+                ..DrawContext::base(payload, &drawing.points, &scale)
             };
             let mut scene = MarkScene::default();
             tool.paint(&mut scene, chart, drawing.style, &[anchor], &context, false);

@@ -1,9 +1,5 @@
 use super::*;
-use core::str::FromStr;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 /// A closed bar with the given open/close (and a high/low wrapping them
 /// by one point either side, so range = |body| + 2).

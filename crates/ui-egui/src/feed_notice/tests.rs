@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_sources::feed_event::FeedNotice;
@@ -216,18 +217,8 @@ fn both_buttons_report_a_real_click() {
         let input = egui::RawInput {
             events: vec![
                 egui::Event::PointerMoved(click_at),
-                egui::Event::PointerButton {
-                    pos: click_at,
-                    button: egui::PointerButton::Primary,
-                    pressed: true,
-                    modifiers: egui::Modifiers::default(),
-                },
-                egui::Event::PointerButton {
-                    pos: click_at,
-                    button: egui::PointerButton::Primary,
-                    pressed: false,
-                    modifiers: egui::Modifiers::default(),
-                },
+                pointer_button(click_at, true),
+                pointer_button(click_at, false),
             ],
             ..Default::default()
         };

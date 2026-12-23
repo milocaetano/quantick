@@ -1,10 +1,6 @@
 use super::*;
 use crate::BarBuilder as _;
-use core::str::FromStr;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use crate::test_support::dec;
 
 #[test]
 fn volume_and_delta_are_derived() {

@@ -1,9 +1,5 @@
 use super::*;
-use core::str::FromStr;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use crate::test_support::dec;
 
 fn trade(agg_id: u64, price: &str, quantity: &str, side: Side) -> Trade {
     Trade {

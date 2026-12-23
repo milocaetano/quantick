@@ -27,7 +27,6 @@ use crate::chart::PriceScale;
 use crate::{
     AvwapPayload, ChartPoint, DRAWING_TOOLS, DrawContext, DrawingPayload, DrawingStyle,
     DrawingTool, FibExtend, FibPayload, FontSpec, FrvpPayload, MarkScene, Px, PxRect, TextMetrics,
-    ValueUnit,
 };
 
 const GOLDEN_DIR: &str = "tests/scene_golden";
@@ -244,18 +243,10 @@ fn scene(fixture: &Fixture, selected: bool) -> MarkScene {
         .collect();
     let style = DrawingStyle::default();
     let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: fixture.payload.as_ref(),
-        anchors: &anchors,
-        scale: &fixture.scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
         style,
         selected,
-        halo: false,
-        content_editing: false,
         text: &FixedAdvance,
+        ..DrawContext::base(fixture.payload.as_ref(), &anchors, &fixture.scale)
     };
     let mut scene = MarkScene::default();
     fixture

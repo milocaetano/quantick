@@ -455,20 +455,7 @@ fn every_registered_tool_paints_and_hits_its_finished_geometry() {
         }
         let payload = drawing_tool.default_payload();
         let anchors = anchors_for(&points, &scale);
-        let ctxt = DrawContext {
-            appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-            payload: payload.as_ref(),
-            anchors: &anchors,
-            scale: &scale,
-            px_per_bar: 20.0,
-            unit: ValueUnit::Price,
-            primary_band: true,
-            style: DrawingStyle::default(),
-            selected: false,
-            halo: false,
-            content_editing: false,
-            text: &crate::UNMEASURED,
-        };
+        let ctxt = DrawContext::base(payload.as_ref(), &anchors, &scale);
         assert!(
             drawing_tool.hit_test(chart, &points, hit, 5.0, &ctxt),
             "{} cannot be selected from its visible geometry",
@@ -699,20 +686,7 @@ fn the_background_pass_reaches_a_tool_that_wants_it_and_no_other() {
     let rect = PxRect::from_min_size(Px::ZERO, vec2(100.0, 100.0));
     let scale = PriceScale::from_range(0.0, 300.0, 0.0, 300.0);
     let payload: Box<dyn DrawingPayload> = Box::new(NoPayload);
-    let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: payload.as_ref(),
-        anchors: &[],
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
-    };
+    let ctxt = DrawContext::base(payload.as_ref(), &[], &scale);
 
     // The tool that does not override it: the default body runs, paints
     // nothing, and is not silently the over-candles pass either.

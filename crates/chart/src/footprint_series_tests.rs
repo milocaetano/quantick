@@ -1,21 +1,8 @@
 use super::*;
 use crate::state::{BarSpec, ChartState};
+use quantick_engine::test_support::dec;
+use quantick_engine::test_support::trade;
 use quantick_engine::{ImbalanceUnit, Side};
-use std::str::FromStr as _;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
-
-fn trade(agg_id: u64, timestamp_ms: i64, price: &str, quantity: &str, side: Side) -> Trade {
-    Trade {
-        agg_id,
-        timestamp_ms,
-        price: dec(price),
-        quantity: dec(quantity),
-        side,
-    }
-}
 
 fn ladder_trades(fp: &BarFootprint) -> u64 {
     fp.levels().values().map(|l| l.trade_count).sum()

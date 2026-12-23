@@ -10,10 +10,10 @@
 use super::*;
 use crate::LiquidityHistory;
 use crate::config::{BubbleSizeReference, BubbleStyle, DisplayGrouping, LiveLaneStyle};
+use quantick_engine::test_support::dec;
 use quantick_engine::{Bar, Side, Trade};
 use quantick_orderbook::BookSide;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
-use std::str::FromStr as _;
 
 mod candle_dots_tests;
 mod dots_tests;
@@ -23,10 +23,6 @@ mod past_size_tests;
 mod pending_tests;
 mod reduction_floor_tests;
 mod tier_geometry_tests;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 /// Live `tape` marks placed as one tier, both scales fixed at `reference`:
 /// no settled marks, no tape facts.
