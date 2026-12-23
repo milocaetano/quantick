@@ -6,26 +6,23 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_appearance::{FontRole, Token, scene::TextMeasure};
+use quantick_appearance::{FontRole, scene::TextMeasure};
 use quantick_chart::flow_band::{
     DOCKED_CAPSULE_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, FRAME_PX, SIDE_GAP_PX, SIDE_PAD_RIGHT_PX,
     SideWidths, WINDOW_SELECTOR_HINT, docked_capsule_corner, docked_slot_origin, side_fit,
 };
 use quantick_chart::pane_header::layer_glyph::{self, GLYPH_BOX};
 use quantick_chart::pane_header::{
-    BULB_END_PX, BULB_KEY_PX, BubbleSample, CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide,
-    FlowHeaderState, GEAR_END_PX, GEAR_KEY_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent,
-    HeaderWidths, INDICATORS_LABEL, LayerGlyph, LayerToggle, PaneHeader, SAMPLE_RESET_SCALE,
-    SEGMENT_GAP_PX, SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX, SLOT_GAP_PX, SideSegment,
-    flow_controls_px, flow_fit, mark_px, sample_value_text, section_layer, segment_px, side_word,
-    side_words_px,
+    CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FLOW_CONTROLS_PX, FlowHeaderState,
+    GEAR_END_PX, GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent,
+    HeaderWidths, INDICATORS_LABEL, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX,
+    SEGMENT_HEIGHT_PX, SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_fit, mark_px,
+    sample_fraction, sample_value_text, section_layer, segment_px, side_word, side_words_px,
 };
 use quantick_engine::bar_selection::{BarInputAvailability, BarSelection};
 use quantick_orderflow::LaneSide;
 use quantick_ui_model::pane_header::{Intent, State, scene as header_scene};
-use quantick_workspace::orderflow_panel::{
-    LIGHTS_DESCRIPTION, LIGHTS_NAME, PanelControl, PanelSection,
-};
+use quantick_workspace::orderflow_panel::{PanelControl, PanelSection};
 use smallvec::SmallVec;
 
 use crate::chart_layers::shortcuts;
@@ -117,9 +114,7 @@ pub fn draw_marked(
     let inner = strip.shrink2(CONTENT_PADDING);
     let inner = inner.with_max_x(inner.right() - quantick_workspace::canvas::PANE_MENU_BUTTON_PX);
     let inner = inner.with_min_x((inner.left() + FRAME_PX).min(inner.right()));
-    let bulb = palette.resolved.has_lit_flow().then_some(row.lights_on);
-    let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(bulb.is_some()));
-    let bulb_px = bulb.map_or(0.0, |_| BULB_END_PX);
+    let bare_controls_px = row.flow.map_or(0.0, |_| FLOW_CONTROLS_PX);
     let word_widths = [LaneSide::Trail, LaneSide::Tape].map(|side| {
         let word = row
             .flow
@@ -163,7 +158,7 @@ pub fn draw_marked(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         left += mark_px(size[0]) + GROUP_GAP_PX;
     }
-    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + bulb_px);
+    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX);
     if let Some(dots) = row.chip.as_ref().filter(|_| fit.chip) {
         let ink = palette.flow_ink();
         loading::draw_chip(ui, chip_right, strip, dots, fit.chip_words, ink);
@@ -179,47 +174,12 @@ pub fn draw_marked(
         let band = clipped_child(ui, inner, strip, ("pane_header_band", salt));
         let words = fit.side_words.then_some(word_widths);
         let room = inner.with_min_x(left);
-        side_control(
-            &band,
-            room,
-            salt,
-            segments,
-            words,
-            painted,
-            &mut intent,
-        );
+        side_control(&band, room, salt, segments, words, painted, &mut intent);
         let height = palette.layout(SEGMENT_HEIGHT_PX);
         let gear = key_rect(inner.right() - GEAR_KEY_PX, GEAR_KEY_PX, inner, height);
         settings_gear(&band, gear, salt, row.settings_open, painted, &mut intent);
-        if let Some(on) = bulb {
-            let rect = key_rect(gear.left() - BULB_END_PX, BULB_KEY_PX, inner, height);
-            lights_bulb(&band, rect, (salt, on), painted, &mut intent);
-        }
     }
     intent
-}
-
-/// The bare bulb left of the gear, lit while the flow pane's lights are on.
-fn lights_bulb(
-    ui: &egui::Ui,
-    rect: egui::Rect,
-    (salt, on): (u64, bool),
-    painted: &mut PaintedControls,
-    intent: &mut Option<Intent>,
-) {
-    let id = ui.scope_id().with(("pane_lights_bulb", salt));
-    let glyph = [icons::LIGHTBULB, icons::LIGHTBULB_FILAMENT][usize::from(on)];
-    let lit = on.then_some(Token::FlowBulbLit);
-    let control = HeaderControl::Settings(PanelControl::Lights);
-    let response = bare_key(ui, (rect, id), (glyph, false, lit), control, painted);
-    if response.clicked() {
-        *intent = Some(Intent::Request(HeaderIntent::SetLights(!on)));
-    }
-    response.on_hover_ui(|ui| {
-        ui.set_max_width(TIP_WIDTH_PX);
-        ui.strong(LIGHTS_NAME);
-        ui.label(LIGHTS_DESCRIPTION);
-    });
 }
 
 /// The pane's bars control and what it reads; the row's first header carries it.
@@ -272,7 +232,9 @@ pub fn draw_side_header(
         w + 2.0 * header_scene::WINDOW_PADDING_X
     });
     let has_bars = header.bars.is_some();
-    let indicators = |words| f32::from(u8::from(has_bars)) * indicators_width(ui, words);
+    // A flow side's indicators button is its icon alone; its name is the hover's.
+    let worded = header.which == CapsuleSide::Time;
+    let indicators = |words| f32::from(u8::from(has_bars)) * indicators_width(ui, words && worded);
     let fit = side_fit(&SideWidths {
         side: side.width(),
         pad_left: header.pad_left,
@@ -299,7 +261,8 @@ pub fn draw_side_header(
         side.right() - SIDE_PAD_RIGHT_PX - capsule.map_or(0.0, |c| c.width_px() + SIDE_GAP_PX);
     let mut clicked = false;
     if let Some(bars) = header.bars {
-        let button_px = indicators(fit.indicators_words);
+        let words = fit.indicators_words && worded;
+        let button_px = indicators(words);
         let limit = (end - button_px).max(left);
         let room = egui::Rect::from_x_y_ranges(left..=limit, side.y_range());
         let mut content = ui.new_child(
@@ -319,7 +282,7 @@ pub fn draw_side_header(
             bars.rebuilding,
         );
         let button_left = (content.cursor().left() + SIDE_GAP_PX).min(limit);
-        clicked = indicators_button(ui, button_left, side, salt, fit.indicators_words);
+        clicked = indicators_button(ui, button_left, side, salt, words);
     }
     if let Some(words) = window {
         let size = egui::vec2(window_w, palette.layout(INDICATORS_HEIGHT));
@@ -469,7 +432,7 @@ fn settings_gear(
 ) {
     let id = ui.scope_id().with(("pane_settings_gear", salt));
     let control = HeaderControl::Settings(PanelControl::Gear);
-    let response = bare_key(ui, (rect, id), (icons::GEAR, open, None), control, painted);
+    let response = bare_key(ui, (rect, id), (icons::GEAR, open), control, painted);
     if response.clicked() {
         *intent = Some(Intent::Request(HeaderIntent::ToggleSettings));
     }
@@ -491,11 +454,11 @@ fn settings_gear(
 
 /// A bare key on the flow band, recorded as `control`: `glyph` in the gear's
 /// ink, the key-up ink while hovered or pressed, the pressed plate while
-/// `open` or held down; a `lit` key wears that colour over a glow instead.
+/// `open` or held down.
 fn bare_key(
     ui: &egui::Ui,
     (rect, id): (egui::Rect, egui::Id),
-    (glyph, open, lit): (&str, bool, Option<Token>),
+    (glyph, open): (&str, bool),
     control: HeaderControl,
     painted: &mut PaintedControls,
 ) -> egui::Response {
@@ -503,14 +466,7 @@ fn bare_key(
     let response = ui.interact(rect, id, egui::Sense::click());
     let pressed = open || response.is_pointer_button_down_on();
     let font_scale = palette.body_font(SEGMENT_GLYPH_PX).size / SEGMENT_GLYPH_PX;
-    let prims = header_scene::bare_key(
-        boxed(rect),
-        glyph,
-        pressed,
-        response.hovered(),
-        lit,
-        font_scale,
-    );
+    let prims = header_scene::bare_key(boxed(rect), glyph, pressed, response.hovered(), font_scale);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     record(ui, control, rect, painted);
     response
@@ -549,79 +505,13 @@ fn capsule_slots(
     intent: &mut Option<Intent>,
     model: &State,
 ) {
-    let palette = theme::get(ui.ctx());
     let (mut x, y) = origin;
     for item in capsule.items() {
-        let slot = egui::Rect::from_min_size(
-            egui::pos2(x, y),
-            egui::vec2(item.slot_px(), DOCKED_SLOT_HEIGHT_PX),
-        );
-        match item {
-            CapsuleItem::Layer(glyph) => layer_glyph(ui, slot, salt, glyph, painted, intent),
-            CapsuleItem::Sample(which, scale) => {
-                sample(ui, slot, salt, (which, scale), painted, intent, model);
-            }
-            CapsuleItem::SampleOff(_) => {
-                let prim = header_scene::sample_off([slot.center().x, slot.center().y]);
-                scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-            }
-        }
+        let size = egui::vec2(GLYPH_SLOT_PX, DOCKED_SLOT_HEIGHT_PX);
+        let slot = egui::Rect::from_min_size(egui::pos2(x, y), size);
+        layer_glyph(ui, slot, salt, item, painted, (intent, model));
         x = slot.right() + SLOT_GAP_PX;
     }
-}
-
-/// One sample bubble at its current size: drag up to grow, double click for
-/// `1x`, the value on show only while dragging.
-fn sample(
-    ui: &egui::Ui,
-    rect: egui::Rect,
-    salt: u64,
-    (which, scale): (BubbleSample, f32),
-    painted: &mut PaintedControls,
-    intent: &mut Option<Intent>,
-    model: &State,
-) {
-    let palette = theme::get(ui.ctx());
-    let id = ui.scope_id().with(("pane_header_sample", salt, which as u8));
-    let response = ui.interact(rect, id, egui::Sense::click_and_drag());
-    if response.hovered() || response.dragged() {
-        ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
-    }
-    let mut shown = scale;
-    let mut up_px = 0.0;
-    if response.dragged() {
-        up_px = ui.input(|input| {
-            let pointer = &input.pointer;
-            pointer
-                .press_origin()
-                .zip(pointer.latest_pos())
-                .map_or(0.0, |(from, now)| from.y - now.y)
-        });
-        shown = model.sample_scale(which, scale, up_px, response.drag_started());
-        paint_value(ui, id, rect, shown);
-    }
-    if response.double_clicked() {
-        shown = SAMPLE_RESET_SCALE;
-    }
-    if response.drag_started()
-        || response.dragged()
-        || response.double_clicked()
-        || response.drag_stopped()
-    {
-        *intent = Some(Intent::SampleGesture {
-            sample: which,
-            scale,
-            started: response.drag_started(),
-            dragged: response.dragged(),
-            up_px,
-            reset: response.double_clicked(),
-            ended: response.drag_stopped(),
-        });
-    }
-    let prim = header_scene::sample_dot([rect.center().x, rect.center().y], shown);
-    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-    record(ui, HeaderControl::Sample(which), rect, painted);
-    response.on_hover_text(which.name());
 }
 
 /// The sample's value, floating just below its slot so nothing shifts.
@@ -643,22 +533,51 @@ fn paint_value(ui: &egui::Ui, id: egui::Id, rect: egui::Rect, scale: f32) {
 
 /// One layer's borderless toggle in `rect`: its shape, lit, or outlined and
 /// slashed. Left click switches, right click opens what configures it: looking
-/// is not enabling.
+/// is not enabling. A bubbles glyph with a size also takes a drag: up grows the
+/// bubbles, the value on show only while dragging.
 pub fn layer_glyph(
     ui: &egui::Ui,
     rect: egui::Rect,
     salt: u64,
-    glyph: LayerGlyph,
+    CapsuleItem { glyph, sample }: CapsuleItem,
     painted: &mut PaintedControls,
-    intent: &mut Option<Intent>,
+    (intent, model): (&mut Option<Intent>, &State),
 ) {
     let palette = theme::get(ui.ctx());
-    let id = ui.scope_id().with(("pane_layer_glyph", salt, glyph.toggle as u8));
-    let response = ui.interact(rect, id, egui::Sense::click());
+    let id = ui
+        .scope_id()
+        .with(("pane_layer_glyph", salt, glyph.toggle as u8));
+    let sense = sample.map_or_else(egui::Sense::click, |_| egui::Sense::click_and_drag());
+    let response = ui.interact(rect, id, sense);
     if response.clicked() || response.secondary_clicked() {
         *intent = Some(Intent::Layer {
             glyph,
             secondary: response.secondary_clicked(),
+        });
+    }
+    let mut size = sample.map(|(_, scale)| scale);
+    if let Some((which, scale)) = sample
+        && (response.dragged() || response.drag_stopped())
+    {
+        let up_px = ui.input(|input| {
+            let pointer = &input.pointer;
+            let ends = pointer.press_origin().zip(pointer.latest_pos());
+            ends.map_or(0.0, |(from, now)| from.y - now.y)
+        });
+        let started = response.drag_started();
+        if response.dragged() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
+            let shown = model.sample_scale(which, scale, up_px, started);
+            paint_value(ui, id, rect, shown);
+            size = Some(shown);
+        }
+        *intent = Some(Intent::SampleGesture {
+            sample: which,
+            scale,
+            started,
+            dragged: response.dragged(),
+            up_px,
+            ended: response.drag_stopped(),
         });
     }
     if response.hovered() {
@@ -666,12 +585,15 @@ pub fn layer_glyph(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
     }
     let corner = rect.center() - egui::Vec2::splat(GLYPH_BOX / 2.0);
-    let prims = layer_glyph::prims(glyph.toggle, glyph.ink());
+    let prims = layer_glyph::prims(glyph.toggle, glyph.ink(), size.map(sample_fraction));
     scene_painter::paint(ui.painter(), corner, &prims, &palette);
     record(ui, HeaderControl::Layer(glyph.toggle), rect, painted);
     response.on_hover_ui(|ui| {
         let key = shortcuts::binding(glyph.toggle.layer());
         ui.label(with_key(ui.ctx(), glyph.toggle.name(), key));
+        if sample.is_some() {
+            ui.weak(SIZE_DRAG_HINT);
+        }
     });
 }
 

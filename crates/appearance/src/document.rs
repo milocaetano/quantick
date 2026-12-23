@@ -111,7 +111,7 @@ pub struct ThemeDocument {
     pub bookmap: Option<crate::BookmapOverride>,
     #[serde(default)]
     pub title_strip: Option<TitleStripOverride>,
-    /// The order-flow pane with its lights on; without it no bulb is offered.
+    /// The order-flow pane with its lights on; without it no white ground is offered.
     #[serde(default)]
     pub lit_flow: Option<LitFlowOverride>,
 }

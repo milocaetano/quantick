@@ -4,9 +4,7 @@
 
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_stores::ui_state::{
-    AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
-};
+use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelControl, PanelSection};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -14,9 +12,9 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_control_wire::orderflow_settings::{
-    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN, OPEN_CAPABILITY_ID, SECTION,
-    SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsLightsInput, SettingsOpenInput,
-    SettingsResult, SettingsSectionInput,
+    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, OPEN, OPEN_CAPABILITY_ID, SECTION, SECTION_CAPABILITY_ID,
+    SettingsCloseInput, SettingsLightsInput, SettingsOpenInput, SettingsResult,
+    SettingsSectionInput,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
@@ -122,14 +120,6 @@ pub fn scene_row(
             CLOSE_CAPABILITY_ID,
             None,
         ),
-        PanelControl::Lights => (
-            LIGHTS_NAME,
-            SceneRoleDto::Toggle,
-            panel.lights_on(),
-            None,
-            LIGHTS_CAPABILITY_ID,
-            Some(LIGHTS_DESCRIPTION),
-        ),
     }
 }
 
@@ -140,7 +130,7 @@ pub struct PanelSeat<'a> {
     pub asset: &'a str,
     /// The tab is showing its flow pane, which the panel is attached to.
     pub flow_shown: bool,
-    /// The theme authors a lit flow pane, so the bulb is offered.
+    /// The theme authors a lit flow pane, so the white ground is offered.
     pub lights_offered: bool,
 }
 
@@ -316,10 +306,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.lights.set",
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band; Order flow settings, White ground and the Black and white colours; Light theme only",
+        reach: "Order flow settings, White ground and the Black and white colours; Light theme only",
         keys: &[(
             Source::Authored,
-            "the bulb is drawn by the flow pane's band, beside the gear, not a registry entry",
+            "the White ground switch is drawn by the order-flow settings page, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
     },

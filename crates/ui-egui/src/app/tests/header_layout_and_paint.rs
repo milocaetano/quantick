@@ -81,8 +81,7 @@ fn a_narrow_tapes_header_spans_the_price_axis() {
     let divider = frame.lane_divider_x.expect("a tape beside the candles");
     let slots = (frame.header_controls.iter())
         .filter(|(painted, rect)| {
-            matches!(painted, HeaderControl::Layer(_) | HeaderControl::Sample(_))
-                && rect.left() > divider
+            matches!(painted, HeaderControl::Layer(_)) && rect.left() > divider
         })
         .fold(egui::Rect::NOTHING, |all, (_, rect)| all.union(*rect))
         .width();
@@ -154,13 +153,9 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
     );
     for (control, tape) in [
         (layer(LayerToggle::Bubbles), false),
-        (HeaderControl::Sample(BubbleSample::Candle), false),
         (layer(LayerToggle::Heatmap), false),
-        (layer(LayerToggle::Footprint), false),
-        (layer(LayerToggle::LiveStrip), false),
         (HeaderControl::TapeWindow, true),
         (layer(LayerToggle::TapeBubbles), true),
-        (HeaderControl::Sample(BubbleSample::Tape), true),
         (layer(LayerToggle::TapeHeatmap), true),
     ] {
         let rect = flow_control(app, control);
@@ -208,8 +203,8 @@ fn the_headers_sit_on_the_band_grid_and_follow_the_divider() {
         .unwrap();
     assert!(moved < split, "{moved} from {split}");
     let selector = flow_control(h.state(), HeaderControl::TapeWindow);
-    let footprint = flow_control(h.state(), layer(LayerToggle::Footprint));
-    assert!(selector.left() > moved && footprint.right() < moved);
+    let l2 = flow_control(h.state(), layer(LayerToggle::Heatmap));
+    assert!(selector.left() > moved && l2.right() < moved);
 }
 
 /// The band reads left to right, the mark, its rule, Trail, Tape, and ends on
@@ -307,12 +302,7 @@ fn the_header_band_paints_bare_glyphs_in_both_themes() {
         });
         assert_eq!(mark_ink, Some(ink), "the mark's ink");
 
-        let trail_glyphs = [
-            LayerToggle::Bubbles,
-            LayerToggle::Heatmap,
-            LayerToggle::Footprint,
-            LayerToggle::LiveStrip,
-        ];
+        let trail_glyphs = [LayerToggle::Bubbles, LayerToggle::Heatmap];
         let tape_glyphs = [LayerToggle::TapeBubbles, LayerToggle::TapeHeatmap];
         let capsules: [(PaneSide, &[LayerToggle]); 3] = [
             (PaneSide::Flow, &trail_glyphs),
