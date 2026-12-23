@@ -184,7 +184,7 @@ pub(super) struct ScaleHistorySection<'a> {
 
 impl ScaleHistorySection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
-        let config = self.config;
+        let (config, draft) = (self.config, self.capture_grouping_draft);
         panel_chrome::caption(ui, "scale & history");
         let (held, set) = (ui.id().with("retention"), config.retention_ms as f64);
         let mut minutes = (ui.data_mut(|data| data.remove_temp(held))).unwrap_or(set / 60_000.0);
@@ -216,7 +216,6 @@ impl ScaleHistorySection<'_> {
         }
         ui.checkbox(&mut config.show_legend, "show chart legend");
 
-        let draft = self.capture_grouping_draft;
         ui.collapsing("advanced · capture resolution", |ui| {
             ui.horizontal(|ui| {
                 ui.label("base price bucket");
@@ -226,8 +225,7 @@ impl ScaleHistorySection<'_> {
                         .speed(0.01),
                 );
             });
-            let candidate = Decimal::from_f64(draft.max(0.000_000_01))
-                .unwrap_or(Decimal::new(1, 2));
+            let candidate = Decimal::from_f64(*draft).unwrap_or(Decimal::new(1, 2));
             if ui
                 .add_enabled(
                     candidate != config.price_grouping,
