@@ -84,6 +84,6 @@ says which market it was built for.
 
 Two looks ship: "Crypto default" and "mini index regions". A look saved here or
 per asset that names a removed look, or asks for a removed drawing, opens on the
-look of its venue with your own window, sizes, layers and colours, and the log
-says so. Before the first save over such a file its old text is kept beside it,
+look of its venue with your own window, display scale, layers and colours, and
+the log says so. Before the first save over such a file its old text is kept beside it,
 as `<file>.before-removed-looks`.

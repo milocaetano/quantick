@@ -197,7 +197,9 @@ impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for Tick {
 fn tick_tuning(input: &TickBubblesInput) -> Result<TickTuning, ControlError> {
     use quantick_orderflow::config::controls::OPACITY_RANGE;
     if input.peak_spheres.is_some() {
-        return Err(crate::invalid("unknown field `peak_spheres`"));
+        return Err(crate::invalid(
+            "unknown field `peak_spheres`: peak spheres were removed",
+        ));
     }
     let opacity = input
         .opacity

@@ -1,6 +1,8 @@
 //! An order-flow pane on the test host's threads and the embedded presets,
 //! for the tests of this crate and of a crate that drives the pane
 //! (`test-support`); nothing shipping builds it.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
 use quantick_backpressure::progress::WorkerProgress;
 use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_orderflow::HeatmapConfig;
