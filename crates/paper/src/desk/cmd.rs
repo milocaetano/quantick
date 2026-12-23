@@ -285,6 +285,8 @@ pub struct CmdPreview {
     /// Where the aim rides: x is the hand's, y the row of [`Self::raw_price`],
     /// which leaves the hand's when the axis moves under it.
     pub pointer: Point,
+    /// It was priced on the tape's axis, so it paints on the tape's scale.
+    pub tape: bool,
     /// This aim was invented by the capture hook, not by a held key: it paints
     /// for the screenshot and never places, so a stray click writes no orders.
     pub forced: bool,

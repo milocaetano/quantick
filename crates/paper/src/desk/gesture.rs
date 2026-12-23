@@ -108,12 +108,15 @@ pub enum CursorHint {
 pub struct ChartFrame {
     /// The pane this pass runs for, one address per pane of the desk's tab.
     pub pane: usize,
+    /// The axis lent this frame is the tape's: the side under the pointer, or
+    /// while the button is down the side it was pressed on.
+    pub tape: bool,
     /// The candles' band, left of any tape lane. The tags, their ✕ and the
     /// bracket handles anchor in it while it has room ([`Self::tag_band`]);
     /// presses, grabs and the aim test against `aim_area`.
     pub chart: Bounds,
-    /// Where the aim may live: `chart` plus any tape lane beside it, which shares
-    /// the pane's price axis (in tape only `chart` has no width).
+    /// Where the aim may live: `chart` plus any tape lane beside it (in tape
+    /// only `chart` has no width).
     pub aim_area: Bounds,
     pub pointer: Option<Point>,
     pub primary_pressed: bool,
@@ -223,6 +226,8 @@ pub struct ShownLevel {
 pub struct AimHold {
     /// The pane it stands over ([`ChartFrame::pane`]).
     pub pane: usize,
+    /// The side whose axis priced it ([`ChartFrame::tape`]).
+    pub tape: bool,
     pub hand: Point,
     pub price: f64,
 }

@@ -144,7 +144,7 @@ impl Pane {
             on_tape,
             lane_reference_ms: Some(20_000),
             drawings_key: self.drawings_key.as_ref(),
-            price_view: &self.price_view,
+            trades: self.price_view.trades(),
         };
         menu_read(
             pane,
