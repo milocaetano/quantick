@@ -43,8 +43,8 @@ impl<O: WorkspaceOwner + ?Sized> WorkspaceOwner for Held<'_, O> {
     fn persist_workspace_book(&mut self) -> Result<(), PersistError> {
         self.0.persist_workspace_book()
     }
-    fn show_tab_recipe(&mut self, tab: u64, recipe: &WorkspaceRecipe) {
-        self.0.show_tab_recipe(tab, recipe);
+    fn show_tab_recipe(&mut self, tab: u64, recipe: &WorkspaceRecipe, told: bool) {
+        self.0.show_tab_recipe(tab, recipe, told);
     }
     fn follow_workspace_owner(&mut self, tab: u64) {
         self.0.follow_workspace_owner(tab);
