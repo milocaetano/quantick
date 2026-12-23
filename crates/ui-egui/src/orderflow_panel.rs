@@ -87,11 +87,8 @@ pub(crate) fn draw(
                         ui.scroll_to_cursor(Some(egui::Align::TOP));
                     }
                     if let Some(facts) = &facts {
-                        let samples = page::Samples {
-                            look: view.look(),
-                            config: view.cached_config(),
-                            lights: view.settings_panel.lights_on(),
-                        };
+                        let lights = view.settings_panel.lights_on();
+                        let samples = (view.look(), view.cached_config(), lights);
                         page::draw(ui, facts, &samples, &mut acts);
                         ui.add_space(BLOCK_GAP_PX);
                     }

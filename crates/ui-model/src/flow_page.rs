@@ -52,6 +52,14 @@ pub struct Look {
     pub worn: bool,
 }
 
+impl Look {
+    /// The name under the style's picture.
+    #[must_use]
+    pub fn label(&self) -> &str {
+        self.name.as_deref().unwrap_or("Blue and amber")
+    }
+}
+
 /// What the page reads of one side of the flow pane this frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct SideFacts {

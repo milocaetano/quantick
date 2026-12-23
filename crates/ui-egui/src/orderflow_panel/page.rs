@@ -16,9 +16,6 @@ use crate::{panel_chrome, theme};
 
 /// A style picture, and the line of its name under it.
 const PICTURE: egui::Vec2 = egui::vec2(86.0, 44.0);
-const PICTURE_NAME_HEIGHT: f32 = 16.0;
-/// The Trail's style when it wears no look of its own.
-const PLAIN_TRAIL: &str = "Blue and amber";
 
 /// What the page reads of `pane`; `None` without an order-flow view.
 pub(super) fn facts(
@@ -57,26 +54,24 @@ pub(super) fn facts(
     }))
 }
 
-/// What a style's picture is drawn from.
-pub(super) struct Samples<'a> {
-    pub look: &'a BubbleLook,
-    pub config: &'a HeatmapConfig,
-    pub lights: bool,
-}
+/// What a style's picture is drawn from: the looks, the settings worn and
+/// whether the pane's lights are on.
+pub(super) type Samples<'a> = (&'a BubbleLook, &'a HeatmapConfig, bool);
 
-impl Samples<'_> {
-    /// `side`'s style `name` drawn inside `rect` by the chart's own painters.
-    fn paint(&self, ui: &egui::Ui, side: LaneSide, name: Option<&str>, rect: egui::Rect) {
-        let surface = quantick_appearance::ChartSurface::pane(Some(self.lights));
-        let palette = theme::surface(ui.ctx(), surface);
-        let (canvas, frame) = (palette.canvas(), flow_rect(rect));
-        let style = (self.look, self.config, side, name);
-        let prims = flow_page::sample(style, frame, canvas.to_array(), &palette.resolved);
-        let Some(prims) = prims else { return };
-        let painter = ui.painter().with_clip_rect(rect);
-        painter.rect_filled(rect, 3.0, canvas);
-        scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
-    }
+/// `side`'s style `name` drawn inside `rect` by the chart's own painters.
+fn paint(ui: &egui::Ui, samples: &Samples<'_>, style: (LaneSide, Option<&str>), rect: egui::Rect) {
+    let &(look, config, lights) = samples;
+    let palette = theme::surface(
+        ui.ctx(),
+        quantick_appearance::ChartSurface::pane(Some(lights)),
+    );
+    let (canvas, frame) = (palette.canvas(), flow_rect(rect));
+    let style = (look, config, style.0, style.1);
+    let prims = flow_page::sample(style, frame, canvas.to_array(), &palette.resolved);
+    let Some(prims) = prims else { return };
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, 3.0, canvas);
+    scene_painter::paint(&painter, egui::Pos2::ZERO, &prims, &palette);
 }
 
 /// The page under the panel's title; a press on a row lands in `acts`.
@@ -109,9 +104,8 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
         Control::Switch { on, turns } => {
             ui.horizontal(|ui| {
                 label(ui, row);
-                let mut value = *on;
-                if ui.with_layout(right, |ui| switch(ui, &mut value)).inner {
-                    acts.push(turns.act(value));
+                if ui.with_layout(right, |ui| switch(ui, *on)).inner {
+                    acts.push(turns.act(!*on));
                 }
             });
         }
@@ -150,45 +144,33 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
 
 /// One style's picture over its name; answers whether it was clicked.
 fn picture(ui: &mut egui::Ui, side: LaneSide, look: &Look, samples: &Samples<'_>) -> bool {
-    let size = PICTURE + egui::vec2(0.0, PICTURE_NAME_HEIGHT);
+    let size = PICTURE + egui::vec2(0.0, 16.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    if !ui.is_rect_visible(rect) {
-        return false;
-    }
     let frame = egui::Rect::from_min_size(rect.min, PICTURE);
-    let name = look.name.as_deref();
-    samples.paint(ui, side, name, frame);
+    let name = look.label();
+    paint(ui, samples, (side, look.name.as_deref()), frame);
     let visuals = ui.visuals();
     let stroke = if look.worn {
         visuals.selection.stroke
     } else {
         visuals.widgets.noninteractive.bg_stroke
     };
-    let ink = ui
-        .style()
-        .interact_selectable(&response, look.worn)
-        .text_color();
     (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Inside);
-    let words = egui::RichText::new(name.unwrap_or(PLAIN_TRAIL))
-        .small()
-        .color(ink);
-    let words = egui::Label::new(words).truncate().selectable(false);
-    ui.put(rect.with_min_y(frame.bottom()), words);
-    response
-        .on_hover_text(name.unwrap_or(PLAIN_TRAIL))
-        .clicked()
+    let words = egui::Label::new(egui::RichText::new(name).small());
+    ui.put(
+        rect.with_min_y(frame.bottom()),
+        words.truncate().selectable(false),
+    );
+    response.on_hover_text(name).clicked()
 }
 
-/// An on/off switch; answers whether it was flipped.
-fn switch(ui: &mut egui::Ui, on: &mut bool) -> bool {
+/// An on/off switch showing `on`; answers whether it was pressed.
+fn switch(ui: &mut egui::Ui, on: bool) -> bool {
     let size = ui.spacing().interact_size.y * egui::vec2(1.8, 0.9);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    if response.clicked() {
-        *on = !*on;
-    }
     if ui.is_rect_visible(rect) {
-        let how_on = ui.ctx().animate_bool_responsive(response.id, *on);
-        let visuals = ui.style().interact_selectable(&response, *on);
+        let how_on = ui.ctx().animate_bool_responsive(response.id, on);
+        let visuals = ui.style().interact_selectable(&response, on);
         let radius = rect.height() / 2.0;
         (ui.painter()).rect_filled(rect, radius, visuals.bg_fill);
         let x = egui::lerp((rect.left() + radius)..=(rect.right() - radius), how_on);

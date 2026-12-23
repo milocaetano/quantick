@@ -196,12 +196,6 @@ impl OrderflowView {
         draw_bubble_presets(panel, ui);
         draw_tick_bubbles(panel, ui, rule);
         panel_chrome::caption(ui, "clustering");
-
-        ui.checkbox(&mut panel.config.show_aggressions, "show aggression bubbles")
-            .on_hover_text(
-                "records and projects confirmed trades; does not start or stop L2 depth capture. \
-                         The chart layer switch (Ctrl+B), one of this asset's bubble settings",
-            );
         ui.add_enabled_ui(panel.config.show_aggressions, |ui| {
             draw_bubble_controls(panel, ui);
         });
