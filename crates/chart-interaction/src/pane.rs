@@ -425,13 +425,6 @@ impl DoubleClickGate {
     }
 }
 
-/// Whether a pointer at `x` is over the tape lane past the divider, whichever
-/// look fills it, or anywhere in tape only.
-#[must_use]
-pub fn over_lane(tape_only: bool, divider: Option<f32>, x: f32) -> bool {
-    tape_only || divider.is_some_and(|divider| x > divider)
-}
-
 #[derive(Debug, Clone)]
 pub enum Intent {
     PriceAxisMode {
