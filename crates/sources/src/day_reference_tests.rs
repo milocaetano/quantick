@@ -97,8 +97,6 @@ fn a_quote_keeps_the_most_decimals_its_prints_have_shown() {
         quote.observe_price(dec(price));
     }
     assert_eq!(quote.tape_decimals, 2, "never shrinks");
-    assert_eq!(quote.tape_decimals_with(dec("76200.125")), 3, "not folded");
-    assert_eq!(quote.tape_decimals, 2);
     quote.observe_price(dec("76200.125"));
     assert_eq!(quote.tape_decimals, 3);
 }

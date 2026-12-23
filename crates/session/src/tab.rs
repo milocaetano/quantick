@@ -209,7 +209,18 @@ impl<S: TabShell> Tab<S> {
             self.link.feed_integrity.feed_replaced();
         }
         self.port = port;
+        let live = quantick_paper::report::SessionSource::Live;
+        // The journal still names the source being replaced, and `active` its
+        // market: a recording's prices are never the live market's.
+        let same_market = recording.is_none()
+            && self.paper.account_mut().borrow_mut().session_source() == live
+            && self.core.active.0 == self.core.feed_id
+            && self.core.active.1 == self.core.symbol;
+        let seen = self.link.quote.tape_decimals;
         self.link.attach(recording, reading, self.core.now.wall_ms);
+        if same_market {
+            self.link.quote.tape_decimals = seen;
+        }
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
         self.paper

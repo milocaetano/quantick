@@ -350,3 +350,56 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     assert_eq!(flow(&mut refilled), expected, "FLOW across the hole");
     assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
 }
+
+/// The seen decimals belong to the market: a feed respawned on the same one
+/// keeps them, another symbol, venue or a recording's end starts them over.
+#[test]
+fn the_seen_decimals_last_as_long_as_the_market() {
+    use quantick_paper::report::SessionSource;
+    type Replace = fn(&mut TestTab);
+    let rows: [(&str, Replace, u32); 5] = [
+        ("reconnect", reconnect_onto_fresh_feed, 1),
+        (
+            "reload",
+            |tab| {
+                let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+                assert!(tab.reload_feed_with_spawn(&test_config(), &mut spawn));
+            },
+            1,
+        ),
+        (
+            "another symbol",
+            |tab| {
+                tab.core.symbol = "ETHUSDT".to_owned();
+                tab.attach_for_test(FakePort::default());
+            },
+            0,
+        ),
+        (
+            "another venue",
+            |tab| {
+                tab.core.feed_id = "elsewhere".to_owned();
+                tab.attach_for_test(FakePort::default());
+            },
+            0,
+        ),
+        (
+            "a recording's end",
+            |tab| {
+                (tab.paper.account_mut()).set_session_source(SessionSource::Replay);
+                tab.attach_for_test(FakePort::default());
+            },
+            0,
+        ),
+    ];
+    for (row, replace, kept) in rows {
+        let mut tab = tab();
+        let mut half = trade(1);
+        half.price = Decimal::new(54_005, 1);
+        tab.port.events.push_back(FeedEvent::Backfilled(vec![half]));
+        tab.drain_feed(0);
+        assert_eq!(tab.link.quote.tape_decimals, 1, "{row}: before");
+        replace(&mut tab);
+        assert_eq!(tab.link.quote.tape_decimals, kept, "{row}");
+    }
+}
