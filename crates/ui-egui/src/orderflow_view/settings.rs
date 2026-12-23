@@ -37,33 +37,13 @@ use l2_sections::{
 };
 use preview::draw_preview;
 
-/// Picker, save and reload for the named bubble looks.
+/// Save and reload for the named bubble looks; the page above picks one.
 ///
 /// Every change is kept for the asset on screen; saving names the look
 /// as a preset any asset can pick, never over a look other assets open on.
 fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
-    // The picker reads the looks while applying one mutates them, so it
-    // hands back the picked name.
-    let mut chosen = None;
     ui.horizontal(|ui| {
-        ui.label("preset");
-        let selected = if panel.look.look_name().is_empty() {
-            "— custom —"
-        } else {
-            panel.look.look_name()
-        };
-        egui::ComboBox::from_id_salt("bubble_preset")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for preset in panel.look.offered_looks() {
-                    if ui
-                        .selectable_label(panel.look.look_name() == preset.name, &preset.name)
-                        .clicked()
-                    {
-                        chosen = Some(preset.name.clone());
-                    }
-                }
-            });
+        ui.label(format!("preset · {}", panel.look.look_name()));
         if ui
             .small_button(icons::ARROW_CLOCKWISE)
             .on_hover_text(
@@ -98,10 +78,6 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
                 panel.look.delete_preset(save_presets);
             }
         });
-    if let Some(name) = chosen {
-        let theme = crate::theme::get(ui.ctx());
-        (panel.look).apply_preset_with(&name, panel.config, &theme.resolved.orderflow);
-    }
     ui.small(format!("presets · {}", panel.look.source()));
     draw_asset_save(panel.look, ui);
 }
@@ -306,36 +282,13 @@ fn draw_bubble_controls(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
     }
 }
 
-/// A chart-only preset picker, beside the whole-look preset controls.
+/// The tuning of the Trail spheres the page above picked.
 fn draw_tick_bubbles(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, rule: TickSpherePane) {
     let current = panel.config.volume_dots.tick_bubbles;
-    let Some(choices) = rule.offered(panel.look.tick_presets(), current.is_some()) else {
+    if (rule.offered(panel.look.tick_presets(), current.is_some())).is_none() {
         return;
-    };
+    }
     let selected = panel.look.tick_preset_worn(current);
-    let label = selected.as_deref().unwrap_or(if current.is_some() {
-        "Custom spheres"
-    } else {
-        "Regional FLOW"
-    });
-    egui::ComboBox::from_id_salt("tick_sphere_preset")
-        .selected_text(label)
-        .show_ui(ui, |ui| {
-            if ui
-                .selectable_label(current.is_none(), "Regional FLOW")
-                .clicked()
-            {
-                panel.wear_tick(None);
-            }
-            for name in &choices {
-                if ui
-                    .selectable_label(selected.as_ref() == Some(name), name)
-                    .clicked()
-                {
-                    panel.wear_tick(Some(name));
-                }
-            }
-        });
     let tune = rule.tune(selected.as_deref());
     if let Some(style) = &mut panel.config.volume_dots.tick_bubbles {
         ui.add_enabled_ui(tune.is_ok(), |ui| {

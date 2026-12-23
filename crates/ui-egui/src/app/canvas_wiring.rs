@@ -178,6 +178,10 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
         .flat_map(|(p, s)| p.model.take_asks().into_iter().map(move |a| (s, p.id, a)))
         .collect();
     let mut invokes = Vec::new();
+    let flow = (tab_id, tab.flow_pane.id);
+    let view = tab.tape().cached_config().live_lane.view();
+    let pressed = std::mem::take(&mut tab.ui.flow_page_acts);
+    invokes.extend(pressed.into_iter().filter_map(|act| act.call(flow, view)));
     for pane in tab.panes_mut() {
         invokes.extend(hand::layer_calls((tab_id, pane.id), &mut pane.menu_layers));
     }

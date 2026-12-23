@@ -121,8 +121,8 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
         secondary_click(&mut h, glyph);
         assert!(panel_open(h.state()), "{toggle:?}");
         assert!(
-            unfolded(h.state(), section),
-            "{toggle:?} unfolds {section:?}"
+            !unfolded(h.state(), section),
+            "{toggle:?} lands on the page: {section:?} stays folded under it"
         );
         assert_eq!(
             layers(h.state()),

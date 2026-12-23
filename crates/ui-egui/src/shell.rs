@@ -47,6 +47,9 @@ pub(crate) struct CanvasUi {
     /// scale the gesture started on. Between gestures the pointer decides
     /// afresh every frame, so this never pins anything.
     pub(crate) paper_drag_pane: Option<PaneIndex>,
+    /// What the order-flow panel's page was pressed with this frame, for
+    /// the frame's one drain of pane asks to send as named calls.
+    pub(crate) flow_page_acts: Vec<quantick_ui_model::flow_page::Act>,
     #[cfg(test)]
     pub(crate) canvas_divider: Option<egui::Rect>,
     #[cfg(test)]

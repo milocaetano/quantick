@@ -234,7 +234,7 @@ pub(super) fn draw_flow_band(
     tab.flow_pane.frame.side_row = Some(scene_painter::pixel_rect(areas.side_row.egui()));
     let chart = areas.chart.egui();
     rects.flow_areas = Some(PaneAreas {
-        body: crate::orderflow_panel::draw(tab, ui, chart, chrome.panel_folds),
+        body: crate::orderflow_panel::draw(tab, ui, chart, chrome),
         layout_strip: pane_areas.layout_strip.egui(),
     });
 }

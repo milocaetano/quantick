@@ -13,6 +13,8 @@ use crate::panel_chrome;
 use crate::shell::Tab;
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
+mod page;
+
 /// The title line's words.
 const TITLE_SIZE: f32 = 15.0;
 
@@ -34,8 +36,11 @@ pub(crate) fn draw(
     tab: &mut Tab,
     ui: &mut egui::Ui,
     chart: egui::Rect,
-    folds: &mut AssetFolds,
+    chrome: &mut crate::shell::canvas::CanvasChrome<'_>,
 ) -> egui::Rect {
+    let folds = &mut *chrome.panel_folds;
+    let facts = page::facts(&tab.flow_pane, chrome.style, chrome.capabilities);
+    let mut acts = Vec::new();
     let symbol = tab.core.symbol.as_str();
     let pane = &mut tab.flow_pane;
     let id = pane.core.id;
@@ -76,6 +81,15 @@ pub(crate) fn draw(
                 .id_salt("orderflow_panel_scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    if let Some(facts) = &facts {
+                        let samples = page::Samples {
+                            look: view.look(),
+                            config: view.cached_config(),
+                            lights: view.settings_panel.lights_on(),
+                        };
+                        page::draw(ui, facts, &samples, &mut acts);
+                        ui.add_space(BLOCK_GAP_PX);
+                    }
                     for section in PanelSection::ALL {
                         let open = folds.section_open(symbol, section);
                         let state = view.panel_section_state(section);
@@ -114,6 +128,7 @@ pub(crate) fn draw(
     if restart_capture {
         tab.restart_book_capture();
     }
+    tab.ui.flow_page_acts.append(&mut acts);
     chart.with_max_x(left)
 }
 

@@ -10,6 +10,7 @@ pub mod colour_palette;
 pub mod command;
 pub mod discipline;
 pub mod error;
+pub mod flow_page;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
 pub mod harness;
