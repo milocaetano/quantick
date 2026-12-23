@@ -37,8 +37,6 @@ pub(crate) struct SlotMirror {
     /// Set when a reload failed: the instance still running is older than
     /// the file on disk. Cleared by the next good load.
     pub(crate) stale: Option<String>,
-    /// Store revision last published to the UI (0 = nothing yet).
-    pub(crate) objects_revision: u64,
 }
 
 impl IndicatorSession {
@@ -105,7 +103,6 @@ impl IndicatorSession {
                         synced: false,
                         error_reported: false,
                         stale: None,
-                        objects_revision: 0,
                     },
                 );
             }
@@ -129,7 +126,6 @@ impl IndicatorSession {
                         synced: true,
                         error_reported: true,
                         stale: None,
-                        objects_revision: 0,
                     },
                 );
             }
@@ -179,7 +175,6 @@ impl IndicatorSession {
                     mirror.known_rows = 0;
                     mirror.synced = false;
                     mirror.error_reported = false;
-                    mirror.objects_revision = 0;
                 }
                 Err(message) => {
                     let message = message.to_string();
@@ -241,7 +236,6 @@ impl IndicatorSession {
                     mirror.known_rows = 0;
                     mirror.synced = false;
                     mirror.error_reported = false;
-                    mirror.objects_revision = 0;
                     // A good load is no longer stale.
                     mirror.stale = None;
                 }

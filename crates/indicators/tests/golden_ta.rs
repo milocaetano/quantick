@@ -1,5 +1,5 @@
 //! Golden test for the smoothing kernels through the full pipeline: trades →
-//! tick bars → an indicator built on `ta::{Sma, Ema, Wma}` → committed plot
+//! tick bars → an indicator built on `ta::{Sma, Ema}` → committed plot
 //! CSV, twice, byte-identical, against hand-computed expectations.
 //!
 //! The unit tests in `ta::smooth` prove each kernel against hand references;
@@ -11,20 +11,19 @@ use quantick_engine::TickBarBuilder;
 use quantick_indicators::{
     Ctx, EvalError, Indicator, IndicatorBar, IndicatorDescriptor, PlotBuffer, PlotId, PlotSpec,
     PlotStyle, PreviewFrame, Rgba8, golden,
-    ta::{Ema, Sma, Wma},
+    ta::{Ema, Sma},
 };
 
 const TRADES: &str = include_str!("fixtures/trades_ramp.csv");
 const EXPECTED_PLOTS: &str = include_str!("fixtures/ta_smooth_plots.csv");
 const LEN: usize = 3;
 
-/// sma(close, 3) + ema(close, 3) + wma(close, 3), the M1 golden trio.
+/// sma(close, 3) + ema(close, 3).
 struct TaSmooth {
     descriptor: IndicatorDescriptor,
     plots: PlotBuffer,
     sma: Sma,
     ema: Ema,
-    wma: Wma,
 }
 
 impl TaSmooth {
@@ -43,14 +42,13 @@ impl TaSmooth {
                 title: "ta smooth (test)".to_owned(),
                 short_title: None,
                 overlay: true,
-                plots: vec![plot(0, "sma3"), plot(1, "ema3"), plot(2, "wma3")],
+                plots: vec![plot(0, "sma3"), plot(1, "ema3")],
                 inputs: Vec::new(),
                 fills: Vec::new(),
             },
-            plots: PlotBuffer::new(3),
+            plots: PlotBuffer::new(2),
             sma: Sma::new(LEN),
             ema: Ema::new(LEN),
-            wma: Wma::new(LEN),
         }
     }
 }
@@ -65,11 +63,7 @@ impl Indicator for TaSmooth {
     }
 
     fn on_close(&mut self, bar: &IndicatorBar, _ctx: &mut Ctx<'_>) -> Result<(), EvalError> {
-        let row = [
-            self.sma.push(bar.close),
-            self.ema.push(bar.close),
-            self.wma.push(bar.close),
-        ];
+        let row = [self.sma.push(bar.close), self.ema.push(bar.close)];
         self.plots.push_row(&row);
         Ok(())
     }
@@ -84,11 +78,9 @@ impl Indicator for TaSmooth {
         // committed kernels never advance.
         let mut sma = self.sma.clone();
         let mut ema = self.ema.clone();
-        let mut wma = self.wma.clone();
         Ok(PreviewFrame::new(vec![
             sma.push(partial.close),
             ema.push(partial.close),
-            wma.push(partial.close),
         ]))
     }
 
@@ -96,7 +88,6 @@ impl Indicator for TaSmooth {
         self.plots.clear();
         self.sma = Sma::new(LEN);
         self.ema = Ema::new(LEN);
-        self.wma = Wma::new(LEN);
     }
 }
 

@@ -6,9 +6,8 @@ fn window_evicts_in_fifo_order() {
     assert_eq!(w.push(1.0), None);
     assert_eq!(w.push(2.0), None);
     assert!(w.is_full());
-    assert_eq!(w.oldest(), Some(1.0));
     assert_eq!(w.push(3.0), Some(1.0));
-    assert_eq!(w.oldest(), Some(2.0));
+    assert_eq!(w.push(4.0), Some(2.0));
 }
 
 #[test]

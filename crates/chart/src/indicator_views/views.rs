@@ -3,7 +3,7 @@
 
 use std::sync::Arc;
 
-use quantick_indicators::{FiredAlert, ObjectSnapshot, Rgba8, ScriptAlarm, resolve_bar_paint};
+use quantick_indicators::{FiredAlert, Rgba8, ScriptAlarm, resolve_bar_paint};
 
 use crate::indicator_session::{IndicatorEvent, IndicatorSource, SlotId, unloaded_script_events};
 
@@ -120,7 +120,6 @@ impl IndicatorViews {
                         error: None,
                         hidden: false,
                         mouse_vertical_line: false,
-                        objects: ObjectSnapshot::default(),
                         input_values: inputs,
                         stale,
                         scale: PriceView::new(),
@@ -166,11 +165,6 @@ impl IndicatorViews {
                     view.error = Some(error);
                     view.preview = None;
                     view.lane.clear();
-                }
-            }
-            IndicatorEvent::Objects { slot, objects } => {
-                if let Some(view) = self.view_mut(slot) {
-                    view.objects = objects;
                 }
             }
             IndicatorEvent::ReloadFailed { slot, message } => {

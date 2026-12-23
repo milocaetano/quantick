@@ -1,11 +1,8 @@
 //! Incremental `ta.*` kernels.
 //!
 //! Every kernel is a small `Clone` struct advanced one bar at a time:
-//! `push(x) -> f64`, amortized O(1) per bar. No kernel re-scans its window on
-//! push: windowed kernels keep running sums plus a ring of the last `len`
-//! inputs; `highest`/`lowest` use a monotonic deque. The exception is
-//! `pivothigh`/`pivotlow`, O(left + right) per bar (a strict-extreme test on
-//! both sides), bounded by the caller's lengths.
+//! `push(x) -> f64`, O(1) per bar. No kernel re-scans its window on push:
+//! `sma` keeps a running sum plus a ring of the last `len` inputs.
 //!
 //! - **`Clone` is cheap, not free**: a windowed kernel owns a `Vec<f64>` of
 //!   `len` (a preview snapshot of `ta.sma(close, 200)` copies 1.6 KB).
@@ -15,34 +12,21 @@
 //!
 //! # Semantics (ours, documented — TradingView parity is a non-goal)
 //!
-//! - **Warmup**: windowed kernels return `na` (NaN) until `len` inputs have
-//!   been seen; `ema`/`rma` seed with the SMA of the first `len` values.
-//! - **NaN, windowed kernels**: a NaN input occupies its window slot and the
-//!   result is NaN while any NaN remains in the window; once it slides out,
-//!   values resume (running sums substitute 0.0 and gate on a NaN count, so
+//! - **Warmup**: `sma` returns `na` (NaN) until `len` inputs have been seen;
+//!   `ema` seeds with the SMA of the first `len` values.
+//! - **NaN, `sma`**: a NaN input occupies its window slot and the result is
+//!   NaN while any NaN remains in the window; once it slides out, values
+//!   resume (the running sum substitutes 0.0 and gates on a NaN count, so
 //!   recovery is exact).
-//! - **NaN, recursive kernels** (`ema`, `rma`, and `rsi`/`atr` built on
-//!   them): a NaN input returns NaN and leaves the state unchanged
+//! - **NaN, `ema`**: a NaN input returns NaN and leaves the state unchanged
 //!   (skip-and-hold) instead of poisoning every future bar.
-//! - **NaN, `cum`**: poisons permanently.
-//! - Comparisons with NaN are `false` (IEEE), which is exactly Pine's rule
-//!   for `crossover`/`crossunder`.
 
-mod flow;
-pub mod packed;
-mod pivot;
 mod smooth;
-mod window;
 
-pub use flow::{Atr, Change, Cross, CrossOver, CrossUnder, Cum, Mom, Rsi, Tr};
-pub use pivot::{PivotHigh, PivotLow};
-pub use smooth::{Ema, Rma, Sma, Vwma, Wma};
-pub use window::{
-    BarsSince, Highest, HighestBars, Lowest, LowestBars, Stdev, ValueWhen, WindowSum,
-};
+pub use smooth::{Ema, Sma};
 
-/// Ring of the last `len` inputs with NaN bookkeeping, the shared chassis of
-/// every windowed kernel; the NaN count gates output without a re-scan.
+/// Ring of the last `len` inputs with NaN bookkeeping, the chassis of
+/// a windowed kernel; the NaN count gates output without a re-scan.
 #[derive(Debug, Clone)]
 pub(crate) struct Window {
     buf: Vec<f64>,
@@ -51,9 +35,6 @@ pub(crate) struct Window {
     head: usize,
     filled: usize,
     nan_in_window: usize,
-    /// Exact count of non-zero values: a running sum's eviction residue makes
-    /// `sum == 0.0` unreliable for a window of zeros.
-    nonzero_in_window: usize,
 }
 
 impl Window {
@@ -67,7 +48,6 @@ impl Window {
             head: 0,
             filled: 0,
             nan_in_window: 0,
-            nonzero_in_window: 0,
         }
     }
 
@@ -79,30 +59,15 @@ impl Window {
             self.filled += 1;
             None
         };
-        if let Some(e) = evicted {
-            if e.is_nan() {
-                self.nan_in_window -= 1;
-            } else if e != 0.0 {
-                self.nonzero_in_window -= 1;
-            }
+        if evicted.is_some_and(f64::is_nan) {
+            self.nan_in_window -= 1;
         }
         if x.is_nan() {
             self.nan_in_window += 1;
-        } else if x != 0.0 {
-            self.nonzero_in_window += 1;
         }
         self.buf[self.head] = x;
         self.head = (self.head + 1) % self.buf.len();
         evicted
-    }
-
-    /// The oldest value in the window, only once the window is full.
-    pub(crate) fn oldest(&self) -> Option<f64> {
-        if self.is_full() {
-            Some(self.buf[self.head])
-        } else {
-            None
-        }
     }
 
     pub(crate) fn is_full(&self) -> bool {
@@ -113,17 +78,8 @@ impl Window {
         self.nan_in_window > 0
     }
 
-    /// True while at least one non-zero number sits in the window.
-    pub(crate) fn has_nonzero(&self) -> bool {
-        self.nonzero_in_window > 0
-    }
-
     pub(crate) fn capacity(&self) -> usize {
         self.buf.len()
-    }
-
-    pub(crate) fn filled(&self) -> usize {
-        self.filled
     }
 }
 
