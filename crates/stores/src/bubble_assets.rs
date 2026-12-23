@@ -86,7 +86,7 @@ impl AssetBubbles {
     }
 
     /// These settings on `look`, keeping the trader's own: the layers, the
-    /// tape's view, window and width, the burst rule and a size he moved.
+    /// tape's view, window and width, the burst rule and the display scale.
     #[must_use]
     pub fn redressed(&self, mut look: BubblePreset) -> Self {
         let mine = &self.look;
