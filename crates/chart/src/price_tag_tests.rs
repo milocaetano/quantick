@@ -92,16 +92,25 @@ fn a_two_line_price_tag_claims_its_second_row() {
 /// and one that fits keeps its size.
 #[test]
 fn a_second_line_too_wide_for_the_gutter_shrinks_to_fit() {
-    assert_eq!(second_line_font_px(48.0), SECOND_LINE_PX, "`522/2000` fits");
-    let size = second_line_font_px(72.0);
+    let room = 55.0;
+    assert_eq!(
+        second_line_font_px(48.0, room),
+        SECOND_LINE_PX,
+        "`522/2000`"
+    );
+    let size = second_line_font_px(72.0, room);
     assert!(
-        size < SECOND_LINE_PX && 72.0 * size / SECOND_LINE_PX <= TAG_TEXT_ROOM_PX,
+        size < SECOND_LINE_PX && 72.0 * size / SECOND_LINE_PX <= room,
         "{size}"
     );
-    assert_eq!(second_line_font_px(400.0), SECOND_LINE_MIN_PX);
-    // The widest line the formatter writes fits at the floor: thirteen
-    // monospace cells at 0.6 of the size.
-    const { assert!(13.0 * 0.6 * SECOND_LINE_MIN_PX <= TAG_TEXT_ROOM_PX) };
+    assert_eq!(second_line_font_px(400.0, room), SECOND_LINE_MIN_PX);
+    // The widest line the formatter writes, thirteen monospace cells at 0.6
+    // of the size, fits in the narrowest gutter a price text is given.
+    let mut narrowest = GutterFit::default();
+    narrowest.draw_at(AxisMetrics::default().price_gutter(1));
+    let widest = 13.0 * 0.6 * SECOND_LINE_PX;
+    let size = second_line_font_px(widest, narrowest.tag_room());
+    assert!(widest * size / SECOND_LINE_PX <= narrowest.tag_room());
 }
 
 /// The decimals come from a feed: a count no price can hold is cut, never a

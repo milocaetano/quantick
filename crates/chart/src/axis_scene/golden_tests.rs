@@ -189,7 +189,7 @@ fn last_price_dashes_to_the_axis_and_carries_the_progress_line() {
 fn a_progress_line_too_wide_for_the_gutter_is_set_smaller() {
     let tag = Tag {
         text: "104.00".to_owned(),
-        second: Some("999.9K/999.9K".to_owned()),
+        second: Some(("999.9K/999.9K".to_owned(), 55.0)),
         fill: PremultipliedRgba::from_rgb(1, 2, 3),
         ink: PremultipliedRgba::from_rgb(250, 250, 250),
     };

@@ -1,16 +1,16 @@
 use crate::{DARK, LIGHT, ResolvedTheme};
 
 #[test]
-fn dark_derives_its_axes_and_light_fixes_them() {
+fn dark_derives_its_axes_and_light_fixes_all_but_the_price_gutter() {
     let dark = ResolvedTheme::parse(DARK).unwrap();
     assert_eq!(dark.chart_axes, super::ChartAxes::default());
     assert_eq!(dark.candle_outline_width, 1.25);
     assert!(!dark.chart_time_grid);
     let light = ResolvedTheme::parse(LIGHT).unwrap();
-    assert_eq!(light.chart_axes.price_gutter, Some(72.0));
-    // The gutter holds a `999999.99` label at light's size and its chip.
-    let label = 9.0 * 0.6 * light.chart_axes.price_label_size.unwrap() + 9.0;
-    assert!(light.chart_axes.price_gutter.unwrap() >= label);
+    assert_eq!(light.axis_metrics().fixed_gutter, None);
+    // The gutter is cut for light's own label size, larger than its chips'.
+    let label = light.chart_axes.price_label_size.unwrap();
+    assert_eq!(light.axis_metrics().price_size, label);
     assert_eq!(light.chart_axes.time_strip, Some(30.0));
     assert_eq!(light.candle_outline_width, 1.0);
     assert_eq!(

@@ -221,11 +221,9 @@ fold_handle_edge = "#FFFFFF"
 fold_count = "#6B737E"
 fold_count_ink = "#FFFFFF"
 
-# TradingView's axis widths and label sizes, in logical pixels; the gutter
-# holds a 999999.99 label at its size and its chip, and the strip counts its
-# top rule.
+# TradingView's strip height and label sizes, in logical pixels; the strip
+# counts its top rule. The price gutter fits its symbol's own prices.
 [chart_axes]
-price_gutter = 72.0
 time_strip = 30.0
 price_label_size = 11.5
 time_label_size = 11.5

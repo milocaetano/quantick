@@ -1,4 +1,6 @@
 use super::*;
+use quantick_appearance::ResolvedTheme;
+use quantick_engine::{Side, Trade};
 
 const AUTO: (f64, f64) = (100.0, 110.0);
 
@@ -330,4 +332,224 @@ fn forgetting_the_framing_keeps_the_standing_choices() {
     assert!(v.is_auto(), "the manual range is gone");
     assert!(v.is_inverted(), "orientation stands");
     assert!(!v.flips_on_drag(), "flip on drag stands");
+}
+
+/// One axis's gutter, frame by frame: drawn at the width held so far, then
+/// told the frame's prices, as a pane does.
+struct Gutter {
+    view: PriceView,
+    metrics: AxisMetrics,
+    over_panes: bool,
+    busy: bool,
+}
+
+impl Gutter {
+    fn of(decimals: u32, metrics: AxisMetrics) -> Self {
+        let mut view = PriceView::new();
+        view.set_decimals(decimals);
+        Self {
+            view,
+            metrics,
+            over_panes: false,
+            busy: false,
+        }
+    }
+
+    fn width(&self) -> f32 {
+        (self.view.axis_metrics(self.metrics, self.over_panes)).gutter
+    }
+
+    /// The width a frame showing `range`, last traded at `price`, is drawn at.
+    fn frame(&mut self, price: &str, range: (f64, f64)) -> f32 {
+        let drawn = self.width();
+        self.view.set_gutter_width(drawn);
+        let bar = Bar::opened_by(&Trade {
+            agg_id: 1,
+            timestamp_ms: 0,
+            price: price.parse().unwrap(),
+            quantity: 1.into(),
+            side: Side::Buy,
+        });
+        let frame = LiveFrame {
+            live: true,
+            busy: self.busy,
+            height: 600.0,
+            bars: 500,
+            ..LiveFrame::default()
+        };
+        assert!(self.view.set_manual_range(range.0, range.1));
+        self.view.follow(Some(&bar), range, frame);
+        drawn
+    }
+
+    /// The width the axis settles at on `price`.
+    fn settled(&mut self, price: &str, range: (f64, f64)) -> f32 {
+        self.frame(price, range);
+        self.frame(price, range)
+    }
+}
+
+fn light_axes() -> AxisMetrics {
+    let light = ResolvedTheme::parse(quantick_appearance::LIGHT).unwrap();
+    light.axis_metrics()
+}
+
+#[test]
+fn a_gutter_fits_the_longest_price_its_axis_writes() {
+    let fixed = AxisMetrics {
+        fixed_gutter: Some(90.0),
+        ..light_axes()
+    };
+    let small = AxisMetrics::default();
+    // The name, the metrics, whether panes share the column, the decimals, the
+    // newest price, the range in view and the longest text they write, in
+    // glyphs; or the width when no text decides it.
+    for (row, metrics, over_panes, decimals, price, range, glyphs, width) in [
+        (
+            "tick 5",
+            light_axes(),
+            false,
+            0,
+            "169800",
+            (169_000.0, 170_500.0),
+            6.0,
+            None,
+        ),
+        (
+            "cents",
+            light_axes(),
+            false,
+            2,
+            "46953.43",
+            (46_900.0, 47_000.0),
+            8.0,
+            None,
+        ),
+        (
+            "satoshis",
+            light_axes(),
+            false,
+            8,
+            "0.00001234",
+            (0.000_012, 0.000_013),
+            10.0,
+            None,
+        ),
+        (
+            "the range's top is longer than the last price",
+            small,
+            false,
+            0,
+            "999995",
+            (999_000.0, 1_000_500.0),
+            7.0,
+            None,
+        ),
+        (
+            "a spread below zero writes its sign",
+            small,
+            false,
+            2,
+            "-1234.50",
+            (-2_000.0, 10.0),
+            8.0,
+            None,
+        ),
+        (
+            "a value column is never narrower than its labels",
+            small,
+            true,
+            0,
+            "169800",
+            (169_000.0, 170_500.0),
+            6.0,
+            Some(small.gutter),
+        ),
+        (
+            "an authored width wins",
+            fixed,
+            true,
+            0,
+            "169800",
+            (169_000.0, 170_500.0),
+            6.0,
+            Some(90.0),
+        ),
+    ] {
+        let mut gutter = Gutter::of(decimals, metrics);
+        gutter.over_panes = over_panes;
+        let settled = gutter.settled(price, range);
+        let text = glyphs * 0.6 * metrics.price_size + 9.0;
+        let expected = width.unwrap_or(text);
+        assert!((settled - expected).abs() < 1e-3, "{row}: {settled}");
+        assert_eq!(gutter.frame(price, range), settled, "{row}: it stands");
+        assert_eq!(gutter.view.moves_in(), None, "{row}: nothing more is due");
+        let scale = gutter.view.scale(range, 0.0, 600.0);
+        assert_eq!(scale.tag_room(), settled - 9.0, "{row}: its tags' room");
+    }
+    let tick_5 = Gutter::of(0, light_axes()).settled("169800", (169_000.0, 170_500.0));
+    assert!(tick_5 < 72.0, "narrower than the old column: {tick_5}");
+}
+
+/// The chart beside the gutter ends where it starts, so a width that stands is
+/// a plot that stands.
+#[test]
+fn the_market_never_moves_a_gutter_inside_one_digit_count() {
+    let mut gutter = Gutter::of(0, light_axes());
+    let held = gutter.settled("169800", (169_000.0, 170_500.0));
+    for step in 0..1_000_u32 {
+        let price = 100_500 + step * 731 % 890_000;
+        let near = f64::from(price);
+        let drawn = gutter.frame(&price.to_string(), (near - 400.0, near + 400.0));
+        assert_eq!(drawn, held, "{price}");
+    }
+}
+
+#[test]
+fn a_gutter_grows_once_and_only_another_market_or_type_takes_width_back() {
+    let below = (999_900.0, 999_998.0);
+    let above = (999_950.0, 1_000_050.0);
+    let mut gutter = Gutter::of(0, light_axes());
+    let six = gutter.settled("999995", below);
+    // The frame the longer price first shows on asks for the next at once.
+    assert_eq!(gutter.frame("1000005", above), six);
+    assert_eq!(gutter.view.moves_in(), Some(0.0));
+    let seven = gutter.frame("1000005", above);
+    assert!(seven > six, "{six} -> {seven}");
+    assert_eq!(gutter.view.moves_in(), None);
+    gutter.view.reset();
+    for (row, price, range) in [
+        ("back below", "999995", below),
+        ("zoomed in", "999995", (999_994.0, 999_996.0)),
+        ("scrolled away", "999995", (100_000.0, 100_100.0)),
+    ] {
+        assert_eq!(gutter.settled(price, range), seven, "{row}");
+    }
+
+    // A larger axis font, then a symbol six digits long, then its decimals.
+    let light = gutter.metrics;
+    gutter.metrics.price_size *= 2.0;
+    assert!(gutter.width() > seven, "the font refits what is held");
+    gutter.metrics = light;
+    gutter.view.forget_framing();
+    assert_eq!(gutter.width(), seven, "until the new prices come");
+    assert_eq!(gutter.settled("169800", (169_000.0, 170_500.0)), six);
+    gutter.view.set_decimals(2);
+    let nine = gutter.settled("169800", (169_000.0, 170_500.0));
+    assert!(nine > seven);
+    gutter.view.set_decimals(0);
+    assert_eq!(gutter.settled("169800", (169_000.0, 170_500.0)), six);
+}
+
+#[test]
+fn a_gutter_waits_for_the_hand_to_leave_the_pane() {
+    let mut gutter = Gutter::of(0, light_axes());
+    let six = gutter.settled("999995", (999_900.0, 999_998.0));
+    gutter.busy = true;
+    for _ in 0..3 {
+        assert_eq!(gutter.settled("1000005", (999_950.0, 1_000_050.0)), six);
+        assert!(gutter.view.moves_in().is_some(), "still owed");
+    }
+    gutter.busy = false;
+    assert!(gutter.settled("1000005", (999_950.0, 1_000_050.0)) > six);
 }

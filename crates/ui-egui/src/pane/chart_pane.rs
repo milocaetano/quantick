@@ -332,11 +332,13 @@ impl ChartPane {
     /// the renderer can never disagree about a boundary; `lay_out` puts the strip on the trail.
     pub(super) fn plot_areas(&self, area: egui::Rect, capabilities: FeedCapabilities) -> PlotAreas {
         let mut sizing = [PaneSizing::Auto; quantick_chart::indicator_views::MAX_PANES];
+        let panes = self.indicators.pane_sizing(&mut sizing);
+        let axis = self.price_view_of(self.axis_side());
         let mut areas = plot_split_with_metrics(
             area,
             gutter_strip_px(self.plot_lane_view(), self.live_strip_width(capabilities)),
-            self.indicators.pane_sizing(&mut sizing),
-            self.frame.axis_metrics,
+            panes,
+            axis.axis_metrics(self.frame.axis_metrics, !panes.is_empty()),
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
         areas
@@ -377,16 +379,16 @@ impl ChartPane {
         // the second edit undo the precision of the first. An object's own
         // magnet joins it on that object's drags (`pointer_gestures`).
         let magnet = chrome.toolrail.magnet();
-        // Remembered for inspector placement and manager centring: the pane
-        // where drawings live, already free of both axes and the live lane.
+        // For inspector placement and manager centring: no axes, no live lane.
         self.frame.axis_metrics = crate::theme::get(ui.ctx()).resolved.axis_metrics();
         self.frame.plot_area = Some(pixel_rect(area));
         let areas = self.plot_areas(area, chrome.capabilities);
+        (self.core.price_view_mut(self.core.axis_side()))
+            .set_gutter_width(areas.price_gutter.width());
         self.frame.chart_area = Some(pixel_rect(areas.chart));
         let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.core.model.candles_px = history_right - areas.chart.left();
-        // One carve, consumed by placement, hit-testing, dragging and — after
-        // the panes have drawn — painting.
+        // One carve for placement, hit-testing, dragging and the paint after them.
         let bands = crate::bands::BandGeometry {
             auto_range: self.frame.auto_range,
             price_view: self.price_view_of(LaneSide::Trail),
@@ -404,9 +406,7 @@ impl ChartPane {
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
-        // While a tool is armed the placement surface owns the hover: it spans
-        // every band, and the candles' own response would report `None` for a
-        // pointer one pane below them.
+        // An armed tool's placement surface owns the hover: it spans every band.
         if !tool_armed {
             self.hover_pos = chart.hover_pos().map(drawings::px);
         } else if chrome.toolrail.tool().shows_pointer_price() {

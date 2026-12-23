@@ -181,7 +181,7 @@ pub fn last_price(
     )];
     let tag = Tag {
         text: price_text(price, scale.decimals()),
-        second: progress.map(|reading| reading.tag_text()),
+        second: progress.map(|reading| (reading.tag_text(), scale.tag_room())),
         fill: color,
         ink: surface.color(Token::ChipInk),
     };
@@ -268,8 +268,9 @@ pub fn level_tags(
 #[derive(Debug, Clone, PartialEq)]
 pub struct Tag {
     pub text: String,
-    /// A second line under the price, one point smaller, on the same chip.
-    pub second: Option<String>,
+    /// A second line under the price, one point smaller, on the same chip,
+    /// and the width the gutter has for it.
+    pub second: Option<(String, f32)>,
     /// Transparent draws no chip, only the text.
     pub fill: PremultipliedRgba,
     pub ink: PremultipliedRgba,
@@ -295,9 +296,9 @@ fn price_tag_into(
     measure: &dyn TextMeasure,
 ) {
     let [width, height] = measure.measure(&tag.text, FontRole::ChartAxis, AXIS_LABEL_FONT_PX);
-    let under = tag.second.map(|line| {
+    let under = tag.second.map(|(line, room)| {
         let full = measure.measure(&line, FontRole::ChartAxis, price_tag::SECOND_LINE_PX);
-        match price_tag::second_line_font_px(full[0]) {
+        match price_tag::second_line_font_px(full[0], room) {
             size if size < price_tag::SECOND_LINE_PX => {
                 let fitted = measure.measure(&line, FontRole::ChartAxis, size);
                 (line, size, fitted)

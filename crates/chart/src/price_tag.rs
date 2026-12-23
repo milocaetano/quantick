@@ -1,10 +1,11 @@
 //! The chips written on the chart's axes, as numbers: where one claims the
-//! axis so a gridline label stands aside, and the size a price tag's second
-//! line is set at so the chip stays inside the price gutter. The host lays
-//! the text out and paints; nothing here measures a glyph.
-use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, PRICE_GUTTER_PX};
+//! axis so a gridline label stands aside, how wide a price gutter its texts
+//! ask for, and the size a price tag's second line is set at so the chip stays
+//! inside it. The host lays the text out and paints; nothing here measures a
+//! glyph.
+use crate::constants::{AXIS_LABEL_FONT_PX, AXIS_LABEL_GAP_PX, FOLLOW_QUIET_SECONDS};
 use crate::style::CandleStyle;
-use quantick_appearance::{ResolvedTheme, Token};
+use quantick_appearance::{AxisMetrics, ResolvedTheme, Token};
 use rust_decimal::Decimal;
 
 /// The last-price chip's colour over a bar rising (`up`) or falling. Dark
@@ -38,11 +39,77 @@ pub const SECOND_LINE_SMALLER_PT: f32 = 1.0;
 pub const SECOND_LINE_PX: f32 = AXIS_LABEL_FONT_PX - SECOND_LINE_SMALLER_PT;
 
 /// The smallest a second line shrinks to so its chip stays in the gutter: the
-/// widest line the progress formatter writes (`999.9K/999.9K`) fits at it.
-pub const SECOND_LINE_MIN_PX: f32 = 7.0;
+/// widest line the progress formatter writes (`999.9K/999.9K`) fits at it in
+/// the narrowest gutter [`AxisMetrics::price_gutter`] answers for a text.
+pub const SECOND_LINE_MIN_PX: f32 = 5.0;
 
-/// The width a tag's text has inside the price gutter.
-pub const TAG_TEXT_ROOM_PX: f32 = PRICE_GUTTER_PX - AXIS_LABEL_GAP_PX - TAG_PAD_X_PX;
+/// How long a price text one gutter is cut for. It grows when a longer one is
+/// on the axis and starts over only with another series or other decimals, so
+/// neither a trade nor a zoom ever takes width back.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct GutterFit {
+    /// The longest text held, in glyphs; `None` until the axis shows a price.
+    glyphs: Option<usize>,
+    /// The decimals `glyphs` was read in.
+    decimals: u32,
+    /// Another series came: its prices are read afresh.
+    stale: bool,
+    /// The width the host last drew the gutter at.
+    drawn: Option<f32>,
+    moves_in: Option<f64>,
+}
+
+impl GutterFit {
+    /// The gutter's width in `metrics`: its text's, or while it has none the
+    /// theme's column. Over indicator panes, whose value labels stand in the
+    /// same column, never narrower than those need.
+    pub(crate) fn width(&self, metrics: &AxisMetrics, over_panes: bool) -> f32 {
+        if let Some(fixed) = metrics.fixed_gutter {
+            return fixed;
+        }
+        let fitted = (self.glyphs).map_or(metrics.gutter, |glyphs| metrics.price_gutter(glyphs));
+        let floor = if over_panes { metrics.gutter } else { 0.0 };
+        fitted.max(floor)
+    }
+
+    /// Read the `prices` this frame's axis writes in `decimals`. The gutter
+    /// takes another width from the next frame, and stands while the trader is
+    /// `busy` on the pane, whose plot would change size under the hand.
+    pub(crate) fn show(&mut self, prices: [f64; 3], decimals: u32, busy: bool) {
+        let longest = prices.map(|price| price_text(price, decimals).len());
+        let longest = longest.into_iter().max();
+        let afresh = self.stale || self.decimals != decimals;
+        let next = longest.max(self.glyphs.filter(|_| !afresh));
+        let moves = next != self.glyphs;
+        self.moves_in = moves.then_some(if busy { FOLLOW_QUIET_SECONDS } else { 0.0 });
+        if !busy {
+            (self.glyphs, self.decimals, self.stale) = (next, decimals, false);
+        }
+    }
+
+    /// Another series' prices come next; the width stands until they do.
+    pub(crate) fn forget(&mut self) {
+        self.stale = true;
+    }
+
+    /// Take the width the host drew this gutter at.
+    pub(crate) fn draw_at(&mut self, width: f32) {
+        self.drawn = Some(width);
+    }
+
+    /// The width a tag's text has inside the gutter as drawn, unbounded
+    /// before it was.
+    pub(crate) fn tag_room(&self) -> f32 {
+        let clear = AXIS_LABEL_GAP_PX + TAG_PAD_X_PX;
+        self.drawn.map_or(f32::INFINITY, |width| width - clear)
+    }
+
+    /// Seconds until the host should draw the width the last prices asked
+    /// for, `None` when the gutter already stands at it.
+    pub(crate) fn moves_in(&self) -> Option<f64> {
+        self.moves_in
+    }
+}
 
 /// Whether a gridline label centred at `at` would share pixels with a chip
 /// already written on this axis, and should therefore stand aside.
@@ -101,15 +168,15 @@ pub fn price_tag_claims(y: f32, second_line: Option<f32>) -> impl Iterator<Item 
 
 /// The size a tag's second line is set at: [`SECOND_LINE_PX`], smaller in
 /// proportion when `width_at_full`, its text measured at that size, would run
-/// past [`TAG_TEXT_ROOM_PX`] — never below [`SECOND_LINE_MIN_PX`].
+/// past the `room` its gutter has — never below [`SECOND_LINE_MIN_PX`].
 #[must_use]
-pub fn second_line_font_px(width_at_full: f32) -> f32 {
-    if width_at_full <= TAG_TEXT_ROOM_PX {
+pub fn second_line_font_px(width_at_full: f32, room: f32) -> f32 {
+    if width_at_full <= room {
         return SECOND_LINE_PX;
     }
     // Half points, cut down: a monospace line scales with its size, and the
     // glyphs' pixel rounding must not push it back over.
-    let fitted = (SECOND_LINE_PX * TAG_TEXT_ROOM_PX / width_at_full * 2.0).floor() / 2.0;
+    let fitted = (SECOND_LINE_PX * room / width_at_full * 2.0).floor() / 2.0;
     fitted.max(SECOND_LINE_MIN_PX)
 }
 
