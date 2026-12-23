@@ -3,9 +3,11 @@
 //! out. Nothing here decides what a gesture does.
 
 use eframe::egui;
+use quantick_chart_interaction::paper_press::{Hand, HandEvent};
 use quantick_drawings::gesture::{
     self, Band, GestureCursor, PaneGestures, PlacementDefaults, PlacementOptions, PlacementOutcome,
 };
+use quantick_paper::desk::geometry::CLICK_TRAVEL_PX;
 
 use super::primary_button::pane_chrome_hit;
 use crate::drawings::{Drawings, egui_rect, pos, px, to_color32};
@@ -28,12 +30,34 @@ pub(super) fn cursor_icon(cursor: GestureCursor) -> egui::CursorIcon {
     }
 }
 
-/// Whether floating chrome — the inspector, the manager, a flyout — sits over
-/// `position`.
+/// Whether floating chrome, the inspector or a flyout, sits over `position`.
 pub(super) fn over_chrome(ui: &egui::Ui, position: egui::Pos2) -> bool {
     ui.ctx()
         .layer_id_at(position)
         .is_some_and(|layer| layer != ui.layer_id())
+}
+
+/// The hand this pass leaves, `from` where a press still held went down.
+pub(crate) fn hand(ui: &egui::Ui, from: Option<[f32; 2]>) -> Hand<egui::Modifiers> {
+    let read = |event: &egui::Event| match *event {
+        egui::Event::PointerMoved(at) => Some(HandEvent::Moved(at.into())),
+        egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers,
+        } => (button == egui::PointerButton::Primary)
+            .then(|| HandEvent::Button(pos.into(), pressed, modifiers)),
+        egui::Event::ModifiersChanged(keys) => Some(HandEvent::Keys(keys)),
+        egui::Event::WindowFocused(false) => Some(HandEvent::Blurred),
+        _ => None,
+    };
+    ui.input(|input| {
+        let at = input.pointer.latest_pos().map(Into::into);
+        let end = (at, input.modifiers, input.pointer.primary_down());
+        let events = input.events.iter().filter_map(read);
+        Hand::read(events, end, from, CLICK_TRAVEL_PX)
+    })
 }
 
 /// What the placement surface reads off egui for one frame.
@@ -65,14 +89,8 @@ pub(super) fn update_placement(
         let pointer = &input.pointer;
         (
             pointer.latest_pos(),
-            pointer
-                .primary_pressed()
-                .then(|| pointer.interact_pos())
-                .flatten(),
-            pointer
-                .primary_released()
-                .then(|| pointer.latest_pos())
-                .flatten(),
+            (pointer.interact_pos()).filter(|_| pointer.primary_pressed()),
+            (pointer.latest_pos()).filter(|_| pointer.primary_released()),
             pointer.primary_down(),
         )
     });
@@ -111,9 +129,7 @@ pub(super) fn update_placement(
     if let Some(GestureCursor::Pencil(ink)) = outcome.cursor
         && let (Some(tool), Some(at)) = (tool, latest)
     {
-        // The dot is the hot spot the stroke starts at, whatever the glyph's
-        // bearing; an edge in the ink readable on this colour keeps any stroke
-        // colour visible on the canvas.
+        // The dot is the stroke's hot spot; its edge keeps any colour visible.
         let palette = crate::theme::get(ui.ctx());
         let ink_rgba = crate::scene_painter::premultiplied(to_color32(ink));
         let edge_rgba = palette.resolved.ink_on(ink_rgba);
