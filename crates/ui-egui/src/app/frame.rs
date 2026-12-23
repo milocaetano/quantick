@@ -76,6 +76,7 @@ pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
     let window = app.runtime.tabs.windows().presented();
     let mut scratch = FrameScratch::default();
     let mut tail = Some(FrameTailPlan::stages());
+    app.health.window_began(window);
     for stage in FramePlan::stages_in(StageScope::Window) {
         if app.runtime.tabs.windows().window(window).is_none() {
             break;
@@ -83,6 +84,7 @@ pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
         let spawn = &mut quantick_feed::spawn_live;
         crate::popup::note_panel_room(ui);
         app.run_frame_stage(stage, ui, now, &mut scratch, spawn, &mut tail);
+        app.health.stage_ended(stage.name(), window);
     }
 }
 
@@ -94,16 +96,20 @@ pub(super) fn process(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) 
     sync_appearance(ctx, &mut app.runtime, &mut app.drawings.presets);
     let told = quantick_shell_runtime::metrics::now(now);
     (app.runtime.tabs.iter_mut()).for_each(|tab| tab.core.now = told);
-    for stage in FramePlan::stages_in(StageScope::Tick) {
-        run_unpainted_stage(app, stage, ctx, now);
-    }
+    run_unpainted(app, ctx, now, StageScope::Tick);
 }
 
 /// The tabs no window shows, once, after every window painted; every tab
 /// after a tick that painted none.
 pub(super) fn settle(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
-    for stage in FramePlan::stages_in(StageScope::Settle) {
+    run_unpainted(app, ctx, now, StageScope::Settle);
+}
+
+fn run_unpainted(app: &mut QuantickApp, ctx: &egui::Context, now: Instant, scope: StageScope) {
+    let window = app.runtime.tabs.windows().presented();
+    for stage in FramePlan::stages_in(scope) {
         run_unpainted_stage(app, stage, ctx, now);
+        app.health.stage_ended(stage.name(), window);
     }
 }
 

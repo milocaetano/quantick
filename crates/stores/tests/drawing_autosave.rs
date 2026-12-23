@@ -253,7 +253,7 @@ fn a_failed_drawing_write_keeps_disk_state_and_retries_the_pending_edit() {
     assert!(store.market().is_dirty());
 
     std::fs::remove_dir(obstacle).unwrap();
-    market_settings::save_settled(&mut store, now + LAYOUTS_SAVE_DEBOUNCE);
+    market_settings::save_settled(&mut store, None, now + LAYOUTS_SAVE_DEBOUNCE);
     assert_eq!(read_drawings(&dir).drawings(&own), &[level(200.0)]);
     assert!(!store.market().owes_write());
 }
@@ -316,7 +316,7 @@ fn drawings_wait_for_a_new_layout_identity_to_reach_disk() {
     assert!(store.market().owes_write());
 
     std::fs::remove_dir(&blocked_temp).unwrap();
-    market_settings::save_settled(&mut store, now + LAYOUTS_SAVE_DEBOUNCE);
+    market_settings::save_settled(&mut store, None, now + LAYOUTS_SAVE_DEBOUNCE);
     let mut reopened = read_layouts(&dir);
     assert!(reopened.get(new_layout).is_none());
     assert!(reopened.create(Some("Research")).unwrap().0 > new_layout.0);
