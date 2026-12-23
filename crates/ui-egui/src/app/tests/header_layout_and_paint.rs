@@ -503,8 +503,8 @@ fn the_scene_names_what_the_header_paints() {
             assert_eq!(control["capability_id"], capability);
         }
     }
-    let strip = scene_control(&scene, &id("layer.live_strip"));
-    assert_eq!(strip["availability"]["available"], true);
+    let l2 = scene_control(&scene, &id("layer.heatmap"));
+    assert_eq!(l2["availability"]["available"], true);
     let at_rest = scene_control(&scene, &id("layer.tape_heatmap")).clone();
     let tape_heatmap = flow_control(h.state(), layer(LayerToggle::TapeHeatmap)).center();
     step_events(&mut h, vec![egui::Event::PointerMoved(tape_heatmap)]);
@@ -555,11 +555,11 @@ fn the_scene_names_what_the_header_paints() {
     assert_eq!(view["capability_id"], "orderflow.tape.view.set");
     assert_eq!(view["label"], "Tape");
     assert_eq!(view["owner"]["kind"], "tab");
-    assert!(scene_control(&scene, &id("sample.tape"))["bounds"]["x_pt"].is_string());
+    assert!(scene_control(&scene, &id("layer.tape_bubbles"))["bounds"]["x_pt"].is_string());
     let ids = scene_control_ids(&scene);
     assert!(
-        !ids.contains(&id("layer.live_strip")),
-        "the strip goes with the trail"
+        !ids.contains(&id("layer.heatmap")),
+        "the trail's glyphs go with the trail"
     );
     assert!(
         !ids.iter().any(|id| id.starts_with("toolbar.layers")),

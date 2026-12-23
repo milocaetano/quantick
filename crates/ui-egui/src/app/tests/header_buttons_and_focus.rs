@@ -3,7 +3,7 @@ use super::*;
 /// Each pane's header drives its own pane, wherever focus sits: the row above
 /// the charts names no bars and leaves one `ƒx` to each pane; a lower time
 /// pane's menu changes that pane alone; a glyph switches its own pane's layer;
-/// a right click on the flow footprint focuses the chart its settings edit.
+/// a right click on the flow pane's L2 glyph focuses the chart its settings edit.
 #[test]
 fn each_pane_header_drives_its_own_pane_and_leaves_focus_alone() {
     let (mut h, _ends) = flow_harness();
@@ -12,8 +12,13 @@ fn each_pane_header_drives_its_own_pane_and_leaves_focus_alone() {
         .set_layout(CanvasLayout::TimeTimeAndFlow);
     h.run_steps(2);
     let texts = painted_text(&frame(&mut h));
-    let fx = texts.iter().filter(|text| *text == "ƒxIndicators").count();
-    assert_eq!(fx, 3, "one ƒx per pane in {texts:?}");
+    let fx = |words| texts.iter().filter(|text| *text == words).count();
+    let per_pane = (fx("ƒxIndicators"), fx("ƒx"));
+    assert_eq!(
+        per_pane,
+        (2, 1),
+        "one ƒx per pane, the flow's bare, in {texts:?}"
+    );
     assert!(!texts.iter().any(|text| text == "bars"), "{texts:?}");
 
     let sides = [PaneSide::Time(0), PaneSide::Time(1), PaneSide::Flow];

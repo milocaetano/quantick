@@ -154,7 +154,7 @@ fn refresh_reuses_identity_projection_and_updates_action_availability() {
 fn sample_drag_is_scoped_and_reuses_the_press_origin() {
     let mut first = State::default();
     let mut second = State::default();
-    let gesture = |scale, started, up_px, ended| Intent::SampleGesture {
+    let gesture = |scale, started, up_px, ended: bool| Intent::SampleGesture {
         sample: BubbleSample::Candle,
         scale,
         started,

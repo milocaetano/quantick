@@ -714,7 +714,7 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
     let ids = scene_control_ids(&scene);
     let caps = app.active_tab().capabilities(&app.config);
     let flow = &app.active_tab().flow_pane;
-    for id in ["layer.bubbles", "layer.heatmap", "layer.live_strip"] {
+    for id in ["layer.bubbles", "layer.heatmap"] {
         assert!(!ids.contains(&header_id(id)), "{id} is not painted");
     }
     // Wiring only: the source's capabilities reach the layer gate.
@@ -761,7 +761,6 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
     let listed: Vec<String> = scene_control_ids(&observer_scene(&app))
         .into_iter()
         .filter_map(|id| id.strip_prefix(&prefix).map(str::to_owned))
-        .filter(|id| !id.starts_with("sample."))
         .collect();
     assert_eq!(
         listed,
@@ -771,8 +770,6 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
             "settings",
             "layer.bubbles",
             "layer.heatmap",
-            "layer.footprint",
-            "layer.live_strip",
             "tape.window",
             "layer.tape_bubbles",
             "layer.tape_heatmap",

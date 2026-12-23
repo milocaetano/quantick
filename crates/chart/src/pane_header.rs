@@ -670,7 +670,7 @@ pub struct CapsuleItem {
 }
 
 /// What one chart side's capsule holds this frame: only what a hand can switch.
-/// A layer the data blocks is left out with its sample until the data arrives.
+/// A layer the data blocks is left out until the data arrives.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Capsule {
     items: [Option<CapsuleItem>; CAPSULE_MAX_ITEMS],

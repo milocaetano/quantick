@@ -326,9 +326,6 @@ fn the_band_measures_its_parts() {
     assert_eq!((key_dot_inset(true), key_dot_inset(false)), (6.5, 10.0));
     assert_eq!(side_words_px([30.0, 40.0]), 28.0 + 38.0);
     assert_eq!(FLOW_CONTROLS_PX, 40.0 + 4.0 + 8.0 + 20.0);
-    // The bulb is a bare key like the gear's, a key gap left of it.
-    assert_eq!(flow_controls_px(false), FLOW_CONTROLS_PX);
-    assert_eq!(flow_controls_px(true), FLOW_CONTROLS_PX + 4.0 + 20.0);
     assert_eq!(GEAR_END_PX, 8.0 + 20.0);
     assert_eq!(SEGMENT_HEIGHT_PX, 3.0 + 14.0 + 3.0);
     assert_eq!(mark_px(70.0), 70.0 + 8.0 + 1.0);
@@ -460,7 +457,6 @@ fn a_header_press_that_only_opens_something_is_its_ask() {
             Some(PaneAsk::ToggleFlowSettings),
         ),
         (HeaderIntent::SetLayer(LayerToggle::Bubbles, true), None),
-        (HeaderIntent::SetLights(true), None),
     ];
     for (intent, ask) in rows {
         assert_eq!(intent.ask(), ask, "{intent:?}");

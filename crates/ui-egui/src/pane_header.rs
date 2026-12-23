@@ -359,23 +359,18 @@ fn window_selector(
         ui.ctx()
             .data_mut(|data| data.insert_temp(seen_id(), (popup, pass)));
     }
-    crate::popup::below_widget(
-        ui,
-        popup,
-        &response,
-        |ui| {
-            ui.set_min_width(rect.width().max(120.0));
-            for (index, option) in state.window_options.iter().enumerate() {
-                if ui
-                    .selectable_label(option.selected, &option.label)
-                    .clicked()
-                {
-                    *intent = Some(Intent::WindowPick(index));
-                    egui::Popup::close_all(ui.ctx());
-                }
+    crate::popup::below_widget(ui, popup, &response, |ui| {
+        ui.set_min_width(rect.width().max(120.0));
+        for (index, option) in state.window_options.iter().enumerate() {
+            if ui
+                .selectable_label(option.selected, &option.label)
+                .clicked()
+            {
+                *intent = Some(Intent::WindowPick(index));
+                egui::Popup::close_all(ui.ctx());
             }
-        },
-    );
+        }
+    });
 }
 
 /// Where a window selector whose list is open notes that list and the pass it drew in.
@@ -556,8 +551,9 @@ pub fn layer_glyph(
         });
     }
     let mut size = sample.map(|(_, scale)| scale);
+    let dragged = response.dragged_by(egui::PointerButton::Primary);
     if let Some((which, scale)) = sample
-        && (response.dragged() || response.drag_stopped())
+        && (dragged || response.drag_stopped())
     {
         let up_px = ui.input(|input| {
             let pointer = &input.pointer;
@@ -565,7 +561,7 @@ pub fn layer_glyph(
             ends.map_or(0.0, |(from, now)| from.y - now.y)
         });
         let started = response.drag_started();
-        if response.dragged() {
+        if dragged {
             ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
             let shown = model.sample_scale(which, scale, up_px, started);
             paint_value(ui, id, rect, shown);
@@ -575,7 +571,7 @@ pub fn layer_glyph(
             sample: which,
             scale,
             started,
-            dragged: response.dragged(),
+            dragged,
             up_px,
             ended: response.drag_stopped(),
         });
@@ -746,17 +742,12 @@ pub fn bars_control(
     if control.clicked() {
         egui::Popup::toggle_id(ui.ctx(), popup);
     }
-    crate::popup::below_widget(
-        ui,
-        popup,
-        &control,
-        |ui| {
-            ui.set_min_width(control.rect.width().max(120.0));
-            crate::toolbar::bar_parameters::draw_kinds(ui, selection, inputs);
-            ui.separator();
-            ui.horizontal(|ui| crate::toolbar::bar_parameters::draw(ui, selection, inputs));
-        },
-    );
+    crate::popup::below_widget(ui, popup, &control, |ui| {
+        ui.set_min_width(control.rect.width().max(120.0));
+        crate::toolbar::bar_parameters::draw_kinds(ui, selection, inputs);
+        ui.separator();
+        ui.horizontal(|ui| crate::toolbar::bar_parameters::draw(ui, selection, inputs));
+    });
 }
 
 /// The popup id of the bars menu of the pane keyed by `salt`.

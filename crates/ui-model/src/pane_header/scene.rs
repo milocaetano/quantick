@@ -1,7 +1,7 @@
 //! A pane header's chrome as scene prims, in window points: the strip rule,
 //! the indicators button, the flow pane's marked band (backdrop, mark, side
 //! segments, bare keys), side headers (plates, window selector, bars control),
-//! and docked capsule samples and hover patches.
+//! and docked capsule glyphs and hover patches.
 use quantick_appearance::scene::{
     Align, Ink, ScenePrim, Span, Spans, Stroke, TextMeasure, TextRun,
 };

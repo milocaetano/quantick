@@ -29,9 +29,9 @@ to an owner crate; 7 were deleted because the owner test named proves the same c
 | `a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data` | Folded into `the_scene_names_what_the_header_paints`. Which data blocks which glyph: `chart::pane_header::what_the_data_blocks_is_left_out`. |
 | `a_press_on_a_capsule_never_reaches_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. |
 | `a_narrow_tape_keeps_its_capsule` | Kept as `a_narrow_tapes_header_spans_the_price_axis`. |
-| `a_sample_hides_with_its_target_and_its_slot_stays` | Deleted: `chart::pane_header::a_sample_follows_its_bubbles`. |
+| `a_sample_hides_with_its_target_and_its_slot_stays` | Deleted: `chart::pane_header::a_size_follows_its_bubbles`. |
 | `the_header_is_painted_in_all_three_views` | Folded into `the_side_switches_carry_the_header_through_every_view`. Which side each view keeps: `chart::flow_band::the_view_decides_the_sides`. |
-| `dragging_a_sample_moves_its_own_target_and_never_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. The scale: `chart::pane_header::dragging_a_sample_up_grows_it_within_the_range`. |
+| `dragging_a_sample_moves_its_own_target_and_never_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. The scale: `chart::pane_header::dragging_a_bubbles_glyph_up_grows_them_within_the_range`. |
 | `the_window_projection_reads_the_same_frames_chart_reference` | Kept. |
 | `a_wheel_over_the_header_is_private_and_the_chart_below_it_still_zooms` | Folded into `a_press_on_the_header_stays_in_the_header`. |
 | `the_header_hovers_and_resizes_without_id_diagnostics_at_each_density` | Kept as `the_header_hovers_without_id_diagnostics_at_each_density`. |
@@ -88,7 +88,7 @@ to an owner crate; 7 were deleted because the owner test named proves the same c
 
 `every_pane_reads_its_own_bars_without_a_click`,
 `the_side_switches_set_the_view_and_the_last_lit_stays`, `the_scene_reads_the_side_switches`
-and `a_dragged_sample_sizes_its_bubbles_and_a_double_click_returns_to_one` are `ui-model`
+and `a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one` are `ui-model`
 `pane_header` tests; `header_intents_preserve_behavior` pins the held segment's refusal there.
 Earlier merges left these owners: `orderflow::config::lane_fold_tests::the_last_lit_rule_sees_a_drag_closed_side`
 (`candles_closed_are_tape_only_and_the_last_lit_rule_sees_them`),

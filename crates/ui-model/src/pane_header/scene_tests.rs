@@ -1,6 +1,6 @@
 //! Golden paint lists for pane header chrome: strip rule, indicators button,
-//! flow band backdrop & mark, side plates, caret selectors, bare keys, sample
-//! dots & floating value pill, layer hover patch, and Trail/Tape side segments.
+//! flow band backdrop & mark, side plates, caret selectors, bare keys, the
+//! size's floating value pill, layer hover patch, and Trail/Tape side segments.
 use quantick_appearance::Token;
 use quantick_appearance::scene::testkit::{FixedMeasure, assert_golden};
 use quantick_chart::pane_header::{CapsuleSide, FlowHeaderState, SideSegment};
