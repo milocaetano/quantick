@@ -102,8 +102,6 @@ eframe = { version = "0.38", default-features = false, features = [
 # NotoEmoji and emoji-icon fallback fonts behind it, and without them the
 # strategy badge's `⚡` and the route sheet's `🔴`/`⭕` draw as boxes.
 egui = { version = "0.38", default-features = false, features = ["monochrome_emoji_fonts"] }
-# The stock Sublime grammars and themes that colour the script source.
-egui_extras = { version = "0.38", default-features = false, features = ["syntect"] }
 egui-phosphor = "0.15"
 # Test-only app driver; no wgpu renderer, no snapshots: tests read the app
 # state and the painted shapes, never pixels.

@@ -159,11 +159,3 @@ fn keys_and_typing_in_one_frame_keep_their_order() {
         assert_eq!(split, (keys, field.into(), later.into()), "{frame}");
     }
 }
-
-#[test]
-fn a_source_too_long_to_colour_while_typing_is_plain() {
-    let longest = "x".repeat(MAX_COLOURED_BYTES);
-    assert_eq!(colour_language("line.js", &longest), "js");
-    assert_eq!(colour_language("line.js", &(longest + "x")), "");
-    assert_eq!(colour_language("line", ""), "");
-}

@@ -8,22 +8,6 @@
 /// One level of indentation; a tab is never typed.
 const LEVEL: usize = 4;
 const COMMENT: &str = "//";
-/// The longest source that is coloured, in bytes. The whole text is coloured
-/// again on the frame of each edit, at about 13 ms a KiB, and the charts wait.
-const MAX_COLOURED_BYTES: usize = 8 * 1024;
-
-/// The language to colour script `id` in, by its extension; none for a source
-/// too long to colour while it is typed.
-#[must_use]
-pub fn colour_language<'a>(id: &'a str, source: &str) -> &'a str {
-    let extension = id.rsplit_once('.').map_or("", |(_, extension)| extension);
-    if source.len() > MAX_COLOURED_BYTES {
-        ""
-    } else {
-        extension
-    }
-}
-
 /// A key this editor answers instead of the text field.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditKey {
