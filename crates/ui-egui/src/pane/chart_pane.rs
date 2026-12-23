@@ -134,20 +134,8 @@ impl TabPane for ChartPane {
     fn forget_lane_divider(&mut self) {
         self.frame.lane_divider_x = None;
     }
-    /// Every mode-entry path starts at its own fit, including source presets:
-    /// a new axis source (tape or candles) or entering or leaving tape only.
     fn sync_price_axis_mode(&mut self) {
-        let modes = self.tape_modes();
-        use quantick_chart_interaction::pane::{Intent, update};
-        let effects = update(
-            &mut self.model,
-            Intent::PriceAxisMode {
-                tape_only: modes.0,
-                native_tape: modes.1,
-            },
-        );
-        if !effects.is_empty() {
-            self.price_view.reset();
+        if self.core.refit_on_axis_mode() {
             self.frame.auto_range = None;
         }
     }
@@ -191,7 +179,8 @@ impl ChartPane {
     }
 
     pub(crate) fn menu_write(&mut self) -> PaneMenuWrite<'_, OrderflowView> {
-        PaneMenuWrite::of(&mut self.core)
+        let side = self.axis_side();
+        PaneMenuWrite::of(&mut self.core, side)
     }
     // The hot layer calls, each one line onto the view that owns its rule.
     pub(crate) fn layer_facts(&self, capabilities: Option<FeedCapabilities>) -> LayerFacts {
@@ -467,6 +456,7 @@ impl ChartPane {
         let order_side = self.core.order_side(under, primary_pressed, held);
         let paper_gesture = primary_button::PaperArbitration {
             scale: self.input_scale(order_side, areas.chart),
+            tape: order_side == LaneSide::Tape,
             projection: &self.drawing_projection(),
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
@@ -639,6 +629,7 @@ impl ChartPane {
         &'a mut quantick_chart_interaction::pane::Model,
         PaneMenuRead<'a, OrderflowView>,
     ) {
+        let trades = self.price_view_of(self.axis_side()).trades();
         let pane = MenuPane {
             layers: PaneLayerRead {
                 layers: &self.core.layers,
@@ -653,7 +644,7 @@ impl ChartPane {
             on_tape: self.core.model.menu.on_tape,
             lane_reference_ms: self.frame.lane_reference_ms,
             drawings_key: self.core.layout.drawings_key.as_ref(),
-            price_view: &self.core.price_view,
+            trades,
         };
         let view = menu_read(pane, market, strategies, capabilities, style);
         (&mut self.context_menu, &mut self.core.model, view)

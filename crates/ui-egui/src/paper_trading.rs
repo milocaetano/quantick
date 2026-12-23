@@ -61,6 +61,7 @@ pub enum TradingTabAction {
 /// plus the price scale the desk reads through.
 pub struct ChartInput<'a> {
     pub pane: usize,
+    pub tape: bool,
     pub chart: egui::Rect,
     pub aim_area: egui::Rect,
     pub scale: Option<&'a PriceScale>,
