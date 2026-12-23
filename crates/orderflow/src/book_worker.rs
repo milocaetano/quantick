@@ -398,11 +398,12 @@ fn run(
             }
         }
 
-        if let Some(request) = incoming_request {
+        last_request = incoming_request.or(last_request);
+        if let Some(request) = &last_request {
             // Noted outside the layer gate below: the published ladder keeps
             // following the view even when no heatmap layer wants frames.
-            engine.open_sides(&request);
-            last_request = Some(request);
+            // Every cycle, as a reset closes the sides without a new layout.
+            engine.open_sides(request);
         }
         // Rebuild against the newest known layout. The engine's own caches,
         // keyed by what they were built from, decide whether this is a real

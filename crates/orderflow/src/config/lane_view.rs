@@ -8,7 +8,6 @@
 
 use super::lane::{DEFAULT_LIVE_LANE_SHARE, LiveLaneStyle};
 use super::lane_fold::LaneFold;
-pub use crate::lane_side::LaneSide;
 
 /// What the flow pane shows: never stored, always [`LiveLaneStyle::view`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -19,6 +18,14 @@ pub enum LaneView {
     CandlesOnly,
     /// The tape alone: no candle and no candle layer is drawn.
     TapeOnly,
+}
+
+/// One of the two sides of the flow pane, as its header's switches name them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LaneSide {
+    /// The candles side.
+    Trail,
+    Tape,
 }
 
 impl LaneView {

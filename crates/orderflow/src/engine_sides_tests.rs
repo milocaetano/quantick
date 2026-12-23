@@ -2,7 +2,7 @@
 //! answers as an engine that heard only it, and hiding one blanks neither.
 use super::*;
 use crate::book_worker::SideCadences;
-use crate::lane_side::LaneSide;
+use crate::config::LaneSide;
 
 type Axis = (f64, f64);
 /// One field of a request changed, by its name.

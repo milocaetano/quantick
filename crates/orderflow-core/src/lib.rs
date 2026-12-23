@@ -19,7 +19,6 @@ pub mod heat_profile;
 pub mod history;
 mod in_force;
 pub mod interaction;
-pub mod lane_side;
 pub mod lane_window;
 pub mod scale;
 pub mod tape_clock;

@@ -63,6 +63,11 @@ fn apart() -> (Pane, Option<Bar>) {
             trail: Some(request((0.0, 1_000.0))),
             tape: Some(request(AXIS)),
         })));
+    // A reset that arrives without a new layout leaves the sides apart.
+    pane.flush_for_test();
+    pane.worker
+        .send(BookCommand::ApplyGroupingNow(Decimal::from(5)));
+    print(&mut pane, &mut bar, 2);
     (pane, bar)
 }
 
@@ -74,7 +79,7 @@ fn both_frames_advance_and_the_side_left_alone_paints_its_own() {
     assert_ne!(window(&before[0]), window(&before[1]), "each its own rows");
     assert_eq!(window(&shown), window(&before[0]), "the trail's is shown");
 
-    print(&mut pane, &mut bar, 2);
+    print(&mut pane, &mut bar, 3);
     paint(&mut pane, bar.as_ref().unwrap());
     let (_, after) = paint(&mut pane, bar.as_ref().unwrap());
     let edge = |frame: &Frame| frame.live_edge.expect("a lane").now_ms;

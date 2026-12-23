@@ -14,9 +14,9 @@ use super::VisibleOrderflow;
 use crate::HeatmapConfig;
 #[cfg(doc)]
 use crate::LiquidityHistory;
+use crate::config::LaneSide;
 #[cfg(doc)]
 use crate::constants::LADDER_LEVELS_PER_SIDE;
-use crate::lane_side::LaneSide;
 
 /// Health data consumed by the periodic AI-first application summary.
 #[derive(Debug, Clone)]
