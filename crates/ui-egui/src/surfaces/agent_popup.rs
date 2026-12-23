@@ -59,14 +59,14 @@ impl super::View<Model> for View {
                             .small()
                             .color(palette.text_support()),
                     );
-                    // The second click of a pair would hit the next popup, unread.
-                    let dismiss = ui.button("Dismiss");
-                    dismissed = dismiss.clicked() && !dismiss.double_clicked();
+                    dismissed = ui.button("Dismiss").clicked();
                 });
         }
-        if dismissed {
+        // The second click of a pair would close the next popup, unread.
+        let again = ctx.input(|i| i.pointer.button_double_clicked(egui::PointerButton::Primary));
+        if dismissed && !again {
             Some(Intent::Dismiss)
-        } else if !open {
+        } else if !open && !again {
             Some(Intent::WindowClosed)
         } else {
             None

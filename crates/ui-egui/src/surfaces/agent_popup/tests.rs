@@ -105,25 +105,33 @@ fn painted_dismiss_and_window_close_clear_the_registered_popup() {
 }
 
 #[test]
-fn a_double_click_dismisses_one_popup_not_the_one_behind_it() {
-    let ctx = egui::Context::default();
-    let mut registry = Surfaces::default();
-    let popup = || AgentPopup {
-        title: "Assistant".to_owned(),
-        message: "Inspect the latest volume".to_owned(),
-        author: "popup regression".to_owned(),
-    };
-    let _ = registry.agent_popup.update(Intent::Show(popup()));
-    let _ = registry.agent_popup.update(Intent::Hold(popup()));
-    for _ in 0..3 {
-        frame(&mut registry, &ctx, vec![]);
+fn a_double_click_closes_one_popup_not_the_one_behind_it() {
+    for close_window in [false, true] {
+        let ctx = egui::Context::default();
+        let mut registry = Surfaces::default();
+        let popup = || AgentPopup {
+            title: "Assistant".to_owned(),
+            message: "Inspect the latest volume".to_owned(),
+            author: "popup regression".to_owned(),
+        };
+        let _ = registry.agent_popup.update(Intent::Show(popup()));
+        let _ = registry.agent_popup.update(Intent::Hold(popup()));
+        for _ in 0..3 {
+            frame(&mut registry, &ctx, vec![]);
+        }
+        let painted = frame(&mut registry, &ctx, vec![]);
+        let pos = if close_window {
+            close_center(&painted)
+        } else {
+            painted_text_center(&painted, "Dismiss").expect("Dismiss is painted")
+        };
+        for pressed in [true, false, true, false] {
+            let click = pointer_button(pos, pressed);
+            frame(&mut registry, &ctx, vec![egui::Event::PointerMoved(pos), click]);
+        }
+        let left = &mut registry.agent_popup;
+        assert!(left.model_state.pending().is_some(), "the one behind stays");
+        let _ = left.update(Intent::Dismiss);
+        assert!(left.model_state.pending().is_none(), "the first one went");
     }
-    let painted = frame(&mut registry, &ctx, vec![]);
-    let pos = painted_text_center(&painted, "Dismiss").expect("Dismiss is painted");
-    for pressed in [true, false, true, false] {
-        let click = pointer_button(pos, pressed);
-        frame(&mut registry, &ctx, vec![egui::Event::PointerMoved(pos), click]);
-    }
-    let left = &registry.agent_popup.model_state;
-    assert!(left.pending().is_some(), "the one behind stays");
 }
