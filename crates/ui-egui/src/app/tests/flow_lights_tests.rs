@@ -1,11 +1,8 @@
-//! The flow pane's lights: the bulb beside the gear, its named call, its scene
-//! entry and its place in the saved tab.
+//! The flow pane's lights: the named call the settings page's White ground row
+//! sends, and its place in the saved tab. The band carries no key for them.
 use super::*;
 use quantick_appearance::ChartSurface;
 use quantick_control_wire::orderflow_settings::LIGHTS_CAPABILITY_ID;
-use quantick_stores::ui_state::LIGHTS_DESCRIPTION;
-
-const BULB: HeaderControl = HeaderControl::Settings(PanelControl::Lights);
 
 fn in_theme(source: &str) -> (AppHarness, impl Sized) {
     let (mut h, ends) = flow_harness();
@@ -20,61 +17,32 @@ fn lit(app: &QuantickApp) -> bool {
     app.active_tab().flow_pane.surface() == ChartSurface::LitFlow
 }
 
-fn scene_entry(app: &QuantickApp) -> Option<quantick_control_wire::scene::SceneControlSnapshot> {
-    let id = format!(
-        "pane.{}.header.{}",
-        app.active_tab().flow_pane.id,
-        BULB.id_in_header()
-    );
-    crate::control::scene_snapshot(app)
-        .controls
-        .into_iter()
-        .find(|entry| entry.control_id == id)
-}
-
-/// Light paints a bulb left of the gear; a click lights the pane, which then
-/// paints with the lit surface's palette, and a second click puts it out. The
-/// scene lists it with its description and its call.
+/// Light's band ends on the gear with no key between it and Tape; the call
+/// lights the pane, which then paints with the lit surface's palette.
 #[test]
-fn the_bulb_stands_left_of_the_gear_and_a_click_lights_the_pane() {
+fn the_band_has_no_lights_key_and_the_call_lights_the_pane() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
-    let app = h.state();
-    let [tape, bulb, gear] = [TAPE, BULB, GEAR].map(|control| flow_control(app, control));
-    assert!(
-        tape.right() < bulb.left() && bulb.right() < gear.left(),
-        "{bulb:?} {gear:?}"
-    );
-    let entry = scene_entry(app).expect("the scene lists the bulb");
-    assert!(!entry.selected);
-    assert_eq!(entry.description.as_deref(), Some(LIGHTS_DESCRIPTION));
-    assert_eq!(entry.capability_id.as_deref(), Some(LIGHTS_CAPABILITY_ID));
-    assert!(!lit(app));
-
-    click_at(&mut h, bulb.center());
+    let band = &h.state().active_tab().flow_pane.frame.header_controls;
+    let settings =
+        |(control, _): &(HeaderControl, egui::Rect)| matches!(control, HeaderControl::Settings(_));
+    assert_eq!(band.iter().filter(|seen| settings(seen)).count(), 1);
+    assert!(!lit(h.state()));
+    settings_call(h.state_mut(), LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
     h.step();
-    let app = h.state();
-    assert!(lit(app));
-    assert_eq!(scene_entry(app).map(|entry| entry.selected), Some(true));
-    let palette = app.active_tab().flow_pane.palette(&h.ctx);
+    assert!(lit(h.state()));
+    let palette = h.state().active_tab().flow_pane.palette(&h.ctx);
     assert!(palette.resolved.orderflow.surface_bound);
     assert_eq!(
         palette.color(quantick_appearance::Token::ChartCanvas),
         egui::Color32::WHITE
     );
-
-    let bulb = flow_control(h.state(), BULB).center();
-    click_at(&mut h, bulb);
-    h.step();
-    assert!(!lit(h.state()));
 }
 
-/// Dark offers no bulb, and its call refuses and keeps nothing.
+/// Dark has no lit surface: the call refuses and keeps nothing.
 #[test]
-fn dark_has_no_bulb_and_refuses_the_call() {
+fn dark_refuses_the_call() {
     let (mut h, _ends) = in_theme(quantick_appearance::DARK);
     let app = h.state_mut();
-    assert_eq!(control_rect(app, PaneSide::Flow, BULB), None);
-    assert!(scene_entry(app).is_none());
     let refused = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true }));
     assert!(refused.is_err());
     assert!(!app.active_tab().tape().settings_panel.lights_on());

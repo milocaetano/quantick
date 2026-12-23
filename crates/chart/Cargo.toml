@@ -9,7 +9,8 @@ publish.workspace = true
 [features]
 # The indicator worker's probes, counters and barrier, for the tests of a
 # crate that drives it. A dev-dependency asks for it; nothing shipping does.
-test-support = ["quantick-backpressure/test-support"]
+# The worker those tests start runs scripts on the fake engine.
+test-support = ["quantick-backpressure/test-support", "quantick-indicators/test-support"]
 
 [dependencies]
 quantick-appearance = { path = "../appearance" }
@@ -21,7 +22,6 @@ quantick-orderbook = { path = "../orderbook" }
 quantick-indicators = { path = "../indicators" }
 quantick-layers = { path = "../layers" }
 quantick-orderflow = { path = "../orderflow" }
-quantick-pine = { path = "../pine" }
 quantick-workspace = { path = "../workspace" }
 rust_decimal = { workspace = true }
 # The indicator worker's log lines; a facade with no clock or I/O of its own.
@@ -36,6 +36,8 @@ quantick-engine = { path = "../engine", features = ["test-support"] }
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # The gate clock, the barrier and the test threads the worker tests run on.
 quantick-backpressure = { path = "../backpressure", features = ["test-support"] }
+# The fake script engine (`javascript::fake`).
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # The book worker's barrier, driven beside the indicator worker by the
 # live-envelope tests.
 quantick-orderflow = { path = "../orderflow", features = ["test-support"] }

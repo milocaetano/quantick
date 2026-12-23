@@ -10,13 +10,14 @@ use crate::report::ledger_rows::Item;
 use quantick_engine::Side;
 use quantick_engine::civil::CivilDate;
 use quantick_engine::civil::fmt_duration;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{ClosedTrade, Positions, deepest_drawdown};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use super::sessions::{JournaledTrade, SessionKey, clock_second};
 use super::{HistoryRow, ReportView, SessionSource};
-use crate::format::{exit_reason_word, fmt_decimal, position_word};
+use crate::format::{exit_reason_word, position_word};
 use crate::pnl::{PnlKey, PnlPrimary, PnlReader, PnlTotal, SymbolPnl, fmt_amount};
 
 /// Why a walk is in grouped points when money was asked for.
@@ -368,15 +369,15 @@ impl ReportView {
                 format!(
                     "{} {}",
                     position_word(trade.side),
-                    fmt_decimal(trade.quantity)
+                    display_decimal(trade.quantity)
                 ),
                 CellInk::Side(trade.side),
             ),
             (
                 format!(
                     "{} → {}",
-                    fmt_decimal(trade.entry_price),
-                    fmt_decimal(trade.exit_price)
+                    display_decimal(trade.entry_price),
+                    display_decimal(trade.exit_price)
                 ),
                 CellInk::Muted,
             ),
@@ -406,9 +407,9 @@ impl ReportView {
             "#{} · {} {} · {} to {} · {} · {} · held {} · {}",
             self.positions.ordinal(ordinal) + 1,
             position_word(trade.side),
-            fmt_decimal(trade.quantity),
-            fmt_decimal(trade.entry_price),
-            fmt_decimal(trade.exit_price),
+            display_decimal(trade.quantity),
+            display_decimal(trade.entry_price),
+            display_decimal(trade.exit_price),
             self.trade_text(ordinal),
             exit_reason_word(trade.exit_reason),
             held(trade),

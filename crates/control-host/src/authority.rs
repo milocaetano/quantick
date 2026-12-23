@@ -454,7 +454,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(COCKPIT_RECOVER_PERMISSION_ID),
             label: "Rebuild a stalled chart".to_owned(),
-            description: "Throw a stalled feed's timeline away and rebuild it, which closes any open paper position (journaled, with its reason) and disarms every strategy.".to_owned(),
+            description: "Throw a stalled feed's timeline away and rebuild it, which erases the recorded L2, closes any open paper position (journaled, with its reason) and disarms every strategy.".to_owned(),
             // Marked, and off until ticked: this is the one cockpit act
             // that ends something the trader started. Reconnecting — which
             // keeps the timeline, the position and the strategies — needs
@@ -536,7 +536,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(SCRIPT_PERMISSION_ID),
             label: "Attach an indicator script".to_owned(),
-            description: "Compile a Quantick Pine script and attach the indicator it produces to a pane, with a detach that restores the pane exactly.".to_owned(),
+            description: "Load a JavaScript indicator and attach it to a pane, with a detach that restores the pane exactly.".to_owned(),
             sensitive: true,
             default_grant: DefaultGrant::Prompt,
             profile_ceilings: BTreeSet::from([annotator.clone()]),
@@ -776,8 +776,7 @@ pub fn modules() -> Vec<ModuleDescriptor> {
         ModuleDescriptor {
             id: module(SCRIPT_MODULE_ID),
             title: "Indicators".to_owned(),
-            description: "Indicator slots, and the Quantick Pine scripts attached to them."
-                .to_owned(),
+            description: "Indicator slots, and the scripts attached to them.".to_owned(),
         },
         ModuleDescriptor {
             id: module(SCRIPT_TOOLS_MODULE_ID),

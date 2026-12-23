@@ -221,10 +221,9 @@ fn only_a_javascript_file_arms() {
             "{name}"
         );
     }
-    assert!(
-        ArmRefusal::NotJavaScript
-            .to_string()
-            .contains("Pine is for indicators")
+    assert_eq!(
+        ArmRefusal::NotJavaScript.to_string(),
+        quantick_strategy::script::NOT_JAVASCRIPT
     );
 }
 

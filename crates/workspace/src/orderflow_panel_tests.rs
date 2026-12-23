@@ -20,7 +20,6 @@ fn the_lights_round_trip_with_the_tab_and_off_is_not_written() {
     assert!(!old.lights_on() && old.is_open());
     assert!(panel.set_lights(false));
     assert!(panel.is_default());
-    assert_eq!(PanelControl::Lights.id_in_header(), "lights");
 }
 const ETH: &str = "ETHUSDT";
 

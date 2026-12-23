@@ -34,7 +34,7 @@ Quantick is a desktop program for reading order flow: who traded, at what price,
 - **Bars that measure activity, not the clock.** A 1-minute bar at the open and one at lunch can hold fifty times different trading. Tick, deal, volume, dollar, imbalance and Renko bars close on activity, so delta stays comparable bar to bar (Ané & Geman, 2000; López de Prado, *Advances in Financial Machine Learning*). Time bars from seconds to monthly are there too.
 - **Order flow in the book.** The [L2 liquidity heatmap](docs/liquidity-map.md) shows resting depth over time. Aggression bubbles mark the prints that hit it, sized by volume, and the footprint splits each bar by price into buy and sell volume. A tape lists the prints as they arrive.
 - **Replay.** [Market replay](docs/market-replay.md) plays a recorded session back print by print at up to 50x. Replay is a data source like a live venue, so the chart does not know the difference.
-- **Scripted indicators.** Scripts run on the activity bars, written in JavaScript or, as a fallback, a [Pine v5 dialect](docs/pine-dialect.md) ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). The bundled ones are in [`crates/ui-egui/scripts`](crates/ui-egui/scripts); your own go in your indicators folder. Drawings, workspaces and themes round out the chart.
+- **Scripted indicators.** Scripts run on the activity bars, written in JavaScript ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)). The bundled ones are in [`crates/ui-egui/scripts`](crates/ui-egui/scripts); your own go in your indicators folder. Drawings, workspaces and themes round out the chart.
 - **Paper trading and backtest.** A simulated account places, brackets and cancels orders against the live or replayed tape and journals every close. The backtest harness reads recorded sessions and reports performance from the same fill logic.
 - **MetaTrader 5.** A bridge expert advisor feeds B3 and other MT5 instruments in; routing real orders exists but stays off until you enable it.
 - **Drivable by an agent.** A local MCP server lets Claude Code, Codex or any MCP client read the chart, and act on it only at the permission level you grant: [crates/mcp/README.md](crates/mcp/README.md).
@@ -112,7 +112,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 
 - `QUANTICK_CONFIG` points at a TOML file that replaces the built-in feed catalogue; without it the app reads `quantick.toml` in the working directory, then the built-in [`feeds.toml`](crates/ui-egui/config/feeds.toml).
 - `QUANTICK_DEFAULT_FEED` and `QUANTICK_DEFAULT_SYMBOL` choose where the window opens.
-- `QUANTICK_INDICATORS_DIR` is where your own `.js` and `.pine` scripts live (default `./indicators`).
+- `QUANTICK_INDICATORS_DIR` is where your own `.js` scripts live (default `./indicators`).
 - Presets for bubbles and the footprint are in [`config/`](config/README.md). Stores are versioned local files; the app never writes your hand-edited `quantick.toml`.
 - A second family of `QUANTICK_*` variables exists only in harness builds, for scripted captures. A harness build's `quantick-app --dump-hook-registry` lists them, and a default build reads only the documented operator settings.
 
@@ -121,7 +121,7 @@ The backtest builds its bars with the same engine builders, which is why a backt
 - **Engine code is test-first.** Fixture trades go in, expected bars are stored beside them, and the builder is changed until they match. Those golden files live in each crate's `tests/fixtures/`; the engine's are under [`crates/engine/tests`](crates/engine/tests).
 - **Unit tests sit beside the code** in a sibling `*_tests.rs` file; larger flows are integration tests in a crate's `tests/` folder.
 - **The command line has goldens too.** `quantick-cli` output for fixed sessions is compared with stored files in `crates/cli/tests/fixtures/`.
-- **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the Pine parser and the Binance, Hyperliquid and MetaTrader decoders.
+- **Parsers and decoders are fuzzed.** [`fuzz/`](fuzz/README.md) holds `cargo-fuzz` targets for the Binance, Hyperliquid and MetaTrader decoders.
 - **Structure is tested too.** The [`guards`](crates/guards) crate checks dependency direction, module cycles, file sizes and similar rules on every pull request.
 
 ## Documentation

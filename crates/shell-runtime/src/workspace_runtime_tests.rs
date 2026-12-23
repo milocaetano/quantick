@@ -5,6 +5,7 @@
 //! health summary keeps its cadence and asks the window only when one is due,
 //! and each tab's drain is told the time it begins.
 
+use std::borrow::BorrowMut as _;
 use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
@@ -174,9 +175,10 @@ impl Desk {
         let runtime = &mut self.runtime;
         let (tab, index) = (runtime.tabs.active_id(), runtime.tabs.active_index());
         let pane = runtime.tabs.runtime_mut(index).pane_mut(side);
-        let text = "indicator(\"owned\")\nplot(close)".to_owned();
+        let text = "indicator(\"owned\");\nplot(close[0], \"close\");".to_owned();
         let registry = &mut runtime.indicators.registry;
-        let attached = registry.attach_script(&mut **pane, (tab, side), "owned".into(), text, true);
+        let attached =
+            registry.attach_script(&mut **pane, (tab, side), "owned.js".into(), text, true);
         pane.indicator_worker.flush();
         pane.apply_indicator_events();
         attached.target
@@ -449,4 +451,26 @@ fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {
         "stamped at drain begin, never before the print"
     );
     assert_eq!(tab.tape_age_at(tab.core.now.wall_ms), Some(30));
+}
+
+/// After a stall the prints that waited may order a flatten: the broker knows
+/// the time now by the first of them, or the close would leave expired.
+#[test]
+fn a_drain_tells_the_broker_the_time_before_the_prints_that_waited() {
+    use quantick_paper::fake_broker::{TradeMode, broker};
+    let mut desk = Desk::new();
+    let (venue, script) = broker(TradeMode::Demo);
+    let tab = desk.runtime.active_tab_mut();
+    let account: &mut quantick_paper::PaperAccount = tab.paper.account_mut().borrow_mut();
+    account.attach_broker(venue);
+    let restored = 21 * 60_000;
+    for id in 1..=2 {
+        let print = quantick_session::tab::test_support::trade(id);
+        let live = quantick_sources::feed_event::FeedEvent::Live(print);
+        tab.port.events.push_back(live);
+    }
+    crate::metrics::pin_wall_clock(Some(restored));
+    desk.runtime.drain_tabs(&test_config());
+    crate::metrics::pin_wall_clock(None);
+    assert_eq!(script.borrow().prints_at, [Some(restored); 2]);
 }

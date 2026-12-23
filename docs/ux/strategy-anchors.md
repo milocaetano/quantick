@@ -39,7 +39,7 @@ headless over recorded sessions. Never fork strategy logic per consumer.
 
 - **Trigger — force bar**: body between `min_factor`× and `max_factor`×
   the simple average of the last `window` bodies, the judged bar
-  included, exactly the shipped `force_bar.pine` ruler (defaults 1.5,
+  included, exactly the shipped `force_bar.js` ruler (defaults 1.5,
   2.5, 20) — **plus an absolute floor on the candle's range in points**
   (`min_range`, form default 100; `0` disables). The floor measures
   `high - low`, wicks included, while the band above measures the body:

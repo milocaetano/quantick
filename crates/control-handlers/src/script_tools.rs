@@ -4,9 +4,8 @@
 //! `script.save` keeps it in a library, and `script.enable` arms or disarms
 //! an alarm or strategy by its file name.
 //!
-//! Pine stays a fallback for indicators: `script.save` compiles a `.pine`
-//! indicator; nothing here runs it. How often an armed
-//! script may ring is the arm's [`Repeat`], never the script's.
+//! How often an armed script may ring is the arm's [`Repeat`], never the
+//! script's.
 //!
 //! The tab's strategies, charts and engine arrive through
 //! [`ScriptStrategyHost`], the indicator library through [`Lend<Indicators>`].
@@ -29,16 +28,14 @@ use quantick_control::wire::{CanonicalDecimal, WireU64, canonical_f64};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{READ, SCRIPT_TOOLS_MODULE_ID, Spec};
 use quantick_control_wire::readback::{EVERY_FORBIDDEN_TEST, Expect, Readback, journal};
-use quantick_control_wire::script::{
-    SCRIPT, SCRIPT_MAX_BYTES, SCRIPT_PERMISSIONS, declared_inputs,
-};
+use quantick_control_wire::script::{SCRIPT, SCRIPT_MAX_BYTES, SCRIPT_PERMISSIONS};
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
 use quantick_indicators::javascript::TEMPLATES;
-use quantick_indicators::script_runtime::{CONTRACT, ScriptLanguage, is_javascript};
-use quantick_session::script_draft::{self, Diagnostic, DraftInput, PlotStats};
+use quantick_indicators::script_runtime::{CONTRACT, is_javascript};
+use quantick_script_lint::{Diagnostic, Severity};
+use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
 use quantick_session::script_strategies::{ArmSpec, NOT_JAVASCRIPT, RepeatPolicy, ScriptPlacement};
-use quantick_stores::script_library::script_title;
 use quantick_trading::ActionSide;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -196,10 +193,15 @@ pub struct Mark {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CheckResult {
-    /// True when the script loaded and ran on every bar.
+    /// True when the script loaded, ran on every bar and reading it found no
+    /// error.
     pub ok: bool,
-    /// Each problem as `CODE line N: what. Fix: how.`
+    /// Each problem as `CODE line N: what. Fix: how.`, those found by
+    /// reading the source (`JS_CHECK`) before those of the run.
     pub errors: Vec<String>,
+    /// What reading the source found, without running it: syntax errors and
+    /// unknown names with their positions, errors first; the first 100.
+    pub diagnostics: Vec<Diagnostic>,
     /// The declared title; absent when it did not load.
     pub title: Option<String>,
     /// The role its declaration allows: `strategy` for `strategy()`, else
@@ -220,8 +222,7 @@ pub struct CheckResult {
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SaveInput {
-    /// A `.js` file name, or `.pine` for an indicator: letters, digits,
-    /// underscores or hyphens.
+    /// A `.js` file name: letters, digits, underscores or hyphens.
     #[schemars(length(min = 4, max = 128))]
     pub name: String,
     #[schemars(length(min = 1, max = SCRIPT_MAX_BYTES))]
@@ -310,7 +311,7 @@ impl<H: ?Sized> Call<H> for ApiInput {
         id: API_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Read the script contract",
-        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role, and the calls that take a script from text to armed: script.check, script.save, script.enable. Pine is for indicators only. Changes nothing.",
+        description: "Answers quantick.d.ts, the contract every JavaScript indicator, alarm and strategy is written against (Pine's names in plain JavaScript: indicator(), input.*, close[0], plot, alert, ta.*), one template per role, and the calls that take a script from text to armed: script.check, script.save, script.enable. Changes nothing.",
         permissions: &["observe"],
         stale_input_safety: None,
         posture: READ,
@@ -348,7 +349,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
         id: CHECK_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Check a script on the chart",
-        description: "Checks JavaScript only; script.save compiles a Pine indicator. Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Changes nothing.",
+        description: "Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -378,7 +379,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
             repeat,
         });
         let bars = u32::try_from(history.len()).unwrap_or(u32::MAX);
-        Ok(match checked {
+        let answer = match checked {
             Err(errors) => refused(&errors, bars),
             Ok(checked) => {
                 let price = |slot: usize| {
@@ -392,6 +393,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                 CheckResult {
                     ok: true,
                     errors: Vec::new(),
+                    diagnostics: Vec::new(),
                     title: Some(checked.title),
                     declared: Some(if checked.strategy {
                         ScriptRole::Strategy
@@ -415,14 +417,43 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                         .collect(),
                 }
             }
-        })
+        };
+        Ok(linted(answer, &input.source))
     }
 }
 
-fn refused(errors: &[Diagnostic], bars: u32) -> CheckResult {
+/// `answer` with what reading `source` found, its errors ahead of the run's.
+fn linted(mut answer: CheckResult, source: &str) -> CheckResult {
+    let diagnostics = quantick_script_lint::check(source);
+    let too_long = source.len() > quantick_script_lint::MAX_BYTES;
+    let found: Vec<String> = (diagnostics.iter())
+        .filter(|found| found.severity == Severity::Error)
+        .map(|found| {
+            let Diagnostic {
+                line,
+                column,
+                message,
+                ..
+            } = found;
+            let fix = if too_long {
+                "shorten the script".to_owned()
+            } else {
+                format!("correct line {line}, column {column}")
+            };
+            format!("JS_CHECK line {line}: {message}. Fix: {fix}.")
+        })
+        .collect();
+    answer.ok &= found.is_empty();
+    answer.errors.splice(0..0, found);
+    answer.diagnostics = diagnostics;
+    answer
+}
+
+fn refused(errors: &[DraftDiagnostic], bars: u32) -> CheckResult {
     CheckResult {
         ok: false,
         errors: errors.iter().map(ToString::to_string).collect(),
+        diagnostics: Vec::new(),
         title: None,
         declared: None,
         inputs: Vec::new(),
@@ -452,7 +483,7 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
             id: SAVE_CAPABILITY_ID,
             module: SCRIPT_TOOLS_MODULE_ID,
             title: "Save a script to the library",
-            description: "Runs a JavaScript source once over the flow chart's last 500 closed bars, oldest first, then saves it as a .js file. A slow source is run on fewer of them, so a later throw shows only on the chart, or once armed; script.check runs them all. A source that does not load or throws on a bar it ran is refused as `CODE line N: what. Fix: how.`, and nothing changes. Role indicator goes to the indicator library (attach adds it to the focused chart); roles alarm and strategy go to the strategy library that script.enable arms from. A strategy must declare strategy(); an indicator or alarm, indicator(). A name already taken needs replace; a built-in is never written. Replacing an indicator reloads it at once on every chart running it, keeping each input value by its name; a chart where the new version throws keeps drawing the old one and says why. A .pine name is taken for role indicator only, compiled as Pine (errors as structured data) and titled as the library lists it. Journaled as script.saved.",
+            description: "Runs a JavaScript source once over the flow chart's last 500 closed bars, oldest first, then saves it as a .js file. A slow source is run on fewer of them, so a later throw shows only on the chart, or once armed; script.check runs them all. A source that does not load or throws on a bar it ran is refused as `CODE line N: what. Fix: how.`, and nothing changes. Role indicator goes to the indicator library (attach adds it to the focused chart); roles alarm and strategy go to the strategy library that script.enable arms from. A strategy must declare strategy(); an indicator or alarm, indicator(). A name already taken needs replace; a built-in is never written. Replacing an indicator reloads it at once on every chart running it, keeping each input value by its name; a chart where the new version throws keeps drawing the old one and says why. A name that is not .js is refused. Journaled as script.saved.",
             permissions: SCRIPT_PERMISSIONS,
             stale_input_safety: Some(SAVED_TWICE),
             posture: SCRIPT,
@@ -468,11 +499,9 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
         host: &mut H,
         _: &mut CallCx<'_, A>,
     ) -> Result<SaveResult, ControlError> {
-        let pine = match ScriptLanguage::of(&input.name) {
-            Some(ScriptLanguage::JavaScript) => false,
-            Some(ScriptLanguage::Pine) if input.role == ScriptRole::Indicator => true,
-            _ => return Err(invalid(NOT_JAVASCRIPT)),
-        };
+        if !is_javascript(&input.name) {
+            return Err(invalid(NOT_JAVASCRIPT));
+        }
         if input.attach && input.role != ScriptRole::Indicator {
             return Err(invalid(
                 "only an indicator attaches; arm an alarm or strategy with script.enable",
@@ -486,24 +515,19 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
             ..
         } = host.script_tab(index).ok_or_else(tab_closed)?;
         let folder = library.map(str::to_owned);
-        let title = if pine {
-            declared_inputs(&input.source, &input.name)?;
-            script_title(&input.name)
-        } else {
-            let runtime = runtime.ok_or_else(|| invalid("this window runs no JavaScript"))?;
-            // With no bar loaded, the declaring run is the whole check.
-            let history = (panes.first())
-                .map(|pane| script_draft::read_history(&pane.series, 0, CHECK_BARS, |_| None))
-                .unwrap_or_default();
-            let checked = script_draft::check_save(&input.source, &history, runtime)
-                .map_err(|error| invalid(error.to_string()))?;
-            if checked.strategy != (input.role == ScriptRole::Strategy) {
-                return Err(invalid(
-                    "role strategy declares strategy(); roles indicator and alarm declare indicator()",
-                ));
-            }
-            checked.title
-        };
+        let runtime = runtime.ok_or_else(|| invalid("this window runs no JavaScript"))?;
+        // With no bar loaded, the declaring run is the whole check.
+        let history = (panes.first())
+            .map(|pane| script_draft::read_history(&pane.series, 0, CHECK_BARS, |_| None))
+            .unwrap_or_default();
+        let checked = script_draft::check_save(&input.source, &history, runtime)
+            .map_err(|error| invalid(error.to_string()))?;
+        if checked.strategy != (input.role == ScriptRole::Strategy) {
+            return Err(invalid(
+                "role strategy declares strategy(); roles indicator and alarm declare indicator()",
+            ));
+        }
+        let title = checked.title;
         let library = if input.role == ScriptRole::Indicator {
             let mut indicators = Lend::<Indicators>::lend(host);
             (indicators.write_library_script(&input.name, &input.source, input.replace))

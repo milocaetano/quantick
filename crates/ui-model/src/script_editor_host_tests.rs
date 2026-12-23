@@ -5,22 +5,11 @@ use crate::script_editor::{Model, State};
 use quantick_chart::indicator_registry::TabSlot;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits};
+use quantick_indicators::javascript::fake::{FAKE_RUNTIME, closes};
 use quantick_stores::script_library::ScriptEntry;
 use quantick_workspace::lifetime::WorkspaceId;
 use std::sync::mpsc::sync_channel;
 use std::time::SystemTime;
-
-/// Pine validates without an engine; a `.js` document loads on the shell's.
-struct NoEngine;
-impl ScriptRuntime for NoEngine {
-    fn load(&self, _: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
-        Err(ScriptFault::Thrown {
-            message: "a Pine document loads no JavaScript".into(),
-            lines: Vec::new(),
-        })
-    }
-}
 
 #[derive(Default)]
 struct Library {
@@ -84,12 +73,12 @@ impl EditorHost for Host {
     }
 }
 
-/// A host with `edited.pine` open, its source replaced and unsaved.
+/// A host with `edited.js` open, its source replaced and unsaved.
 fn edited() -> Host {
     let mut host = Host::default();
-    let id = "edited.pine".to_owned();
+    let id = "edited.js".to_owned();
     apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
-    let source = "plot(close * 2)".to_owned();
+    let source = closes("Edited", 2);
     apply(&mut host, ScriptEditorAction::ReplaceSource { source }).unwrap();
     host
 }
@@ -99,8 +88,8 @@ fn an_action_returns_its_result_and_a_dirty_save_is_observed() {
     let mut host = edited();
     assert!(host.calls.is_empty(), "opening and editing observe nothing");
     let saved = apply(&mut host, ScriptEditorAction::Save).unwrap();
-    assert_eq!(saved.unwrap().source, "plot(close * 2)");
-    assert_eq!(host.calls, ["observe edited.pine"]);
+    assert_eq!(saved.unwrap().source, closes("Edited", 2));
+    assert_eq!(host.calls, ["observe edited.js"]);
     assert_eq!(host.library.saves, 1);
     let id = "missing".to_owned();
     assert!(apply(&mut host, ScriptEditorAction::Open { id }).is_err());
@@ -113,18 +102,21 @@ fn an_idle_save_validates_and_its_completion_publishes() {
     settle(&mut host, Intent::Tick(0));
     settle(&mut host, Intent::Tick(350));
     assert_eq!(host.library.saves, 1);
-    assert_eq!(host.calls, ["observe edited.pine", "validate 2"]);
+    assert_eq!(host.calls, ["observe edited.js", "validate 2"]);
     let (sender, receiver) = sync_channel(1);
     let mut pending = Some((2, receiver));
     let document = host.state.editor().document.clone().unwrap();
-    sender.send(validation(2, document, &NoEngine)).unwrap();
+    sender.send(validation(2, document, &FAKE_RUNTIME)).unwrap();
     let intent = completion(&mut pending).expect("a finished validation");
     assert!(
         pending.is_none(),
         "a completion clears the pending validation"
     );
     settle(&mut host, intent);
-    assert_eq!(host.calls.last().unwrap(), "publish plot(close * 2)");
+    assert_eq!(
+        *host.calls.last().unwrap(),
+        format!("publish {}", closes("Edited", 2))
+    );
 }
 
 #[test]
@@ -168,28 +160,32 @@ fn a_pending_validation_waits_and_a_stopped_worker_fails_it() {
 
 #[test]
 fn validation_reports_the_declared_inputs_or_the_error() {
-    let document = |source: &str| ScriptDocument {
-        id: "v.pine".into(),
+    let document = |id: &str, source: String| ScriptDocument {
+        id: id.into(),
         title: "v".into(),
-        source: source.into(),
+        source,
         read_only: false,
     };
-    let (revision, _, error, inputs) = validation(
-        3,
-        document("x = input.int(9, \"Length\")\nplot(close * x)"),
-        &NoEngine,
-    );
+    let good = document("v.js", closes("V", 9));
+    let (revision, _, error, inputs) = validation(3, good, &FAKE_RUNTIME);
     assert_eq!((revision, error, inputs.len()), (3, None, 1));
-    let (_, _, error, inputs) = validation(4, document("plot(unknown_value)"), &NoEngine);
-    assert!(error.is_some() && inputs.is_empty());
+    let rows = [
+        ("v.js", "plot(;".to_owned(), "JS_SYNTAX"),
+        ("v.pine", closes("V", 9), "Pine is no longer supported"),
+    ];
+    for (id, source, expected) in rows {
+        let (_, _, error, inputs) = validation(4, document(id, source), &FAKE_RUNTIME);
+        assert!(error.is_some_and(|error| error.contains(expected)), "{id}");
+        assert!(inputs.is_empty(), "{id}");
+    }
 }
 
 #[test]
 fn a_saved_file_is_seen_by_every_slot_watching_it() {
     let dir = crate::scratch::ScratchDir::new("observe-saved");
-    std::fs::write(dir.join("watched.pine"), "plot(close)\n").unwrap();
+    std::fs::write(dir.join("watched.js"), "plot(close)\n").unwrap();
     let library = ScriptLibrary::open(dir.path());
-    let index = library.index_of("watched.pine").unwrap();
+    let index = library.index_of("watched.js").unwrap();
     let (_, modified) = library.file_info(index).unwrap();
     let mut registry = IndicatorRegistry::new(WorkspaceId(1));
     for slot in [1, 2] {
@@ -204,7 +200,7 @@ fn a_saved_file_is_seen_by_every_slot_watching_it() {
     }
     let document = library.read(index).unwrap().unwrap();
     let document = ScriptDocument {
-        id: "watched.pine".into(),
+        id: "watched.js".into(),
         title: "watched".into(),
         source: document,
         read_only: false,

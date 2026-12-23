@@ -269,6 +269,7 @@ impl BrokerCore {
         if state.symbol != self.config.symbol {
             return Vec::new();
         }
+        self.state_reads += 1;
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
         let baseline = !self.deals.baselined;

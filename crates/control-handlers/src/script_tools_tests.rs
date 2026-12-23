@@ -123,6 +123,11 @@ fn save_and_enable_refuse_what_they_cannot_take() {
             NOT_JAVASCRIPT,
         ),
         (
+            "a Pine indicator",
+            refusal::<SaveInput>(json!({"name": "x.pine", "source": source, "role": "indicator"})),
+            NOT_JAVASCRIPT,
+        ),
+        (
             "an alarm asked to attach",
             refusal::<SaveInput>(
                 json!({"name": "x.js", "source": source, "role": "alarm", "attach": true}),
@@ -172,6 +177,50 @@ fn a_check_without_an_engine_answers_the_error_and_rings_nothing() {
     );
 }
 
+fn checked(source: &str) -> Value {
+    let (mut window, mut access) = (window(), FakeAccess::default());
+    let input = json!({ "source": source });
+    call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("a check answers")
+}
+
+#[test]
+fn a_check_lists_the_syntax_error_on_its_line_before_the_run_s_own_errors() {
+    let answer = checked("indicator(\"x\");\nconst a = 1;\nconst b = ;\n");
+    assert_eq!(answer["ok"], false);
+    assert_eq!(answer["diagnostics"][0]["line"], 3);
+    assert_eq!(answer["diagnostics"][0]["severity"], "error");
+    let errors: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(errors[0].starts_with("JS_CHECK line 3: "), "{errors:?}");
+    assert!(
+        errors.last().expect("two").starts_with("JS_ONLY: "),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_check_warns_of_a_misspelt_name_without_calling_it_an_error() {
+    let answer = checked("plot(ta.emma(close, 9), \"x\");");
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "unknown name `ta.emma`"
+    );
+    assert_eq!(answer["diagnostics"][0]["severity"], "warning");
+    let errors = answer["errors"].as_array().expect("errors");
+    assert_eq!(errors.len(), 1, "only the run's: {errors:?}");
+}
+
+#[test]
+fn a_check_answers_the_first_findings_and_says_how_to_shorten_a_long_source() {
+    let many = checked(&"nope;\n".repeat(150));
+    let listed = many["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(listed.len(), 100);
+    let long = checked(&"é".repeat(40_000));
+    let first = long["errors"][0].as_str().expect("an error");
+    assert!(first.ends_with("Fix: shorten the script."), "{first}");
+}
+
 #[test]
 fn disabling_a_script_nothing_armed_disarms_nothing() {
     let (mut window, mut access) = (window(), FakeAccess::default());
@@ -198,12 +247,6 @@ fn a_save_keeps_each_role_in_its_library() {
             indicator["attached"].as_bool()
         ),
         (Some("indicators"), Some(true))
-    );
-    let pine = "//@version=5\nindicator(\"fake\")\nplot(close)\n";
-    let fallback = save("fake_line.pine", "indicator", pine, false).expect("saves");
-    assert_eq!(
-        (fallback["library"].as_str(), fallback["title"].as_str()),
-        (Some("indicators"), Some("fake line"))
     );
     let alarm = save("ring.js", "alarm", template("alarm"), false).expect("saves");
     assert_eq!(alarm["library"], "strategies");
@@ -238,13 +281,6 @@ fn a_save_keeps_each_role_in_its_library() {
             "indicator('x');\nconst = ;",
             "JS_SYNTAX line 2",
         ),
-        (
-            "a Pine indicator that does not compile",
-            "broken.pine",
-            "indicator",
-            "indicator(",
-            "does not compile",
-        ),
     ];
     for (row, name, role, source, needle) in rows {
         let message = save(name, role, source, false).expect_err(row).message;
@@ -252,8 +288,8 @@ fn a_save_keeps_each_role_in_its_library() {
     }
     assert_eq!(
         window.indicators.written.len(),
-        2,
-        "only the indicators went to their library"
+        1,
+        "only the indicator went to its library"
     );
     assert_eq!(window.indicators.added, ["line.js"]);
     for kept in ["ring.js", "trade.js"] {

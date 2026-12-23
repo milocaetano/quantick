@@ -213,6 +213,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.core_mut().set_toast(message);
     }
 
+    /// The trading lock's close that did not go through, once.
+    pub fn take_lock_close(&mut self) -> Option<quantick_paper::account::LockCloseNotice> {
+        self.core_mut().take_lock_close()
+    }
+
     /// Take the acknowledgement waiting to be shown, once.
     pub fn take_toast(&mut self) -> Option<String> {
         self.core_mut().take_toast()
@@ -312,6 +317,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         }
     }
 
+    /// The time, before a drain ([`PaperAccount::tell_broker_time`]).
+    pub fn tell_broker_time(&mut self, now_ms: i64) {
+        self.core_mut().tell_broker_time(now_ms);
+    }
+
     /// Seed the mark from a print without trading on it.
     pub fn seed(&mut self, trade: &Trade) {
         self.core_mut().seed(trade);
@@ -359,6 +369,7 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         let Some(arriving) = self.core_mut().set_symbol(symbol) else {
             return false;
         };
+        self.desk.gesture.entry_press = None;
         self.desk.ruler.follow_symbol(symbol, arriving);
         true
     }
@@ -416,6 +427,13 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
     /// Drop the frame's aim, so a stale line never keeps painting.
     pub fn clear_cmd_preview(&mut self) {
         self.desk.gesture.cmd_preview = None;
+    }
+
+    /// Something else took the hand: the aim goes, and a press on an entry
+    /// with it, so its release sends nothing.
+    pub fn stand_down(&mut self) {
+        self.clear_cmd_preview();
+        self.desk.gesture.entry_press = None;
     }
 
     /// What the risk per trade says about the entry the aim is holding.

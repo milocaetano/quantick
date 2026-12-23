@@ -1,13 +1,18 @@
 use super::*;
+use quantick_indicators::javascript::fake::{FAKE_RUNTIME, closes};
+use quantick_indicators::script_runtime::ScriptRuntime;
 struct Silent;
 impl SessionEffects for Silent {
     fn event(&mut self, _: IndicatorEvent) {}
     fn inputs_rebound(&mut self, _: crate::indicator_session::InputsRebound<'_>) {}
+    fn javascript(&self) -> Option<&'static dyn ScriptRuntime> {
+        Some(&FAKE_RUNTIME)
+    }
 }
 fn source(default: i64) -> IndicatorSource {
     IndicatorSource::Script {
-        name: "defaults.pine".into(),
-        text: format!("length = input.int({default})\nplot(bar_index * length)\n"),
+        name: "defaults.js".into(),
+        text: closes("defaults", default),
     }
 }
 #[test]
@@ -27,8 +32,8 @@ fn reload_uses_durable_override_provenance_and_preserves_last_good_on_error() {
     session.reload(
         slot,
         IndicatorSource::Script {
-            name: "defaults.pine".into(),
-            text: "plot(unknown)".into(),
+            name: "defaults.js".into(),
+            text: "plot(;".into(),
         },
         Some(vec![]),
         &mut Silent,

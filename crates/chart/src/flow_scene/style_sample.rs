@@ -6,7 +6,7 @@ use super::bubble::{BubbleColors, SPHERE_LIGHT_OFFSET, SphereShading, add_sector
 use super::heatmap::palette_of;
 use super::preview::{PreviewBubble, preview_bubble};
 use crate::flow_geometry::FlowRect;
-use quantick_appearance::scene::{Mesh, ScenePrim};
+use quantick_appearance::scene::{Mesh, Quads, ScenePrim};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token};
 use quantick_engine::Side;
 use quantick_orderflow::config::dressing::flow::ordinary_colors_with;
@@ -16,6 +16,8 @@ use quantick_orderflow::{BubbleStyle, TickLook};
 
 /// The share of the picture's height the largest print's radius may take.
 const RADIUS_SHARE: f32 = 0.34;
+/// The steps a colour look's ramp is drawn in.
+const RAMP_STEPS: f32 = 8.0;
 /// The sample prints: where in the picture (x, y as shares of it), the
 /// normalized size, and the buy share.
 const PRINTS: [(f32, f32, f32, f32); 4] = [
@@ -63,6 +65,20 @@ pub fn tape_sample(rect: FlowRect, bubbles: &BubbleStyle, colors: &BubbleColors)
         preview_bubble(&mut prims, print, &style, colors);
     }
     prims
+}
+
+/// The picture of an L2 colour look inside `rect`: `style`'s own ramp from
+/// the smallest level on the left to the largest on the right.
+#[must_use]
+pub fn colours_sample(rect: FlowRect, style: &OrderflowRenderStyle) -> Vec<ScenePrim> {
+    let mut quads = Quads::default();
+    let x = |step: u8| rect.left + (rect.right - rect.left) * f32::from(step) / RAMP_STEPS;
+    for step in 0..RAMP_STEPS as u8 {
+        let ink = |step: u8| super::rgba(style.thermal_rgb(f32::from(step) / RAMP_STEPS), 1.0);
+        let strip = [x(step), rect.top, x(step + 1), rect.bottom];
+        quads.gradient_rect(strip, ink(step), ink(step + 1));
+    }
+    vec![ScenePrim::Quads(quads)]
 }
 
 /// A Trail bubble style's picture inside `rect`: `tick`'s spheres, or the
