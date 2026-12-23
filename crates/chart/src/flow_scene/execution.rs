@@ -8,7 +8,7 @@ use super::bubbles::{LABEL_MAX_HEIGHT_SCALE, LABEL_MAX_WIDTH_SCALE, LABEL_SHADOW
 use super::heatmap::palette_of;
 use crate::flow_execution::{
     FlowDisc, FlowPresentation, FlowQuantityLabel, FlowRegionRole, FlowRegionVisual,
-    place_quantity_labels_until_miss,
+    place_quantity_labels,
 };
 use crate::flow_geometry::FlowRect;
 use quantick_appearance::scene::{Align, Ink, Mesh, ScenePrim, TextMeasure, TextRun};
@@ -84,13 +84,10 @@ impl<'a> RunBuilder<'a> {
         }
     }
 
-    /// Peak spheres fill by imbalance: `strength` is 1 for every other look.
-    fn shade(&self, color: PremultipliedRgba, strength: f32) -> SphereShading {
+    fn shade(&self, color: PremultipliedRgba) -> SphereShading {
         match &self.tick {
-            Some((style, _)) if self.flat => {
-                SphereShading::flat(color).faded(style.opacity * strength)
-            }
-            Some((style, _)) => SphereShading::sphere(color, style).faded(style.opacity * strength),
+            Some((style, _)) if self.flat => SphereShading::flat(color).faded(style.opacity),
+            Some((style, _)) => SphereShading::sphere(color, style).faded(style.opacity),
             None => SphereShading::flat(color),
         }
     }
@@ -127,9 +124,8 @@ impl<'a> RunBuilder<'a> {
                     });
                 }
             }
-            let strength = frame.peak_fill_strength(&frame.dots[region.dot_index]);
             for (side, angle, sweep) in region.sectors(frame, PIE_START_ANGLE) {
-                let color = self.shade(colors[side], strength);
+                let color = self.shade(colors[side]);
                 add_sector(
                     &mut run.sectors,
                     disc.center,
@@ -153,7 +149,7 @@ pub fn placed_labels(
     measure: &dyn TextMeasure,
 ) -> Vec<PlacedLabel> {
     let labels = plan.quantity_labels(frame, tick_look.map(|(tick, _)| tick));
-    place_labels(labels, area, measure, frame.view.region.divides_at_peaks())
+    place_labels(labels, area, measure)
 }
 
 /// `labels` fitted to their spheres by `measure` and placed in `area` apart.
@@ -161,7 +157,6 @@ pub fn place_labels(
     labels: Vec<FlowQuantityLabel>,
     area: [[f32; 2]; 2],
     measure: &dyn TextMeasure,
-    stop_at_miss: bool,
 ) -> Vec<PlacedLabel> {
     let fit = [LABEL_MAX_WIDTH_SCALE, LABEL_MAX_HEIGHT_SCALE];
     let size = |label: &FlowQuantityLabel| {
@@ -171,7 +166,7 @@ pub fn place_labels(
             label_font_px(label.radius),
         )
     };
-    place_quantity_labels_until_miss(labels, area, fit, size, stop_at_miss)
+    place_quantity_labels(labels, area, fit, size)
 }
 
 fn text(at: [f32; 2], text: String, ink: PremultipliedRgba, font: (FontRole, f32)) -> ScenePrim {

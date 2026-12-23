@@ -1,0 +1,50 @@
+# A presets file from while the removed bubble looks existed, with two looks
+# the trader saved.
+active = "dense tape"
+
+[[presets]]
+name = "default"
+
+[[presets]]
+name = "Binance BTC Spot spheres"
+
+[[presets]]
+name = "Binance BTC perpetual spheres"
+
+[[presets]]
+name = "mini index sweeps"
+
+[[presets]]
+name = "dense tape"
+
+[[presets]]
+name = "dense tape btc"
+
+[[presets]]
+name = "3d spheres"
+
+[[presets]]
+name = "consumption focus"
+
+[[presets]]
+name = "live lane pie"
+
+[[presets]]
+name = "my calm look"
+cluster_ms = 750
+
+[presets.bubbles]
+max_radius = 22.0
+
+[[presets]]
+name = "my trails"
+cluster_ms = 640
+
+[presets.bubbles]
+max_radius = 19.0
+trail_length = 14.0
+buy_color = [10, 20, 30]
+
+[presets.live_lane]
+window_ms = 45000
+time_zoom = 1.0
