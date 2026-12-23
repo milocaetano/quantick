@@ -37,15 +37,6 @@ pub trait RouteHost: AccountsPort {
 /// the configured one.
 pub type Staged = (Option<Scene>, Option<Box<dyn BrokerConnector>>);
 
-/// A connector for a host with no broker: builds nothing.
-struct NoBroker;
-
-impl BrokerConnector for NoBroker {
-    fn connect(&mut self, _symbol: &str) -> Option<Box<dyn BrokerVenue>> {
-        None
-    }
-}
-
 /// The route as a named read answers it: the sheet as of now, the route
 /// in force, and whether broker routes are offered at all.
 #[derive(Debug, Clone)]
@@ -73,9 +64,9 @@ pub struct KillReport {
 }
 
 /// The route, the one broker venue and what builds it.
+#[derive(Default)]
 pub struct BrokerSession {
     desk: BrokerDesk,
-    connector: Box<dyn BrokerConnector>,
     /// `[broker.metatrader] allow_agent_orders`.
     allow_agent_orders: bool,
     /// What the panel and the toolbar paint, as of the last change; `None`
@@ -97,26 +88,15 @@ pub struct BrokerSession {
 /// milliseconds: a bridge that will not start is not relaunched every frame.
 pub(super) const REVIVE_EVERY_MS: i64 = 2_000;
 
-impl Default for BrokerSession {
-    fn default() -> Self {
-        Self::new(Box::new(NoBroker), false)
-    }
-}
-
 impl BrokerSession {
     /// A session that builds its venue through `connector` when a route
     /// first needs one.
     #[must_use]
     pub fn new(connector: Box<dyn BrokerConnector>, allow_agent_orders: bool) -> Self {
         Self {
-            desk: BrokerDesk::new(),
-            connector,
+            desk: BrokerDesk::through(connector),
             allow_agent_orders,
-            sheet: None,
-            staged: None,
-            revived_ms: None,
-            killed: false,
-            day_pending: false,
+            ..Self::default()
         }
     }
 
@@ -180,7 +160,7 @@ impl BrokerSession {
             && let Some((scene, connector)) = host.staged()
         {
             if let Some(connector) = connector {
-                self.connector = connector;
+                self.desk.connector = connector;
             }
             self.staged = Some(scene);
         }
@@ -220,7 +200,7 @@ impl BrokerSession {
             .broker()
             .is_some_and(|venue| venue.link_state() != LinkState::Up)
         {
-            self.connector.revive(account.symbol());
+            self.desk.connector.revive(account.symbol());
         }
     }
 
@@ -245,9 +225,9 @@ impl BrokerSession {
         host: &mut dyn RouteHost,
         request: RouteRequest,
     ) -> Result<(), Refusal> {
-        // Asking for a broker route needs the terminal's account; going back
-        // to the simulator never starts a bridge.
-        if request.route.is_broker() {
+        // Asking for a broker route needs the venue's account; going back to
+        // the simulator starts nothing, nor does an agent, who never arms.
+        if request.route.is_broker() && request.actor == Actor::Trader {
             self.ensure_venue(host);
         }
         let (actor, leave) = (request.actor, request.leave);
@@ -337,7 +317,7 @@ impl BrokerSession {
             self.ensure_venue(host);
         }
         if self.desk.stage(host, source, &scene, now_ms) {
-            self.connector.sever();
+            self.desk.connector.sever();
         }
     }
 
@@ -357,11 +337,11 @@ impl BrokerSession {
                 .venue(host)
                 .is_some_and(|venue| venue.link_state() != LinkState::Up);
             if down {
-                self.connector.revive(account.symbol());
+                self.desk.connector.revive(account.symbol());
             }
             return;
         }
-        if let Some(venue) = self.connector.connect(account.symbol()) {
+        if let Some(venue) = self.desk.connector.connect(account.symbol()) {
             self.desk.install(venue);
         }
     }
