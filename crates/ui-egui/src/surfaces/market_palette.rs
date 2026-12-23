@@ -233,8 +233,6 @@ impl super::View<Model> for View {
         let cursor = egui::TextEdit::load_state(ctx, query_id).and_then(|s| s.cursor.char_range());
         let cursor = cursor.map(|range| (range.primary.index.0, range.secondary.index.0));
         let at_end = list::delete_removes_row(session.state().palette().query(), cursor);
-        let layer = egui::LayerId::new(egui::Order::Foreground, id);
-        let escape = crate::popup::take_escape(ctx, layer);
         let keys = read_keys(
             ctx,
             session.state().palette().focus() == PaletteFocus::Field && at_end,
@@ -284,13 +282,10 @@ impl super::View<Model> for View {
             });
         });
         // Right above its scrim, whichever was pressed; dropdowns open above.
-        let under = scrim.response.layer_id;
-        ctx.set_sublayer(under, shown.response.layer_id);
+        ctx.set_sublayer(scrim.response.layer_id, shown.response.layer_id);
         session.update(Intent::Finish {
-            escape,
-            scrim_pressed: crate::popup::dismissed(ctx, under, |at| {
-                ctx.layer_id_at(at) != Some(under)
-            }),
+            escape: crate::popup::take_escape(ctx, id),
+            scrim_pressed: crate::popup::scrim_pressed(ctx, scrim.response.layer_id),
             dropdown_open,
         });
     }

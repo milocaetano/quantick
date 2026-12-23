@@ -58,7 +58,7 @@ fn name(
         dialog.clone(),
         pen.2,
     );
-    let esc = crate::popup::take_escape(ctx, centred(Order::Tooltip).layer());
+    let esc = crate::popup::take_escape(ctx, centred(Order::Tooltip).layer().id);
     // Its top stays where it opens at rest; Custom grows it downward.
     let screen = ctx.content_rect();
     let (top, room) = marks::name_place(book, &held, [screen.top(), screen.bottom()]);
@@ -92,7 +92,7 @@ fn manage(
         let mods = [Mods::NONE, Mods::COMMAND][usize::from(command)];
         let key = Key::from_name(name).filter(|_| keyed);
         key.is_some_and(|key| match key {
-            Key::Escape => crate::popup::take_escape(ctx, centred(Order::Foreground).layer()),
+            Key::Escape => crate::popup::take_escape(ctx, centred(Order::Foreground).layer().id),
             key => ctx.input_mut(|i| i.consume_key(mods, key)),
         })
     };

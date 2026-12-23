@@ -85,7 +85,7 @@ pub(crate) fn hang(
     let (rect, layer) = (shown.response.rect, shown.response.layer_id);
     session.update(quantick_ui_model::canvas_popovers::Intent::DismissAdd {
         outside: crate::popup::dismissed(ctx, layer, |at| rect.contains(at) || door.contains(at)),
-        escaped: crate::popup::take_escape(ctx, layer),
+        escaped: crate::popup::take_escape(ctx, layer.id),
     });
 }
 

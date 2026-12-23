@@ -1,5 +1,5 @@
 use super::*;
-use crate::event_test_support::pointer_button;
+use crate::event_test_support::{pointer_button, press_at};
 
 /// A menu button holding a checkbox, and the rects its last frame laid out.
 struct Menu {
@@ -55,6 +55,10 @@ fn opened() -> egui_kittest::Harness<'static, Menu> {
 
 #[test]
 fn a_press_outside_closes_the_menu_and_its_button_does_not_reopen_it() {
+    let mut h = opened();
+    let inside = h.state().checkbox.expect("open").center();
+    frames(&mut h, vec![press_at(inside, true), vec![]]);
+    assert!(h.state().checkbox.is_some(), "a press inside keeps it");
     let mut h = opened();
     let away = egui::pos2(390.0, 290.0);
     let down = vec![egui::Event::PointerMoved(away), pointer_button(away, true)];

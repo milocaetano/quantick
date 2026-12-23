@@ -284,7 +284,7 @@ fn popup(
         });
     let (rect, layer) = (shown.response.rect, shown.response.layer_id);
     let inside = |at| rect.contains(at) || response.rect.contains(at);
-    if crate::popup::dismissed(ctx, layer, inside) || crate::popup::take_escape(ctx, layer) {
+    if crate::popup::dismissed(ctx, layer, inside) || crate::popup::take_escape(ctx, layer.id) {
         session.update(Intent::DismissMenu);
     }
 }

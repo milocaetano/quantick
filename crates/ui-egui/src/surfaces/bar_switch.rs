@@ -48,8 +48,7 @@ impl super::View<Model> for View {
             return;
         }
         let typing = ctx.memory(|memory| memory.has_focus(query_id));
-        let layer = egui::LayerId::new(egui::Order::Foreground, egui::Id::unique(id));
-        let escape = crate::popup::take_escape(ctx, layer);
+        let escape = crate::popup::take_escape(ctx, egui::Id::unique(id));
         let (enter, down, up) = ctx.input(|input| {
             (
                 typing && input.key_pressed(egui::Key::Enter),
@@ -78,10 +77,8 @@ impl super::View<Model> for View {
         let Some(open) = session.state().open() else {
             return;
         };
-        let away = !ctx.memory(|memory| memory.has_focus(query_id)) && !over_list;
-        let pressed_away =
-            crate::popup::dismissed(ctx, layer, |at| ctx.layer_id_at(at) == Some(layer));
-        let abandoned = !open.focus_pending && (away || pressed_away);
+        let abandoned =
+            !open.focus_pending && !ctx.memory(|memory| memory.has_focus(query_id)) && !over_list;
         if clicked.is_some() || enter || escape || abandoned || open.query.is_empty() {
             session.update(Intent::Finish {
                 clicked,

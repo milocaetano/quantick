@@ -189,8 +189,7 @@ fn draw_inner(chrome: &mut Chrome, ctx: &egui::Context, env: &DrawingEnv<'_>) ->
     // Escape and clicking away both mean "done" — and Escape must not also
     // fall through to the escape stack, which would drop the selection the
     // bar is hanging off.
-    let escaped = inner.has_focus()
-        && ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let escaped = inner.has_focus() && ctx.input(|input| input.key_pressed(egui::Key::Escape));
     if escaped {
         ctx.memory_mut(|memory| memory.surrender_focus(inner.id));
     }

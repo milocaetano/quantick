@@ -45,9 +45,8 @@ impl super::View<Model> for View {
             let context = env.alert_context.cloned().map(Box::new);
             session.update(Intent::ConsumePending(context));
         }
-        // A nested combo keeps Esc: `take_escape` yields to an open dropdown.
         let id = egui::Id::unique("alerts_surface");
-        if crate::popup::take_escape(&ctx, egui::LayerId::new(egui::Order::Middle, id)) {
+        if crate::popup::take_escape(&ctx, id) {
             session.update(Intent::Escape);
             return;
         }

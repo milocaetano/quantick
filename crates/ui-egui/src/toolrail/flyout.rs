@@ -104,7 +104,7 @@ impl RailPaint<'_, '_> {
         };
 
         let id = egui::Id::unique("toolbox_family_flyout");
-        if crate::popup::take_escape(ctx, egui::LayerId::new(egui::Order::Foreground, id)) {
+        if crate::popup::take_escape(ctx, id) {
             self.update(Intent::CloseFlyout);
             return;
         }
@@ -160,7 +160,6 @@ impl RailPaint<'_, '_> {
                     });
             });
 
-        // A press anywhere outside closes the flyout without arming.
         let (rect, layer) = (area.response.rect, area.response.layer_id);
         let inside = |at| rect.contains(at) || anchor.contains(at);
         if self.flyout.is_some() && crate::popup::dismissed(ctx, layer, inside) {

@@ -170,7 +170,7 @@ pub(crate) fn draw(
         outcome,
         window_closed: !open,
         // Read after fields have consumed Escape to cancel their own edits.
-        escape: crate::popup::take_escape(ctx, egui::LayerId::new(egui::Order::Middle, id)),
+        escape: crate::popup::take_escape(ctx, id),
     }
 }
 

@@ -555,9 +555,7 @@ fn draw_popover(
     {
         bar.probe.colors = probe;
     }
-    // A press anywhere else closes the popover and keeps the selection: the
-    // bar is never modal, and dismissing a colour list is not a reason to
-    // lose the object you were styling.
+    // Dismissing a popover keeps the selection: the bar is never modal.
     let inside = |at| {
         response.rect.contains(at) || bar.state.last_rect().is_some_and(|r| r.contains(px(at)))
     };

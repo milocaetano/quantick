@@ -34,7 +34,7 @@ impl crate::surfaces::View<Model> for View {
         };
         let layer = self.pane(ctx, state, &state.nodes, 0, corner, &mut events);
         let inside = |at| door.contains(at) || self.panes.iter().any(|pane| pane.contains(at));
-        if crate::popup::take_escape(ctx, layer) || crate::popup::dismissed(ctx, layer, inside) {
+        if crate::popup::take_escape(ctx, layer.id) || crate::popup::dismissed(ctx, layer, inside) {
             events.push(Event::Dismiss);
         }
         (!events.is_empty()).then_some(Intent::Events(events))

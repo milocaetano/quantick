@@ -45,12 +45,15 @@ pub(crate) fn context_menu(
 ) -> Option<egui::InnerResponse<()>> {
     let style = response.ctx.global_style();
     let popup = pinned(egui::Popup::context_menu(response), &style);
-    let reopened = response.secondary_clicked();
-    show(popup, egui::Rect::NOTHING, reopened, add)
+    show(
+        popup,
+        egui::Rect::NOTHING,
+        response.secondary_clicked(),
+        add,
+    )
 }
 
-/// Show `popup` under its `door`, closed by a press outside both; `reopened`
-/// by egui this pass, a right-click that moves a context menu keeps it.
+/// Show `popup`, closed by a press outside it and its `door` unless `reopened`.
 fn show<R>(
     popup: egui::Popup<'_>,
     door: egui::Rect,

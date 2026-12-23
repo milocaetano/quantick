@@ -78,7 +78,7 @@ pub(super) fn chip_menu(
     let keys = [Key::ArrowDown, Key::ArrowUp, Key::Enter];
     let [down, up, enter] =
         ctx.input_mut(|i| keys.map(|k| !inert && i.consume_key(Modifiers::NONE, k)));
-    let escape = crate::popup::take_escape(ctx, egui::LayerId::new(egui::Order::Foreground, id));
+    let escape = crate::popup::take_escape(ctx, id);
     let at = |r: Rect| MenuBounds::new(r.left(), r.top(), r.right(), r.bottom());
     let (n, screen, anchored) = (rows.list.len(), at(ctx.content_rect()), at(anchor));
     let laid = ctx.memory(|m| m.area_rect(id)).filter(|_| rows.filters());
@@ -112,9 +112,8 @@ pub(super) fn chip_menu(
     let out = shield.show(ctx, |ui| ui.allocate_rect(cover, Sense::click()));
     let asked = picked.or(keyed).or(painted.asked.filter(|_| !inert)); // Under the popover.
     commands.extend(asked.clone().flatten().map(MenuCommand::Workspace));
-    let layer = out.response.layer_id;
-    let shielded = crate::popup::dismissed(ctx, layer, |at| ctx.layer_id_at(at) != Some(layer));
-    menu.settle(asked.as_ref(), escape, shielded || off);
+    let out = crate::popup::scrim_pressed(ctx, out.response.layer_id) || off;
+    menu.settle(asked.as_ref(), escape, out);
     drawn.insert(0, (CellRow::menu(n), painted.rect.unwrap_or(anchor)));
     drawn.retain(|_| !fresh); // egui lays a new area out unseen first.
     drawn
@@ -154,10 +153,9 @@ fn colour_popover(
     };
     let named = |k: PopoverKey| Key::from_name(k.name()).filter(|_| state.takes(k));
     let id = egui::Id::unique("colour_popover");
-    let layer = egui::LayerId::new(egui::Order::Tooltip, id);
     let pressed = PopoverKey::ALL.map(|k| {
         named(k).is_some_and(|key| match key {
-            Key::Escape => crate::popup::take_escape(ctx, layer),
+            Key::Escape => crate::popup::take_escape(ctx, id),
             key => ctx.input_mut(|i| i.consume_key(Modifiers::NONE, key)),
         })
     });
