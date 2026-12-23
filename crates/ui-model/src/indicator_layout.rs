@@ -24,11 +24,11 @@
 //! attached to and out of every layout: they are an agent's overlay, removed
 //! by the agent, and were never part of what a trader keeps.
 
-use crate::invariant::Invariant;
 use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
+use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator as wire;
 use quantick_indicators::InputValue;
@@ -566,7 +566,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 IndicatorEdit::Hidden(owner)
             }
             wire::Prepared::Remove => IndicatorEdit::Remove(owner),
-            wire::Prepared::Add(_) => crate::invariant::broken("add dispatched above"),
+            wire::Prepared::Add(_) => quantick_control_wire::held::broken("add dispatched above"),
         };
         self.apply(edit);
         Ok(slot.0)
