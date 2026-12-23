@@ -14,8 +14,8 @@ use rust_decimal::prelude::ToPrimitive;
 use crate::PaperAccount;
 use crate::account::AccountEnv;
 use crate::risk_sizing::RiskState;
-use geometry::CREATE_DECIDE_THRESHOLD_PX;
-use gesture::{AimHold, carried, resting_level};
+use geometry::{CLICK_TRAVEL_PX, CREATE_DECIDE_THRESHOLD_PX};
+use gesture::{AimHold, EntryPress, PressedEntry, carried, resting_level};
 
 pub mod aim_echo;
 pub mod cmd;
@@ -26,6 +26,8 @@ pub mod ruler;
 pub mod ticket;
 mod trade_bar;
 
+#[cfg(test)]
+mod entry_click_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -42,8 +44,8 @@ pub use cmd::{
 };
 pub use geometry::{Bounds, Point, PriceAxis};
 pub use gesture::{
-    ArmedPlacement, ChartCommand, ChartFrame, CursorHint, Gesture, InputOutcome, OpenTag,
-    PaperControl, PaperDrag, ShownLevel, TagKey, line_at,
+    ArmedPlacement, ChartCommand, ChartFrame, ClickPass, CursorHint, Gesture, InputOutcome,
+    OpenTag, PaperControl, PaperDrag, ShownLevel, TagKey, line_at,
 };
 pub use ruler::Ruler;
 pub use ticket::Ticket;
@@ -218,10 +220,12 @@ impl Desk {
     }
 
     /// Cancel the transient chart interaction — an armed placement, else a
-    /// grabbed line (dropped without submitting). Answers whether there was
+    /// grabbed line or a press on the aim (dropped without submitting). Answers whether there was
     /// something to cancel, so an escape stack spends exactly one layer.
     pub fn cancel_gesture(&mut self) -> bool {
-        self.armed.take().is_some() || self.gesture.drop_drag()
+        self.armed.take().is_some()
+            || self.gesture.drop_drag()
+            || self.gesture.entry_press.take().is_some()
     }
 
     /// Whether a chart click or the report's switch moved the P&L figure
@@ -240,6 +244,7 @@ impl Desk {
     pub fn reset_timeline(&mut self) {
         self.armed = None;
         self.gesture.aim_hold = None;
+        self.gesture.entry_press = None;
         self.gesture.drop_drag();
     }
 
@@ -322,8 +327,10 @@ impl Desk {
     }
 
     /// The hand `panned` `pane`, taking its axis along: the aim over it starts
-    /// again under the pointer, or the pan's travel would count twice.
+    /// again under the pointer, or the pan's travel would count twice. The press
+    /// that panned sends no entry.
     pub fn follow_pan(&mut self, pane: usize, panned: bool) {
+        (self.gesture.entry_press).take_if(|press| panned && press.pane == pane);
         (self.gesture.aim_hold).take_if(|held| panned && held.pane == pane);
     }
 
@@ -517,6 +524,16 @@ impl Desk {
             self.gesture.cmd_preview = self.compute_cmd_preview(account, frame, axis);
         }
 
+        // A new press, a hidden layer or the hand over another pane ends the
+        // press on an entry; a pass the hand is not over leaves it alone.
+        self.gesture.entry_press.take_if(|press| {
+            if press.pane == frame.pane {
+                frame.primary_pressed || !frame.layer_visible
+            } else {
+                !frame.on_chrome && (frame.pointer).is_some_and(|at| frame.aim_area.contains(at))
+            }
+        });
+
         // Nothing paper is painted while its layer is off, so nothing
         // paper takes the press: an invisible line is not a control.
         if !frame.layer_visible {
@@ -574,34 +591,11 @@ impl Desk {
             return InputOutcome::claimed(command);
         }
 
-        // The aimed order: the held modifier is the deliberate act and the label
-        // beside the cursor states what this click does. It is the last claimant:
-        // `compute_cmd_preview` already stood the aim down wherever anything else holds
-        // the pixel. A forced aim never places.
-        if frame.primary_pressed
-            && idle
-            && let Some(preview) = self.gesture.cmd_preview
-            && !preview.forced
-        {
-            return InputOutcome::claimed(Some(ChartCommand::PlaceResting {
-                side: preview.side,
-                kind: preview.kind,
-                raw_price: preview.raw_price,
-            }));
-        }
-
-        // An armed placement takes the next chart click, anywhere the aim
-        // could live: over candles or the tape lane.
-        if let Some(armed) = self.armed
-            && frame.primary_pressed
-            && let Some(pointer) = frame.pointer
-            && frame.aim_area.contains(pointer)
-            && let Some(axis) = axis
-        {
-            return InputOutcome::claimed(Some(ChartCommand::PlaceArmed {
-                armed,
-                raw_price: axis.price_at(pointer.y),
-            }));
+        // An entry, aimed or armed, before any line grab: the aim already stood
+        // down wherever anything else holds the pixel, and an armed click takes
+        // the chart anywhere the aim could live.
+        if let Some(outcome) = self.entry_click(frame, axis) {
+            return outcome;
         }
 
         // Grab a line, across the whole plot: the aim stands down near a
@@ -667,6 +661,77 @@ impl Desk {
             owned: false,
             command: None,
         }
+    }
+
+    /// The entry a click here sends as this frame shows it: the aim on screen,
+    /// else the armed ticket at the pointer. A forced aim never places.
+    fn entry_here(
+        &self,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) -> Option<(PressedEntry, ChartCommand)> {
+        if let Some(aim) = self.gesture.cmd_preview.filter(|aim| !aim.forced) {
+            let command = ChartCommand::PlaceResting {
+                side: aim.side,
+                kind: aim.kind,
+                raw_price: aim.raw_price,
+            };
+            return Some((PressedEntry::Aim(aim.side), command));
+        }
+        let armed = self.armed.filter(|_| !frame.on_chrome)?;
+        let pointer = (frame.pointer).filter(|at| frame.aim_area.contains(*at))?;
+        let raw_price = axis?.price_at(pointer.y);
+        let command = ChartCommand::PlaceArmed { armed, raw_price };
+        Some((PressedEntry::Armed(armed), command))
+    }
+
+    /// The click that sends an entry. The press only marks it; the release sends
+    /// what is on screen then, if the entry stood there all along and the hand
+    /// stayed within a click. Anything else ends the press for good, so a pan
+    /// leaves no order behind. `None` leaves the frame to the lines and the pan;
+    /// until the hand travels, the press holds the chart still.
+    fn entry_click(
+        &mut self,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) -> Option<InputOutcome> {
+        let click = frame.click;
+        let still = |at: Point| {
+            !click.lost && (frame.pointer).is_some_and(|now| at.distance(now) <= CLICK_TRAVEL_PX)
+        };
+        let here = self.entry_here(frame, axis);
+        if frame.primary_pressed {
+            let (entry, command) = here?;
+            let at = click.pressed_at.or(frame.pointer)?;
+            // Button up again: the whole click fitted in this one frame.
+            let let_go = frame.primary_released && !frame.primary_down;
+            self.gesture.entry_press = (!let_go && still(at)).then_some(EntryPress {
+                pane: frame.pane,
+                pass: click.pass,
+                at,
+                entry,
+            });
+            let sent = (let_go && still(at)).then_some(command);
+            return Some(InputOutcome::claimed(sent));
+        }
+        let press = (self.gesture.entry_press).take_if(|press| press.pane == frame.pane)?;
+        let held = still(press.at) && click.pass.saturating_sub(press.pass) <= 1;
+        let (_, command) = here.filter(|(entry, _)| held && *entry == press.entry)?;
+        if frame.primary_released {
+            // The release stays the canvas's too, as any click's does.
+            return Some(InputOutcome {
+                owned: false,
+                command: Some(command),
+            });
+        }
+        if !frame.primary_down {
+            return None;
+        }
+        self.gesture.entry_press = Some(EntryPress {
+            pass: click.pass,
+            ..press
+        });
+        Some(InputOutcome::claimed(None))
     }
 
     /// Carry the line in the hand by the pointer's own travel, held inside the

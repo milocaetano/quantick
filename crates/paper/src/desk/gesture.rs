@@ -103,6 +103,18 @@ pub enum CursorHint {
     ResizeVertical,
 }
 
+/// What the window knows of a click beyond this frame's pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ClickPass {
+    /// The window's own pass count: a gap means the pane was off screen.
+    pub pass: u64,
+    /// Where the button last went down in this frame; the pointer may have
+    /// moved on, or already let go.
+    pub pressed_at: Option<Point>,
+    /// The window has no focus, or a quick range holds the hand.
+    pub lost: bool,
+}
+
 /// Everything the input pass needs from the frame, gathered by the host.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChartFrame {
@@ -118,10 +130,13 @@ pub struct ChartFrame {
     /// Where the aim may live: `chart` plus any tape lane beside it (in tape
     /// only `chart` has no width).
     pub aim_area: Bounds,
+    /// Where the pointer is; on the frame that lets the button go, where it did.
     pub pointer: Option<Point>,
     pub primary_pressed: bool,
     pub primary_down: bool,
     pub primary_released: bool,
+    /// What tells an entry's click from any other press.
+    pub click: ClickPass,
     /// The frame's held modifiers — what the cmd-trading gesture reads.
     pub keys: HeldKeys,
     /// Whether a drawing handle a press would grab, or a live quick range, holds
@@ -232,6 +247,27 @@ pub struct AimHold {
     pub price: f64,
 }
 
+/// A press that may end as the click that sends an entry. The press alone
+/// sends nothing: the same press may be the start of a pan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EntryPress {
+    /// The pane it went down on ([`ChartFrame::pane`]).
+    pub pane: usize,
+    /// The last pass that saw it held ([`ClickPass::pass`]).
+    pub pass: u64,
+    pub at: Point,
+    pub entry: PressedEntry,
+}
+
+/// Which entry a press went down on. Its price and the aim's kind are read
+/// at the release, as the label then says them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PressedEntry {
+    /// The held key's aim, on this side.
+    Aim(Side),
+    Armed(ArmedPlacement),
+}
+
 /// The chart gesture's per-frame state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gesture {
@@ -249,6 +285,8 @@ pub struct Gesture {
     pub aim_held: bool,
     /// The held key's aim, while one stands over this pane.
     pub aim_hold: Option<AimHold>,
+    /// The press on an entry that has not been let go yet.
+    pub entry_press: Option<EntryPress>,
     /// This frame's cmd preview: input computes, paint reads.
     pub cmd_preview: Option<CmdPreview>,
     /// This frame's opened order tags: input computes, paint and press read.
@@ -282,6 +320,7 @@ impl Default for Gesture {
             press_y: None,
             aim_held: false,
             aim_hold: None,
+            entry_press: None,
             cmd_preview: None,
             open_tags: Vec::new(),
             layer_visible: true,

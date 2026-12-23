@@ -7,7 +7,6 @@
 //! whether paper consumed it. `PaneGestures` then updates local and mirrored
 //! drawings in `quantick_drawings::gesture`; navigation receives both answers
 //! before pan.
-//! The pane-chrome classifier is shared with placement and the gesture owner.
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::toolrail::ToolRailExt as _;
@@ -17,10 +16,11 @@ use crate::bands::{self, Bands};
 use crate::chart::PriceScale;
 use crate::drawings::{Drawings, egui_rect, pos, px};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
-use crate::paper_trading::ChartInput;
+use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
 use crate::toolrail::Tool;
 
+use super::gesture_input::primary_at;
 use super::{PaneChrome, SharedPointer};
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
@@ -72,17 +72,11 @@ impl PaperArbitration<'_> {
             ..
         } = pointer;
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
-        // The aim, armed click and line grab live on the whole plot, tape lane
-        // included; tags anchor in `tag_band`.
+        // The whole plot, tape lane included; tags anchor in `tag_band`.
         let aim_area = areas.chart;
         // Order lines take the pointer before the drawings: they sit higher in
-        // the draw stack, and a grabbed stop is operational, not annotational.
-        // The flag keeps the chart from panning under a held line; the chrome
-        // gate applies at press time only. Escape lives in the app's single
-        // escape stack (`handle_drawing_keys`). Only the focused pane offers
-        // the gesture: the tab shares one simulator. Not while a drawing tool
-        // is armed: the button is handed out once, and a click meant to drop
-        // an anchor must not also cancel the order under it.
+        // the draw stack. Not while a drawing tool is armed: a click meant to
+        // drop an anchor must not also cancel the order under it.
         let modifiers = ui.input(|input| input.modifiers);
         let press = PanePointer {
             over_floating: over_chrome,
@@ -116,10 +110,13 @@ impl PaperArbitration<'_> {
                             .is_some()
                     })
             });
-        // The wheel over the plot, offered to the paper layer first: with an
-        // aim up it belongs to the ruler, and the chart's zoom is told in
-        // `handle_navigation` to leave that frame's travel alone. Floating
-        // controls own their wheel too, just as they own the primary press.
+        let click = quantick_paper::desk::ClickPass {
+            pass: ui.ctx().cumulative_pass_nr(),
+            pressed_at: ui.input(|input| primary_at(input, true)).map(point),
+            lost: range_held || !ui.input(|input| input.focused),
+        };
+        // The wheel over the plot: with an aim up it belongs to the ruler, and the
+        // chart's zoom leaves it alone. Floating controls own their wheel too.
         let paper_scroll = pointer_position
             .filter(|position| !over_chrome && aim_area.contains(*position))
             .map_or(0.0, |_| {
@@ -137,6 +134,7 @@ impl PaperArbitration<'_> {
                 primary_pressed: primary_pressed && !range_held,
                 primary_down,
                 primary_released,
+                click,
                 modifiers,
                 canvas_claimed: canvas_claimed || range_held,
                 on_chrome,
@@ -147,9 +145,7 @@ impl PaperArbitration<'_> {
             })
         } else {
             if chrome.paper_takes_input {
-                // A drawing tool owns the hand this frame; a stale cmd
-                // preview must not keep painting under it.
-                chrome.paper.clear_cmd_preview();
+                chrome.paper.stand_down();
             }
             false
         };
@@ -159,12 +155,7 @@ impl PaperArbitration<'_> {
         if off && !on_chrome && !tool_armed && ui.input(|input| input.pointer.primary_clicked()) {
             chrome.paper.account_mut().report.clear_selected_trade();
         }
-        // The paper lines announce their grabbability (audit paper M3/M4):
-        // drawings get hover cursors in `handle_pointer_tool`, and a draggable stop must not
-        // feel deader than an annotation — nor may the entry line's blocked
-        // band refuse a pan with no explanation at all.
-        // The layer and chrome gates live inside `hover_cursor` itself, next
-        // to the frame's other decisions, so a caller cannot forget them.
+        // The layer and chrome gates live inside `hover_cursor` itself.
         let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area, aim_area);
         if chrome.paper_takes_input
             && !tool_armed

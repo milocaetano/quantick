@@ -36,6 +36,20 @@ pub(super) fn over_chrome(ui: &egui::Ui, position: egui::Pos2) -> bool {
         .is_some_and(|layer| layer != ui.layer_id())
 }
 
+/// Where the primary button last went `down`, or up, in this pass.
+pub(super) fn primary_at(input: &egui::InputState, down: bool) -> Option<egui::Pos2> {
+    use egui::{Event::PointerButton, PointerButton::Primary};
+    input.events.iter().rev().find_map(|event| match event {
+        PointerButton {
+            pos,
+            button,
+            pressed,
+            ..
+        } => (*button == Primary && *pressed == down).then_some(*pos),
+        _ => None,
+    })
+}
+
 /// What the placement surface reads off egui for one frame.
 pub(super) struct PlacementInput<'a> {
     pub(super) ui: &'a egui::Ui,
@@ -65,14 +79,8 @@ pub(super) fn update_placement(
         let pointer = &input.pointer;
         (
             pointer.latest_pos(),
-            pointer
-                .primary_pressed()
-                .then(|| pointer.interact_pos())
-                .flatten(),
-            pointer
-                .primary_released()
-                .then(|| pointer.latest_pos())
-                .flatten(),
+            (pointer.interact_pos()).filter(|_| pointer.primary_pressed()),
+            (pointer.latest_pos()).filter(|_| pointer.primary_released()),
             pointer.primary_down(),
         )
     });
@@ -111,9 +119,7 @@ pub(super) fn update_placement(
     if let Some(GestureCursor::Pencil(ink)) = outcome.cursor
         && let (Some(tool), Some(at)) = (tool, latest)
     {
-        // The dot is the hot spot the stroke starts at, whatever the glyph's
-        // bearing; an edge in the ink readable on this colour keeps any stroke
-        // colour visible on the canvas.
+        // The dot is the stroke's hot spot; its edge keeps any colour visible.
         let palette = crate::theme::get(ui.ctx());
         let ink_rgba = crate::scene_painter::premultiplied(to_color32(ink));
         let edge_rgba = palette.resolved.ink_on(ink_rgba);

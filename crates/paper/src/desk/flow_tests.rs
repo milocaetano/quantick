@@ -928,7 +928,11 @@ fn the_aim_stands_down_over_a_paper_line_and_an_armed_ticket() {
             .hover_cursor(&account, on_stop, chart(), &LinearAxis),
         Some(CursorHint::ResizeVertical)
     );
-    assert!(drive(&mut desk, &mut account, &frame(on_stop, true, true)));
+    let press = ChartFrame {
+        primary_released: false,
+        ..frame(on_stop, true, true)
+    };
+    assert!(drive(&mut desk, &mut account, &press));
     assert_eq!(
         desk.gesture.drag,
         PaperDrag::Leg {
