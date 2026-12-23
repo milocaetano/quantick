@@ -224,8 +224,8 @@ tokens! {
     FlowKeyUnlitInk => "flow_key_unlit_ink",
     /// The band's settings gear at rest.
     FlowGearInk => "flow_gear_ink",
-    /// The band's light bulb while the flow pane's lights are on; at rest it
-    /// wears the gear's ink.
+    /// No longer painted: the band's light bulb moved to the settings page.
+    /// Kept so a theme that authors it still reads.
     FlowBulbLit => "flow_bulb_lit",
     /// A light chart's price-axis chip, filled, under a buy or take-profit
     /// level whose tag wears the paper plate (`paper::level_chip`); its

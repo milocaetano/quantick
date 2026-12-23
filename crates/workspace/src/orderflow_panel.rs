@@ -89,14 +89,7 @@ pub enum PanelControl {
     Section(PanelSection),
     /// The title line's ×.
     Close,
-    /// The light bulb beside the gear: the flow pane's lights.
-    Lights,
 }
-
-/// The bulb's name, on its tooltip's first line and in the scene.
-pub const LIGHTS_NAME: &str = "Lights";
-/// What the bulb does, in the words its tooltip and the scene both carry.
-pub const LIGHTS_DESCRIPTION: &str = "Paints the order-flow pane, Trail and Tape, on white: liquidity in its chosen colours, darker as size grows, flat bubbles, and drawings and VWAP in the chart's own colours. Off, the pane keeps its dark island. Light theme only; kept with the tab.";
 
 impl PanelControl {
     /// The control's stable name inside its pane's header.
@@ -106,7 +99,6 @@ impl PanelControl {
             Self::Gear => "settings".to_owned(),
             Self::Section(section) => format!("settings.{}", section.id()),
             Self::Close => "settings.close".to_owned(),
-            Self::Lights => "lights".to_owned(),
         }
     }
 }
@@ -180,7 +172,7 @@ pub struct OrderFlowPanel {
     open: bool,
     #[serde(default = "default_width", skip_serializing_if = "is_default_width")]
     width: f32,
-    /// The bulb beside the gear: the flow pane paints on its theme's lit
+    /// The white ground: the flow pane paints on its theme's lit
     /// surface, where the theme authors one.
     #[serde(default, skip_serializing_if = "is_false")]
     lights: bool,
