@@ -11,9 +11,9 @@ use crate::surfaces::{HostEffect, SurfaceResponse, drawing_chrome::DrawingChrome
 use crate::{toolbar::ToolbarAction, toolrail::ToolRailExt as _};
 use eframe::egui;
 use quantick_session::window_act::WindowAct;
+use quantick_shell_runtime::frame_upkeep::{HandJournal, record_hand_event, settle_auto_rolls};
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::metrics::instant_now;
-use quantick_shell_runtime::ui_commands::{HandJournal, record_hand_event, settle_auto_rolls};
 use quantick_ui_model::error::ModelError;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_ui_model::tool_rail::Effect;

@@ -2,6 +2,7 @@
 //! app-only hosts an applied intent reaches. What each intent writes is the
 //! owner's (`quantick_ui_model::pane_menu_apply`) to test.
 
+use crate::event_test_support::pointer_button;
 use crate::event_test_support::press_at;
 use std::cell::RefCell;
 
@@ -79,12 +80,7 @@ fn click_entry(pane: &mut ChartPane, ctx: &egui::Context, label: &str) -> Vec<Pa
         .1
         .egui()
         .center();
-    let button = |pressed| egui::Event::PointerButton {
-        pos,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let button = |pressed| pointer_button(pos, pressed);
     menu_frame(
         pane,
         ctx,
@@ -300,12 +296,7 @@ fn an_unchanged_rename_blur_records_nothing() {
     // name asks for no rename, so no undo step is recorded.
     let _ = click_entry(&mut pane, &ctx, "Rename");
     let away = egui::pos2(390.0, 690.0);
-    let button = |pressed| egui::Event::PointerButton {
-        pos: away,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let button = |pressed| pointer_button(away, pressed);
     let blur = menu_frame(
         &mut pane,
         &ctx,

@@ -184,13 +184,7 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
             .egui()
     };
     let press = egui::pos2(open, y);
-    step_events(
-        &mut h,
-        vec![
-            egui::Event::PointerMoved(press),
-            pointer_button(press, true),
-        ],
-    );
+    step_events(&mut h, press_at(press, true));
     for x in [open + 40.0, chart.right() - 30.0, chart.right() - 10.0] {
         assert_eq!(step(&mut h, x), chart, "the chart under the hand at {x}");
     }
@@ -200,13 +194,7 @@ fn a_previewed_close_with_the_strip_shown_keeps_the_chart_and_reopens_under_the_
         assert_eq!(step(&mut h, x), chart, "the chart under the hand at {x}");
     }
     let release = egui::pos2(back, y);
-    step_events(
-        &mut h,
-        vec![
-            egui::Event::PointerMoved(release),
-            pointer_button(release, false),
-        ],
-    );
+    step_events(&mut h, press_at(release, false));
     h.step();
     assert_eq!(view_of(h.state()), LaneView::Beside);
     let divider = (h.state().active_tab().flow_pane.frame.lane_divider_x).expect("reopened");

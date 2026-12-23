@@ -122,7 +122,7 @@ fn opening_drawing_ownership_refuses_preferences_until_adoption_without_changing
 
 #[test]
 fn opening_drawing_ownership_defers_native_placement_until_adoption() {
-    let (mut app, _commands) = super::bare_canvas::app_with_history(200);
+    let (mut app, _commands) = super::bare_canvas::bare_app_with_history(200);
     let ctx = egui::Context::default();
     let tab = app.runtime.tabs.active_id();
     app.active_tab_mut()
@@ -132,14 +132,7 @@ fn opening_drawing_ownership_defers_native_placement_until_adoption() {
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
     let position = egui::pos2(1100.0, 300.0);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
+    run_frame_with_events(&mut app, &ctx, press_at(position, true));
     assert!(
         app.active_tab()
             .flow_pane

@@ -729,7 +729,7 @@ fn a_band_too_short_for_a_tag_survives_the_paint_and_the_press() {
 /// has no report to tell.
 #[test]
 fn a_picked_trades_dir_drops_the_loaded_ledger() {
-    let (mut app, _commands) = super::bare_canvas::app_with_history(4);
+    let (mut app, _commands) = super::bare_canvas::bare_app_with_history(4);
     let dir_a = crate::scratch::ScratchDir::new("picked-dir-a");
     let dir_b = crate::scratch::ScratchDir::new("picked-dir-b");
     let paper = &mut app.active_tab_mut().paper;

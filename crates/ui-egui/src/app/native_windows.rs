@@ -191,7 +191,7 @@ pub(super) fn prompt_answer(
 ) -> Option<WorkspaceCommand> {
     let ask = |prompt: &_| crate::widgets::ask(ctx, prompt);
     (viewport(focused) == ctx.viewport_id())
-        .then(|| quantick_shell_runtime::ui_commands::answer_workspace_prompt(menu, ask))
+        .then(|| quantick_shell_runtime::frame_upkeep::answer_workspace_prompt(menu, ask))
         .flatten()
 }
 

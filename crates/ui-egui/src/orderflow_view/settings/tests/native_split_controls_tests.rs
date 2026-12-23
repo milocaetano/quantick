@@ -2,6 +2,7 @@
 //! and offer the native switch next to tape only.
 
 use super::*;
+use crate::event_test_support::pointer_button;
 use quantick_orderflow::HeatmapConfig;
 
 const NATIVE_TAPE: &str = "Native tape (execution time and price)";
@@ -90,15 +91,7 @@ fn tape_only_shows_the_native_tape_checked_and_locked() {
         let _ = paint(
             &mut view,
             &ctx,
-            vec![
-                egui::Event::PointerMoved(at),
-                egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
+            vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)],
         );
     }
     assert_eq!(view.config, before, "locked while tape only is on");
@@ -154,15 +147,7 @@ fn click_then_hover(view: &mut OrderflowView) -> PaintedText {
         let _ = paint(
             view,
             &ctx,
-            vec![
-                egui::Event::PointerMoved(at),
-                egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
+            vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)],
         );
     }
     for offset in [-7.0, -6.0, -5.0, -4.0, -3.0, -2.0, -1.0, 0.0] {

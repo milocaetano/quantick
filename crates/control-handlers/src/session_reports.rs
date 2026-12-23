@@ -9,7 +9,7 @@ use quantick_control::{
     wire::{WireU64, canonical_decimal},
 };
 use quantick_control_host::actions::ActionRegistry;
-use quantick_control_host::{admission::known_error, journal::NewEvent};
+use quantick_control_host::journal::NewEvent;
 use quantick_control_wire::session_reports::{
     EVENT_KIND, MergedWire, REPORT_OPEN, RateUsedWire, ReportInput, ReportOrigin as WireOrigin,
     ReportOutput, ReportResult, UnconvertedWire,
@@ -59,7 +59,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ReportInput {
         let tz = owner.journal_timezone();
         let dir = owner.journal_scope().dir;
         let desk = owner.active_desk_mut().ok_or_else(|| {
-            let mut error = known_error(
+            let mut error = ControlError::known(
                 codes::CAPABILITY_UNAVAILABLE,
                 "no active Trades ledger",
                 false,

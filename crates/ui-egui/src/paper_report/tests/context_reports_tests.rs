@@ -1,25 +1,11 @@
 //! Native input wiring: each report menu button carries the clicked row's scope.
 use super::*;
+use crate::paint_test_support::painted_texts_at;
 use crate::panel_test_support::ShowInRoot as _;
 use quantick_paper::report::ledger_rows::SessionHead;
 use quantick_paper::report::ledger_state::SessionPress;
 use quantick_paper::report::scope::{ReportOrigin, ReportRequest};
 use quantick_paper::report::sessions::SessionKey;
-
-fn texts(shape: &egui::epaint::Shape, out: &mut Vec<(String, egui::Pos2)>) {
-    match shape {
-        egui::epaint::Shape::Text(text) => out.push((
-            text.galley.text().to_owned(),
-            text.pos + text.galley.size() * 0.5,
-        )),
-        egui::epaint::Shape::Vec(shapes) => {
-            for shape in shapes {
-                texts(shape, out);
-            }
-        }
-        _ => {}
-    }
-}
 
 type Draw<'a> = dyn FnMut(&mut egui::Ui) -> Option<SessionPress> + 'a;
 
@@ -44,11 +30,7 @@ fn frame(
             });
         },
     );
-    let mut painted = Vec::new();
-    for shape in output.shapes {
-        texts(&shape.shape, &mut painted);
-    }
-    (press, painted)
+    (press, painted_texts_at(&output))
 }
 
 fn button(pos: egui::Pos2, button: egui::PointerButton, pressed: bool) -> Vec<egui::Event> {

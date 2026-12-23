@@ -21,6 +21,7 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # The fake script engine (`javascript::fake`).
 quantick-indicators = { path = "../indicators", features = ["test-support"] }
 # Preset rows parsed and written as the bank file holds them.

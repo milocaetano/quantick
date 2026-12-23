@@ -172,24 +172,10 @@ fn rectangle_interior_hit_tests_only_while_the_fill_is_visible() {
     let center = pos2(150.0, 150.0);
     let border = pos2(100.0, 150.0);
 
-    let filled = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: payload.as_ref(),
-        anchors: &anchors,
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
-    };
+    let filled = DrawContext::base(payload.as_ref(), &anchors, &scale);
     assert!(rectangle.hit_test(chart, &points, center, 5.0, &filled));
 
     let outline_only = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
         style: DrawingStyle {
             fill_alpha: 0,
             ..DrawingStyle::default()
@@ -221,18 +207,9 @@ fn selection_preserves_the_drawing_color_and_adds_white_handles() {
     let mut scene = MarkScene::default();
     {
         let ctxt = DrawContext {
-            appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-            payload: payload.as_ref(),
-            anchors: &anchors,
-            scale: &scale,
-            px_per_bar: 20.0,
-            unit: ValueUnit::Price,
-            primary_band: true,
             style,
             selected: true,
-            halo: false,
-            content_editing: false,
-            text: &crate::UNMEASURED,
+            ..DrawContext::base(payload.as_ref(), &anchors, &scale)
         };
         line.paint(&mut scene, chart, style, &[pos2(100.0, 120.0)], &ctxt, true);
     }
@@ -360,18 +337,8 @@ fn a_tool_may_own_its_handles_and_the_host_paints_hits_and_drags_them() {
     let anchors = anchors_for(&points, &scale);
     let payload = tool.default_payload();
     let ctxt = DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload: payload.as_ref(),
-        anchors: &anchors,
-        scale: &scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
         selected: true,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
+        ..DrawContext::base(payload.as_ref(), &anchors, &scale)
     };
     let handle = pos2(50.0, 30.0);
     assert_eq!(tool.handles(chart, &points, &ctxt).as_slice(), &[handle]);
@@ -429,18 +396,8 @@ fn a_tool_that_declares_no_handles_is_still_grabbed_by_its_anchors() {
         let payload = drawing_tool.default_payload();
         let anchors = anchors_for(&points, &scale);
         let ctxt = DrawContext {
-            appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-            payload: payload.as_ref(),
-            anchors: &anchors,
-            scale: &scale,
-            px_per_bar: 20.0,
-            unit: ValueUnit::Price,
-            primary_band: true,
-            style: DrawingStyle::default(),
             selected: true,
-            halo: false,
-            content_editing: false,
-            text: &crate::UNMEASURED,
+            ..DrawContext::base(payload.as_ref(), &anchors, &scale)
         };
         let handles = drawing_tool.handles(chart, &points, &ctxt);
         if drawing_tool.id() == "parallel-channel" {

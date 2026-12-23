@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 use quantick_ui_model::Slot;
 fn registry() -> Surfaces {
@@ -275,12 +276,7 @@ fn leading_effect_wins_and_real_toast_undo_survives_the_same_overlay_fold() {
         let _ = ctx.test_pass(
             input(vec![
                 egui::Event::PointerMoved(at),
-                egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                pointer_button(at, pressed),
             ]),
             |ctx| {
                 response = registry.draw_all(ctx, &env);

@@ -159,18 +159,8 @@ fn respawn_onto_fresh_feed(
     app: &mut QuantickApp,
     recovery: Recovery,
 ) -> (mpsc::Sender<FeedEvent>, mpsc::Receiver<FeedCommand>) {
-    let (events, event_rx) = mpsc::channel(64);
-    let (_book, books) = mpsc::channel(64);
-    let (commands, command_rx) = mpsc::channel(16);
-    let mut handle = Some(FeedHandle {
-        events: event_rx,
-        book_events: books,
-        notices: feed::silent_notices(),
-        capabilities: feed::fixed_capabilities(ProviderKind::MetaTrader.capabilities()),
-        latency: feed::unsplit_latency(),
-        commands,
-        replay: None,
-    });
+    let (feed, ends) = stub_feed_with(ProviderKind::MetaTrader.capabilities());
+    let mut handle = Some(feed);
     let mut spawn = |_, _: &str, _: &quantick_sources::config::MetaTraderSettings, _| {
         handle.take().expect("spawned once")
     };
@@ -179,7 +169,7 @@ fn respawn_onto_fresh_feed(
         Recovery::Reconnect => tab.reconnect_feed_with_spawn(config, &mut spawn),
         Recovery::Reload => tab.reload_feed_with_spawn(config, &mut spawn),
     });
-    (events, command_rx)
+    (ends.events, ends.commands)
 }
 
 #[test]
@@ -424,27 +414,10 @@ fn replay_keeps_the_recorded_symbol_out_of_the_live_feed_snap() {
 #[test]
 fn a_window_that_opens_on_the_timeframe_alone_focuses_it() {
     let ctx = egui::Context::default();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
+    let (feed, _ends) = stub_feed();
     let mut config = test_config();
     config.feeds[0].default_layout = Some(quantick_stores::config::DeclaredLayout::Time);
-    let mut app = QuantickApp::new(
-        config,
-        "binance",
-        "TESTUSDT",
-        BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-    );
-    let _ends = (evt_tx, book_tx);
+    let mut app = QuantickApp::new(config, "binance", "TESTUSDT", BarSpec::Tick(50), feed);
     run_frame(&mut app, &ctx);
     run_frame(&mut app, &ctx);
 
@@ -1029,18 +1002,8 @@ fn a_day_reference_reaches_the_tabs_scene_until_the_feed_is_replaced() {
         tab.and_then(|tab| tab.description).expect("the drawn tab")
     };
     assert!(told(&app).contains("day +1.40%"), "{}", told(&app));
-    let (_evt_tx, evt_rx) = mpsc::channel(8);
-    let (_book_tx, book_rx) = mpsc::channel(8);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(8);
-    app.active_tab_mut().attach_for_test(FeedHandle {
-        events: evt_rx,
-        book_events: book_rx,
-        notices: feed::silent_notices(),
-        capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-        latency: feed::unsplit_latency(),
-        commands: cmd_tx,
-        replay: None,
-    });
+    let (feed, _ends) = stub_feed();
+    app.active_tab_mut().attach_for_test(feed);
     run_frame(&mut app, &ctx);
     assert!(
         told(&app).contains("day no venue reference"),

@@ -1,4 +1,6 @@
 use super::*;
+use crate::event_test_support::pointer_button;
+use crate::paint_test_support::painted_texts_at;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
@@ -59,23 +61,6 @@ fn the_bubble_tab_lays_out_every_control() {
 /// reads the window after the clustering section has drawn.
 #[test]
 fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
-    fn texts(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
-        fn walk(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
-            match shape {
-                egui::Shape::Text(text) => found.push((
-                    text.galley.text().to_owned(),
-                    text.visual_bounding_rect().center(),
-                )),
-                egui::Shape::Vec(shapes) => shapes.iter().for_each(|s| walk(s, found)),
-                _ => {}
-            }
-        }
-        let mut found = Vec::new();
-        for clipped in &output.shapes {
-            walk(&clipped.shape, &mut found);
-        }
-        found
-    }
     let ctx = egui::Context::default();
     // No open animation: the lane section's body paints the frame it opens.
     ctx.global_style_mut(|style| style.animation_time = 0.0);
@@ -100,19 +85,14 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
             });
         })
     };
-    let button = |position: egui::Pos2, pressed: bool| egui::Event::PointerButton {
-        pos: position,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let button = |position: egui::Pos2, pressed: bool| pointer_button(position, pressed);
     let click = |view: &mut OrderflowView, at: egui::Pos2| {
         frame(view, vec![egui::Event::PointerMoved(at)]);
         frame(view, vec![egui::Event::PointerMoved(at), button(at, true)]);
         frame(view, vec![egui::Event::PointerMoved(at), button(at, false)])
     };
     let find = |output: &egui::FullOutput, wanted: &str| {
-        texts(output)
+        painted_texts_at(output)
             .into_iter()
             .filter(|(text, _)| text == wanted)
             .map(|(_, at)| at)
@@ -141,7 +121,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
     assert!(
         !find(&output, "Same as history · 2 s").is_empty(),
         "the click frame already labels the lane with the new window: {:?}",
-        texts(&output)
+        painted_texts_at(&output)
             .into_iter()
             .map(|(text, _)| text)
             .filter(|text| text.starts_with("Same as history"))

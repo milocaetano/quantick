@@ -23,5 +23,8 @@ rust_decimal = { workspace = true }
 serde = { workspace = true }
 thiserror = { workspace = true }
 
+[dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
+
 [lints]
 workspace = true
