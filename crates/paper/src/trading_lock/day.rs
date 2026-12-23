@@ -1,7 +1,7 @@
 //! One route and asset's day: the result, the losing run and what they lock.
 
 use quantick_engine::Side;
-use quantick_trading::ClosedTrade;
+use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
@@ -177,10 +177,12 @@ impl RouteDay {
             return;
         };
         last.pnl_points += trade.pnl_points;
-        self.losing_streak = match (last.pnl_points < Decimal::ZERO, last.spent) {
-            (false, _) => 0,
-            (true, false) => last.streak_before + 1,
-            (true, true) => last.streak_before,
+        // The lock reads the result before fees; a spent position adds nothing.
+        let run = Positions::losing_run_after(last.streak_before, last.pnl_points);
+        self.losing_streak = if last.spent {
+            run.min(last.streak_before)
+        } else {
+            run
         };
     }
 
