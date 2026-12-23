@@ -11,6 +11,7 @@ use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX
 use crate::pane_header::{PaintedControls, record};
 use crate::panel_chrome;
 use crate::shell::Tab;
+use quantick_stores::config::FeedCapabilities;
 use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
 
 mod page;
@@ -36,10 +37,10 @@ pub(crate) fn draw(
     tab: &mut Tab,
     ui: &mut egui::Ui,
     chart: egui::Rect,
-    chrome: &mut crate::shell::canvas::CanvasChrome<'_>,
+    folds: &mut AssetFolds,
+    (style, capabilities): (&crate::style::ChartStyle, FeedCapabilities),
 ) -> egui::Rect {
-    let folds = &mut *chrome.panel_folds;
-    let facts = page::facts(&tab.flow_pane, chrome.style, chrome.capabilities);
+    let facts = page::facts(&tab.flow_pane, style, capabilities);
     let mut acts = Vec::new();
     let to_page = std::mem::take(&mut tab.ui.flow_page_asked);
     let symbol = tab.core.symbol.as_str();

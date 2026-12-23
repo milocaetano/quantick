@@ -10,10 +10,9 @@ use quantick_orderflow::{
 use quantick_stores::bubble_look::BubbleLook;
 use quantick_ui_model::flow_page::{self, Act, Control, Facts, Layer, Look, Reading, Row};
 
-use crate::orderflow_view::PreviewLook;
 use crate::pane::ChartPane;
-use crate::panel_chrome;
 use crate::scene_painter::{self, flow_rect};
+use crate::{panel_chrome, theme};
 
 /// A style picture, and the line of its name under it.
 const PICTURE: egui::Vec2 = egui::vec2(86.0, 44.0);

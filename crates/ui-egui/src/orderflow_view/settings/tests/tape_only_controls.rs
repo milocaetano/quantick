@@ -52,6 +52,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
             );
             tab.tape_mut().bind_asset(binding, &settings);
             tab.tape_mut().settings_panel.remember_width(320.0);
+            let style = crate::style::ChartStyle::default();
             let mut folds = quantick_stores::ui_state::AssetFolds::default();
             folds.set("WINV26", quantick_stores::ui_state::PanelSection::L2, true);
             assert!(crate::orderflow_panel::flow_pane_shown(&tab));
@@ -71,7 +72,8 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                     |ctx| {
                         egui::CentralPanel::default().show_in_root(ctx, |ui| {
                             let chart = ui.max_rect();
-                            crate::orderflow_panel::draw(&mut tab, ui, chart, &mut folds);
+                            let page = (&style, quantick_stores::config::FeedCapabilities::none());
+                            crate::orderflow_panel::draw(&mut tab, ui, chart, &mut folds, page);
                         });
                     },
                 );
