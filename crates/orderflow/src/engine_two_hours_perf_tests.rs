@@ -140,14 +140,25 @@ fn two_hours_projection_cost() {
         for _ in 0..600 {
             busy.update();
         }
-        println!("  record: {:.3} ms an update", started.elapsed().as_secs_f64() / 0.6);
+        println!(
+            "  record: {:.3} ms an update",
+            started.elapsed().as_secs_f64() / 0.6
+        );
         let newest = busy.bars.len();
         let screen = SCREEN.min(newest - 2);
-        busy.frames("at rest", true, (0..300).map(|_| (newest - screen, usize::MAX)));
-        busy.frames("pan", false, (0..newest - screen).map(|back| {
-            let to = newest - 1 - back;
-            (to.saturating_sub(screen), to.max(2))
-        }));
+        busy.frames(
+            "at rest",
+            true,
+            (0..300).map(|_| (newest - screen, usize::MAX)),
+        );
+        busy.frames(
+            "pan",
+            false,
+            (0..newest - screen).map(|back| {
+                let to = newest - 1 - back;
+                (to.saturating_sub(screen), to.max(2))
+            }),
+        );
         busy.frames("whole history", true, (0..30).map(|_| (0, usize::MAX)));
     }
 }

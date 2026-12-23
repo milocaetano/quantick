@@ -17,7 +17,10 @@ fn limits() -> Vec<LiquidityRun> {
         left_view: false,
     };
     let mut runs = vec![plain];
-    runs.extend([0, u64::MAX].map(|generation| LiquidityRun { generation, ..plain }));
+    runs.extend([0, u64::MAX].map(|generation| LiquidityRun {
+        generation,
+        ..plain
+    }));
     let decimals = [
         Decimal::ZERO,
         Decimal::MAX,
@@ -97,20 +100,32 @@ fn the_packed_queue_reads_as_a_plain_one() {
         packed.push_back(run);
         plain.push_back(run);
         for _ in 0..below(&mut seed, 3) * u64::from(step % 1_000 > 500) {
-            assert_eq!(packed.front_end_ms(), plain.front().and_then(|run| run.end_ms));
+            assert_eq!(
+                packed.front_end_ms(),
+                plain.front().and_then(|run| run.end_ms)
+            );
             assert_eq!(packed.pop_front(), plain.pop_front());
         }
         assert_eq!(packed.len(), plain.len());
-        assert_eq!(packed.last_end_ms(), plain.back().and_then(|run| run.end_ms));
+        assert_eq!(
+            packed.last_end_ms(),
+            plain.back().and_then(|run| run.end_ms)
+        );
         if step % 97 == 0 {
             let from = below(&mut seed, plain.len() as u64 + 1) as usize;
-            assert!(packed.since(from).eq(plain.range(from..).copied()), "{from}");
+            assert!(
+                packed.since(from).eq(plain.range(from..).copied()),
+                "{from}"
+            );
             let ms = step / 40 - below(&mut seed, 60) as i64;
             let after = plain.iter().copied().filter(|run| run.end_ms > Some(ms));
             assert!(packed.ended_after(ms).eq(after), "after {ms}");
         }
     }
-    assert!(packed.blocks.len() > 3 && !packed.oldest.is_empty(), "{packed:?}");
+    assert!(
+        packed.blocks.len() > 3 && !packed.oldest.is_empty(),
+        "{packed:?}"
+    );
     while let Some(run) = packed.pop_front() {
         assert_eq!(Some(run), plain.pop_front());
     }

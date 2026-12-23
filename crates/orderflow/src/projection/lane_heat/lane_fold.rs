@@ -253,7 +253,8 @@ impl Fold {
                     delta: -run.quantity,
                 }),
                 None => {
-                    fold.open.insert(base_of(&run), (run.start_ms, run.quantity));
+                    fold.open
+                        .insert(base_of(&run), (run.start_ms, run.quantity));
                 }
             }
         }

@@ -42,9 +42,18 @@ fn the_default_caps_keep_two_hours_of_a_busy_crypto_book() {
     let per_run = history.archived.bytes().div_ceil(runs);
     let per_record = history.exact.bytes().div_ceil(records);
     for (what, hours) in [
-        ("run cap", hours_kept(caps.max_history_runs, BUSY_RUNS_PER_S)),
-        ("display bytes", hours_kept(display_share, BUSY_RUNS_PER_S * per_run)),
-        ("exact bytes", hours_kept(exact_share, BUSY_CHANGES_PER_S * per_record)),
+        (
+            "run cap",
+            hours_kept(caps.max_history_runs, BUSY_RUNS_PER_S),
+        ),
+        (
+            "display bytes",
+            hours_kept(display_share, BUSY_RUNS_PER_S * per_run),
+        ),
+        (
+            "exact bytes",
+            hours_kept(exact_share, BUSY_CHANGES_PER_S * per_record),
+        ),
     ] {
         println!("{what}: {hours:.2} h ({per_run} B a run, {per_record} B a record)");
         assert!(hours > 2.1, "{what} ends the history at {hours:.2} h");
@@ -62,7 +71,9 @@ fn two_hours_bench() {
     let started = std::time::Instant::now();
     for minutes in [30, 150] {
         let history = recorded(minutes * 60);
-        let from = history.book_eviction().map_or(0, |cut| cut.retained_from_ms);
+        let from = history
+            .book_eviction()
+            .map_or(0, |cut| cut.retained_from_ms);
         println!(
             "{minutes} min: {} runs, {} records, {} MB, book from {} s, exact from {:?} ms, {:.1} s",
             history.archived_run_count(),
@@ -76,7 +87,10 @@ fn two_hours_bench() {
             let end = minutes * 60_000;
             let read = std::time::Instant::now();
             let runs = history.runs_intersecting(end - back_ms, end).count();
-            println!("  read {back_ms} ms back: {runs} runs in {:?}", read.elapsed());
+            println!(
+                "  read {back_ms} ms back: {runs} runs in {:?}",
+                read.elapsed()
+            );
         }
     }
 }
