@@ -366,37 +366,68 @@ pub(crate) fn confirm_row(
     let free = ui.memory(|memory| memory.focused().is_none());
     let pressed = |key| free && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
     let dismissed = pressed(egui::Key::Enter) | pressed(egui::Key::Escape);
-    ui.horizontal(|ui| {
-        ui.label(egui::RichText::new(question).small());
-        let keep = ui.add(accent_button(&palette, "Keep").small());
-        let mut delete = ui.small_button(egui::RichText::new(deed).color(palette.warn()));
-        if !deed_hover.is_empty() {
-            delete = delete.on_hover_text(deed_hover);
+    let answer = ui
+        .horizontal(|ui| {
+            ui.label(egui::RichText::new(question).small());
+            let keep = ui.add(accent_button(&palette, "Keep").small());
+            let mut delete = ui.small_button(egui::RichText::new(deed).color(palette.warn()));
+            if !deed_hover.is_empty() {
+                delete = delete.on_hover_text(deed_hover);
+            }
+            if keep.clicked() || dismissed {
+                Some(false)
+            } else {
+                delete.clicked().then_some(true)
+            }
+        })
+        .inner;
+    let (standing, pass) = (pending_id(ui.ctx()), ui.ctx().cumulative_pass_nr());
+    ui.data_mut(|data| match answer {
+        Some(_) => data.remove_temp::<u64>(standing),
+        None => {
+            data.insert_temp(standing, pass);
+            None
         }
-        if keep.clicked() || dismissed {
-            Some(false)
-        } else {
-            delete.clicked().then_some(true)
-        }
-    })
-    .inner
+    });
+    answer
+}
+
+fn pending_id(ctx: &egui::Context) -> egui::Id {
+    egui::Id::unique(("confirm_pending", ctx.viewport_id()))
+}
+
+/// Whether a confirm row stands in this window. Esc is then the row's, to
+/// keep: a handler that reads it earlier in the frame leaves it alone.
+pub(crate) fn confirm_pending(ctx: &egui::Context) -> bool {
+    let painted = ctx.data(|data| data.get_temp::<u64>(pending_id(ctx)));
+    painted.is_some_and(|painted| painted + 1 >= ctx.cumulative_pass_nr())
 }
 
 /// Raise the delete question on `name` under `id`, for [`asked_delete`].
 pub(crate) fn ask_delete(ui: &egui::Ui, id: egui::Id, name: &str) {
-    ui.data_mut(|data| data.insert_temp(id, name.to_owned()));
+    let raised = (name.to_owned(), ui.ctx().cumulative_pass_nr());
+    ui.data_mut(|data| data.insert_temp(id, raised));
+}
+
+/// The name the question under `id` was raised on, while it still stands.
+pub(crate) fn asked_name(ui: &egui::Ui, id: egui::Id) -> Option<String> {
+    let (name, _) = ui.data(|data| data.get_temp::<(String, u64)>(id))?;
+    Some(name)
 }
 
 /// The question raised under `id`, painted while it stands for `name`:
-/// `None` when none does, `Some(true)` once the delete is chosen. Any other
-/// `name` drops it, so it never comes back to one unread.
+/// `None` when none does, `Some(true)` once the delete is chosen. Another
+/// `name`, or a pass that did not paint it (its window closed, its row hidden),
+/// drops it, so it never comes back to one unread.
 pub(crate) fn asked_delete(ui: &mut egui::Ui, id: egui::Id, name: &str) -> Option<bool> {
-    let asked = ui.data(|data| data.get_temp::<String>(id))?;
-    let answer =
-        (asked == name).then(|| confirm_row(ui, &format!("Delete \"{name}\"?"), "Delete", ""));
-    if answer.is_none_or(|answer| answer.is_some()) {
-        ui.data_mut(|data| data.remove_temp::<String>(id));
-    }
+    let (asked, painted) = ui.data(|data| data.get_temp::<(String, u64)>(id))?;
+    let pass = ui.ctx().cumulative_pass_nr();
+    let answer = (asked == name && painted + 1 >= pass)
+        .then(|| confirm_row(ui, &format!("Delete \"{name}\"?"), "Delete", ""));
+    ui.data_mut(|data| match answer {
+        Some(None) => _ = data.insert_temp(id, (asked, pass)),
+        _ => data.remove::<(String, u64)>(id),
+    });
     answer.map(|answer| answer == Some(true))
 }
 

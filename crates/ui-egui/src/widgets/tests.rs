@@ -341,4 +341,11 @@ fn a_delete_is_chosen_only_on_its_own_button() {
     pass(("Scalp", true), Vec::new());
     assert_eq!(pass(("Flow", false), Vec::new()), None);
     assert_eq!(pass(stands, Vec::new()), None, "another name drops it");
+    pass(("Scalp", true), Vec::new());
+    assert!(confirm_pending(&ctx));
+    for _closed in 0..2 {
+        ctx.test_pass(egui::RawInput::default(), |_| {});
+    }
+    assert!(!confirm_pending(&ctx));
+    assert_eq!(pass(stands, Vec::new()), None, "closed, it does not return");
 }

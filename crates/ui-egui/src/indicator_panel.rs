@@ -459,7 +459,8 @@ fn preset_row(
             *outcome = SettingsOutcome::SavePreset(preset_name_draft.trim().to_owned());
         }
     });
-    if let Some(name) = ui.data(|data| data.get_temp::<String>(asking))
+    // A preset this indicator does not hold is never asked about.
+    if let Some(name) = crate::widgets::asked_name(ui, asking).filter(|name| names.contains(name))
         && crate::widgets::asked_delete(ui, asking, &name) == Some(true)
     {
         *outcome = SettingsOutcome::DeletePreset(name);

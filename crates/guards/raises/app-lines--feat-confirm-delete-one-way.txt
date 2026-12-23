@@ -1,3 +1,4 @@
 # Four more deletes of saved things ask first (drawing, bubble and indicator presets, the legend's
-# trash): each question is raised and painted where the view already is.
-crates/ui-egui +12
+# trash). A standing question also owns its Esc: the earlier key handlers in this crate ask for it,
+# and one that left the screen is dropped.
+crates/ui-egui +53

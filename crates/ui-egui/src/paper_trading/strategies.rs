@@ -136,11 +136,11 @@ pub(super) fn draw_strategy_editor(
                         account.add_order_strategy(fresh);
                         editor.added(account.order_strategies().len());
                     }
-                    if editor.asking_delete() {
-                        let question = "Delete this strategy?";
-                        if let Some(delete) =
-                            crate::widgets::confirm_row(ui, question, "Delete", "")
-                            && let Some(index) = editor.answer_delete(delete)
+                    let asked = editor.asking_delete(account.order_strategies());
+                    if let Some(name) = asked.map(|name| format!("Delete \"{name}\"?")) {
+                        if let Some(delete) = crate::widgets::confirm_row(ui, &name, "Delete", "")
+                            && let Some(index) =
+                                editor.answer_delete(delete, account.order_strategies())
                         {
                             // The account keeps the selection on the strategy
                             // it named, not on the slot that shifts under it.
@@ -153,7 +153,7 @@ pub(super) fn draw_strategy_editor(
                             .on_hover_text("remove this strategy")
                             .clicked()
                     {
-                        editor.ask_delete();
+                        editor.ask_delete(account.order_strategies());
                     }
                 });
                 ui.separator();

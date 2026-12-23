@@ -6,6 +6,7 @@
 //! asked for, and the host carries that out. No toolkit type crosses in.
 
 use crate::error::PaperError;
+use crate::order_strategies::OrderStrategy;
 use quantick_engine::Side;
 use quantick_trading::{Bracket, EntryKind};
 use rust_decimal::Decimal;
@@ -53,35 +54,42 @@ pub use trade_bar::{
 
 /// Whether the strategy editor is up, what it has open and whether it holds
 /// an edit not yet saved.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct StrategyEditor {
     pub open: bool,
     /// An edit inside the editor that has not been saved yet.
     pub dirty: bool,
     /// Which strategy the editor has open; `None` while the list is empty.
     pub editing: Option<usize>,
-    /// The strategy whose Delete waits for its answer.
-    pub deleting: Option<usize>,
+    /// The strategy whose Delete waits for its answer, as it was asked about.
+    pub deleting: Option<OrderStrategy>,
 }
 
 impl StrategyEditor {
-    /// Delete was pressed on the open strategy: it asks first.
-    pub fn ask_delete(&mut self) {
-        self.deleting = self.editing;
+    fn open_of<'a>(&self, kept: &'a [OrderStrategy]) -> Option<&'a OrderStrategy> {
+        kept.get(self.editing?)
     }
 
-    /// Whether the open strategy's delete is waiting. Opening another one
-    /// drops the question, so it never comes back to a name unread.
-    pub fn asking_delete(&mut self) -> bool {
-        if self.deleting != self.editing {
+    /// Delete was pressed on the open strategy of `kept`: it asks first.
+    pub fn ask_delete(&mut self, kept: &[OrderStrategy]) {
+        self.deleting = self.open_of(kept).cloned();
+    }
+
+    /// The name the waiting question asks about, while the open strategy is
+    /// still that one. Another one opened, or shifted into its slot, drops it.
+    pub fn asking_delete(&mut self, kept: &[OrderStrategy]) -> Option<&str> {
+        if self.deleting.as_ref() != self.open_of(kept) {
             self.deleting = None;
         }
-        self.deleting.is_some()
+        self.deleting.as_ref().map(|asked| asked.name.as_str())
     }
 
-    /// The question's answer: the index to remove, only for a delete.
-    pub fn answer_delete(&mut self, delete: bool) -> Option<usize> {
-        self.deleting.take().filter(|_| delete)
+    /// The question's answer: the index to remove, only for a delete of the
+    /// strategy it asked about.
+    pub fn answer_delete(&mut self, delete: bool, kept: &[OrderStrategy]) -> Option<usize> {
+        let stands = self.asking_delete(kept).is_some();
+        self.deleting = None;
+        self.editing.filter(|_| delete && stands)
     }
 
     /// Open the editor on the strategy the ticket is armed with, else the

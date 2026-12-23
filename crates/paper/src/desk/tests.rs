@@ -176,20 +176,26 @@ pub(super) fn held(pointer: Point, down: bool, released: bool) -> ChartFrame {
     }
 }
 
-/// Delete asks first: only a confirmed answer names the strategy to remove,
-/// and opening another one drops the question.
+/// Delete asks first and names what it asks about: only a confirmed answer
+/// removes it, and another strategy opened or shifted into its slot drops it.
 #[test]
 fn a_strategy_delete_waits_for_its_answer() {
+    let mut kept = vec![OrderStrategy::starter(0), OrderStrategy::starter(1)];
     let mut editor = StrategyEditor::default();
-    editor.added(2);
-    editor.ask_delete();
-    assert!(editor.asking_delete());
-    assert_eq!(editor.answer_delete(false), None, "Keep removes nothing");
-    editor.ask_delete();
+    editor.added(kept.len());
+    editor.ask_delete(&kept);
+    assert_eq!(editor.asking_delete(&kept), Some("Strategy 2"));
+    assert_eq!(
+        editor.answer_delete(false, &kept),
+        None,
+        "Keep removes nothing"
+    );
+    editor.ask_delete(&kept);
     editor.editing = Some(0);
-    assert!(!editor.asking_delete());
-    assert_eq!(editor.answer_delete(true), None);
-    editor.ask_delete();
-    assert_eq!(editor.answer_delete(true), Some(0));
-    assert!(!editor.asking_delete());
+    assert_eq!(editor.asking_delete(&kept), None);
+    editor.ask_delete(&kept);
+    kept.remove(0);
+    assert_eq!(editor.answer_delete(true, &kept), None, "the list shifted");
+    editor.ask_delete(&kept);
+    assert_eq!(editor.answer_delete(true, &kept), Some(0));
 }

@@ -233,7 +233,7 @@ pub(super) fn preset_picker(
     }
     let asking = selected_id.with("delete");
     // The question takes a line of its own: the picker's row has no room.
-    if ui.data(|data| data.get_temp::<String>(asking)).is_some() {
+    if crate::widgets::asked_name(ui, asking).is_some() {
         ui.end_row();
     }
     match crate::widgets::asked_delete(ui, asking, &selected) {
