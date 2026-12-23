@@ -17,13 +17,15 @@ use quantick_stores::indicator_picker::{Entry, Picker, Request};
 use quantick_stores::script_library::{ScriptDocument, ScriptLibraryPort};
 use quantick_ui_model::chrome_toolbar::Action as ToolbarAction;
 use quantick_ui_model::error::ModelError;
-use quantick_ui_model::indicator_layout::IndicatorEdit;
-use quantick_ui_model::indicator_manager::LegendOutcome;
+use quantick_ui_model::indicator_layout::{IndicatorEdit, IndicatorLayout};
+use quantick_ui_model::indicator_manager::{IndicatorManager, LegendOutcome};
 use quantick_ui_model::indicator_picker::{Model as PickerModel, State as PickerState};
 use quantick_ui_model::indicator_settings::Change;
 use quantick_ui_model::script_editor_host::{self as editor_host, CompileResult, FocusedPane};
+use quantick_ui_model::script_reload;
 use quantick_ui_model::tab_layout::Tabs;
 use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::layout_store::LayoutStore;
 
 use crate::workspace_runtime::WorkspaceRuntime;
 
@@ -158,15 +160,13 @@ pub fn apply_settings_change<S: TabShell>(
     if runtime.validate_target(change.target()).is_err() {
         return None;
     }
-    let worker = change.worker_target().and_then(|target| {
-        runtime
-            .tabs
-            .by_id(target.tab)
-            .map(|tab| &tab.pane(target.side).indicator_worker)
-    });
-    let (edit, command) = change.route();
-    if let (Some(worker), Some(command)) = (worker, command) {
-        worker.send(command);
+    let target = change.target();
+    let pane = (runtime.tabs.by_id(target.tab)).map(|tab| tab.pane(target.side));
+    let view = pane.and_then(|pane| pane.indicators.all().iter().find(|v| v.slot == target.slot));
+    let declared = view.map_or(&[][..], |view| &view.descriptor.inputs);
+    let (edit, command) = change.route(declared);
+    if let (Some(pane), Some(command)) = (pane, command) {
+        pane.indicator_worker.send(command);
     }
     edit
 }
@@ -262,6 +262,7 @@ pub fn focused_editor_pane<S: TabShell>(
         panes: Tabs(tabs),
         registry: &runtime.indicators.registry,
         store: runtime.workspace.files.layouts(),
+        orders: &runtime.indicators.input_orders,
         at,
     }
 }
@@ -285,6 +286,62 @@ pub fn library_script_to_add<S: TabShell + 'static>(
         .attached(name)
         .is_none()
         .then_some(index))
+}
+
+/// Write `source` as library file `id`. A JavaScript one then reloads at once
+/// in every slot running it, the file's new time marked seen so the watcher
+/// does not reload it again; the watcher reloads any other.
+///
+/// # Errors
+///
+/// The library refuses the name or the write; nothing reloads then.
+pub fn write_library_script<S: TabShell + 'static>(
+    runtime: &mut WorkspaceRuntime<S>,
+    id: &str,
+    source: &str,
+    replace: bool,
+) -> Result<(), IndicatorRefusal> {
+    let store = runtime.workspace.files.layouts_mut();
+    let indicators = &mut runtime.indicators;
+    let mut layout = script_layout(&mut runtime.tabs, indicators, store);
+    script_reload::note_order(&mut layout, id, crate::scripts::script_runtime());
+    let document = (indicators.script_library)
+        .write(id, source, replace)
+        .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
+    if script_reload::reloads_on_save(&document) {
+        let library = &indicators.script_library;
+        editor_host::observe_saved(library, &mut indicators.registry, &document);
+        publish_script(&mut runtime.tabs, indicators, store, &document);
+    }
+    Ok(())
+}
+
+/// Reload every slot running `document`: what a saved file and a validated
+/// editor source both do.
+pub(crate) fn publish_script<S: TabShell + 'static>(
+    tabs: &mut Arrangement<Tab<S>>,
+    indicators: &mut IndicatorManager,
+    store: &mut LayoutStore,
+    document: &ScriptDocument,
+) {
+    let mut layout = script_layout(tabs, indicators, store);
+    script_reload::publish(&mut layout, document, crate::scripts::script_runtime());
+}
+
+/// The panes lent with the indicator state a script's reload changes.
+fn script_layout<'a, S: TabShell + 'static>(
+    tabs: &'a mut Arrangement<Tab<S>>,
+    indicators: &'a mut IndicatorManager,
+    store: &'a mut LayoutStore,
+) -> IndicatorLayout<'a, Tabs<&'a mut Arrangement<Tab<S>>>> {
+    IndicatorLayout {
+        panes: Tabs(tabs),
+        registry: &mut indicators.registry,
+        store,
+        library: &indicators.script_library,
+        orders: &mut indicators.input_orders,
+        now: crate::metrics::instant_now(),
+    }
 }
 
 /// Spawn a detached background script validation worker for `document`.

@@ -13,7 +13,7 @@ pub(super) fn frame(
     surfaces: &mut Surfaces,
     indicators: &mut IndicatorManager,
     tabs: &mut ArrangementHost,
-    store: &LayoutStore,
+    store: &mut LayoutStore,
     actions: Vec<ScriptEditorAction>,
     now: Instant,
 ) {
@@ -50,7 +50,7 @@ pub(super) fn panel(
     let mut late = quantick_ui_model::late_effects::LateEffects::fold(response.model_effects);
     let actions = std::mem::take(&mut late.script_editor_actions);
     if !actions.is_empty() {
-        let (tabs, store) = (&mut runtime.tabs, runtime.workspace.files.layouts());
+        let (tabs, store) = (&mut runtime.tabs, runtime.workspace.files.layouts_mut());
         let now = quantick_shell_runtime::metrics::instant_now();
         frame(surfaces, &mut runtime.indicators, tabs, store, actions, now);
     }
