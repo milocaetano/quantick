@@ -307,8 +307,11 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
         output.unwrap()
     };
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     let mut surface = IndicatorPickerSurface::new(View::default(), effects);
     let output = open(&mut surface, &ctx);
+    let tree = output.platform_output.accesskit_update.as_ref().unwrap();
+    assert!((tree.nodes.iter()).any(|(_, node)| node.label() == Some("Open source")));
     let at = text_rect(&output, icons::BRACKETS_CURLY)
         .expect("selected row shows the icon")
         .center();
@@ -342,5 +345,17 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
             "{modifiers:?}"
         );
         assert_eq!(late.hand.is_empty(), adds, "{modifiers:?}");
+    }
+}
+#[test]
+fn arrow_presses_arriving_in_one_frame_each_move_a_row() {
+    let ctx = egui::Context::default();
+    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
+    surface.model_state.picker.open((0, 0));
+    let size = egui::vec2(1000.0, 700.0);
+    for (key, presses, row) in [(egui::Key::ArrowDown, 3, 3), (egui::Key::ArrowUp, 2, 1)] {
+        let events = (0..presses).map(|_| key_press(key)).collect();
+        frame(&mut surface, &ctx, events, size);
+        assert_eq!(surface.model_state.selected, row, "{key:?}");
     }
 }
