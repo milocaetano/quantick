@@ -1,28 +1,8 @@
 use super::*;
-use crate::event_test_support::{key_press, pointer_button};
+use crate::event_test_support::{key_press, pointer_button, press_at};
+use crate::paint_test_support::{painted_text, painted_text_center};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
-
-/// Every string one frame painted, so a test can ask what reached the
-/// screen rather than what the builder was handed.
-fn painted_text(output: &egui::FullOutput) -> Vec<String> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(text) => found.push(text.galley.text().to_owned()),
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
 
 /// The letter has to reach the screen, not just the builder. A vector
 /// icon takes the *strokes* branch of the paint, which is exactly the
@@ -240,12 +220,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     );
     let right = (save.max.x - body.max.x).abs();
     assert!(right < 12.0, "the row ends where the body does: {texts:?}");
-    let press = |pressed| egui::Event::PointerButton {
-        pos: corner,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let press = |pressed| pointer_button(corner, pressed);
     let _ = frame(vec![egui::Event::PointerMoved(corner), press(true)]);
     let (clicked, _) = frame(vec![press(false)]);
     assert!(!clicked, "the scrim took the click");
@@ -268,13 +243,7 @@ fn a_focus_loss_is_reported_on_one_pass() {
     let mut pass = |enter: bool| {
         let_go |= enter;
         let events = if enter {
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }]
+            vec![key_press(egui::Key::Enter)]
         } else {
             Vec::new()
         };
@@ -356,15 +325,8 @@ fn the_confirm_row_deletes_only_on_its_own_button() {
     let _ = confirm_pass(&ctx, Vec::new());
     let output = confirm_pass(&ctx, Vec::new()).1;
     assert!(ctx.memory(|memory| memory.focused()).is_none());
-    let pos = output.shapes.iter().find_map(|shape| match &shape.shape {
-        egui::Shape::Text(text) if text.galley.text() == "Delete" => {
-            Some(text.visual_bounding_rect().center())
-        }
-        _ => None,
-    });
-    let pos = pos.expect("the Delete button is painted");
-    let moved = egui::Event::PointerMoved(pos);
-    let _ = confirm_pass(&ctx, vec![moved, pointer_button(pos, true)]);
+    let pos = painted_text_center(&output, "Delete").expect("the Delete button is painted");
+    let _ = confirm_pass(&ctx, press_at(pos, true));
     let answer = confirm_pass(&ctx, vec![pointer_button(pos, false)]).0;
     assert_eq!(answer, Some(true));
 }

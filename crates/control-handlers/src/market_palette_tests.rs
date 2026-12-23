@@ -6,6 +6,7 @@ use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
+use crate::test_support::call_as_assistant;
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
 use quantick_control::envelope::ActorContext;
@@ -301,12 +302,7 @@ const INHERITED: &str = "inherited";
 
 /// Call `C` on `host` as an agent, decoded and encoded as the dock does.
 fn call<C: Call<Host>>(host: &mut Host, value: Value) -> Result<Value, ControlError> {
-    crate::call::handler::<C, Host, FakeAccess>()(
-        host,
-        &mut FakeAccess::with_budget(0),
-        &FakeWindow::assistant(),
-        &value,
-    )
+    call_as_assistant::<C, _>(host, &value)
 }
 
 /// The window's registry over the calls the palette runs.

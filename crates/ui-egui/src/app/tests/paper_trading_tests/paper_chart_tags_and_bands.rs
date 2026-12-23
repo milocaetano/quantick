@@ -184,12 +184,7 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
     )
     .center();
     let close = egui::pos2(close.x, close.y);
-    let secondary = |pressed| egui::Event::PointerButton {
-        pos: close,
-        button: egui::PointerButton::Secondary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let secondary = |pressed| secondary_button(close, pressed);
     run_frame_with_events(
         &mut app,
         &ctx,

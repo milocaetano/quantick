@@ -1,8 +1,5 @@
 use super::*;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
+use crate::test_support::dec;
 
 fn sample_bar() -> Bar {
     Bar {

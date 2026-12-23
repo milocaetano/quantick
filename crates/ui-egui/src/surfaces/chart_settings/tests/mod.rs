@@ -1,3 +1,4 @@
+use crate::event_test_support::{key_press_with, pointer_button};
 use crate::panel_test_support::{ShowInRoot as _, TestPass as _};
 use crate::store_home::path;
 use crate::style::ChartStyle;
@@ -103,15 +104,7 @@ fn text_center(output: &egui::FullOutput, expected: &str) -> egui::Pos2 {
 }
 
 fn click_events(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
-    vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        },
-    ]
+    vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)]
 }
 
 #[test]
@@ -160,17 +153,14 @@ fn actual_preset_owners_accept_selection_save_duplicates_and_reject_disabled_inp
                     tab.as_mut(),
                     &ctx,
                     &env,
-                    vec![egui::Event::Key {
-                        key: egui::Key::A,
-                        physical_key: None,
-                        pressed: true,
-                        repeat: false,
-                        modifiers: egui::Modifiers {
+                    vec![key_press_with(
+                        egui::Key::A,
+                        egui::Modifiers {
                             ctrl: true,
                             command: true,
                             ..Default::default()
                         },
-                    }],
+                    )],
                     true,
                 );
                 let selection = egui::TextEdit::load_state(&ctx, id)

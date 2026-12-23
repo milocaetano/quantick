@@ -1,3 +1,4 @@
+use crate::event_test_support::pointer_button;
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surface;
@@ -153,12 +154,7 @@ fn click(
             ctx,
             vec![
                 egui::Event::PointerMoved(at),
-                egui::Event::PointerButton {
-                    pos: at,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                pointer_button(at, pressed),
             ],
         )
         .1;
@@ -226,12 +222,7 @@ fn painted_sound_test_routes_the_current_cue_without_closing() {
                 )),
                 events: vec![
                     egui::Event::PointerMoved(at),
-                    egui::Event::PointerButton {
-                        pos: at,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
+                    pointer_button(at, pressed),
                 ],
                 ..Default::default()
             },

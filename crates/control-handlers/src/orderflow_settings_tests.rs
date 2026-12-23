@@ -1,5 +1,5 @@
 use super::*;
-use crate::test_support::FakeAccess;
+use crate::test_support::call_as_assistant;
 use quantick_control_wire::orderflow_settings::SettingsSection;
 use serde_json::{Value, json};
 
@@ -43,8 +43,7 @@ impl OrderflowSettingsOwner for &mut Tab {
 
 /// `C` on `tab`, decoded and encoded as the dock does.
 fn call<C: Call<Tab>>(tab: &mut Tab, input: &Value) -> Result<Value, ControlError> {
-    let actor = crate::test_support::FakeWindow::assistant();
-    crate::call::handler::<C, Tab, FakeAccess>()(tab, &mut FakeAccess::default(), &actor, input)
+    call_as_assistant::<C, _>(tab, input)
 }
 
 #[test]

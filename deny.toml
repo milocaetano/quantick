@@ -81,6 +81,11 @@ allow = [
     "Zlib",
 ]
 
+# The workspace's own crates are the AGPL-3.0-only licensor, not a
+# dependency taking on a licence, so this list governs only third-party code.
+[licenses.private]
+ignore = true
+
 [bans]
 # Forty-nine crates in this tree resolve to more than one version — the
 # ordinary shape of a graph containing a GUI stack, where `windows-sys` alone

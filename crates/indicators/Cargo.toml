@@ -26,6 +26,7 @@ fake-native = []
 test-support = []
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # The integration tests under tests/ call the dev-only golden helpers.
 quantick-indicators = { path = ".", features = ["test-support"] }
 
