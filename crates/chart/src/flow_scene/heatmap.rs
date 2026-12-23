@@ -173,8 +173,11 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
                 let placed = on.with_transform(on.transform.price_only());
                 (placed.heat_cell_rect(&strip, 0.0, false), heat)
             });
+        let ahead = style.depth_layer
+            && quantick_orderflow::projection::current_book_preview(&cell, previews);
+        let ahead = ahead.then(|| (on.current_book_preview_rect(cell.y0, cell.y1), heat));
         let own = on.heat_cell_rect(&cell, 0.0, frame.current_book_live);
-        [Some((own, heat)), strip].into_iter().flatten()
+        [Some((own, heat)), strip, ahead].into_iter().flatten()
     });
     fill_unread(&mut mesh, layout, style, booked);
     mesh

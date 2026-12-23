@@ -1226,7 +1226,11 @@ fn a_change_of_look_never_empties_the_tape_nor_leaves_the_past() {
                         std::thread::sleep(std::time::Duration::from_millis(1));
                     }
                     let frame = tape_frame(&mut view, &prints, now);
-                    let _ = painted_tape(&view, &frame);
+                    let (_, _, bare) = painted_tape(&view, &frame);
+                    assert!(
+                        bare < 1.0,
+                        "{name}, held {held}, paint {paint}: {bare} px bare"
+                    );
                     if lane_marks(&view, &frame) == 0 {
                         empty.push(format!("{name}, held {held}, turn {turn}, paint {paint}"));
                     }
