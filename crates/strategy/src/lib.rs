@@ -19,7 +19,7 @@
 //! per consumer.
 //!
 //! Triggers are a port ([`Trigger`]): the shipped ruler is the force bar
-//! (the `force_bar.pine` band: body between `min_factor`× and `max_factor`×
+//! (the `force_bar.js` band: body between `min_factor`× and `max_factor`×
 //! the average body), and later rulers — the operational document's BEI is
 //! the expected next tenant — dock beside it without surgery on the state
 //! machine.

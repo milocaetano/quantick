@@ -119,18 +119,37 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_answers_before_publicatio
         IndicatorCommand::Add {
             slot: SlotId(0),
             source: IndicatorSource::Script {
-                name: "marker.pine".into(),
-                text: "//@version=5\nindicator(\"marker\")\nk = input.int(1, \"k\")\nplot(close * k)\n".into(),
+                name: "marker.js".into(),
+                text: quantick_indicators::javascript::fake::closes("marker", 1),
             },
-        }.into(),
-        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(2)], declared: vec![] }.into(),
+        }
+        .into(),
+        IndicatorCommand::SetInputs {
+            slot: SlotId(0),
+            values: vec![InputValue::Int(2)],
+            declared: vec![],
+        }
+        .into(),
         WorkerCommand::Flush(ack_tx),
         IndicatorCommand::Remove(SlotId(99)).into(),
-        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(3)], declared: vec![] }.into(),
-        IndicatorCommand::PartialUpdated { partial: Some(one.into()) }.into(),
+        IndicatorCommand::SetInputs {
+            slot: SlotId(0),
+            values: vec![InputValue::Int(3)],
+            declared: vec![],
+        }
+        .into(),
+        IndicatorCommand::PartialUpdated {
+            partial: Some(one.into()),
+        }
+        .into(),
         WorkerCommand::InspectHeap(probe_tx),
-        IndicatorCommand::PartialUpdated { partial: Some(partial.into()) }.into(),
-    ] { worker.send(command); }
+        IndicatorCommand::PartialUpdated {
+            partial: Some(partial.into()),
+        }
+        .into(),
+    ] {
+        worker.send(command);
+    }
     let thread = std::thread::spawn(run);
     publication.reached();
     probe

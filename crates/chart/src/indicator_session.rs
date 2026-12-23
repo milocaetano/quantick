@@ -1,4 +1,4 @@
-//! Deterministic indicator sessions over the existing host and Pine frontend.
+//! Deterministic indicator sessions over the existing host and script engine.
 //! The caller owns admission, transport, clocks and persistence. Effects run
 //! synchronously at the original transitions, without buffering output history.
 mod batch;

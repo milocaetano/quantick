@@ -51,8 +51,8 @@ crates/stores/src/appearance.rs OpenOptions `create_new` staging after the sessi
 crates/stores/src/appearance.rs fs::rename installs the synced exclusive staging file above over the theme.
 crates/stores/src/script_library/create_source.rs File::create_new reserves a new script's name exclusively, so two creates of one name cannot both win; the staging file is synced before the hard link publishes it.
 crates/stores/src/script_library/create_source.rs fs::hard_link publishes the synced exclusive staging file under the new script's name; a link fails rather than replacing a script that appeared meanwhile, which a rename would overwrite.
-crates/stores/src/script_library/persistence.rs OpenOptions `write_source` writes the exclusive `.pine.saving` staging file (create_new, synced) or a new script; never follows a link or truncates a concurrent writer's temp.
-crates/stores/src/script_library/persistence.rs fs::rename installs the synced `.pine.saving` staging file over the script, leaving the old source on failure.
+crates/stores/src/script_library/persistence.rs OpenOptions `write_source` writes the exclusive `.js.saving` staging file (create_new, synced) or a new script; never follows a link or truncates a concurrent writer's temp.
+crates/stores/src/script_library/persistence.rs fs::rename installs the synced `.js.saving` staging file over the script, leaving the old source on failure.
 
 # Renames that move a whole file and write no bytes.
 crates/stores/src/bundle.rs fs::rename the import transaction's install step: each staged file was written by `durable_file::write_synced` after the saves-off gate, and the rename is injected so recovery tests can fail it.
@@ -84,7 +84,6 @@ crates/script-lint/src/lib.rs std::thread::Builder the parser recurses once per 
 # The rule is in crates/guards/src/graph.rs.
 
 shell-runtime consumed by `ui-egui` only; the shell layer's non-egui runtime (worker spawns, sound, the wall clock, OS file dialogs, the journal and replay homes). Its second consumer is the next shell.
-script-lint consumed by `control-handlers` only; what `script.check` reads in a source without running it. Kept a crate of its own because the script editor panel checks while the trader types and is its next consumer.
 script-js consumed by `shell-runtime` only; the QuickJS engine behind `strategy`'s `ScriptRuntime` port, restricted by `CONSUMED_ONLY_BY` because QuickJS is C and never builds for wasm32. One consumer is the design: the shell injects the engine, the core keeps the port.
 gateway consumed by `shell-runtime` only; the loopback control listener and threads the shell runtime hosts behind `ControlAccess`, restricted to `SHELL_LAYER` by `CONSUMED_ONLY_BY`. One consumer is the design: only the shell runtime opens sockets.
 # Each venue below is an adapter the feed host runs behind `FeedEvent`, and

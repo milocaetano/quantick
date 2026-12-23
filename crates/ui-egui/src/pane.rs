@@ -22,7 +22,7 @@ mod flow_drawing;
 mod frame;
 mod frame_layout;
 pub(crate) mod frame_stages;
-mod gesture_input;
+pub(crate) mod gesture_input;
 pub(crate) mod lane_rail;
 mod render_registry;
 pub(crate) fn registered_layers() -> quantick_layers::LayerRegistry {

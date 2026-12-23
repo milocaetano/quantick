@@ -456,7 +456,7 @@ fn a_catch_up_failure_lands_in_the_newcomers_error_state() {
 /// Paints the bars whose index is listed, and nothing else.
 ///
 /// Deliberately a **native** indicator with no script anywhere near it: the
-/// bar paint channel belongs to the [`Indicator`] contract, and a Pine-only
+/// bar paint channel belongs to the [`Indicator`] contract, and a script-only
 /// feature that merely looked like a port would pass every other test here.
 struct Painter {
     descriptor: IndicatorDescriptor,
