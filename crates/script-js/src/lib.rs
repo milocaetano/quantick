@@ -53,14 +53,17 @@ use rquickjs::{Context, Ctx, Function, Runtime, Value};
 pub struct QuickJs;
 
 /// What the base objects carry that a script must not have: a way to read
-/// something other than its input, to build code, or to make a promise. Deleted
-/// before the source runs.
+/// something other than its input, to build code, or to make a promise. Taken
+/// away before the source runs: a builtin is deleted, and the `constructor` of
+/// each kind of function, which builds code from a string, is pinned undefined.
 const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrotask;
     delete globalThis.Promise; delete globalThis.AsyncDisposableStack;
     delete Array.fromAsync; delete Atomics.waitAsync;
     delete globalThis.eval; delete globalThis.Function;
-    delete Object.getPrototypeOf(() => {}).constructor;
-    delete Object.getPrototypeOf(function* () {}).constructor;";
+    for (const kind of [() => {}, function* () {}, async () => {}, async function* () {}]) {
+        Object.defineProperty(Object.getPrototypeOf(kind), 'constructor',
+            { value: undefined, writable: false, configurable: false });
+    }";
 
 /// The message QuickJS throws when an allocation passes the memory limit.
 const OUT_OF_MEMORY: &str = "out of memory";

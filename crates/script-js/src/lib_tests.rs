@@ -266,13 +266,30 @@ fn a_script_cannot_build_code_or_reach_a_promise() {
     let source = "function reach() {
         return [typeof eval, typeof Function, typeof Promise, typeof Array.fromAsync,
             typeof Atomics.waitAsync, typeof AsyncDisposableStack,
-            (() => {}).constructor === Object, (function* () {}).constructor === Object];
+            typeof (() => {}).constructor, typeof (function* () {}).constructor,
+            typeof Object.getPrototypeOf(function* () {}).constructor,
+            typeof Math.max.constructor, typeof (class {}).constructor];
     }";
-    let gone = "undefined";
     assert_eq!(
         call(source, "reach", Value::Null),
-        Ok(json!([gone, gone, gone, gone, gone, gone, true, true]))
+        Ok(json!(vec!["undefined"; 11]))
     );
+    for built in [
+        "(() => {}).constructor('return 1')();",
+        "(function* () {}).constructor('yield 1')().next();",
+        "Object.getPrototypeOf(function* () {}).constructor('yield 1')().next();",
+        "Math.max.constructor('return 1')();",
+    ] {
+        let fault = QuickJs.load(built, LIMITS).err();
+        assert!(
+            matches!(&fault, Some(ScriptFault::Thrown { message, .. }) if message.contains("TypeError")),
+            "{built}: {fault:?}"
+        );
+    }
+    // Pinned: a script cannot give the constructors back.
+    let restore =
+        "Object.defineProperty(Object.getPrototypeOf(() => {}), 'constructor', { value: Object });";
+    assert!(QuickJs.load(restore, LIMITS).is_err());
 }
 
 /// The names `script-lint` accepts beyond the script model's are exactly the
