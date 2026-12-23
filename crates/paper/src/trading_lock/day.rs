@@ -250,7 +250,7 @@ impl RouteDay {
         if let Some(flattened) = &self.flattened {
             return Some(LockRefusal {
                 rule: LockRule::AutoFlatten,
-                sentence: flatten_sentence(rules, flattened.loss_points),
+                sentence: flatten_sentence(rules, flattened.loss_points, ""),
             });
         }
         if let Some(sentence) = &self.locked {
@@ -293,13 +293,18 @@ impl RouteDay {
 const MANUAL_SENTENCE: &str =
     "you locked entries here for the rest of the day - no entries until the next session";
 
+/// What the lock does as its auto-flatten fires; nothing has filled yet.
+pub(super) const CLOSING: &str = "the lock is closing the position; ";
+
 /// The auto-flatten's sentence, e.g. `day loss -1104 with open positions
-/// passed your limit of -1000 by more than 100 pts - the lock flattened ...`.
+/// passed your limit of -1000 by 100 pts or more - no entries until ...`, led
+/// in refuse mode by what the lock is `doing`: [`CLOSING`] as it fires,
+/// nothing for the rest of the day, when only the broker knows how it went.
 /// Warn mode flattens nothing and says so.
-pub(super) fn flatten_sentence(rules: &LockRules, loss: Decimal) -> String {
+pub(super) fn flatten_sentence(rules: &LockRules, loss: Decimal, doing: &str) -> String {
     let done = match rules.mode {
-        LockMode::Refuse => "the lock flattened the account; no entries until the next session",
-        LockMode::Warn => "warn mode: nothing was flattened",
+        LockMode::Refuse => format!("{doing}no entries until the next session"),
+        LockMode::Warn => "warn mode: nothing was flattened".to_owned(),
     };
     format!(
         "day loss -{} with open positions passed your limit of -{} by {} pts or more - {done}",

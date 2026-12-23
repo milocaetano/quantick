@@ -15,7 +15,9 @@
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
-use quantick_trading::{BrokerVenue, LinkState, OrderId, RejectReason, VenueRequest};
+use quantick_trading::{
+    BrokerVenue, LinkState, OrderId, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+};
 
 use super::PaperAccount;
 use crate::trading_lock::RouteAsset;
@@ -27,7 +29,48 @@ const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the p
 const NOT_RESENT: &str =
     " - this close is not sent again: if the position is still open, close it by hand";
 
+/// The trading lock's close did not go through: what the window keeps in
+/// front of the trader until it is dismissed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockCloseNotice {
+    pub title: String,
+    pub message: String,
+}
+
 impl PaperAccount {
+    /// Raise [`LockCloseNotice`] when `event` refuses a close, or loses an
+    /// answer, on a route whose flatten the lock already claimed.
+    pub(super) fn note_lock_close(&mut self, event: &VenueEvent) {
+        let why = match event {
+            VenueEvent::Rejected(
+                reason @ RejectReason::Venue {
+                    request: Some(VenueRequest::Close),
+                    ..
+                },
+            ) => reason.to_string(),
+            VenueEvent::Notice(notice @ VenueNotice::OutcomeUnknown { id: None }) => {
+                notice.to_string()
+            }
+            _ => return,
+        };
+        self.raise_lock_close(&why);
+    }
+
+    fn raise_lock_close(&mut self, why: &str) {
+        let at = self.lock_at();
+        let claimed = (self.trading_lock()).is_some_and(|lock| lock.flatten_claimed(at));
+        if !at.route.is_broker() || !claimed || self.position_summary().is_none() {
+            return;
+        }
+        let (word, symbol) = (at.route.word(), &self.symbol);
+        self.outbox.lock_close = Some(LockCloseNotice {
+            title: format!("{word}: {symbol} may still be open"),
+            message: format!(
+                "The trading lock tried to close {symbol}. {why}. The position may still be open and the lock does not try again: check the terminal and close it by hand there."
+            ),
+        });
+    }
+
     /// What the toast of a refusal adds: a close the broker refused, the
     /// lock's or the trader's, leaves the position to the trader.
     pub(super) fn refusal_leaves(&self, reason: &RejectReason) -> &'static str {
@@ -91,7 +134,14 @@ impl PaperAccount {
             let events = self.venue_mut().cancel(id);
             self.handle_events(events);
         }
-        let _ = self.flatten();
+        // Refused before it left: no answer from the broker will follow.
+        let blocked = (self.flatten().into_iter()).find_map(|event| match event {
+            VenueEvent::Rejected(reason @ RejectReason::Blocked(_)) => Some(reason.to_string()),
+            _ => None,
+        });
+        if let Some(why) = blocked {
+            self.raise_lock_close(&why);
+        }
         tracing::warn!(
             target: "quantick::trading_lock",
             schema_version = 1_u8,

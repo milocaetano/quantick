@@ -760,6 +760,12 @@ impl TradingLock {
         self.due.contains_key(&key) && self.sent.insert(key)
     }
 
+    /// Whether `route`'s flatten was claimed in this run.
+    #[must_use]
+    pub fn flatten_claimed<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        self.sent.contains(&at.into().key())
+    }
+
     /// The trader's "lock now": no entries on `at` for the rest of the
     /// session date, kept with the day like the daily limit's lock, so a
     /// restart keeps it and no edit lifts it; closes and reductions still
@@ -1115,6 +1121,12 @@ impl LockHandle {
     /// [`TradingLock::claim_flatten`].
     pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
         self.0.borrow_mut().claim_flatten(at)
+    }
+
+    /// [`TradingLock::flatten_claimed`].
+    #[must_use]
+    pub fn flatten_claimed<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        self.0.borrow().flatten_claimed(at)
     }
 
     /// Whether `other` is this same lock.

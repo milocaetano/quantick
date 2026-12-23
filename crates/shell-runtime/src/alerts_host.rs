@@ -17,7 +17,7 @@ use quantick_session::pane_alerts::{Facts, Observer};
 use quantick_session::tab::Tab;
 use quantick_session::tab_core::TabCore;
 use quantick_session::tab_shell::TabShell;
-use quantick_stores::alerts::{AlertRuntime, Cache, FrameDelivery, Observation, Source};
+use quantick_stores::alerts::{AlertRuntime, Cache, FrameDelivery, Notice, Observation, Source};
 use quantick_ui_model::alerts::requests::{self, DrawingCopy, RequestHost, ShownPane};
 use quantick_ui_model::alerts::{Context, DrawingChoice};
 use quantick_workspace::arrangement::Arrangement;
@@ -61,8 +61,8 @@ impl Runtime {
 
     /// Frame delivery docking: the tabs' script alarms (indicators' and armed
     /// scripts') and strategy alarms go to the alert owner, which decides
-    /// what sounds and shows. The notices are the
-    /// window's to show; the script alarms delivered this frame are answered
+    /// what sounds and shows. A trading lock's close that did not go through
+    /// joins them. The notices are the window's to show; the script alarms delivered this frame are answered
     /// for the journal.
     pub fn deliver<S: TabShell>(
         &mut self,
@@ -82,7 +82,14 @@ impl Runtime {
             .flat_map(|tab| tab.core.market.drain_alarms())
             .collect();
         let mono_ms = self.mono_ms();
-        (self.core).deliver_frame(audio, raised, strategy_cues, wall_clock_ms(), mono_ms)
+        let mut frame =
+            (self.core).deliver_frame(audio, raised, strategy_cues, wall_clock_ms(), mono_ms);
+        let unclosed = (tabs.iter_mut()).filter_map(|tab| tab.paper.take_lock_close());
+        frame.notices.extend(unclosed.map(|close| Notice::Held {
+            title: close.title,
+            message: close.message,
+        }));
+        frame
     }
 }
 

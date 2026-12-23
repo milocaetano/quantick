@@ -213,6 +213,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.core_mut().set_toast(message);
     }
 
+    /// The trading lock's close that did not go through, once.
+    pub fn take_lock_close(&mut self) -> Option<quantick_paper::account::LockCloseNotice> {
+        self.core_mut().take_lock_close()
+    }
+
     /// Take the acknowledgement waiting to be shown, once.
     pub fn take_toast(&mut self) -> Option<String> {
         self.core_mut().take_toast()

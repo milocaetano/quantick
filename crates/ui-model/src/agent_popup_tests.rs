@@ -43,3 +43,20 @@ fn migration_preserves_state_and_effects() {
         assert!(state.pending().is_none());
     }
 }
+
+/// The lock's popup stays in front whatever is shown after it, a newer one
+/// updates it, and dismissing it uncovers what waited behind.
+#[test]
+fn a_held_popup_is_covered_only_by_a_newer_one() {
+    let mut state = State::default();
+    let shown = |state: &State| state.pending().map(|popup| popup.message.clone());
+    Model::update(&mut state, Intent::lock("Lock".into(), "first".into()));
+    Model::update(&mut state, Intent::alert("Price".into(), "alert".into()));
+    assert_eq!(shown(&state).as_deref(), Some("first"));
+    Model::update(&mut state, Intent::lock("Lock".into(), "second".into()));
+    assert_eq!(shown(&state).as_deref(), Some("second"), "updated");
+    Model::update(&mut state, Intent::Dismiss);
+    assert_eq!(shown(&state).as_deref(), Some("alert"), "one, not stacked");
+    Model::update(&mut state, Intent::WindowClosed);
+    assert_eq!(shown(&state), None);
+}

@@ -240,6 +240,50 @@ fn a_refused_close_says_it_is_not_sent_again() {
 }
 
 #[test]
+fn a_lock_close_that_does_not_go_through_raises_its_notice_until_taken() {
+    use quantick_trading::{VenueNotice, VenueRequest, VenueText};
+    let dir = ScratchDir::new("account-lock-close-notice");
+    let (mut account, _lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    let refused = |request| {
+        VenueEvent::Rejected(RejectReason::Venue {
+            code: Some(10_018),
+            message: VenueText::new("Market closed"),
+            request: Some(request),
+        })
+    };
+    let hear = |account: &mut PaperAccount, event| {
+        script.borrow_mut().said.push(event);
+        let _ = account.poll_broker(0);
+    };
+    account.seed(&print(1, 10_000));
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
+    account.on_trade(&print(2, 10_000));
+    hear(&mut account, refused(VenueRequest::Close));
+    assert_eq!(account.take_lock_close(), None, "the trader's own close");
+
+    account.on_trade(&print(3, 8900));
+    assert_eq!(script.borrow().flattens, 1, "the lock sent its close");
+    hear(&mut account, refused(VenueRequest::Cancel));
+    assert_eq!(account.take_lock_close(), None, "not a close");
+    hear(&mut account, refused(VenueRequest::Close));
+    account.set_toast("a later message".to_owned());
+    let notice = account.take_lock_close().expect("raised");
+    assert_eq!(notice.title, "DEMO: LOCKX may still be open");
+    for part in ["LOCKX", "Market closed", "close it by hand"] {
+        assert!(notice.message.contains(part), "{}", notice.message);
+    }
+    assert_eq!(account.take_lock_close(), None, "taken once");
+
+    let lost = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
+    hear(&mut account, lost);
+    let notice = account.take_lock_close().expect("no answer is said too");
+    assert!(notice.message.contains("was lost with the link"));
+    assert_eq!(script.borrow().flattens, 1, "it sends nothing");
+}
+
+#[test]
 fn a_seat_is_kept_while_the_same_lock_is_handed_again() {
     let dir = ScratchDir::new("account-lock-seat");
     let (mut account, lock) = account_at_10000(&dir, budget_rules(LockMode::Refuse));
