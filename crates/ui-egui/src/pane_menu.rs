@@ -1,5 +1,6 @@
-//! Paints a chart's ⋯ at its header's right end, the menu it hangs, and the
-//! strip a minimized chart folds to. What the rows say and do is
+//! Paints a chart's ⋯ at its header's right end, the menu it hangs, the
+//! maximize button in its bottom-right corner, and the strip a minimized chart
+//! folds to. What the rows say and do is
 //! `quantick_workspace::canvas::menu`'s and `quantick_control_wire::canvas`'s;
 //! a press is only recorded here, for the window to carry out.
 
@@ -169,6 +170,53 @@ pub(crate) fn button(
     if open {
         hang(ui.ctx(), rect, (slot, state), menus, &response, session);
     }
+}
+
+/// The maximize button in `cell`, the chart's bottom-right corner: the ⋯
+/// menu's Maximize or Restore row as one press, there only while the pointer
+/// is over the chart's `area`.
+pub(crate) fn corner_button(
+    ui: &egui::Ui,
+    (area, cell): (Rect, Rect),
+    (slot, state): (PaneSlot, &CanvasState),
+    menus: &mut PaneMenus,
+    session: &mut UpdateSession<'_, Model>,
+) {
+    if !ui.rect_contains_pointer(area) {
+        return;
+    }
+    let mut rows = pane_menu(state, slot).into_iter();
+    let Some(item) = rows.find(|item| matches!(item, Item::Maximize | Item::Restore)) else {
+        return;
+    };
+    let id = ui.scope_id().with(("pane_corner", slot));
+    // Senses drags too, so one begun here never falls to the axis beside it.
+    let response = ui.interact(cell, id, Sense::click_and_drag());
+    if response.clicked() {
+        session.update(Intent::Pick(slot, item));
+    }
+    let palette = theme::get(ui.ctx());
+    let prims = pane_menu_scene::menu_button(
+        boxed(cell),
+        response.hovered(),
+        if item == Item::Restore {
+            icons::CORNERS_IN
+        } else {
+            icons::CORNERS_OUT
+        },
+        premultiplied(palette.text_muted()).into(),
+    );
+    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+    let capability = Some(item_capability(item));
+    menus.publish(
+        format!("pane_corner.{slot}"),
+        item.label(),
+        cell,
+        capability,
+    );
+    response
+        .on_hover_cursor(egui::CursorIcon::PointingHand)
+        .on_hover_text(item.label());
 }
 
 /// The menu under the ⋯ at `door`, its right edge on the door's.

@@ -33,7 +33,9 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::Surfaces;
 use crate::theme;
-use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_chart::pane_bands::{
+    corner_cell, split_flow_pane, split_pane_header, split_pane_layout_strip,
+};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::canvas_chrome_scene;
@@ -569,10 +571,61 @@ fn menu_button(
     }
 }
 
+/// Every visible pane's pass, then the corner button over what it painted.
+fn draw_panes(
+    tab: &mut Tab,
+    tab_id: u64,
+    ui: &mut egui::Ui,
+    chrome: &mut CanvasChrome<'_>,
+    rects: &PaneRects,
+    picks: &[Option<SharedPick>],
+) -> SmallVec<[(PaneIndex, SharedInteraction); MAX_CANVAS_PANES]> {
+    let edits = pane_pass(tab, tab_id, ui, chrome, rects, picks);
+    draw_corner_buttons(tab, ui, (tab_id, &mut *chrome.surfaces), |side| {
+        !rects.kept.contains(&side.index())
+    });
+    edits
+}
+
+/// Each drawn chart's corner button, over what its pane painted.
+fn draw_corner_buttons(
+    tab: &mut Tab,
+    ui: &egui::Ui,
+    (tab_id, surfaces): (u64, &mut crate::surfaces::Surfaces),
+    drawn: impl Fn(PaneSide) -> bool,
+) {
+    let corners: SmallVec<[_; MAX_CANVAS_PANES]> = tab
+        .panes_with_sides_mut()
+        .filter(|(_, side)| drawn(*side))
+        .filter_map(|(pane, side)| Some((side, pane.frame.area?.egui(), pane.frame.axis_metrics)))
+        .collect();
+    for (side, area, metrics) in corners {
+        let cell = corner_cell(flow_rect(area), metrics.gutter, metrics.strip).egui();
+        let canvas = &mut tab.canvas;
+        let seat = side.index().checked_sub(1);
+        let Some(slot) = seat_slot(&canvas.model.state, &mut canvas.model.seats, seat) else {
+            continue;
+        };
+        surfaces.remove_chart.with_scoped_updates(
+            tab_id,
+            |_| {},
+            |_, session| {
+                crate::pane_menu::corner_button(
+                    ui,
+                    (area, cell),
+                    (slot, &canvas.model.state),
+                    &mut tab.ui.menus,
+                    session,
+                );
+            },
+        );
+    }
+}
+
 /// The pane pass: every visible pane handles its input and draws, time
 /// panes first, then flow. Returns what each pane did to the *other*
 /// panes' shared marks, for the caller to apply once nothing is borrowed.
-fn draw_panes(
+fn pane_pass(
     tab: &mut Tab,
     tab_id: u64,
     ui: &mut egui::Ui,

@@ -49,3 +49,24 @@ fn the_layout_strip_costs_each_pane_its_own_footer() {
     assert_eq!(tiny.body.height(), 0.0, "a tiny band never inverts");
     assert_eq!(tiny.layout_strip.height(), 10.0, "the footer stays bounded");
 }
+
+/// The corner cell ends at the pane's own bottom-right corner, and a pane too
+/// small for it keeps it inside.
+#[test]
+fn the_corner_cell_is_the_panes_bottom_right_corner() {
+    let cases = [
+        (
+            "roomy",
+            rect(10.0, 20.0, 810.0, 620.0),
+            rect(746.0, 598.0, 810.0, 620.0),
+        ),
+        (
+            "too small",
+            rect(10.0, 20.0, 50.0, 30.0),
+            rect(10.0, 20.0, 50.0, 30.0),
+        ),
+    ];
+    for (name, pane, cell) in cases {
+        assert_eq!(corner_cell(pane, 64.0, 22.0), cell, "{name}");
+    }
+}

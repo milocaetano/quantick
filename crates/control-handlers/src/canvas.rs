@@ -630,7 +630,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.maximize",
         title: "Fill the canvas with one chart",
-        reach: "a chart header's ⋯ menu, Maximize",
+        reach: "a chart header's ⋯ menu, Maximize; the button in the chart's bottom-right corner while the pointer is over it",
         keys: &[(
             Source::Authored,
             "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
@@ -640,7 +640,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.restore",
         title: "Bring a folded or maximized chart back to its place",
-        reach: "a folded chart's » restore, the ⋯ menu's Restore size, Esc while a chart fills the canvas",
+        reach: "a folded chart's » restore, the ⋯ menu's Restore size, a maximized chart's bottom-right corner button, Esc while a chart fills the canvas",
         keys: &[(
             Source::Authored,
             "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",

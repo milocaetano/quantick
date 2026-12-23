@@ -1,6 +1,7 @@
 //! A pane's bands, cut from its area in the window's points: the header strip
 //! on top, the layout-tab strip at the bottom, the flow pane's chrome, a lane's
-//! span across the chart and the jump-to-live chip on the time strip.
+//! span across the chart, the jump-to-live chip on the time strip and the
+//! corner cell past both axes.
 //!
 //! Contract: one geometry for paint and pointer, so a click can never miss the
 //! pixels it aims at. The pane splits clamp inside their area, never inverting
@@ -100,6 +101,19 @@ pub fn live_chip_rect(history_strip: FlowRect) -> FlowRect {
         top: history_strip.top + LIVE_CHIP_VPAD_PX,
         right: history_strip.right - LIVE_CHIP_MARGIN_PX,
         bottom: history_strip.bottom - LIVE_CHIP_VPAD_PX,
+    }
+}
+
+/// The cell in the bottom-right corner of a pane's outer plot rectangle,
+/// `gutter` wide and `strip` tall: where a price gutter meets a time strip.
+/// Cut from the pane, not from either axis, so it stays one cell however many
+/// gutters and strips the pane holds.
+#[must_use]
+pub fn corner_cell(pane: FlowRect, gutter: f32, strip: f32) -> FlowRect {
+    FlowRect {
+        left: (pane.right - gutter).max(pane.left),
+        top: (pane.bottom - strip).max(pane.top),
+        ..pane
     }
 }
 
