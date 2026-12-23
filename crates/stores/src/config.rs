@@ -460,7 +460,8 @@ impl AppConfig {
 
     /// Append a [`FeedConfig`] for every enabled installed plugin declaring
     /// [`quantick_sources::plugin::PluginCapabilityKind::MarketData`] that is
-    /// not already present in [`Self::feeds`].
+    /// not already present in [`Self::feeds`]. Every feed of the plugin that
+    /// declares no `asset_families` takes the manifest's.
     pub fn register_installed_plugins(&mut self, registry: &crate::plugins::PluginRegistry) {
         use quantick_sources::plugin::PluginCapabilityKind;
 
@@ -471,6 +472,11 @@ impl AppConfig {
                 .contains(&PluginCapabilityKind::MarketData)
             {
                 continue;
+            }
+            for feed in &mut self.feeds {
+                if feed.plugin_id.as_ref() == Some(&manifest.id) && feed.asset_families.is_empty() {
+                    feed.asset_families.clone_from(&manifest.asset_families);
+                }
             }
             if let Some(existing) = self.feeds.iter_mut().find(|feed| feed.id == manifest.id) {
                 if existing.provider == ProviderKind::Plugin {
@@ -490,6 +496,7 @@ impl AppConfig {
             feed.plugin_id = Some(manifest.id.clone());
             feed.plugin_chip = Some(manifest.chip);
             feed.plugin_bridged = Some(manifest.bridged);
+            feed.asset_families.clone_from(&manifest.asset_families);
             self.feeds.push(feed);
         }
     }
