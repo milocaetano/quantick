@@ -16,8 +16,8 @@ fn test_files_are_tests_directories_and_sidecars() {
     assert!(!is_test_file("crates/ui-egui/src/testsuite.rs"));
 }
 
-/// A guard module named like a test sidecar would be skipped by every guard,
-/// this crate's own included.
+/// A guard module named like a test sidecar would be skipped by the guards
+/// that read production code only.
 #[test]
 fn no_shipped_guard_module_is_named_like_a_test_file() {
     let source = include_str!("lib.rs");

@@ -16,16 +16,14 @@ def run(args, repo, env=None):
     return result.stdout
 
 
-def base_path(repo, reference):
+def base_checkout(repo, reference):
+    """The merge base, its checkout, and whether this call made that checkout."""
     sha = run(["git", "merge-base", reference, "HEAD"], repo).strip()
     if len(sha) != 40 or any(char not in "0123456789abcdef" for char in sha):
         raise ValueError("Git did not return a merge-base SHA")
-    return sha, repo / "target/ratchet-delta" / sha / "base"
-
-
-def base_checkout(repo, reference):
-    sha, base = base_path(repo, reference)
-    if base.exists():
+    base = repo / "target/ratchet-delta" / sha / "base"
+    made = not base.exists()
+    if not made:
         actual = run(["git", "rev-parse", "HEAD"], base).strip()
         root = Path(run(["git", "rev-parse", "--show-toplevel"], base).strip()).resolve()
         dirty = run(["git", "status", "--porcelain", "--untracked-files=all", "--ignored"], base)
@@ -34,7 +32,7 @@ def base_checkout(repo, reference):
     else:
         base.parent.mkdir(parents=True, exist_ok=True)
         run(["git", "worktree", "add", "--detach", str(base), sha], repo)
-    return sha, base
+    return sha, base, made
 
 
 def remove_checkout(repo, base):
@@ -45,7 +43,7 @@ def remove_checkout(repo, base):
             if not any(folder.iterdir()):
                 folder.rmdir()
     except (ValueError, OSError) as error:
-        print(f"could not remove the base checkout {base}: {error}", file=sys.stderr)
+        print(f"delete the base checkout {base} by hand, it could not be removed: {error}", file=sys.stderr)
 
 
 def build(repo):
@@ -55,19 +53,16 @@ def build(repo):
 
 
 def check(repo, reference, binary=None, file=None, export_env=None):
-    sha, base = base_path(repo, reference)
-    # Exported checkouts are reused by the caller's later steps, and one that
-    # was here before this run is somebody else's.
-    ours = not export_env and not base.exists()
+    sha, base, made = base_checkout(repo, reference)
     try:
-        base_checkout(repo, reference)
         binary = binary or build(repo)
         args = [str(binary), "--base-root", str(base)]
         if file:
             args += ["--file", file]
         output = run(args, repo, dict(os.environ, QUANTICK_GUARDS_ROOT=str(repo)))
     finally:
-        if ours and base.exists():
+        # An exported checkout is reused by the caller's later steps.
+        if made and not export_env:
             remove_checkout(repo, base)
     if export_env:
         with Path(export_env).open("a", encoding="utf-8") as stream:
