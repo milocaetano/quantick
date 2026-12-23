@@ -80,9 +80,9 @@ impl PaperArbitration<'_> {
                 .zip(self.lane_handle)
                 .is_some_and(|(position, rect)| rect.x_range().contains(position.x)),
             pointer_tool: chrome.toolrail.tool() == Tool::Pointer,
-            shift: modifiers.shift,
-            command: modifiers.command,
-            alt: modifiers.alt,
+            shift: hand.keys.shift,
+            command: hand.keys.command,
+            alt: hand.keys.alt,
         };
         let on_chrome = press.on_chrome();
         // A live quick range (not a raw right button) owns the hand and Shift
