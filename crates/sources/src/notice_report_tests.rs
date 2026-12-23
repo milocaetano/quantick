@@ -144,6 +144,9 @@ fn the_popup_says_what_reload_costs() {
         RELOAD_CAPTION.contains("paper position") && RELOAD_CAPTION.contains("strateg"),
         "the caption has to name both things Reload ends: {RELOAD_CAPTION}"
     );
+    for text in [RELOAD_CAPTION, Recovery::Reload.cost()] {
+        assert!(text.contains("erases the recorded L2"), "{text}");
+    }
 }
 /// A roll is a market switch, which disarms the tab's strategies; the
 /// control says so before it is pressed, as Reload's does.
