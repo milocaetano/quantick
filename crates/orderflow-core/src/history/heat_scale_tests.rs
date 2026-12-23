@@ -324,7 +324,8 @@ fn the_scale_ignores_the_book_beyond_the_near_band() {
 /// change colour at once and the book would blink.
 #[test]
 fn a_wall_that_comes_and_goes_does_not_move_the_scale() {
-    for profile in [COLOURFUL_HEAT_PROFILE, BLUISH_HEAT_PROFILE] {
+    for colours in crate::heat_profile::HeatColours::ALL {
+        let profile = colours.profile();
         let history = blinking_wall(profile);
         let scales: Vec<_> = (0..6)
             .map(|update| history.heat_scale_at(SCALE_STEP_MS * update))

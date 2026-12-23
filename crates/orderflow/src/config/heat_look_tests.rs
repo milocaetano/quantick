@@ -73,21 +73,27 @@ fn every_look_reads_on_every_ground_with_its_walls_apart() {
     }
 }
 
-/// On white, a larger level of the bluish look is never lighter.
+/// On white, a larger level is never lighter in a look with its own ramp.
 #[test]
-fn bluish_only_darkens_with_size_on_white() {
+fn a_look_made_for_white_only_darkens_with_size() {
     let lit = ResolvedTheme::parse(LIGHT).unwrap();
     let lit = lit.surface(ChartSurface::LitFlow);
-    let style =
-        OrderflowRenderStyle::with_appearance(&HeatmapConfig::default(), [255; 4], &lit.orderflow);
     let white = PremultipliedRgba::from_rgb(255, 255, 255);
-    let lightness: Vec<f32> = (bands(&style, white).into_iter())
-        .map(|band| oklab(band)[0])
-        .collect();
-    assert!(
-        lightness.windows(2).all(|pair| pair[1] <= pair[0]),
-        "{lightness:?}"
-    );
+    let own_ramp = |look: &&HeatColours| look.profile().lit_ramp.is_some();
+    for look in HeatColours::ALL.iter().filter(own_ramp) {
+        let config = HeatmapConfig {
+            heat_profile: look.profile(),
+            ..HeatmapConfig::default()
+        };
+        let style = OrderflowRenderStyle::with_appearance(&config, [255; 4], &lit.orderflow);
+        let lightness: Vec<f32> = (bands(&style, white).into_iter())
+            .map(|band| oklab(band)[0])
+            .collect();
+        assert!(
+            lightness.windows(2).all(|pair| pair[1] <= pair[0]),
+            "{look:?} {lightness:?}"
+        );
+    }
 }
 
 /// The L2 reset restores the heat's colours, never the bubble look's palette.

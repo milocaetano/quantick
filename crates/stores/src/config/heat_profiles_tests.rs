@@ -119,7 +119,7 @@ ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#6060
     assert_eq!(quiet.ramp_rgb(1.0, false), Some([0xFF; 3]));
     assert_eq!(
         config.heat_profile_names(),
-        ["calm", "default", "classic", "quiet"]
+        ["calm", "default", "classic", "black_and_white", "quiet"]
     );
     assert_eq!(config.heat_profile("spot", "BBBUSDT"), BLUISH_HEAT_PROFILE);
 }
@@ -174,4 +174,21 @@ ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#6060
             "{good}"
         );
     }
+}
+
+/// A profile a file defined before a built-in took its name is still the one
+/// that file's assets read in.
+#[test]
+fn a_file_keeps_its_own_profile_under_a_later_built_in_name() {
+    let config = config(
+        r#"symbol_heat_profiles = { "AAAUSDT" = "classic" }
+
+[heat_profiles.classic]
+band_cuts = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 0.98, 0.99]"#,
+    )
+    .unwrap();
+    let own = config.heat_profile("spot", "AAAUSDT");
+    assert_eq!(own.band_ranks.share(0), 0.1);
+    let names = config.heat_profile_names();
+    assert_eq!(names.iter().filter(|name| **name == "classic").count(), 1);
 }

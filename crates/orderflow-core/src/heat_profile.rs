@@ -6,6 +6,7 @@
 //! a band reads its largest level's rank, whatever the display grouping
 //! ([`HeatScale::band`](crate::history::HeatScale::band)).
 
+mod black_and_white;
 mod bluish;
 mod classic;
 mod colourful;
@@ -125,16 +126,23 @@ pub enum HeatColours {
     Bluish,
     Colourful,
     Classic,
+    BlackAndWhite,
 }
 
 impl HeatColours {
-    pub const ALL: &[Self] = &[Self::Bluish, Self::Colourful, Self::Classic];
+    pub const ALL: &[Self] = &[
+        Self::Bluish,
+        Self::Colourful,
+        Self::Classic,
+        Self::BlackAndWhite,
+    ];
 
     const fn look(self) -> HeatLook {
         match self {
             Self::Bluish => bluish::LOOK,
             Self::Colourful => colourful::LOOK,
             Self::Classic => classic::LOOK,
+            Self::BlackAndWhite => black_and_white::LOOK,
         }
     }
 

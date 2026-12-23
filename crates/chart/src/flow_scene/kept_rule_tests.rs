@@ -90,13 +90,14 @@ impl Look {
 /// its colours.
 type Heat = (bool, HeatProfile);
 
-const HEATS: [Heat; 6] = [
+const HEATS: [Heat; 7] = [
     (false, HeatColours::Colourful.profile()),
     (false, HeatColours::Bluish.profile()),
     (false, HeatColours::Classic.profile()),
     (true, HeatColours::Colourful.profile()),
     (true, HeatColours::Bluish.profile()),
     (true, HeatColours::Classic.profile()),
+    (false, HeatColours::BlackAndWhite.profile()),
 ];
 
 /// The share of a bar's bubbles one paint may change: a crossfade moves a
@@ -725,7 +726,7 @@ fn nothing_drawn_on_the_trail_is_ever_cleared() {
         (btc(), LATE, (200.0, false), LIGHT),
         (win(), LATE, (0.0, true), DARK),
     ];
-    // Every look of the prints meets every look of the book on some pane.
+    // Every look of the prints and every look of the book is on some pane.
     let looks = panes.iter().enumerate().flat_map(|(at, pane)| {
         [0, 1, 2, 3].map(|look| (*pane, Look::ALL[look], HEATS[(at + look) % HEATS.len()]))
     });

@@ -809,7 +809,7 @@ fn a_truncation_recolours_nothing(colours: crate::config::HeatColours) {
     let (mut engine, mut clock) = session_with(&[], config);
     // A level dated on the opening scale, then a wall that moves the scale
     // on, and the level leaving inside the window held below.
-    update(&mut engine, &mut clock, vec![level(94, 30)]);
+    update(&mut engine, &mut clock, vec![level(94, 45)]);
     while clock.book_ms < 20_000 {
         update(&mut engine, &mut clock, Vec::new());
     }

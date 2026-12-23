@@ -34,8 +34,12 @@ struct DefinedProfile {
     ramp: Option<[String; 9]>,
 }
 
+/// The names no file ever could define.
+const TAKEN: [&str; 2] = ["calm", "default"];
+
 /// `[heat_profiles]`, each profile checked as it is read: rising cuts
-/// inside the book, a ramp of nine colours, and no name a built-in holds.
+/// inside the book, a ramp of nine colours, and no name in [`TAKEN`]. A name
+/// a later built-in took stays the file's own.
 pub(super) fn read_defined<'de, D: Deserializer<'de>>(
     deserializer: D,
 ) -> Result<BTreeMap<String, HeatProfile>, D::Error> {
@@ -43,7 +47,7 @@ pub(super) fn read_defined<'de, D: Deserializer<'de>>(
     let defined = BTreeMap::<String, DefinedProfile>::deserialize(deserializer)?;
     let mut profiles = BTreeMap::new();
     for (name, profile) in defined {
-        if HeatProfile::built_in(&name).is_some() {
+        if TAKEN.contains(&name.as_str()) {
             return Err(D::Error::custom(format!(
                 "heat profile '{name}' is built in; define yours under another name"
             )));
@@ -104,6 +108,7 @@ impl AppConfig {
         HeatColours::ALL
             .iter()
             .map(|colours| colours.config_name())
+            .filter(|name| !self.heat_profiles.contains_key(*name))
             .chain(self.heat_profiles.keys().map(String::as_str))
             .collect()
     }

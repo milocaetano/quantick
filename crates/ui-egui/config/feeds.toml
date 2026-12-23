@@ -131,7 +131,8 @@ key_env = "OPENAI_API_KEY"
 #                   book dark, its largest levels lit, on a navy-to-cream ramp
 #                   over any palette), "default" (Colourful, the palette's own
 #                   ramp), "classic" (Classic, fewer steps of the same
-#                   colours), or a profile this file defines as a top-level table:
+#                   colours), "black_and_white" (greys made for the white
+#                   ground), or a profile this file defines as a top-level table:
 #                     [heat_profiles.<name>]
 #                     band_cuts      — fifteen rising shares between 0 and 1:
 #                                      the share of the book's levels at or
