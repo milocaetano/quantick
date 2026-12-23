@@ -14,10 +14,10 @@
 //! growth fails, a fall asks for `--tighten`, and a raise is a signed
 //! fragment like any other ratchet's. The hold keeps each [`FINISHED`] way at
 //! zero in every file, and no raise lifts it.
-//! The ban holds every [`CONVERTED`] family at zero: its files may not hold
-//! the tokens it was converted away from, and its retired tokens may not
-//! appear anywhere under `crates/`, tests included. A converted family is one
-//! row; it never comes back off.
+//! The bans hold for every file, so a new one needs no row here: a
+//! [`RETIRED`] token may not appear anywhere under `crates/`, tests included,
+//! and a [`SCOPED`] one may not appear in its folder's production code outside
+//! the files that ban excepts.
 //!
 //! Comments and literal contents are masked before matching, so a doc
 //! comment naming a token is never a finding.
@@ -58,11 +58,15 @@ pub const UNMEASURED_REMEDY: &str = "A path under crates/ could not be listed or
     docking tokens were not counted there. Fix the path the finding names. Until then the guard \
     is not reporting a clean tree; it is reporting that it could not look.";
 
-/// What the guard asks for when a converted family holds an old token.
-pub const CONVERTED_REMEDY: &str = "A family converted to the one docking shape holds a token it \
-    was converted away from. Write the capability as a `Call` bound `H: Lend<F>`, dock it from \
-    the family's `register` fn with `dock_call`, and have the UI invoke it by its `CommandId`. \
-    There is no exception list: a converted family stays converted.";
+/// What the guard asks for when a retired token is used again.
+pub const RETIRED_REMEDY: &str = "This token belongs to a way of docking no file uses any more, \
+    tests included. Write the capability as a `Call` bound `H: Lend<F>`, dock it from the \
+    family's `register` fn with `dock_call`, and have the UI send it through `Hand::invoke`. \
+    There is no exception list.";
+
+/// What the guard asks for when a scoped ban excepts a file that is gone.
+pub const EXCEPTION_REMEDY: &str = "A ban in crates/guards/src/docking.rs excepts a file that is \
+    not there. Name the file that took its place, or drop the exception.";
 
 /// What the guard asks for when a finished way of docking is used again.
 pub const FINISHED_REMEDY: &str = "This way of docking is finished: no file may use it, and no \
@@ -136,438 +140,109 @@ pub const TOKENS: [Token; 5] = [
 /// The counted ways no family may use again, by their token's label.
 pub const FINISHED: [&str; 3] = ["lent_host", "ui_command_variant", "handler_registration"];
 
-/// A family converted to the one shape: its files and the tokens they may
-/// no longer hold, and the tokens it retired from every file under `crates/`.
-pub struct Converted {
-    pub family: &'static str,
-    pub files: &'static [&'static str],
-    pub refused: &'static [&'static str],
-    pub retired: &'static [&'static str],
+/// The tokens no Rust file under `crates/` may hold, tests included.
+pub const RETIRED: &[&str] = &[
+    "AnnotateHost",
+    "AppearanceHost",
+    "AttentionHost",
+    "BookCall",
+    "CanvasHost",
+    "ChartStyleHost",
+    "DeskHost",
+    "DrawingDefaultsHost",
+    "HandIndicator",
+    "HomeTabHost",
+    "IndicatorControlHost",
+    "LayoutHost",
+    "MarketPaletteHost",
+    "OrderflowSettingsHost",
+    "PaperHost",
+    "RailMagnetHost",
+    "ReplayHost",
+    "StrategyDescribeHost",
+    "SwitchHost",
+    "UiCommand::ApplyLayoutPreset",
+    "UiCommand::Canvas",
+    "UiCommand::DescribeStrategy",
+    "UiCommand::Desk",
+    "UiCommand::History",
+    "UiCommand::MoveContextChart",
+    "UiCommand::OpenAlerts",
+    "UiCommand::OpenOrderFlowPanel",
+    "UiCommand::Settings",
+    "UiCommand::ShowMarketPalette",
+    "UiCommand::ShowToast",
+    "UiCommand::StrategyDesk",
+    "UiCommand::Window",
+    "UiCommand::Workspace",
+    "UiCommandHost",
+    "UiCommandPort",
+    "WidgetHost",
+    "WindowAct::CloseWidget",
+    "WindowAct::SetRailMagnet",
+    "WindowHost",
+    "WorkspaceBookHost",
+    "WorkspaceHand",
+    "action!",
+    "agent_action",
+    "guide_input",
+    "hand_calls::deal_recording",
+    "hand_calls::run",
+    "hand_calls::toolbar",
+    "journal_answer",
+    "lent_host!",
+    "mutation!",
+    "register_typed",
+    "register_typed_outside_replay",
+    "run_addressed_pane",
+    "run_typed",
+    "settle_market_palette",
+    "style_owner",
+    "switch_layout_index",
+    "through_workspaces",
+    "ui_command_host!",
+];
+
+/// A token refused in the production code under one folder, the files there
+/// that may hold it, and what to write instead.
+pub struct Scoped {
+    pub token: &'static str,
+    pub under: &'static str,
+    pub except: &'static [&'static str],
+    pub remedy: &'static str,
 }
 
-/// Every converted family.
-pub const CONVERTED: &[Converted] = &[
-    Converted {
-        family: "alerts",
-        files: &["crates/control-handlers/src/alerts.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "register_typed_outside_replay",
-            "action!",
-            "mutation!",
-        ],
-        retired: &["UiCommand::OpenAlerts"],
+/// Every ban that holds in one folder only.
+pub const SCOPED: &[Scoped] = &[
+    // Refused by name, so an import is a finding too; a call to it is also a
+    // finished `handler_registration`.
+    Scoped {
+        token: "register_resolved",
+        under: "crates/control-handlers/src/",
+        except: &["crates/control-handlers/src/call.rs"],
+        remedy: "Only `call.rs` registers a handler. Write the capability as a `Call` and dock it \
+            from the family's `register` fn with `dock_call`.",
     },
-    Converted {
-        family: "workspace_book",
-        files: &[
-            "crates/control-handlers/src/workspace_book.rs",
-            "crates/control-handlers/src/workspace_book/calls.rs",
-            "crates/control-handlers/src/workspace_book/colour_popover.rs",
-            "crates/control-handlers/src/workspace_book/manage.rs",
-            "crates/control-handlers/src/workspace_book/revert.rs",
-            "crates/control-handlers/src/workspace_book/switch.rs",
-        ],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "register_typed_outside_replay",
-            "action!",
-            "mutation!",
-        ],
-        retired: &[
-            "UiCommand::Workspace",
-            "WorkspaceBookHost",
-            "WorkspaceHand",
-            "BookCall",
-            "through_workspaces",
-        ],
-    },
-    Converted {
-        family: "layout",
-        files: &[
-            "crates/control-handlers/src/layout.rs",
-            "crates/control-handlers/src/layout/stack.rs",
-            "crates/control-handlers/src/layout/v2.rs",
-        ],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "register_typed_outside_replay",
-            "action!",
-            "mutation!",
-        ],
-        retired: &[
-            "UiCommand::ApplyLayoutPreset",
-            "UiCommand::MoveContextChart",
-            "LayoutHost",
-            "switch_layout_index",
-        ],
-    },
-    Converted {
-        family: "notify",
-        files: &["crates/control-handlers/src/notify.rs"],
-        refused: &["lent_host!", ".register("],
-        retired: &["AttentionHost", "UiCommand::ShowToast"],
-    },
-    Converted {
-        family: "widgets",
-        files: &["crates/control-handlers/src/widgets.rs"],
-        refused: &["lent_host!", ".register("],
-        retired: &["WidgetHost", "WindowAct::CloseWidget"],
-    },
-    Converted {
-        family: "drawing_magnet",
-        files: &["crates/control-handlers/src/drawing_magnet.rs"],
-        refused: &["lent_host!", ".register("],
-        retired: &["RailMagnetHost", "WindowAct::SetRailMagnet"],
-    },
-    Converted {
-        family: "indicator_host",
-        files: &[
-            "crates/control-handlers/src/chart_context.rs",
-            "crates/control-handlers/src/indicator_guide.rs",
-            "crates/control-handlers/src/indicator_host.rs",
-            "crates/control-handlers/src/indicator_picker.rs",
-            "crates/control-handlers/src/native_indicator.rs",
-            "crates/control-handlers/src/script.rs",
-            "crates/control-handlers/src/script_editor.rs",
-        ],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "register_typed_outside_replay",
-            "journal_answer",
-            "spec_descriptor",
-        ],
-        retired: &["IndicatorControlHost", "guide_input"],
-    },
-    Converted {
-        family: "desk",
-        files: &[
-            "crates/control-handlers/src/desk.rs",
-            "crates/control-handlers/src/deal_recording.rs",
-        ],
-        refused: &["lent_host!", ".register("],
-        retired: &["DeskHost", "UiCommand::Desk", "UiCommand::Settings"],
-    },
-    Converted {
-        family: "orderflow_settings",
-        files: &["crates/control-handlers/src/orderflow_settings.rs"],
-        refused: &["lent_host!", ".register("],
-        retired: &["OrderflowSettingsHost", "UiCommand::OpenOrderFlowPanel"],
-    },
-    Converted {
-        family: "appearance",
-        files: &["crates/control-handlers/src/appearance.rs"],
-        refused: &["lent_host!", ".register(", "register_typed_outside_replay"],
-        retired: &["AppearanceHost"],
-    },
-    Converted {
-        family: "window_surface",
-        files: &[
-            "crates/control-handlers/src/window_act.rs",
-            "crates/control-handlers/src/window_surface.rs",
-        ],
-        refused: &["lent_host!", ".register("],
-        retired: &["WindowHost", "UiCommand::Window"],
-    },
-    Converted {
-        family: "canvas",
-        files: &[
-            "crates/control-handlers/src/canvas.rs",
-            "crates/control-handlers/src/canvas/owner.rs",
-        ],
-        refused: &["lent_host!", ".register("],
-        retired: &["CanvasHost", "UiCommand::Canvas"],
-    },
-    Converted {
-        family: "chart_settings",
-        files: &[
-            "crates/control-handlers/src/chart_settings.rs",
-            "crates/control-handlers/src/drawing_autosave.rs",
-            "crates/control-handlers/src/layers.rs",
+    Scoped {
+        token: "spec_descriptor",
+        under: "crates/control-handlers/src/",
+        except: &[
+            "crates/control-handlers/src/call.rs",
+            // The observer's reads are bound to their schemas by hand.
+            "crates/control-handlers/src/observer/reads.rs",
+            // The pane menu publishes one descriptor for each of its versions.
             "crates/control-handlers/src/pane_menu.rs",
         ],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "register_typed_outside_replay",
-            "journal_answer",
-        ],
-        retired: &["ChartStyleHost", "style_owner"],
+        remedy: "`dock_call` builds a call's descriptor from its `CallSpec`. Put what the spec \
+            cannot say (a version, a schema, a posture) in the call's `PUBLISH`.",
     },
-    Converted {
-        family: "annotate",
-        files: &[
-            "crates/control-handlers/src/annotate.rs",
-            "crates/control-handlers/src/annotate/tools.rs",
-            "crates/control-handlers/src/drawing_text.rs",
-        ],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "register_typed_outside_replay",
-            "journal_answer",
-        ],
-        retired: &["AnnotateHost"],
-    },
-    Converted {
-        family: "attention",
-        files: &["crates/control-handlers/src/attention.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_resolved",
-            "register_typed",
-        ],
-        retired: &[],
-    },
-    Converted {
-        family: "replay",
-        files: &["crates/control-handlers/src/replay.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &["ReplayHost"],
-    },
-    Converted {
-        family: "ledger",
-        files: &[
-            "crates/control-handlers/src/journal_sessions.rs",
-            "crates/control-handlers/src/session_reports.rs",
-        ],
-        refused: &["lent_host!", ".register(", "spec_descriptor", "PaperHost"],
-        retired: &[],
-    },
-    Converted {
-        family: "history",
-        files: &["crates/control-handlers/src/history.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "journal_answer",
-            "spec_descriptor",
-        ],
-        retired: &["UiCommand::History"],
-    },
-    Converted {
-        family: "feed_source",
-        files: &["crates/control-handlers/src/feed_source.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "journal_answer",
-            "spec_descriptor",
-        ],
-        retired: &[],
-    },
-    Converted {
-        family: "strategy_describe",
-        files: &["crates/control-handlers/src/strategy_describe.rs"],
-        refused: &["lent_host!", ".register("],
-        retired: &["StrategyDescribeHost", "UiCommand::DescribeStrategy"],
-    },
-    Converted {
-        family: "strategy_desk",
-        files: &["crates/control-handlers/src/strategy_desk.rs"],
-        refused: &["lent_host!", ".register("],
-        retired: &["UiCommand::StrategyDesk"],
-    },
-    Converted {
-        family: "bubble_preset",
-        files: &["crates/control-handlers/src/bubble_preset.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "bubble_save",
-        files: &["crates/control-handlers/src/bubble_save.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "bubble_scale",
-        files: &["crates/control-handlers/src/bubble_scale.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "heatmap_look_set",
-        files: &["crates/control-handlers/src/heatmap_look_set.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "opening_scale",
-        files: &["crates/control-handlers/src/opening_scale.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "price_axis",
-        files: &["crates/control-handlers/src/price_axis.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "time_axis",
-        files: &["crates/control-handlers/src/time_axis.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "tape_fold",
-        files: &["crates/control-handlers/src/tape_fold.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "tape_market_fold",
-        files: &["crates/control-handlers/src/tape_market_fold.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "tape_view_set",
-        files: &["crates/control-handlers/src/tape_view_set.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "drawing_object",
-        files: &["crates/control-handlers/src/drawing_object.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "home_tab",
-        files: &["crates/control-handlers/src/home_tab.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &["HomeTabHost"],
-    },
-    Converted {
-        family: "drawing_position",
-        files: &["crates/control-handlers/src/drawing_position.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &["DrawingDefaultsHost"],
-    },
-    Converted {
-        family: "native_window",
-        files: &["crates/control-handlers/src/native_window.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "market_palette",
-        files: &["crates/control-handlers/src/market_palette.rs"],
-        refused: &[
-            "lent_host!",
-            ".register(",
-            "register_typed",
-            "register_typed_outside_replay",
-            "journal_answer",
-            "spec_descriptor",
-        ],
-        retired: &[
-            "MarketPaletteHost",
-            "UiCommand::ShowMarketPalette",
-            "settle_market_palette",
-        ],
-    },
-    Converted {
-        family: "market_switch",
-        files: &["crates/control-handlers/src/market_switch.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &["SwitchHost"],
-    },
-    Converted {
-        family: "contract_roll",
-        files: &[
-            "crates/control-handlers/src/contract_roll.rs",
-            "crates/control-handlers/src/contract_roll/unlisted.rs",
-        ],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "recovery",
-        files: &["crates/control-handlers/src/recovery.rs"],
-        refused: &["lent_host!", ".register(", "register_typed"],
-        retired: &[],
-    },
-    Converted {
-        family: "script_alarms",
-        files: &["crates/control-handlers/src/script_alarms.rs"],
-        refused: &["lent_host!", ".register("],
-        retired: &[],
-    },
-    Converted {
-        family: "pnl_display",
-        files: &["crates/control-handlers/src/pnl_display.rs"],
-        refused: &["lent_host!", ".register(", "PaperHost"],
-        retired: &[],
-    },
-    Converted {
-        family: "trade",
-        files: &[
-            "crates/control-handlers/src/session_journal_export.rs",
-            "crates/control-handlers/src/trade.rs",
-            "crates/control-handlers/src/trade_account.rs",
-            "crates/control-handlers/src/trade_kill.rs",
-            "crates/control-handlers/src/trade_lock.rs",
-            "crates/control-handlers/src/trade_position.rs",
-            "crates/control-handlers/src/trade_reconcile.rs",
-        ],
-        refused: &["lent_host!", ".register("],
-        retired: &["PaperHost"],
-    },
-    // The last untyped doors: what registered a handler by hand, and the host
-    // that let a window run a `UiCommand` of any family.
-    Converted {
-        family: "untyped doors",
-        files: &[],
-        refused: &[],
-        retired: &[
-            "register_typed",
-            "register_typed_outside_replay",
-            "run_typed",
-            "run_addressed_pane",
-            "journal_answer",
-            "UiCommandHost",
-            "UiCommandPort",
-            "ui_command_host!",
-        ],
-    },
-    // The hand's one entry is `Hand::invoke`: window code that sends an act by
-    // hand never reaches past it to `control_action`.
-    Converted {
-        family: "hand's one entry",
-        files: &[
-            "crates/ui-egui/src/app/chrome/discipline_window.rs",
-            "crates/ui-egui/src/app/chrome/toolbar.rs",
-            "crates/ui-egui/src/app/control_host/app_adapter.rs",
-            "crates/ui-egui/src/app/demo_hooks.rs",
-            "crates/ui-egui/src/app/drawing_magnet.rs",
-            "crates/ui-egui/src/app/frame_calls.rs",
-            "crates/ui-egui/src/app/launch_hooks/native.rs",
-            "crates/ui-egui/src/app/menu_bar.rs",
-        ],
-        refused: &[".control_action("],
-        retired: &[
-            "HandIndicator",
-            "agent_action",
-            "hand_calls::run",
-            "hand_calls::toolbar",
-            "hand_calls::deal_recording",
-        ],
+    // Window code that sends an act by hand never reaches past `Hand::invoke`.
+    Scoped {
+        token: ".control_action(",
+        under: "crates/ui-egui/src/",
+        except: &["crates/ui-egui/src/app/control_host/mod.rs"],
+        remedy: "The hand has one entry: send the act as an `Invoke` through `Hand::invoke`, or \
+            `hand_calls::run_all` when a refusal should be toasted.",
     },
 ];
 
@@ -752,63 +427,66 @@ fn held_in(relative: &str, source: &str) -> Vec<Finding> {
     FINISHED.iter().filter_map(over).collect()
 }
 
-/// The bans one file breaks: a converted family's refused tokens in its
-/// production code, and any family's retired tokens anywhere in it.
+/// The scoped bans one file's production code breaks.
+fn scoped_in(relative: &str, source: &str) -> Vec<Finding> {
+    if lex::is_test_file(relative) {
+        return Vec::new();
+    }
+    let text = lex::production(source);
+    let broken = |ban: &Scoped| {
+        if !relative.starts_with(ban.under) || ban.except.contains(&relative) {
+            return None;
+        }
+        let count = occurrences(&text, ban.token).count();
+        let line = format!(
+            "  {relative}: {count} `{}`, refused under {}",
+            ban.token, ban.under
+        );
+        (count > 0).then(|| Finding::new(line, ban.remedy))
+    };
+    SCOPED.iter().filter_map(broken).collect()
+}
+
+/// The retired tokens one file holds, in its tests or out of them.
+fn retired_in(relative: &str, source: &str) -> Vec<Finding> {
+    let chars: Vec<char> = source.chars().collect();
+    let text: String = lex::mask(&chars).into_iter().collect();
+    let held = |token: &&str| {
+        let count = occurrences(text.as_bytes(), token).count();
+        let line = format!("  {relative}: {count} `{token}`, a retired way of docking");
+        (count > 0).then(|| Finding::new(line, RETIRED_REMEDY))
+    };
+    RETIRED.iter().filter_map(held).collect()
+}
+
+/// Every ban one file breaks.
 fn banned_in(root: &Path, relative: &str) -> Vec<Finding> {
     let Ok(source) = fs::read_to_string(root.join(relative)) else {
         let line = format!("  {relative}: unreadable");
         return vec![Finding::new(line, UNMEASURED_REMEDY)];
     };
     let mut findings = held_in(relative, &source);
-    for family in CONVERTED
-        .iter()
-        .filter(|family| family.files.contains(&relative))
-    {
-        let text = lex::production(&source);
-        for token in family.refused {
-            let count = occurrences(&text, token).count();
-            if count > 0 {
-                findings.push(Finding::new(
-                    format!(
-                        "  {relative}: {count} `{token}` in the converted {} family",
-                        family.family
-                    ),
-                    CONVERTED_REMEDY,
-                ));
-            }
-        }
-    }
-    let chars: Vec<char> = source.chars().collect();
-    let text: String = lex::mask(&chars).into_iter().collect();
-    for family in CONVERTED {
-        for token in family.retired {
-            let count = occurrences(text.as_bytes(), token).count();
-            if count > 0 {
-                findings.push(Finding::new(
-                    format!(
-                        "  {relative}: {count} `{token}`, retired with the {} family",
-                        family.family
-                    ),
-                    CONVERTED_REMEDY,
-                ));
-            }
-        }
-    }
+    findings.extend(scoped_in(relative, &source));
+    findings.extend(retired_in(relative, &source));
     findings
 }
 
-/// Every converted family's ban over the whole tree, tests included, and a
-/// listed file that is gone: a rename must carry its row along.
-pub fn converted(root: &Path) -> Vec<Finding> {
-    let mut findings: Vec<Finding> = CONVERTED
+/// The excepted files that are gone: an exception does not outlive its file.
+fn stale_exceptions(root: &Path) -> Vec<Finding> {
+    SCOPED
         .iter()
-        .flat_map(|family| family.files.iter().map(move |file| (family, file)))
+        .flat_map(|ban| ban.except.iter().map(move |file| (ban.token, file)))
         .filter(|(_, file)| !root.join(file).is_file())
-        .map(|(family, file)| {
-            let line = format!("  {file}: the {} family's file is gone", family.family);
-            Finding::new(line, CONVERTED_REMEDY)
+        .map(|(token, file)| {
+            let line = format!("  {file}: gone, and still excepted from the `{token}` ban");
+            Finding::new(line, EXCEPTION_REMEDY)
         })
-        .collect();
+        .collect()
+}
+
+/// Every ban over the whole tree, tests included.
+pub fn banned(root: &Path) -> Vec<Finding> {
+    let mut findings = stale_exceptions(root);
     let rust = |path: &str| path.ends_with(".rs");
     let listing = walk::files(root, "crates", Links::Follow, &walk::outside_target, &rust);
     findings.extend(
@@ -833,11 +511,10 @@ fn rationed(root: &Path) -> Vec<Finding> {
     }
 }
 
-/// The counts against their recorded ceilings and budget, then every
-/// converted family's ban.
+/// The counts against their recorded ceilings and budget, then every ban.
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = rationed(root);
-    findings.extend(converted(root));
+    findings.extend(banned(root));
     findings
 }
 
