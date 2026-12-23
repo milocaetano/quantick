@@ -1,7 +1,6 @@
 use super::*;
 use crate::event_test_support::{key_press, pointer_button};
 use crate::paint_test_support::painted_text;
-use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
 /// The letter has to reach the screen, not just the builder. A vector
@@ -36,12 +35,10 @@ fn a_vector_icon_paints_the_letter_it_was_given() {
     };
     let ctx = egui::Context::default();
     let draw = |with_letter: Option<quantick_drawings::IconLetter>| {
-        ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                IconButton::new("", TOOLRAIL_ICON)
-                    .vector_icon(strokes, &[], with_letter)
-                    .show(ui);
-            });
+        ctx.panel_pass(egui::RawInput::default(), |ui| {
+            IconButton::new("", TOOLRAIL_ICON)
+                .vector_icon(strokes, &[], with_letter)
+                .show(ui);
         })
     };
     // Twice: egui lays a frame out against the previous one, and the
@@ -252,14 +249,12 @@ fn a_focus_loss_is_reported_on_one_pass() {
             events,
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("field"));
-                if !let_go && !response.has_focus() {
-                    response.request_focus();
-                }
-                seen = (response.lost_focus(), lost_focus(&response));
-            });
+        let _ = ctx.panel_pass(input, |ui| {
+            let response = ui.add(egui::TextEdit::singleline(&mut text).id_salt("field"));
+            if !let_go && !response.has_focus() {
+                response.request_focus();
+            }
+            seen = (response.lost_focus(), lost_focus(&response));
         });
         seen
     };

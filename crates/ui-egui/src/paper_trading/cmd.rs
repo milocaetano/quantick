@@ -10,7 +10,7 @@ use quantick_paper::PaperAccount as Core;
 use quantick_paper::desk::Ruler;
 
 use super::{CmdEntryKind, CmdModifier, CmdTradingSettings};
-use crate::paper_chrome::{caption, fmt_decimal, pill_toggle};
+use crate::paper_chrome::{caption, display_decimal, pill_toggle};
 use crate::theme;
 
 /// The cmd-trading block of the ticket. Returns whether anything changed,
@@ -94,7 +94,7 @@ pub(super) fn draw_cmd_trading_settings(
         let response = ui.add(
             egui::TextEdit::singleline(&mut ruler.step_text)
                 .desired_width(52.0)
-                .hint_text(fmt_decimal(derived)),
+                .hint_text(display_decimal(derived)),
         );
         if response.changed() {
             ruler.set_step_text(account.symbol());
@@ -104,8 +104,8 @@ pub(super) fn draw_cmd_trading_settings(
             "how far one wheel notch walks the aim's stop and target, in points of \
              this instrument. One tick here is {}, so this instrument defaults to \
              {} a notch. Empty follows that default; saved per symbol.",
-            fmt_decimal(tick),
-            fmt_decimal(derived),
+            display_decimal(tick),
+            display_decimal(derived),
         ));
         ui.label(
             egui::RichText::new("pts")

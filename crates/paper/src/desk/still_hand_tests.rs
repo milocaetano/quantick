@@ -412,6 +412,7 @@ fn a_still_aim_rests_the_price_it_showed() {
     assert_eq!(gone, (None, None), "a click places no unseen price");
 
     hand.y += 1.0;
+    aim(&mut desk, &account, hand, MOVED[0], false);
     let (nudged, command) = aim(&mut desk, &account, hand, MOVED[0], true);
     let nudged = nudged.expect("the aim is up");
     assert!((nudged.raw_price - first.raw_price).abs() < MOVED[0].px() * 1.1);

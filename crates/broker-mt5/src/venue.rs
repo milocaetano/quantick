@@ -244,6 +244,14 @@ impl BrokerVenue for Mt5Venue {
         self.core.ticket(id)
     }
 
+    fn closes_in_flight(&self) -> usize {
+        self.core.closes_in_flight()
+    }
+
+    fn state_reads(&self) -> u64 {
+        self.core.state_reads()
+    }
+
     fn position_ref(&self) -> Option<u64> {
         self.core.position_ticket()
     }

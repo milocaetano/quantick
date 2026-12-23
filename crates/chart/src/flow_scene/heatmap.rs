@@ -13,7 +13,7 @@ use quantick_orderflow::config::painting::GAP_HOVER_PX;
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
-use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, drawn_gaps};
+use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, book_age_caption, drawn_gaps};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
 use super::{dashed_vertical, layer, rgba, stroke};
@@ -50,6 +50,10 @@ pub struct FlowFrame<'a> {
     pub style: &'a OrderflowRenderStyle,
     /// The frame's verdict on its current book.
     pub current_book_live: bool,
+    /// The market's clock while the pane's tape follows it, never held with
+    /// the tape's window, which the book's age is read against; `None` says
+    /// nothing of its age.
+    pub now_ms: Option<i64>,
 }
 
 /// The depth's palette as the scene paints it.
@@ -65,10 +69,7 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     let style = frame.style.sanitized().painting(frame.projection);
     let palette = palette_of(&style);
     let layout = frame.layout;
-    let previews = quantick_orderflow::projection::forward_book_preview(
-        &style.live_lane,
-        frame.current_book_live,
-    );
+    let previews = style.live_lane.forward_book_preview;
     // Each pane answers for its own canvas, and a run that crosses the divider
     // is cut at it rather than dropped.
     let clip = layout.layer_clip(style.depth_layer, style.lane_depth_layer)?;
@@ -77,20 +78,28 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     if !mesh.0.is_empty() {
         prims.push(ScenePrim::Quads(mesh));
     }
-    if style.lane_depth_layer
-        && let Some(caption) = quantick_orderflow::projection::depth_caption(
-            &frame.projection.cells,
-            style.depth_layer
-                && previews
-                && layout.current_book_preview_rect(0.0, 1.0).is_positive(),
-        )
+    let previewed =
+        style.depth_layer && previews && layout.current_book_preview_rect(0.0, 1.0).is_positive();
+    let caption = (style.lane_depth_layer)
+        .then(|| quantick_orderflow::projection::depth_caption(&frame.projection.cells, previewed))
+        .flatten();
+    // A book kept on screen through a long silence says how old it is.
+    let aged = previewed
+        .then(|| book_age_caption(frame.projection.current_book, frame.now_ms))
+        .flatten();
+    let said = match (caption, aged) {
+        (Some(caption), Some(aged)) => Some(format!("{caption}\n{aged}")),
+        (Some(caption), None) => Some(caption.to_owned()),
+        (None, aged) => aged,
+    };
+    if let Some(said) = said
         && let Some(left) = layout.lane_left_x()
     {
         let at = [
             left + DEPTH_CAPTION_OFFSET[0],
             layout.chart_rect.top + DEPTH_CAPTION_OFFSET[1],
         ];
-        text_with_shadow(&mut prims, at, Align::TopLeft, caption, palette.muted_text);
+        text_with_shadow(&mut prims, at, Align::TopLeft, &said, palette.muted_text);
     }
     gaps(&mut prims, frame, &style, pointer);
     Some(layer(clip, prims))
@@ -134,10 +143,7 @@ pub(super) fn arriving_veil(frame: FlowFrame<'_>, weight: f32) -> Option<SceneLa
 /// One mesh of every cell's fill, its glow and the current book's preview.
 fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     let layout = frame.layout;
-    let previews = quantick_orderflow::projection::forward_book_preview(
-        &style.live_lane,
-        frame.current_book_live,
-    );
+    let previews = style.live_lane.forward_book_preview;
     let mut mesh = Quads::default();
     mesh.0
         .reserve(frame.projection.heat_cell_count().saturating_mul(2));

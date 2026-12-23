@@ -84,8 +84,8 @@ fn native_kernel_storage_reference() {
             }
         }
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../pine/tests/golden/ir/native-kernels.csv");
+    let path =
+        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/native-kernels.csv");
 
     assert_eq!(std::fs::read_to_string(path).unwrap(), actual);
 }
@@ -146,7 +146,7 @@ fn assert_value(actual: f64, expected: f64, context: &str) {
 #[test]
 fn packed_matches_independently_pinned_native_outputs() {
     use std::collections::BTreeMap;
-    let fixture = include_str!("../../pine/tests/golden/ir/native-kernels.csv");
+    let fixture = include_str!("fixtures/native-kernels.csv");
     let mut states = BTreeMap::new();
     for line in fixture.lines().skip(1) {
         let fields: Vec<_> = line.split(',').collect();

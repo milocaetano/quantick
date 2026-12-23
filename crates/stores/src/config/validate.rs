@@ -1,5 +1,10 @@
 //! Whole-config validation: ids, defaults, symbols, sections and the MetaTrader port map.
 
+use std::collections::BTreeMap;
+
+use quantick_sources::config::VenueGrant;
+use quantick_sources::plugin::validate_plugin_id;
+
 use super::{AppConfig, ProviderKind, key_matches};
 use crate::StoreError;
 
@@ -41,6 +46,57 @@ impl AppConfig {
         Ok(())
     }
 
+    /// Refuse a symbol map that would trade another asset than the chart shows,
+    /// or split one contract's daily loss limit in two: the trading lock keeps
+    /// it by route and [asset](Self::market_asset). The map does not say which
+    /// feed a chart is on, so every feed offering its symbol must agree.
+    fn validate_execution_assets(&self) -> Result<(), StoreError> {
+        let Some(VenueGrant::Plugin(id)) = self.broker.enabled_venue() else {
+            return Ok(());
+        };
+        let table = format!("broker.plugins.{id}.symbols");
+        let mut contracts: BTreeMap<&str, (String, &str)> = BTreeMap::new();
+        let entries = self.broker.plugins.get(&id).into_iter();
+        for (chart, mapped) in entries.flat_map(|plugin| plugin.symbols.iter()) {
+            let execution = mapped.symbol.as_str();
+            let mut offered = false;
+            for feed in &self.feeds {
+                if !feed.symbols.iter().any(|symbol| symbol == chart) {
+                    continue;
+                }
+                offered = true;
+                let asset = self.market_asset(&feed.id, chart);
+                let traded = self.market_asset(&feed.id, execution);
+                if asset != traded {
+                    return Err(StoreError::invalid(format!(
+                        "{table} maps '{chart}' to '{execution}', but feed '{}' reads them as \
+                         two assets, '{asset}' and '{traded}'; if they are one market, add a \
+                         family matching both to its asset_families",
+                        feed.id
+                    )));
+                }
+                let (first, first_feed) = contracts
+                    .entry(execution)
+                    .or_insert_with(|| (asset.clone(), feed.id.as_str()));
+                if *first != asset {
+                    return Err(StoreError::invalid(format!(
+                        "{table} trades '{execution}' for '{chart}' as asset '{asset}' on feed \
+                         '{}', but as '{first}' on feed '{first_feed}'; declare the same \
+                         asset_families entry on both, or each keeps its own daily loss limit",
+                        feed.id
+                    )));
+                }
+            }
+            if !offered {
+                return Err(StoreError::invalid(format!(
+                    "{table} maps '{chart}' to '{execution}', but no [[feeds]] entry offers \
+                     '{chart}', so nothing says they are one asset"
+                )));
+            }
+        }
+        Ok(())
+    }
+
     /// Validate internal consistency: feeds present, unique ids, valid symbols, a
     /// default selection that resolves, and a collision-free MetaTrader port map.
     ///
@@ -50,6 +106,11 @@ impl AppConfig {
     pub fn validate(&self) -> Result<(), StoreError> {
         self.metatrader.validate()?;
         self.broker.validate(&self.metatrader)?;
+        for plugin_id in self.broker.plugins.keys() {
+            validate_plugin_id(plugin_id).map_err(|reason| {
+                StoreError::invalid(format!("[broker.plugins] has an invalid key: {reason}"))
+            })?;
+        }
         self.paper.validate()?;
         self.history.validate()?;
         if self.feeds.is_empty() {
@@ -63,7 +124,7 @@ impl AppConfig {
             }
             match (feed.provider, feed.plugin_id.as_deref()) {
                 (ProviderKind::Plugin, Some(plugin_id)) => {
-                    quantick_sources::plugin::validate_plugin_id(plugin_id).map_err(|reason| {
+                    validate_plugin_id(plugin_id).map_err(|reason| {
                         StoreError::invalid(format!(
                             "feed '{}' has invalid plugin_id: {reason}",
                             feed.id
@@ -195,6 +256,7 @@ impl AppConfig {
         }
         // Needs the catalog validated first.
         self.validate_ports_against_catalog()?;
+        self.validate_execution_assets()?;
         let Some(default) = self.feed(&self.default_feed) else {
             return Err(StoreError::invalid(format!(
                 "default_feed '{}' is not among the configured feeds",

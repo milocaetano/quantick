@@ -254,6 +254,19 @@ pointer wears the hand cursor for as long as it is up, everywhere, because
 everywhere is the target. An overlay `×` still takes the press first: a
 cancel under the pointer is never eaten by an order.
 
+**The release sends it, never the press.** A press that travels more than a
+click (6 px) pans the chart and rests nothing, and so does one whose key,
+window focus, pane or symbol went away before the release. The press
+fixes the side, the kind, the price and the size, and the release sends exactly
+those, whatever the axis or a trembling hand did. The wheel still walks the stop
+and target while the button is down, and the order carries the ones the label
+last showed. If the market reaches the price, or the size or the order type
+setting changes, or a stop or target changes too late for the label to show it,
+nothing is sent and a message says why. A press and release in one slow frame
+send only an order an earlier label had already shown. The chart click armed by `BUY` or `SELL`
+follows the same rule, and having no label it takes no change of stop or target
+at all; a drag leaves the ticket armed.
+
 **The aim is the last claimant on the canvas.** Its target is the whole
 plot, so everything already holding a pixel outranks it, and the aim is
 *stood down* there rather than merely refused — no line, no label, no hand

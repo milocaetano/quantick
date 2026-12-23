@@ -3,23 +3,14 @@
 use super::{BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING, HISTORY_EVICTED};
 use crate::config::painting::GAP_EDGE_EPSILON;
 
-/// Only a current, exactly confirmed row can preview the book in chart forward
-/// space. It is a snapshot preview, with no historical-time claim. A gapped
-/// book supplies no eligible cells; `live` is the frame's verdict on whether
-/// its book is still current at the pane's clock
-/// ([`VisibleOrderflow::current_book_live`](crate::engine::VisibleOrderflow::current_book_live)).
-pub fn current_book_preview(cell: &super::HeatmapCell, live: bool) -> bool {
-    live && cell.current_book && !cell.time_averaged
-}
-
-/// Whether a pane previews its current book in the strip between the last
-/// candle and the tape: its lane asks for it
-/// ([`LiveLaneStyle::forward_book_preview`](crate::config::LiveLaneStyle::forward_book_preview))
-/// and the frame holds its book current (`live`). The `live` argument
-/// [`current_book_preview`] and [`depth_caption`] take.
-#[must_use]
-pub fn forward_book_preview(lane: &crate::config::LiveLaneStyle, live: bool) -> bool {
-    lane.forward_book_preview && live
+/// Only an exactly confirmed row of the last known book can preview it in
+/// chart forward space, on a pane whose lane asks for it (`previews`:
+/// [`LiveLaneStyle::forward_book_preview`](crate::config::LiveLaneStyle::forward_book_preview)).
+/// It is a snapshot preview, with no historical-time claim. A gapped book
+/// supplies no eligible cells; a book with no update for a while is still
+/// the last known book, and stays previewed.
+pub fn current_book_preview(cell: &super::HeatmapCell, previews: bool) -> bool {
+    previews && cell.current_book && !cell.time_averaged
 }
 
 /// The lane's depth caption: what its depth is, and what it leaves out. An
@@ -36,6 +27,30 @@ pub fn depth_caption(cells: &[super::HeatmapCell], preview_visible: bool) -> Opt
         (false, true) => Some("Current book preview in forward space"),
         (false, false) => None,
     }
+}
+
+/// The age from which a drawn book says how old it is.
+pub const BOOK_AGE_CAPTION_MS: i64 = 5_000;
+
+/// What a pane says of a `book` that has had no update for a while at
+/// `now_ms`, its clock: "Book 8 s old", then minutes, then hours; `None`
+/// under [`BOOK_AGE_CAPTION_MS`] or without a book or a clock. It counts from
+/// the book's own last stamp, never from a feed's status, so it is as true of
+/// a feed that says nothing about its link as of a quiet market, and claims
+/// nothing about either.
+#[must_use]
+pub fn book_age_caption(book: Option<super::BookSource>, now_ms: Option<i64>) -> Option<String> {
+    let age_ms = now_ms?.checked_sub(book?.event_ms)?;
+    let seconds = age_ms / 1_000;
+    (age_ms >= BOOK_AGE_CAPTION_MS).then(|| {
+        if seconds < 120 {
+            format!("Book {seconds} s old")
+        } else if seconds < 7_200 {
+            format!("Book {} min old", seconds / 60)
+        } else {
+            format!("Book {} h old", seconds / 3_600)
+        }
+    })
 }
 
 /// Closed-bar membership of a normalized depth cell, excluding the live lane.

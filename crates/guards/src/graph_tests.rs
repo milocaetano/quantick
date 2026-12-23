@@ -45,8 +45,8 @@ fn a_workspace_that_obeys_every_rule_is_clean() {
         &[
             ("engine", ""),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
-            ("ui-egui", &edge("pine")),
+            ("alerts", &edge("indicators")),
+            ("ui-egui", &edge("alerts")),
         ],
     );
     assert_eq!(check_fixture(root.path(), 1), Vec::new());
@@ -57,9 +57,9 @@ fn a_reverse_edge_is_a_finding_that_names_the_rule() {
     let root = workspace(
         "graph-reverse",
         &[
-            ("engine", &edge("pine")),
+            ("engine", &edge("alerts")),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
+            ("alerts", &edge("indicators")),
             ("ui-egui", ""),
         ],
     );
@@ -72,7 +72,7 @@ fn a_reverse_edge_is_a_finding_that_names_the_rule() {
     assert!(
         findings[0]
             .line
-            .starts_with("crates/engine/Cargo.toml: depends on `pine`"),
+            .starts_with("crates/engine/Cargo.toml: depends on `alerts`"),
         "the finding names the manifest and the edge: {}",
         findings[0].line
     );
@@ -123,14 +123,14 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
             ("engine", ""),
             ("orderbook", ""),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
+            ("alerts", &edge("indicators")),
             (
                 "feed-binance",
                 &format!("{}{}", edge("engine"), edge("orderbook")),
             ),
             (
                 "feed-mt5",
-                &format!("{}{}", edge("pine"), edge("feed-binance")),
+                &format!("{}{}", edge("alerts"), edge("feed-binance")),
             ),
             ("ui-egui", ""),
         ],
@@ -149,7 +149,7 @@ fn a_feed_may_not_reach_past_the_domain_or_another_feed() {
         "both findings are the one offending venue: {lines:#?}"
     );
     assert!(
-        lines.iter().any(|line| line.contains("`pine`"))
+        lines.iter().any(|line| line.contains("`alerts`"))
             && lines.iter().any(|line| line.contains("`feed-binance`")),
         "each forbidden edge is named: {lines:#?}"
     );
@@ -257,11 +257,11 @@ fn a_reverse_edge_written_without_spaces_is_still_a_finding() {
         &[
             (
                 "engine",
-                "quantick-pine={path=\"../pine\"}
+                "quantick-alerts={path=\"../alerts\"}
 ",
             ),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
+            ("alerts", &edge("indicators")),
             ("ui-egui", ""),
         ],
     );
@@ -274,7 +274,7 @@ fn a_reverse_edge_written_without_spaces_is_still_a_finding() {
     assert!(
         findings[0]
             .line
-            .starts_with("crates/engine/Cargo.toml: depends on `pine`"),
+            .starts_with("crates/engine/Cargo.toml: depends on `alerts`"),
         "the finding names the edge: {}",
         findings[0].line
     );
@@ -290,8 +290,8 @@ fn a_multi_line_path_dependency_is_still_an_edge() {
         &[
             (
                 "engine",
-                "quantick-pine = {
-    path = \"../pine\",
+                "quantick-alerts = {
+    path = \"../alerts\",
     optional = true,
 }
 ",
@@ -303,7 +303,7 @@ fn a_multi_line_path_dependency_is_still_an_edge() {
     assert!(
         findings
             .iter()
-            .any(|f| f.line.contains("depends on `pine`")),
+            .any(|f| f.line.contains("depends on `alerts`")),
         "the edge is seen across the line break: {findings:#?}"
     );
 }
@@ -347,8 +347,8 @@ fn an_edge_to_a_crate_of_the_same_rank_is_a_finding() {
         &[
             ("engine", ""),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
-            ("sim", &edge("pine")),
+            ("alerts", &edge("indicators")),
+            ("sim", &edge("alerts")),
             ("ui-egui", ""),
         ],
     );
@@ -357,7 +357,7 @@ fn an_edge_to_a_crate_of_the_same_rank_is_a_finding() {
     assert!(
         findings[0]
             .line
-            .starts_with("crates/sim/Cargo.toml: depends on `pine` (rank 2)")
+            .starts_with("crates/sim/Cargo.toml: depends on `alerts` (rank 2)")
             && findings[0].line.contains("its own rank 2"),
         "the finding names both ranks: {}",
         findings[0].line
@@ -370,9 +370,12 @@ fn an_upward_dev_dependency_is_a_finding() {
     let root = workspace(
         "graph-dev-upward",
         &[
-            ("engine", &format!("\n[dev-dependencies]\n{}", edge("pine"))),
+            (
+                "engine",
+                &format!("\n[dev-dependencies]\n{}", edge("alerts")),
+            ),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
+            ("alerts", &edge("indicators")),
             ("ui-egui", ""),
         ],
     );
@@ -381,7 +384,7 @@ fn an_upward_dev_dependency_is_a_finding() {
     assert!(
         findings[0]
             .line
-            .starts_with("crates/engine/Cargo.toml: depends on `pine`"),
+            .starts_with("crates/engine/Cargo.toml: depends on `alerts`"),
         "the finding names the dev edge: {}",
         findings[0].line
     );
@@ -395,8 +398,8 @@ fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
         "{}{}quantick-sim = {{ path = \"../sim\", optional = true }}\n\
              [dev-dependencies]\n{}{}",
         edge("engine"),
-        edge("pine"),
-        edge("pine"),
+        edge("alerts"),
+        edge("alerts"),
         edge("indicators"),
     );
     let root = workspace(
@@ -404,7 +407,7 @@ fn the_app_ceiling_fails_above_and_asks_to_shrink_below() {
         &[
             ("engine", ""),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
+            ("alerts", &edge("indicators")),
             ("sim", ""),
             ("ui-egui", &app),
         ],
@@ -559,10 +562,10 @@ fn the_report_counts_each_edge_once_and_the_longest_chain() {
         &[
             ("engine", ""),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
+            ("alerts", &edge("indicators")),
             (
                 "ui-egui",
-                &format!("{}\n[dev-dependencies]\n{}", edge("pine"), edge("pine")),
+                &format!("{}\n[dev-dependencies]\n{}", edge("alerts"), edge("alerts")),
             ),
         ],
     );
@@ -579,7 +582,7 @@ fn the_depth_walk_survives_a_cycle() {
         &[
             ("engine", &edge("indicators")),
             ("indicators", &edge("engine")),
-            ("pine", &edge("indicators")),
+            ("sim", &edge("indicators")),
         ],
     );
     assert_eq!(max_depth(root.path()), 2);
@@ -614,40 +617,6 @@ fn a_restricted_crate_linked_by_another_is_a_finding() {
             )
             && lines.iter().all(|line| line.ends_with(RULE_CONSUMERS)),
         "each names the edge and the rule: {lines:#?}"
-    );
-}
-
-/// A crate outside the Pine allowlist that links `pine` is a finding, and so
-/// is an allowlisted crate that no longer links it: the list only shrinks.
-#[test]
-fn the_pine_allowlist_refuses_new_consumers_and_stale_entries() {
-    let root = workspace(
-        "graph-pine",
-        &[
-            ("pine", ""),
-            ("chart", &edge("pine")),
-            ("control-wire", ""),
-            ("strategy", &edge("pine")),
-            ("backtest", &edge("pine")),
-        ],
-    );
-    let findings = only_the_allowlist_links_pine(&crate_manifests(root.path()));
-    let lines: Vec<&str> = findings.iter().map(|f| f.line.as_str()).collect();
-    assert_eq!(
-        lines.len(),
-        3,
-        "backtest, control-wire and strategy offend: {lines:#?}"
-    );
-    let pine = "depends on `pine`, which only `chart`, `control-wire` may link";
-    assert!(
-        lines[0].starts_with(&format!("crates/backtest/Cargo.toml: {pine}"))
-            && lines[1].starts_with(&format!("crates/strategy/Cargo.toml: {pine}"))
-            && lines[2].starts_with(
-                "crates/control-wire/Cargo.toml: listed in `PINE_CONSUMERS` but no longer links `pine`"
-            )
-            && lines.iter().all(|line| line.ends_with(RULE_PINE))
-            && findings.iter().all(|f| f.remedy == REMEDY_PINE),
-        "each names the crate and the ADR: {lines:#?}"
     );
 }
 
@@ -785,49 +754,49 @@ fn manifests_and_the_exemptions_are_in_scope_at_edit_time() {
 
 // --- Every manifest shape, through the one parser ------------------------------
 
-/// The engine's edge to `pine` in every shape cargo accepts: the plain entry
+/// The engine's edge to `alerts` in every shape cargo accepts: the plain entry
 /// first, then a sub-table, a rename, dotted keys, and inheritance from the
 /// root manifest by name and through its table, headers spaced around their
 /// dots, and a trailing comment that only mentions inheritance. `root` is the
 /// root manifest the shape needs, if any.
 fn edge_shapes() -> [(&'static str, &'static str, &'static str); 9] {
     [
-        ("plain", "quantick-pine = { path = \"../pine\" }\n", ""),
+        ("plain", "quantick-alerts = { path = \"../alerts\" }\n", ""),
         (
             "sub-table",
-            "[dependencies.quantick-pine]\npath = \"../pine\"\n",
+            "[dependencies.quantick-alerts]\npath = \"../alerts\"\n",
             "",
         ),
         (
             "rename",
-            "language = { package = \"quantick-pine\", path = \"../pine\" }\n",
+            "language = { package = \"quantick-alerts\", path = \"../alerts\" }\n",
             "",
         ),
-        ("dotted keys", "quantick-pine.path = \"../pine\"\n", ""),
+        ("dotted keys", "quantick-alerts.path = \"../alerts\"\n", ""),
         (
             "inherited by name",
-            "quantick-pine = { workspace = true }\n",
+            "quantick-alerts = { workspace = true }\n",
             "",
         ),
         (
             "inherited through the root table",
             "language = { workspace = true }\n",
             "[workspace.dependencies]\n\
-             language = { package = \"quantick-pine\", path = \"crates/pine\" }\n",
+             language = { package = \"quantick-alerts\", path = \"crates/alerts\" }\n",
         ),
         (
             "spaced-dot target table",
-            "\n[target.'cfg(windows)' . dependencies]\nquantick-pine = { path = \"../pine\" }\n",
+            "\n[target.'cfg(windows)' . dependencies]\nquantick-alerts = { path = \"../alerts\" }\n",
             "",
         ),
         (
             "spaced-dot sub-table",
-            "[dependencies . quantick-pine]\npath = \"../pine\"\n",
+            "[dependencies . quantick-alerts]\npath = \"../alerts\"\n",
             "",
         ),
         (
             "trailing comment",
-            "lang = { package = \"quantick-pine\", path = \"../pine\" } # not workspace = true\n",
+            "lang = { package = \"quantick-alerts\", path = \"../alerts\" } # not workspace = true\n",
             "",
         ),
     ]
@@ -853,7 +822,7 @@ fn a_reverse_edge_is_a_finding_in_every_manifest_shape() {
             &[
                 ("engine", engine),
                 ("indicators", &edge("engine")),
-                ("pine", &edge("indicators")),
+                ("alerts", &edge("indicators")),
                 ("ui-egui", ""),
             ],
         );
@@ -862,7 +831,7 @@ fn a_reverse_edge_is_a_finding_in_every_manifest_shape() {
         assert!(
             findings[0]
                 .line
-                .starts_with("crates/engine/Cargo.toml: depends on `pine` (rank 2)")
+                .starts_with("crates/engine/Cargo.toml: depends on `alerts` (rank 2)")
                 && findings[0].line.ends_with(RULE_DIRECTION),
             "{shape}: {}",
             findings[0].line

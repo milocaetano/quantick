@@ -6,7 +6,8 @@
 //! [`ChartFrame`] and a [`PriceAxis`] and gets back a [`ChartCommand`].
 
 use quantick_engine::Side;
-use quantick_trading::{Bracket, BracketTarget, EntryKind, OrderId};
+use quantick_engine::display::display_decimal;
+use quantick_trading::{Bracket, BracketTarget, EntryKind, OrderId, RejectReason};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -103,6 +104,19 @@ pub enum CursorHint {
     ResizeVertical,
 }
 
+/// What the window knows of a click beyond this frame's pointer.
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ClickPass {
+    /// The window's own pass count: a gap means the pane was off screen.
+    pub pass: u64,
+    /// Where the button last went down in this frame; the pointer may have
+    /// moved on, or already let go.
+    pub pressed_at: Option<Point>,
+    /// The window has no focus, a quick range holds the hand, or within the
+    /// frame it did what no click does.
+    pub lost: bool,
+}
+
 /// Everything the input pass needs from the frame, gathered by the host.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChartFrame {
@@ -118,10 +132,13 @@ pub struct ChartFrame {
     /// Where the aim may live: `chart` plus any tape lane beside it (in tape
     /// only `chart` has no width).
     pub aim_area: Bounds,
+    /// Where the pointer is; on the frame that lets the button go, where it did.
     pub pointer: Option<Point>,
     pub primary_pressed: bool,
     pub primary_down: bool,
     pub primary_released: bool,
+    /// What tells an entry's click from any other press.
+    pub click: ClickPass,
     /// The frame's held modifiers — what the cmd-trading gesture reads.
     pub keys: HeldKeys,
     /// Whether a drawing handle a press would grab, or a live quick range, holds
@@ -185,6 +202,8 @@ pub enum ChartCommand {
         armed: ArmedPlacement,
         raw_price: f64,
     },
+    /// The click sends nothing, and the trader is told why.
+    Refuse(ClickRefusal),
     /// A click that never became a drag, on the position's line or a protective
     /// leg: flip every readout's leading figure between money and points.
     FlipPnl,
@@ -230,6 +249,117 @@ pub struct AimHold {
     pub tape: bool,
     pub hand: Point,
     pub price: f64,
+    /// The market as the last pass read it, behind the label on screen, and as
+    /// this one does.
+    pub marks: [Option<Decimal>; 2],
+    /// The last label this aim showed, before this pass's own.
+    pub label: Option<CmdPreview>,
+}
+
+/// A press that may end as the click that sends an entry. The press alone
+/// sends nothing: the same press may be the start of a pan.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct EntryPress {
+    /// The pane it went down on ([`ChartFrame::pane`]).
+    pub pane: usize,
+    /// The last pass that saw it held ([`ClickPass::pass`]).
+    pub pass: u64,
+    pub at: Point,
+    /// What its click sends, whatever the market, the axis or a hand that
+    /// trembles do before the release.
+    pub entry: PressedEntry,
+    /// The first thing that went against it: its click then sends nothing.
+    pub refusal: Option<ClickRefusal>,
+}
+
+impl EntryPress {
+    /// What its click asks for.
+    pub(super) fn command(&self) -> Option<ChartCommand> {
+        if let Some(refusal) = self.refusal {
+            return Some(ChartCommand::Refuse(refusal));
+        }
+        let entry = self.entry;
+        // The tick may have grown finer since: the price stays the one shown.
+        let raw_price = entry.price.to_f64().unwrap_or(entry.raw_price);
+        Some(match entry.armed {
+            Some(armed) => ChartCommand::PlaceArmed { armed, raw_price },
+            None => ChartCommand::PlaceResting {
+                side: entry.side,
+                kind: entry.kind?,
+                raw_price,
+            },
+        })
+    }
+}
+
+/// The entry a press went down on, as the label said it then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PressedEntry {
+    /// The armed ticket; `None` for the held key's aim.
+    pub armed: Option<ArmedPlacement>,
+    pub side: Side,
+    /// `None` where nothing could rest at the press.
+    pub kind: Option<EntryKind>,
+    pub raw_price: f64,
+    /// [`Self::raw_price`] on the tick, as the label says it.
+    pub price: Decimal,
+    /// `None` while the ticket has no size to send.
+    pub quantity: Option<Decimal>,
+    /// The stop and target the label last showed; the wheel may walk them while
+    /// the button is down. An armed ticket has no label: they stay the press's.
+    pub bracket: Option<Bracket>,
+}
+
+/// Why a finished click on an entry sends nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClickRefusal {
+    /// The market stood on the price at the press.
+    AtMarket(Decimal),
+    /// The market reached the price before the release.
+    Reached(Decimal),
+    /// The armed entry could not rest at the pressed price.
+    CannotRest(RejectReason),
+    /// The size is no longer the one shown at the press.
+    SizeChanged,
+    /// The entry kind's setting no longer lets the pressed kind rest there.
+    KindChanged,
+    /// The stop or target is not the one last shown.
+    ProtectionChanged,
+    /// The whole click fitted in one frame, and no earlier label said its order.
+    NotShown,
+}
+
+impl std::fmt::Display for ClickRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AtMarket(price) => write!(
+                f,
+                "nothing sent - the market is at {}, where no limit or stop can rest",
+                display_decimal(*price)
+            ),
+            Self::Reached(price) => write!(
+                f,
+                "nothing sent - the market reached {} during the click",
+                display_decimal(*price)
+            ),
+            Self::CannotRest(reason) => write!(f, "nothing sent - {reason}"),
+            Self::SizeChanged => {
+                write!(
+                    f,
+                    "nothing sent - the order's size changed during the click"
+                )
+            }
+            Self::KindChanged => write!(
+                f,
+                "nothing sent - the order type setting changed during the click"
+            ),
+            Self::ProtectionChanged => write!(
+                f,
+                "nothing sent - the stop or target changed during the click"
+            ),
+            Self::NotShown => write!(f, "nothing sent - the label had not shown this order yet"),
+        }
+    }
 }
 
 /// The chart gesture's per-frame state.
@@ -249,6 +379,8 @@ pub struct Gesture {
     pub aim_held: bool,
     /// The held key's aim, while one stands over this pane.
     pub aim_hold: Option<AimHold>,
+    /// The press on an entry that has not been let go yet.
+    pub entry_press: Option<EntryPress>,
     /// This frame's cmd preview: input computes, paint reads.
     pub cmd_preview: Option<CmdPreview>,
     /// This frame's opened order tags: input computes, paint and press read.
@@ -282,6 +414,7 @@ impl Default for Gesture {
             press_y: None,
             aim_held: false,
             aim_hold: None,
+            entry_press: None,
             cmd_preview: None,
             open_tags: Vec::new(),
             layer_visible: true,

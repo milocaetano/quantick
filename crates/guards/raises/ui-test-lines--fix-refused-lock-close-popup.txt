@@ -1,0 +1,3 @@
+# The trading lock after a long outage, on the real MetaTrader venue behind the
+# desk: only ui-egui may link both the venue and the paper account.
+crates/ui-egui +202
