@@ -1134,7 +1134,7 @@ fn a_drag_after_a_colour_switch_carries_no_edge() {
     assert_ne!(drawn.heat.heat_profile, switched.heat.heat_profile);
 
     let grouping = switched.heat.effective_grouping;
-    for end_ms in [second, first, second + WINDOW_MS / 2] {
+    for end_ms in [second, second - WINDOW_MS, second + WINDOW_MS] {
         let clock = (end_ms, switched.window_ms, slots);
         let held = placed.place(Some(&switched.heat), clock, grouping);
         assert_eq!(unread_on_lane(&held, lane_from(slots)), vec![], "{end_ms}");
@@ -1147,7 +1147,7 @@ fn a_drag_after_a_colour_switch_carries_no_edge() {
             "{end_ms}: an edge is carried over the window"
         );
     }
-    let (next, _) = panned(&mut engine, &trades, first);
+    let (next, _) = panned(&mut engine, &trades, second - 3 * WINDOW_MS);
     let span = |heat: &PastHeat| heat.until_ms - heat.from_ms;
     assert!(
         span(&next.heat) < span(&switched.heat),

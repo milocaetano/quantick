@@ -43,6 +43,10 @@ pub(super) struct ViewAsk {
     /// The price rows a shadow engine opens on: those its original held.
     #[cfg(test)]
     pub(super) rows: Option<super::price_rows::PriceRows>,
+    /// A shadow engine reads its held book as wide as its original did after
+    /// a colour switch ([`BookEngine::with_beside`]).
+    #[cfg(test)]
+    pub(super) reads_beside: bool,
 }
 
 /// The held tape published.
@@ -302,6 +306,8 @@ impl BookEngine {
             |blocks| {
                 let recoloured = held
                     .is_some_and(|held| held.heat.heat_profile != Some(self.config.heat_profile));
+                #[cfg(test)]
+                let recoloured = recoloured || self.view.reads_beside;
                 let blocks = if recoloured {
                     self.with_beside(blocks, lead.0)
                 } else {
