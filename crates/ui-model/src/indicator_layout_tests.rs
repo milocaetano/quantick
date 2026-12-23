@@ -359,6 +359,40 @@ fn a_script_the_library_lacks_still_takes_a_registered_error_slot() {
     assert!(desk.pane(A).sent.is_empty(), "nothing reaches the worker");
 }
 
+/// A chart saved when the built-ins were Pine names `ema.pine`: it loads the
+/// JavaScript twin and saves again under the twin's name.
+#[test]
+fn a_saved_pine_built_in_loads_and_saves_as_its_javascript_twin() {
+    let mut desk = Desk::new();
+    desk.library = ScriptLibrary::scan_reporting(std::path::Path::new("no-such-folder"), true).0;
+    let old = SavedKind::Script {
+        name: "ema.pine".into(),
+    };
+    let slot = desk.layout().add(A, &old).expect("loads");
+    assert_eq!(
+        desk.pane(A).sent,
+        [Sent::Add(slot)],
+        "the twin reaches the worker"
+    );
+    let owner = desk.owner(A, slot);
+    let twin = SavedKind::Script {
+        name: "ema.js".into(),
+    };
+    assert_eq!(desk.registry.kind(owner), Some(&twin));
+    let removed = SavedKind::Script {
+        name: "zigzag.pine".into(),
+    };
+    let slot = desk.layout().add(A, &removed).expect("error slot");
+    let error =
+        (desk.view(A, slot)).and_then(|view| view.error.as_ref().map(|e| e.message.clone()));
+    assert!(
+        error
+            .as_deref()
+            .is_some_and(|error| error.contains("removed from the library")),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn materialising_binds_inputs_and_queues_what_needs_a_view() {
     let mut desk = Desk::new();

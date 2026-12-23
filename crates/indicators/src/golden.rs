@@ -110,7 +110,10 @@ pub fn diff_plot_csv(expected: &str, got: &str) -> Option<String> {
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 #[cfg(any(test, feature = "test-support"))]
-pub use test_support::{assert_golden, bars_from_trades_csv};
+pub use test_support::{
+    LibraryCase, assert_golden, bars_from_bars_csv, bars_from_trades_csv, describe,
+    diff_library_case, library_cases,
+};
 
 #[cfg(test)]
 #[path = "golden_tests.rs"]

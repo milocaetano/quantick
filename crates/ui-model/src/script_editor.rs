@@ -1,6 +1,6 @@
 //! Source validation orchestration; stores remains the document/revision authority.
 use crate::error::ModelError;
-use crate::invariant::Invariant;
+use quantick_control_wire::held::Invariant as _;
 use quantick_control_handlers::script_editor::run_by_hand;
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::script_editor::{EditorOperation, by_hand};
@@ -208,9 +208,7 @@ impl crate::Model for Model {
                         editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
                     }
-                    Intent::ActionSettled { .. } => crate::invariant::broken(
-                        "ActionSettled is matched in the outer arm before this inner match",
-                    ),
+                    Intent::ActionSettled { .. } => quantick_control_wire::held::broken("ActionSettled is matched in the outer arm before this inner match"),
                 }
             }
         }

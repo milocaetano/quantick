@@ -54,9 +54,17 @@ impl PresetStore {
         let Some(file) = versioned_store::open(path, "Indicator presets", parse).loaded() else {
             return Self::default();
         };
-        let mut store = Self {
-            presets: file.presets,
-        };
+        // A preset saved on a retired built-in belongs to its twin; one the
+        // twin already has under that name wins.
+        let (renamed, presets): (Vec<_>, Vec<_>) =
+            (file.presets.into_iter()).partition(|entry| twin_kind(&entry.kind).is_some());
+        let mut store = Self { presets };
+        for entry in renamed {
+            let kind = twin_kind(&entry.kind).unwrap_or(entry.kind);
+            if store.get(&kind, &entry.name).is_none() {
+                store.presets.push(PresetEntry { kind, ..entry });
+            }
+        }
         store.sort();
         store
     }
@@ -145,6 +153,17 @@ impl PresetStore {
 /// The bundle section gate: why `text` is not an indicator-presets file.
 pub fn validate(text: &str) -> Result<(), StoreError> {
     versioned_store::validate::<PresetsFile>(text, &FORMAT, "indicator-presets")
+}
+
+/// The kind a preset saved on a retired built-in now belongs to.
+fn twin_kind(kind: &SavedKind) -> Option<SavedKind> {
+    let SavedKind::Script { name } = kind else {
+        return None;
+    };
+    let twin = crate::script_library::twin_name(name);
+    (twin != name).then(|| SavedKind::Script {
+        name: twin.to_owned(),
+    })
 }
 
 #[cfg(test)]

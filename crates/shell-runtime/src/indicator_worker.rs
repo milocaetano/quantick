@@ -19,6 +19,9 @@ mod script_load_tests;
 mod javascript_tests;
 
 #[cfg(test)]
+mod library_parity_tests;
+
+#[cfg(test)]
 mod object_event_tests;
 
 /// The bar paint channel end to end: the embedded script, the real worker,
@@ -26,12 +29,12 @@ mod object_event_tests;
 ///
 /// Every other test in this change proves one link — the buffer, the
 /// interpreter, the script's rules, the resolution across views. This is the
-/// chain: a trader loading `force_bar.pine` from the menu gets colours on
+/// chain: a trader loading `force_bar.js` from the menu gets colours on
 /// candles, with the script's own defaults, and nothing here stubs a step.
 #[cfg(test)]
 mod paint_tests;
 
-/// The marker channel end to end, for `exhaustion_reversal.pine`.
+/// The marker channel end to end, for `exhaustion_reversal.js`.
 ///
 /// `exhaustion_reversal_semantics.rs` proves the rules against the corpus
 /// copy with shrunken windows. This proves the other half: that the script

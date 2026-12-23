@@ -47,6 +47,7 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, spheres: bo
     // Cloning every name each frame would be the other way out, and this
     // runs on the render thread.
     let mut chosen = None;
+    let asking = egui::Id::unique("bubble_preset_delete");
     ui.horizontal(|ui| {
         ui.label("preset");
         let selected = if panel.look.look_name().is_empty() {
@@ -97,9 +98,13 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, spheres: bo
                 .on_hover_text("remove this preset from the file")
                 .clicked()
             {
-                panel.look.delete_preset(save_presets);
+                crate::widgets::ask_delete(ui, asking, panel.look.name_draft_mut());
             }
         });
+    let draft = panel.look.name_draft_mut().clone();
+    if crate::widgets::asked_delete(ui, asking, &draft) {
+        panel.look.delete_preset(save_presets);
+    }
     if let Some(index) = chosen
         && let Some(name) = panel
             .look
