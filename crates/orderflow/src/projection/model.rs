@@ -601,11 +601,6 @@ impl HandedReductions {
         self.chunks.iter().flat_map(|chunk| chunk.iter())
     }
 
-    #[must_use]
-    pub fn is_empty(&self) -> bool {
-        self.chunks.is_empty()
-    }
-
     /// Chunks whose newest reduction `gone` accepts: they come first.
     fn chunks_while(&self, gone: impl Fn(i64) -> bool) -> usize {
         self.chunks
@@ -614,7 +609,7 @@ impl HandedReductions {
 
     /// The reductions at or after `from_ms`.
     #[must_use]
-    pub(crate) fn from_ms(&self, from_ms: i64) -> Vec<LiquidityEvent> {
+    pub(crate) fn since(&self, from_ms: i64) -> Vec<LiquidityEvent> {
         let first = self.chunks_while(|time_ms| time_ms < from_ms);
         let mut events = Vec::new();
         for chunk in &self.chunks[first..] {
