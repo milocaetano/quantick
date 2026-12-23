@@ -5,7 +5,7 @@
 //! - Each loaded script gets its own engine runtime, so its memory cap and its
 //!   fuel are its own.
 //! - The context is built without `Date`, `Performance` and `WeakRef`, and
-//!   `Math.random`, `queueMicrotask` and `Promise` are deleted before the
+//!   `Math.random`, `queueMicrotask`, `Promise` and `AsyncDisposableStack` are deleted before the
 //!   source runs. The promise type itself stays: without it an `async`
 //!   function or an `import()` ends the whole process. No promise job is ever
 //!   run, so what waits on a promise never happens. QuickJS itself has no
@@ -50,8 +50,7 @@ pub struct QuickJs;
 
 /// Globals the base objects carry that would let a script read something other
 /// than its input. Deleted before the source runs.
-const REMOVED_GLOBALS: &str =
-    "delete Math.random; delete globalThis.queueMicrotask; delete globalThis.Promise;";
+const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrotask; delete globalThis.Promise; delete globalThis.AsyncDisposableStack;";
 
 /// The message QuickJS throws when an allocation passes the memory limit.
 const OUT_OF_MEMORY: &str = "out of memory";
