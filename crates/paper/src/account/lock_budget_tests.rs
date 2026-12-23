@@ -262,16 +262,20 @@ fn close_refused() -> VenueEvent {
     })
 }
 
-/// Long 1 on DEMO at 10000 under the lock.
-fn long_on_demo(
-    dir: &ScratchDir,
-) -> (
+type Held = (
     PaperAccount,
     LockHandle,
     std::rc::Rc<std::cell::RefCell<crate::fake_broker::Script>>,
-) {
+);
+
+/// Long 1 on DEMO at 10000 under the lock.
+fn long_on_demo(dir: &ScratchDir) -> Held {
+    long_on(dir, TradeMode::Demo)
+}
+
+fn long_on(dir: &ScratchDir, mode: TradeMode) -> Held {
     let (mut account, lock) = account_under(dir, budget_rules(LockMode::Refuse));
-    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    let (venue, script) = crate::fake_broker::broker(mode);
     account.attach_broker(venue);
     account.seed(&print(1, 10_000));
     assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
@@ -393,28 +397,31 @@ fn a_lock_close_without_a_result_is_said_after_the_wait_and_a_jump_is_no_wait() 
 }
 
 /// A terminal that closes keeps the bridge's link up and lists nothing: that
-/// is no closed position, whether the failure was said before or not.
+/// is no closed position, whether the failure was said before or not. On REAL,
+/// the route a missing account counts as.
 #[test]
 fn a_terminal_that_logs_out_never_reads_as_a_closed_position() {
     for said_before in [false, true] {
         let dir = ScratchDir::new("account-lock-close-logged-out");
-        let (mut account, lock, script) = long_on_demo(&dir);
+        let (mut account, lock, script) = long_on(&dir, TradeMode::Real);
         script.borrow_mut().loses_flattens = true;
         account.on_trade(&print(3, 8900));
         if said_before {
             let _ = frame(&mut account, 0);
             let open = frame(&mut account, 100).expect("still open");
-            assert_eq!(open.title, "DEMO: LOCKX is still open");
+            assert_eq!(open.title, "REAL: LOCKX is still open");
         }
         script.borrow_mut().logged_out = true;
         let said: Vec<_> = (2..200)
             .filter_map(|tick| frame(&mut account, tick * 100))
             .map(|notice| notice.title)
             .collect();
-        assert!(
-            !said.iter().any(|title| title.contains("closed")),
-            "{said:?}"
-        );
+        let unknown: &[&str] = if said_before {
+            &[]
+        } else {
+            &["REAL: close of LOCKX not confirmed"]
+        };
+        assert_eq!(said, unknown, "no account is no closed position");
         script.borrow_mut().logged_out = false;
         let after: Vec<_> = (200..210)
             .filter_map(|tick| frame(&mut account, tick * 100))
@@ -423,10 +430,10 @@ fn a_terminal_that_logs_out_never_reads_as_a_closed_position() {
         let expected: &[&str] = if said_before {
             &[]
         } else {
-            &["DEMO: LOCKX is still open"]
+            &["REAL: LOCKX is still open"]
         };
         assert_eq!(after, expected, "the failure is said once");
-        assert!(lock.followed_close(Route::Demo).is_some());
+        assert!(lock.followed_close(Route::Real).is_some());
         assert_eq!(script.borrow().flattens, 1, "it sends nothing");
     }
 }
