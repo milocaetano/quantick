@@ -536,7 +536,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(SCRIPT_PERMISSION_ID),
             label: "Attach an indicator script".to_owned(),
-            description: "Compile a Quantick Pine script and attach the indicator it produces to a pane, with a detach that restores the pane exactly.".to_owned(),
+            description: "Load a JavaScript indicator and attach it to a pane, with a detach that restores the pane exactly.".to_owned(),
             sensitive: true,
             default_grant: DefaultGrant::Prompt,
             profile_ceilings: BTreeSet::from([annotator.clone()]),
@@ -776,8 +776,7 @@ pub fn modules() -> Vec<ModuleDescriptor> {
         ModuleDescriptor {
             id: module(SCRIPT_MODULE_ID),
             title: "Indicators".to_owned(),
-            description: "Indicator slots, and the Quantick Pine scripts attached to them."
-                .to_owned(),
+            description: "Indicator slots, and the scripts attached to them.".to_owned(),
         },
         ModuleDescriptor {
             id: module(SCRIPT_TOOLS_MODULE_ID),
