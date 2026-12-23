@@ -91,7 +91,7 @@ Every message carries a `"type"` discriminator in `snake_case`.
 
 | `type` | Fields | Description |
 | --- | --- | --- |
-| `hello` | `protocol: u32`, `plugin_id: String`, `version: String`, `secret: String`, `data_mode?: PluginDataMode`, `capabilities?: PluginCapabilitiesWire` | First frame sent after connecting. `protocol` must equal `1`. |
+| `hello` | `protocol: u32`, `plugin_id: String`, `version: String`, `secret: String`, `data_mode?: PluginDataMode`, `capabilities?: PluginCapabilitiesWire`, `execution?` | First frame sent after connecting. `protocol` must equal `1`. `execution` is described under [Execution extension](#execution-extension). |
 | `pong` | `seq: u64` | Reply to `ping`. |
 | `notice` | `level: PluginNoticeLevel`, `symbol?: String`, `headline?: String`, `next_step?: String`, `unlisted?: String` | Transport lifecycle or operator-facing status notice (`connected`, `working`, `reconnecting`, `attention`, `clear`). |
 | `symbol_capabilities` | `symbol: String`, `data_mode?: PluginDataMode`, `capabilities: PluginCapabilitiesWire` | Narrowed capabilities for a specific `symbol` once known. |
@@ -122,3 +122,97 @@ Prints with a `deal_count` feed the host's own deal counter: one reading per
 tape second (a batch delivers only its newest), counted from the first such print, so `trades` bars cut on deals
 however the plugin folds them. A plugin sends either `deal_count` or
 `deal_counter` messages for a symbol, never both.
+
+## Execution extension
+
+The protocol version stays `1`. In this section, the core is the Quantick host.
+`hello` gains an optional `execution` object:
+
+| Field | Type |
+| --- | --- |
+| `version` | `1` |
+| `venue` | `String` |
+| `stops` | `"market"` or `"limit"` |
+| `linked_exits` | `bool` |
+
+Without `execution`, the plugin never receives or sends an execution message. An
+execution session is started by the core's connector with the usual arguments and
+secret.
+
+### Core → Plugin
+
+| `type` | Fields | Description |
+| --- | --- | --- |
+| `exec_watch` | `symbol: String` | Execution symbol to report on. |
+| `order_place` | `id: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role: OrderRole`, `quantity: Decimal`, `price?: Decimal` | Create one order. |
+| `protect_place` | `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | One protective set. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A plugin with `linked_exits: false` refuses the two-id form. |
+| `order_amend` | `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change a working order. |
+| `order_cancel` | `request: u64`, `id: String` | Cancel an order. |
+| `flatten` | `request: u64`, `symbol: String` | Cancel own working orders on `symbol` and close its position. Carried out at most once per `request`. |
+| `exec_snapshot_request` | `request: u64`, `symbol: String` | Ask for an `exec_snapshot`. |
+
+### Plugin → Core
+
+| `type` | Fields | Description |
+| --- | --- | --- |
+| `exec_account` | `login: u64`, `server: String`, `company: String`, `trade_mode: TradeMode`, `margin_mode: MarginMode`, `balance?: Decimal`, `currency: String` | The broker account. |
+| `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
+| `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
+| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative. |
+| `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. |
+| `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the message that carried `request`. |
+| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. |
+| `quote_reference` | as above | The existing message, carrying the watched symbol's last price. |
+
+### Execution Enumerations
+
+- `OrderSide`: `"buy"`, `"sell"`.
+- `OrderKind`: `"market"`, `"limit"`, `"stop"`.
+- `OrderRole`: `"entry"`, `"close"`.
+- `OrderStatus`: `"queued"`, `"working"`, `"partially_filled"`, `"filled"`,
+  `"cancelled"`, `"rejected"`, `"expired"`, `"unknown"`.
+- `TradeMode`: `"demo"`, `"contest"`, `"real"`, `"unknown"`.
+- `MarginMode`: `"netting"`, `"exchange"`, `"hedging"`, `"unknown"`.
+
+### Rules a Plugin Must Keep
+
+1. An `id` is sent to the broker at most once; a repeated `id` is dropped and
+   reported.
+2. The broker-side id is derived from `id` and back without stored state, so
+   reports name `id` after a plugin restart.
+3. `order_cancel` and `flatten` are never queued behind `order_place`.
+4. While `entries` is `blocked`, `order_cancel`, `flatten`, `order_amend`,
+   `protect_place` and a `role: "close"` order are still carried out.
+5. On end of file from the core: send nothing more to the broker, cancel
+   nothing, exit.
+6. Orders it did not receive from the core are reported with `own: false` and
+   never touched.
+7. Unknown is said, never guessed: `status: "unknown"`, `inferred: true`.
+
+### What the Core Does
+
+The core sends each `id` once and never again, treats an unanswered `id` as
+unknown, and never trusts `exec_status` to block an exit.
+
+### Examples
+
+One line per message.
+
+```json
+{"type":"hello","protocol":1,"plugin_id":"example-broker","version":"0.1.0","secret":"per-run-secret","execution":{"version":1,"venue":"Example Broker","stops":"limit","linked_exits":true}}
+{"type":"exec_watch","symbol":"WINZ26"}
+{"type":"order_place","id":"k7f2-1","symbol":"WINZ26","side":"buy","kind":"limit","role":"entry","quantity":"2","price":"168000"}
+{"type":"protect_place","stop_id":"k7f2-2","target_id":"k7f2-3","symbol":"WINZ26","side":"sell","quantity":"2","stop_price":"167800","stop_limit":"167750","target_price":"168400"}
+{"type":"order_amend","request":1,"id":"k7f2-2","stop_price":"167900","stop_limit":"167850"}
+{"type":"order_cancel","request":2,"id":"k7f2-3"}
+{"type":"flatten","request":3,"symbol":"WINZ26"}
+{"type":"exec_snapshot_request","request":4,"symbol":"WINZ26"}
+{"type":"exec_account","login":100200,"server":"example-server","company":"Example Broker","trade_mode":"demo","margin_mode":"netting","balance":"10000.00","currency":"BRL"}
+{"type":"exec_link","up":false,"sentence":"Broker terminal disconnected."}
+{"type":"exec_status","entries":"blocked","sentence":"Order entry is not available."}
+{"type":"order_report","id":"k7f2-2","own":true,"venue_ref":"998877","symbol":"WINZ26","side":"sell","kind":"stop","role":"close","status":"partially_filled","quantity":"2","filled":"1","avg_price":"167795","price":"167750","stop_price":"167800","triggered":true,"text":"Triggered."}
+{"type":"position_report","symbol":"WINZ26","net":"1","avg_price":"168000","inferred":false}
+{"type":"request_result","request":2,"ok":false,"text":"Order already filled."}
+{"type":"exec_snapshot","request":4,"symbol":"WINZ26","orders":[{"id":"k7f2-3","own":true,"symbol":"WINZ26","side":"sell","kind":"limit","role":"close","status":"working","quantity":"1","filled":"0","price":"168400"}],"position":{"symbol":"WINZ26","net":"1","avg_price":"168000","inferred":false},"complete":true}
+{"type":"quote_reference","symbol":"WINZ26","timestamp_ms":1798000000000,"last":"168050"}
+```

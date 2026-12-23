@@ -6,6 +6,7 @@
 //! [`ChartFrame`] and a [`PriceAxis`] and gets back a [`ChartCommand`].
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, BracketTarget, EntryKind, OrderId, RejectReason};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -17,7 +18,6 @@ use super::geometry::{
 };
 use crate::PaperAccount;
 use crate::account::Leg;
-use crate::format::fmt_decimal;
 
 /// Which simulated line the pointer is dragging.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -335,12 +335,12 @@ impl std::fmt::Display for ClickRefusal {
             Self::AtMarket(price) => write!(
                 f,
                 "nothing sent - the market is at {}, where no limit or stop can rest",
-                fmt_decimal(*price)
+                display_decimal(*price)
             ),
             Self::Reached(price) => write!(
                 f,
                 "nothing sent - the market reached {} during the click",
-                fmt_decimal(*price)
+                display_decimal(*price)
             ),
             Self::CannotRest(reason) => write!(f, "nothing sent - {reason}"),
             Self::SizeChanged => {

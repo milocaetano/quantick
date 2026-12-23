@@ -385,7 +385,6 @@ fn draw_flow_header(
             .orderflow
             .as_ref()
             .is_some_and(|tape| tape.settings_panel.is_open()),
-        lights_on: pane.surface() == quantick_appearance::ChartSurface::LitFlow,
     };
     chrome.surfaces.pane_header.update_scoped(
         pane.id,

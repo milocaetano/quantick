@@ -47,7 +47,7 @@ pub trait ScriptLibraryHost: IndicatorHost {
 /// The window's indicator state: identities, scripts, presets and the poll clock.
 pub struct IndicatorManager {
     pub registry: IndicatorRegistry,
-    /// Loadable `.pine` scripts (embedded + indicators dir), scanned at
+    /// Loadable `.js` scripts (embedded + indicators dir), scanned at
     /// startup. A file-backed script then follows its file: `poll_script_files`
     /// checks mtimes on a debounce and reloads on a save.
     pub script_library: ScriptLibrary,

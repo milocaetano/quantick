@@ -48,6 +48,7 @@ fn frame<'a>(
         layout,
         style,
         current_book_live,
+        now_ms: None,
     }
 }
 
@@ -209,7 +210,7 @@ fn the_strip_is_never_bare_past_the_rows_read() {
 }
 
 #[test]
-fn the_strip_previews_a_live_current_book_and_drops_an_expired_one() {
+fn the_strip_previews_the_last_known_book_through_a_lull() {
     for averaging in [false, true] {
         let mut style = OrderflowRenderStyle {
             depth_layer: true,
@@ -221,16 +222,55 @@ fn the_strip_previews_a_live_current_book_and_drops_an_expired_one() {
         style.live_lane.forward_book_preview = true;
         for live in [true, false] {
             let (filled, claims_lane, caption) = paint_one_current_row(&style, live);
-            assert_eq!(filled, live, "averaging {averaging}, live {live}");
+            assert!(filled, "averaging {averaging}, live {live}");
             assert!(
                 !claims_lane,
                 "averaging {averaging}: a row at the live edge claims no lane time"
             );
-            assert_eq!(
-                caption, live,
+            assert!(
+                caption,
                 "averaging {averaging}, live {live}: the caption follows the strip"
             );
         }
+    }
+}
+
+/// A strip kept through a long silence says how old its book is, under its
+/// caption; under five seconds it says nothing more than before.
+#[test]
+fn a_kept_strip_says_how_old_its_book_is() {
+    let mut style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        edge_glow: 0.0,
+        ..OrderflowRenderStyle::default()
+    };
+    style.live_lane.forward_book_preview = true;
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-160.0, 60);
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 60, 56, 5, 300.0);
+    let mut projection = projection();
+    projection.cells = Arc::new(vec![cell([1.0, 1.0], [0.2, 0.3], true)]);
+    projection.current_book = Some(quantick_orderflow::projection::BookSource {
+        update_id: Some(1),
+        event_ms: 1_000,
+    });
+    let ages = [
+        (None, None),
+        (Some(1_400), None),
+        (Some(5_999), None),
+        (Some(9_500), Some("Book 8 s old")),
+    ];
+    for (now_ms, said) in ages {
+        let asked = FlowFrame {
+            now_ms,
+            ..frame(&projection, layout, &style, false)
+        };
+        let scene = heatmap_background(asked, None).expect("a pane draws a layer");
+        let lines = || texts(&scene.prims).flat_map(str::lines);
+        assert!(lines().any(|line| line.contains("Current book preview")));
+        let age = lines().find(|line| line.starts_with("Book "));
+        assert_eq!(age, said, "clock {now_ms:?}");
     }
 }
 

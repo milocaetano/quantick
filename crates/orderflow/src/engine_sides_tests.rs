@@ -68,6 +68,32 @@ fn sides_asking_for_different_ranges_in_turn_each_keep_their_own_frame() {
     assert!(trail.bucket_width > tape.bucket_width, "each its own rows");
 }
 
+/// A side hidden and shown again at other prices reads its rows there,
+/// whatever the side that stayed was reading.
+#[test]
+fn a_side_shown_again_elsewhere_reads_its_rows_there() {
+    let (mut pane, mut cadences) = (session(3, false, 15_000), SideCadences::default());
+    // Within the zoom band of the tape's span, so the span alone opens no rows.
+    let trail = (TAPE.0 - 100.0, TAPE.1 + 100.0);
+    let elsewhere = (TAPE.0 + 900.0, TAPE.1 + 900.0);
+    for asked in [
+        (Some(trail), Some(TAPE)),
+        (Some(trail), None),
+        (Some(trail), Some(elsewhere)),
+    ] {
+        paint((&mut pane, &mut cadences), asked);
+    }
+    let read =
+        |rows: Option<crate::engine::price_rows::PriceRows>| rows.and_then(|rows| rows.window());
+    assert_eq!(
+        read(pane.engine.settled_cache.rows),
+        read(Some(crate::engine::price_rows::PriceRows::next(
+            None, elsewhere
+        ))),
+        "the tape reads around the prices it is shown at"
+    );
+}
+
 /// On one axis a single projection answers both sides. Standing apart opens
 /// from it, a still paint rebuilds neither, and the side left alone keeps the
 /// frame it had.

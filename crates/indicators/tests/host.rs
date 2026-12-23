@@ -630,7 +630,7 @@ fn a_failing_instance_drops_out_of_the_ladder_without_taking_its_neighbour() {
 /// Paints the bars whose index is listed, and nothing else.
 ///
 /// Deliberately a **native** indicator with no script anywhere near it: the
-/// bar paint channel belongs to the [`Indicator`] contract, and a Pine-only
+/// bar paint channel belongs to the [`Indicator`] contract, and a script-only
 /// feature that merely looked like a port would pass every other test here.
 struct Painter {
     descriptor: IndicatorDescriptor,

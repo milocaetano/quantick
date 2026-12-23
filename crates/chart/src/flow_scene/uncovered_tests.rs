@@ -417,6 +417,35 @@ fn a_book_no_longer_current_is_labelled_not_carried() {
     }
 }
 
+/// A pane that previews its book in the forward space keeps the last known
+/// one there through a lull: no gap is filled or labelled over it.
+#[test]
+fn a_previewed_book_is_not_labelled_over_in_a_lull() {
+    for asset in [btc(), win()] {
+        let mut engine = asset.engine();
+        let viewport = pushed_into_the_margin();
+        let mut frame = VisibleOrderflow {
+            current_book_live: false,
+            ..frame(&mut engine, asset, visible(&viewport, BARS))
+        };
+        let projection = Arc::make_mut(&mut frame.projection);
+        let mut row = (projection.cells.first().cloned()).expect("the fixture's book has rows");
+        row.current_book = true;
+        Arc::make_mut(&mut projection.cells).push(row);
+        let shown = layout(&viewport, BARS, &frame);
+        let mut style = OrderflowRenderStyle::default();
+        style.live_lane.forward_book_preview = true;
+        let labelled = uncovered_depth(
+            shown,
+            &frame,
+            &style,
+            nothing_kept(&KeptScreen::default(), asset),
+        )
+        .is_some_and(|layer| texts(&layer.prims).any(|text| text == gap_label(BOOK_NOT_CURRENT)));
+        assert!(!labelled);
+    }
+}
+
 /// Venue bars before the first state bar never had a book: a labelled band,
 /// never an empty one.
 #[test]

@@ -45,7 +45,7 @@ fn sample() -> Vec<SavedIndicator> {
         },
         SavedIndicator {
             kind: SavedKind::Script {
-                name: "zigzag.pine".to_owned(),
+                name: "zigzag.js".to_owned(),
             },
             hidden: true,
             mouse_vertical_line: true,
@@ -91,7 +91,7 @@ hidden = true
 hidden = false
 
              [indicators.kind.script]
-name = \"zigzag.pine\"
+name = \"zigzag.js\"
 ",
     )
     .unwrap();
@@ -116,7 +116,7 @@ name = \"zigzag.pine\"
     assert_eq!(
         loaded[2].kind,
         SavedKind::Script {
-            name: "zigzag.pine".to_owned()
+            name: "zigzag.js".to_owned()
         },
         "scripts never had a spelling change and must not have acquired one"
     );

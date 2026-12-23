@@ -195,7 +195,7 @@ fn a_colour_setting_recolours_every_tile() {
 /// The settled half `ask` draws from one sweep of its window.
 fn swept(session: &Session, ask: &ProjectionRequest) -> SettledProjection {
     let engine = &session.engine;
-    let cache = engine.settled_cache.half.as_ref().expect("a settled half");
+    let rows = engine.settled_cache.rows.expect("price rows");
     let timeline = engine.timeline(ask, engine.live_edge(ask));
     let dots = ask
         .dot_zoom
@@ -204,8 +204,8 @@ fn swept(session: &Session, ask: &ProjectionRequest) -> SettledProjection {
     project_settled_grouped(
         &engine.history,
         &timeline,
-        cache.rows.window().expect("price rows"),
-        cache.rows.grouping_span().expect("a grouping span"),
+        rows.window().expect("price rows"),
+        rows.grouping_span().expect("a grouping span"),
         dots.as_ref(),
         &mut HeatBlocks::untiled(),
     )

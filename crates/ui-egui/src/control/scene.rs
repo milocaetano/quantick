@@ -266,7 +266,7 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
                 label: tab.core.chip_label(),
                 rect: drawn.map(|&(_, rect, ..)| screen(rect)),
                 description: drawn.map(|&(.., stage, corner)| {
-                    let (_, quote) = crate::app::title_bar::tab_face(tab, config);
+                    let (_, quote) = quantick_shell_runtime::tab_chips::tab_face(tab, config);
                     quantick_ui_model::chrome_tab_strip::tab_words(corner, quote.scene_words(stage))
                 }),
             };

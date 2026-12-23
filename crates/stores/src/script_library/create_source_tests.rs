@@ -5,13 +5,13 @@ fn create_source_exclusively_publishes_exact_bytes() {
     let directory = crate::scratch::ScratchDir::new("create-source");
     let mut store = ScriptLibrary::open(&directory);
     let mut other_writer = ScriptLibrary::open(&directory);
-    let doc = store.create_source("new.pine", "exact bytes\r\n").unwrap();
-    for id in ["../escape.pine", "rsi.pine", "NEW.pine"] {
+    let doc = store.create_source("new.js", "exact bytes\r\n").unwrap();
+    for id in ["../escape.js", "rsi.js", "NEW.js"] {
         assert!(store.create_source(id, "bad").is_err());
     }
-    assert!(other_writer.create_source("NEW.pine", "different").is_err());
+    assert!(other_writer.create_source("NEW.js", "different").is_err());
     assert_eq!(
-        ScriptLibraryPort::read(&ScriptLibrary::open(&directory), "new.pine").unwrap(),
+        ScriptLibraryPort::read(&ScriptLibrary::open(&directory), "new.js").unwrap(),
         doc
     );
 }
@@ -21,7 +21,7 @@ fn create_source_reserves_case_variants_across_concurrent_writers() {
     let directory = crate::scratch::ScratchDir::new("create-source-race");
     let barrier = std::sync::Barrier::new(2);
     let winners = std::thread::scope(|scope| {
-        let handles = [("Mixed.pine", "First"), ("MIXED.pine", "Second")].map(|(id, source)| {
+        let handles = [("Mixed.js", "First"), ("MIXED.js", "Second")].map(|(id, source)| {
             let mut store = ScriptLibrary::open(&directory);
             let barrier = &barrier;
             scope.spawn(move || {
@@ -65,11 +65,8 @@ fn write_creates_javascript_and_replaces_only_its_own_files_when_asked() {
         ScriptLibraryPort::read(&store, "alarm.js").unwrap().source,
         "b"
     );
-    assert!(store.write("ema.pine", "x", true).is_err(), "a built-in");
-    assert!(
-        store.write("alarm.ts", "x", false).is_err(),
-        "neither .js nor .pine"
-    );
+    assert!(store.write("ema.js", "x", true).is_err(), "a built-in");
+    assert!(store.write("alarm.ts", "x", false).is_err(), "not .js");
 }
 
 #[test]

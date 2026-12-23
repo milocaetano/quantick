@@ -18,11 +18,11 @@
 //! and poll (`auto_flatten.rs`).
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, ClosedTrade, OrderId, TradeMode};
 use rust_decimal::Decimal;
 
 use super::{AccountEnv, PaperAccount, RiskRefusal};
-use crate::format::fmt_decimal;
 use crate::route::Route;
 use crate::trading_lock::{
     Entry, LockHandle, LockMarks, LockMode, LockRefusal, LockSeat, MarkBasis, MarkDisplay,
@@ -265,7 +265,7 @@ impl PaperAccount {
                 sentence: format!(
                     "a working order of {} is not trimmed - cancel it and place the size \
                      allowed ({})",
-                    fmt_decimal(order.quantity),
+                    display_decimal(order.quantity),
                     note.sentence,
                 ),
             }),

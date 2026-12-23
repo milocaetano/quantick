@@ -202,8 +202,11 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.live_strip.toggle",
         title: "Switch the live depth strip on or off",
-        reach: "pane header glyph, pane right-click layer menu",
-        keys: &[(Source::LayerToggle, "LiveStrip")],
+        reach: "pane right-click layer menu",
+        keys: &[(
+            Source::Authored,
+            "the strip is switched from the pane's layer menu and has no glyph on a header",
+        )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {

@@ -37,7 +37,7 @@ fn operator_script_operations_preserve_human_mirrors_and_saved_content() {
         .run_agent_action(
             "indicator.script.attach",
             serde_json::json!({
-                "name": "overlay", "source": "//@version=5\nindicator(\"overlay\")\nplot(close)\n"
+                "name": "overlay.js", "source": "indicator(\"overlay\");\nplot(close[0], \"close\");\n"
             }),
         )
         .unwrap();
@@ -90,7 +90,7 @@ fn invalid_control_script_leaves_both_panes_layout_and_save_intent_unchanged() {
     let owners = app.runtime.indicators.registry.operator_slots().clone();
     app.runtime.workspace.files.layouts_mut().take_flush();
     let input = serde_json::json!({
-        "name": "broken", "source": "//@version=5\nindicator(\"broken\")\nplot(\n"
+        "name": "broken.js", "source": "indicator(\"broken\");\nplot(\n"
     });
     for human in [true, false] {
         let result = if human {

@@ -174,15 +174,18 @@ pub(super) struct ScaleHistorySection<'a> {
 
 impl ScaleHistorySection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
-        let config = self.config;
+        let (config, draft) = (self.config, self.capture_grouping_draft);
         panel_chrome::caption(ui, "scale & history");
-        let mut retention_minutes = config.retention_ms as f64 / 60_000.0;
-        ui.add(
-            egui::Slider::new(&mut retention_minutes, 1.0..=1_440.0)
-                .logarithmic(true)
-                .text("retention min"),
-        );
-        config.retention_ms = (retention_minutes * 60_000.0) as i64;
+        let (held, set) = (ui.scope_id().with("retention"), config.retention_ms as f64);
+        let mut minutes = (ui.data_mut(|data| data.remove_temp(held))).unwrap_or(set / 60_000.0);
+        let slider = egui::Slider::new(&mut minutes, 1.0..=1_440.0).logarithmic(true);
+        let hand = ui.add(slider.text("retention min").update_while_editing(false));
+        let let_go = hand.drag_stopped() || hand.changed(); // A lower one erases recorded book.
+        if hand.dragged() {
+            ui.data_mut(|data| data.insert_temp(held, minutes));
+        } else if let_go && !(hand.drag_stopped() && ui.input(|input| input.pointer.any_down())) {
+            config.retention_ms = (minutes * 60_000.0) as i64;
+        }
         let mut automatic = matches!(config.intensity_mode, IntensityMode::BookScale);
         ui.checkbox(&mut automatic, "auto intensity (book scale)");
         if automatic {
@@ -198,13 +201,10 @@ impl ScaleHistorySection<'_> {
                     .speed(1.0)
                     .prefix("full qty "),
             );
-            config.intensity_mode = IntensityMode::Fixed(
-                Decimal::from_f64(maximum.max(0.000_000_01)).unwrap_or(Decimal::ONE),
-            );
+            let maximum = Decimal::from_f64(maximum.max(0.000_000_01)).unwrap_or(Decimal::ONE);
+            config.intensity_mode = IntensityMode::Fixed(maximum);
         }
         ui.checkbox(&mut config.show_legend, "show chart legend");
-
-        let draft = self.capture_grouping_draft;
         ui.collapsing("advanced · capture resolution", |ui| {
             ui.horizontal(|ui| {
                 ui.label("base price bucket");
@@ -214,8 +214,7 @@ impl ScaleHistorySection<'_> {
                         .speed(0.01),
                 );
             });
-            let candidate = Decimal::from_f64(draft.max(0.000_000_01))
-                .unwrap_or(Decimal::new(1, 2));
+            let candidate = Decimal::from_f64(draft.max(0.000_000_01)).unwrap_or(Decimal::new(1, 2));
             if ui
                 .add_enabled(
                     candidate != config.price_grouping,
@@ -251,3 +250,7 @@ impl BookHealthSection<'_> {
         ui.label(words.range);
     }
 }
+
+#[cfg(test)]
+#[path = "l2_sections_tests.rs"]
+mod l2_sections_tests;

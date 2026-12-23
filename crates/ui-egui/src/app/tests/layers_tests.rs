@@ -329,17 +329,15 @@ fn a_hidden_layer_paints_nothing() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.hover_pos = Some(crate::drawings::px(area.center()));
-                        pane.draw_chart(ui.painter(), area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.hover_pos = Some(crate::drawings::px(area.center()));
+                    pane.draw_chart(ui.painter(), area, chrome);
                 },
             );
             output.shapes.len()
@@ -410,16 +408,14 @@ fn the_trade_scope_none_stops_the_marks() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.draw_chart(ui.painter(), area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.draw_chart(ui.painter(), area, chrome);
                 },
             );
             output.shapes.len()
@@ -472,7 +468,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
         with_flow_pane(app, |pane, chrome| {
             let target = screen.center();
             for pressed in [true, false] {
-                let _ = ctx.test_pass(
+                let _ = ctx.panel_pass(
                     egui::RawInput {
                         screen_rect: Some(screen),
                         events: vec![
@@ -486,24 +482,20 @@ fn only_the_secondary_button_opens_the_layer_menu() {
                         ],
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                            let area = ui.available_rect_before_wrap();
-                            pane.handle_navigation(ui, area, chrome);
-                        });
+                    |ui| {
+                        let area = ui.available_rect_before_wrap();
+                        pane.handle_navigation(ui, area, chrome);
                     },
                 );
             }
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.handle_navigation(ui, area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.handle_navigation(ui, area, chrome);
                 },
             );
             painted_text(&output)
@@ -535,16 +527,14 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
     let navigate = |app: &mut QuantickApp| {
         with_flow_pane(app, |pane, chrome| {
-            let _ = ctx.test_pass(
+            let _ = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.handle_navigation(ui, area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.handle_navigation(ui, area, chrome);
                 },
             );
         });
@@ -714,7 +704,7 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
     let ids = scene_control_ids(&scene);
     let caps = app.active_tab().capabilities(&app.config);
     let flow = &app.active_tab().flow_pane;
-    for id in ["layer.bubbles", "layer.heatmap", "layer.live_strip"] {
+    for id in ["layer.bubbles", "layer.heatmap"] {
         assert!(!ids.contains(&header_id(id)), "{id} is not painted");
     }
     // Wiring only: the source's capabilities reach the layer gate.
@@ -761,7 +751,6 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
     let listed: Vec<String> = scene_control_ids(&observer_scene(&app))
         .into_iter()
         .filter_map(|id| id.strip_prefix(&prefix).map(str::to_owned))
-        .filter(|id| !id.starts_with("sample."))
         .collect();
     assert_eq!(
         listed,
@@ -771,8 +760,6 @@ fn the_header_controls_are_listed_the_way_the_trader_reads_them() {
             "settings",
             "layer.bubbles",
             "layer.heatmap",
-            "layer.footprint",
-            "layer.live_strip",
             "tape.window",
             "layer.tape_bubbles",
             "layer.tape_heatmap",

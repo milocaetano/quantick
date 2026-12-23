@@ -6,11 +6,10 @@
 //! resolution, so they cannot disagree. Ticks only: money enters via `crate::risk_sizing`.
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, ExitPart, LadderError, MAX_EXIT_PARTS};
 use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
-
-use crate::format::fmt_decimal;
 
 /// The most rows one strategy may carry: the simulator's own ladder bound, so the
 /// editor can refuse an extra row while it is typed.
@@ -230,7 +229,7 @@ impl OrderStrategy {
                 let loss = row
                     .loss_ticks
                     .map_or_else(|| "no stop".to_owned(), |ticks| format!("-{ticks}"));
-                format!("{}% {gain}/{loss}", fmt_decimal(row.share_percent))
+                format!("{}% {gain}/{loss}", display_decimal(row.share_percent))
             })
             .collect();
         rungs.join(" · ")

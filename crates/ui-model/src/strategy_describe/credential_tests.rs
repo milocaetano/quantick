@@ -45,7 +45,7 @@ fn outbound_repair_and_chart_fields_are_checked_before_serialization() {
         "source".into(),
         vec![Diagnostic {
             line: Some(1),
-            code: "PINE_TEST".into(),
+            code: "JS_THROWN".into(),
             message: credential.0.to_string(),
         }],
     ));

@@ -127,6 +127,11 @@ pub trait BrokerVenue: TradingVenue {
     /// with no print to hand calls this once per frame.
     fn poll(&mut self) -> Vec<VenueEvent>;
 
+    /// The time, before prints or the broker's lines that waited are drained:
+    /// a request sent from here on expires by it, however long the caller was
+    /// away. Judges nothing; [`Self::tick`] does, after the drain.
+    fn clock(&mut self, _now_ms: i64) {}
+
     /// The time, in Unix milliseconds, handed in by a caller that owns a
     /// clock, once a frame: a venue whose link has a heartbeat declares a
     /// silent one lost here. The default has no heartbeat to miss.
@@ -152,6 +157,13 @@ pub trait BrokerVenue: TradingVenue {
 
     /// The broker's ticket for a working order, once it has one.
     fn order_ref(&self, id: OrderId) -> Option<u64>;
+
+    /// Closes sent and not done: unanswered, or accepted and not filled.
+    fn closes_in_flight(&self) -> usize;
+
+    /// How many states of the watched symbol the broker sent so far: another
+    /// number means that the position was read again.
+    fn state_reads(&self) -> u64;
 
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;

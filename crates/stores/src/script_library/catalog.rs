@@ -33,8 +33,7 @@ pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
 ];
 
 /// The names the library once shipped in Pine: a saved chart naming one
-/// loads its JavaScript twin, or an error slot saying it was removed. A user
-/// file of the same name never takes its place.
+/// loads its JavaScript twin, or an error slot saying it was removed.
 pub const RETIRED_BUILTINS: &[(&str, Option<&str>)] = &[
     ("ema.pine", Some("ema.js")),
     ("sma.pine", Some("sma.js")),

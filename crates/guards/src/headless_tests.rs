@@ -87,13 +87,13 @@ fn a_shortened_spelling_is_the_same_hit() {
     assert!(findings[0].line.contains("crates/trading/src/lib.rs:2"));
 }
 
-/// The false positive that made a substring scan unusable: `pine` refuses
-/// `timeframe.*` and says so in prose and in error text on many lines.
+/// The false positive that made a substring scan unusable: a crate
+/// that refuses `timeframe.*` says so in prose and in error text.
 #[test]
 fn a_word_that_merely_contains_a_needle_is_not_a_hit() {
     let root = workspace(
         "headless-timeframe",
-        "crates/pine/src/error.rs",
+        "crates/indicators/src/error.rs",
         "const M: &str = \"timeframe.* is not supported: bars are not on a clock\";\n\
              fn f() -> &'static str { \"no timeframes here\" }\n",
     );
