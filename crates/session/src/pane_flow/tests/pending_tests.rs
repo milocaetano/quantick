@@ -1347,6 +1347,7 @@ fn flow_takes_the_candles_over_only_once_it_has_them_all() {
         project(&mut view);
         let _ = tape_frame(&mut view, &prints, now);
         assert_ne!(owes(&view), view.flow_execution_replaces_history());
+        assert!(!owes(&view) || view.flow_execution_handle().is_none());
         std::thread::sleep(std::time::Duration::from_millis(1));
         view.flow_execution_replaces_history()
     });
