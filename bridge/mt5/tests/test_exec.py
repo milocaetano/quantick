@@ -230,6 +230,72 @@ def test_a_close_for_a_position_that_is_gone_is_refused_and_never_sent():
     check("the reply says why, with no retcode", reply["retcode"] is None and "not open" in reply["error"], reply)
 
 
+def working(ticket: int, side: int, volume: float, symbol: str = SYMBOL):
+    return ns(ticket=ticket, symbol=symbol, type=side, volume_current=volume)
+
+
+def close(request_id: str, volume: str = "3") -> dict:
+    return {"type": "close", "id": request_id, "position": 77, "volume": volume, "deviation": 10, "magic": MAGIC}
+
+
+def test_a_close_sends_only_what_no_working_close_already_takes_off():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=3.0)]
+    # A sell limit is a target, a buy adds, and another symbol is another position.
+    broker.orders = [working(1, 3, 3.0), working(2, 0, 3.0), working(3, 1, 3.0, "OTHER")]
+    s = session(broker)
+    reply = s.answer(close("x-10"))
+    check("those orders close nothing", broker.sent[-1]["volume"] == 3.0, broker.sent)
+    check("and nothing is reported taken off", "working_closes" not in reply, reply)
+    broker.orders = [working(501, 1, 1.0)]
+    reply = s.answer(close("x-11"))
+    check("the remainder is sent", broker.sent[-1]["volume"] == 2.0, broker.sent)
+    check("the answer says what was taken off", reply["working_closes"] == "1" and reply["retcode"] == 10009, reply)
+    s.answer(close("x-12", "1"))
+    check("a smaller close goes whole", broker.sent[-1]["volume"] == 1.0, broker.sent)
+
+
+def test_a_second_close_after_an_accepted_unfilled_one_cannot_reverse_the_position():
+    for side, closing in ((0, 1), (1, 0)):
+        broker = FakeBroker()
+        broker.positions = [position(side=side, volume=1.0)]
+        s = session(broker)
+        s.answer(close("x-20", "1"))
+        broker.orders = [working(501, closing, 1.0)]
+        reply = s.answer(close("x-21", "1"))
+        check("one close reached the terminal", len(broker.sent) == 1, broker.sent)
+        check("the refusal names the order", reply["retcode"] is None and "501" in reply["error"], reply)
+        check("and what was taken off", reply["working_closes"] == "1", reply)
+        broker.orders = []
+        s.answer(close("x-22", "1"))
+        check("sent again once that order is gone", len(broker.sent) == 2, broker.sent)
+
+
+def test_a_close_filling_between_the_reads_never_makes_the_next_one_too_large():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=2.0)]
+    broker.orders = [working(501, 1, 1.0)]
+    read = broker.orders_get
+
+    def orders_then_fill(**asked):
+        found = read(**asked)
+        broker.orders, broker.positions = [], [position(side=0, volume=1.0)]
+        return found
+
+    broker.orders_get = orders_then_fill
+    session(broker).answer(close("x-30", "2"))
+    check("nothing over what is open", all(sent["volume"] <= 1.0 for sent in broker.sent), broker.sent)
+
+
+def test_a_close_goes_when_the_working_orders_cannot_be_read():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=2.0)]
+    broker.orders_get = lambda **_asked: None
+    reply = session(broker).answer(close("x-40", "2"))
+    check("the exit is not held back", broker.sent[-1]["volume"] == 2.0, broker.sent)
+    check("the answer says they were not read", reply["working_closes"] is None, reply)
+
+
 def test_a_refusal_comes_back_verbatim():
     broker = FakeBroker()
     broker.result = ns(retcode=10016, comment="Invalid stops", order=0, deal=0, volume=0.0, price=0.0)

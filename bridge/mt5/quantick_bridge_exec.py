@@ -217,6 +217,8 @@ class ExecSession(TransportMixin):
         self.last_state_body: str | None = None
         self.last_state_at = 0.0
         self.digits_by_symbol: dict[str, int] = {}
+        # What the close being answered found still working (`left_to_close`).
+        self.close_facts: dict[str, str | None] = {}
 
     # -- framing -----------------------------------------------------------
 
@@ -282,6 +284,8 @@ class ExecSession(TransportMixin):
             reply = self.execute(request)
         except RequestError as error:
             reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error)}
+            if request.get("type") == "close":
+                reply.update(self.close_facts)
             if str(error).startswith(HALTED):
                 reply["code"] = HALTED
         reply["cached"] = False
@@ -292,6 +296,7 @@ class ExecSession(TransportMixin):
             request=str(request.get("type")),
             retcode=reply.get("retcode"),
             comment=reply.get("comment", reply.get("error")),
+            **({"working_closes": reply["working_closes"]} if "working_closes" in reply else {}),
         )
         return reply
 
@@ -337,6 +342,7 @@ class ExecSession(TransportMixin):
                 f"the terminal has no symbol information for {symbol or 'the watched symbol'}: "
                 "refusing rather than guessing its price digits"
             )
+        self.close_facts = {}
         trade_request = getattr(self, f"build_{kind}")(request)
         long = self.long_side(kind, request)
         self.snap_to_tick(trade_request, symbol, long)
@@ -344,7 +350,7 @@ class ExecSession(TransportMixin):
         if refused:
             raise RequestError(refused)
         refuse_if_expired(request)
-        return self.send_order(request["id"], trade_request)
+        return {**self.send_order(request["id"], trade_request), **self.close_facts}
 
     def long_side(self, kind: str, request: dict) -> bool | None:
         """Whether the protection belongs to a long (True), a short (False),
@@ -490,6 +496,9 @@ class ExecSession(TransportMixin):
     def build_close(self, request: dict) -> dict:
         t = self.terminal
         ticket = need_int(request, "position")
+        # Read before the position: a close filling between the two reads then
+        # counts twice and this one is too small, never too large.
+        orders = t.orders_get()
         found = t.positions_get(ticket=ticket)
         if not found:
             # On a netting account a "closing" deal for a position that is gone
@@ -497,8 +506,12 @@ class ExecSession(TransportMixin):
             raise RequestError(f"position {ticket} is not open: nothing to close")
         position = found[0]
         buy_type = const(t, "POSITION_TYPE_BUY", 0)
-        volume = min(need_number(request, "volume"), float(position.volume))
         closing_buy = int(position.type) != buy_type
+        closing_type = const(t, "ORDER_TYPE_BUY", 0) if closing_buy else const(t, "ORDER_TYPE_SELL", 1)
+        volume = min(
+            need_number(request, "volume"),
+            self.left_to_close(orders, position, closing_type),
+        )
         tick = t.symbol_info_tick(position.symbol)
         if tick is None:
             raise RequestError(f"no price for {position.symbol}: the terminal has no tick to close at")
@@ -506,7 +519,7 @@ class ExecSession(TransportMixin):
             "action": const(t, "TRADE_ACTION_DEAL", 1),
             "symbol": position.symbol,
             "volume": volume,
-            "type": const(t, "ORDER_TYPE_BUY", 0) if closing_buy else const(t, "ORDER_TYPE_SELL", 1),
+            "type": closing_type,
             "position": ticket,
             "price": float(tick.ask if closing_buy else tick.bid),
             "deviation": need_int(request, "deviation"),
@@ -514,6 +527,27 @@ class ExecSession(TransportMixin):
             "comment": str(request.get("comment", ""))[:MAX_COMMENT_CHARS],
             "type_filling": const(t, "ORDER_FILLING_RETURN", 2),
         }
+
+    def left_to_close(self, orders, position, closing_type: int) -> float:
+        """What of `position` no market order still working in the terminal
+        takes off, whoever sent it: two closes for the whole of it would open
+        the other way. Orders that could not be read hold no exit back. The
+        reply says which it was."""
+        if orders is None:
+            self.close_facts = {"working_closes": None}
+            return float(position.volume)
+        working = [o for o in orders if o.symbol == position.symbol and int(o.type) == closing_type]
+        if not working:
+            return float(position.volume)
+        taken = sum(float(o.volume_current) for o in working)
+        self.close_facts = {"working_closes": _volume_text(taken)}
+        left = round(float(position.volume) - taken, 8)
+        if left <= 0.0:
+            tickets = ", ".join(str(int(o.ticket)) for o in working)
+            raise RequestError(
+                f"order {tickets} already closes this position and is still working: nothing left to close"
+            )
+        return left
 
     # -- state -------------------------------------------------------------
 

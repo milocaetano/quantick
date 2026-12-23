@@ -689,11 +689,19 @@ production MT5 connector:
 | `cancel` | `TRADE_ACTION_REMOVE` | the order ticket |
 | `modify` | `TRADE_ACTION_MODIFY` | price, sl and tp together; the order's own time-in-force kept |
 | `sltp` | `TRADE_ACTION_SLTP` | the position ticket; `null` clears a side |
-| `close` | `TRADE_ACTION_DEAL` | opposite side, `position` = the ticket, volume clamped to what is open |
+| `close` | `TRADE_ACTION_DEAL` | opposite side, `position` = the ticket, volume clamped to what is open and not already closing |
 
 Stops and targets are always the terminal's native SL/TP. A `close` for a
 position that is not open is refused by the bridge without calling
 `order_send`: on a netting account that deal would open a new position.
+
+Before sending a `close`, the bridge reads the terminal's working orders and
+takes the volume of every market order on that symbol and closing side, whoever
+sent it, off what is open. Only the remainder is sent; with none left the
+`close` is refused. The reply then carries `"working_closes"`, the volume taken
+off, or `null` when the orders could not be read and nothing was taken off: an
+exit never waits on that read. An order on its way to the terminal, not listed
+yet, is not seen.
 
 **Every price is put on the tick grid before `order_send`.** Each positive
 `price`, `sl` and `tp` of the built request is moved to the nearest multiple
