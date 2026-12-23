@@ -24,6 +24,7 @@ pub mod market_settings;
 pub mod market_settings_store;
 pub mod orderflow_panel;
 pub mod pane_layout;
+pub mod pending_write;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod scratch;
