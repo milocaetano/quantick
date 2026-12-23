@@ -50,13 +50,6 @@ pub enum StageScope {
     Settle,
 }
 
-impl StageScope {
-    /// Whether a pass over this scope ends when its window closes under it.
-    pub const fn ends_with_its_window(self) -> bool {
-        matches!(self, Self::Window)
-    }
-}
-
 /// Whether a frame stage runs while Home stands in for the chart.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HomeVisibility {

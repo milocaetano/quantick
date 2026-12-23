@@ -1,5 +1,6 @@
 //! The per-tab workspace at the window: one state behind chip and snapshot, an
 //! edit that stays on its tab until Save to, and a first run no one can see.
+use super::minimised_tests::hidden_tick;
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
