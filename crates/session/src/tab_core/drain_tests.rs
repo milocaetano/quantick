@@ -603,6 +603,16 @@ fn a_markets_decimals_count_backfilled_prints_and_candles() {
 
     use crate::tab_quote::market_decimals;
 
+    /// The name, the events, whether a floor is armed, the configured tick
+    /// and the decimals expected.
+    type Row = (
+        &'static str,
+        Vec<FeedEvent>,
+        bool,
+        Option<&'static str>,
+        u32,
+    );
+
     let tape = |prices: &[&str]| -> Vec<Trade> {
         let at = (1..).map(|second| FLOOR + second * 1_000);
         let print = |(ms, price): (i64, &&str)| Trade {
@@ -634,7 +644,7 @@ fn a_markets_decimals_count_backfilled_prints_and_candles() {
     let venue_says = || FeedEvent::PriceDecimals(2);
     // Whether a resumed session is still behind the chart's floor.
     let armed = true;
-    let rows: [(&str, Vec<FeedEvent>, bool, Option<&str>, u32); 10] = [
+    let rows: [Row; 10] = [
         ("candles", vec![candles(["34.8", "36.1"])], false, None, 1),
         ("small", vec![candles(["0.00001234", "1"])], false, None, 8),
         ("backfill", vec![backfill()], false, None, 1),
