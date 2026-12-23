@@ -255,6 +255,7 @@ fn draw_row(
     actions: &mut Vec<LegendAction>,
 ) {
     let palette = theme::get(ui.ctx());
+    let asking = ui.scope_id().with(("legend-delete", view.slot.0));
     ui.horizontal(|ui| {
         if chevron(ui, leads.then_some(EXPANDED_CHEVRON))
             .is_some_and(|response| response.on_hover_text(COLLAPSE_HINT).clicked())
@@ -381,9 +382,12 @@ fn draw_row(
             .on_hover_text("remove this indicator from every chart of this layout")
             .clicked()
         {
-            actions.push(LegendAction::Remove(view.slot));
+            crate::widgets::ask_delete(ui, asking, view.label());
         }
     });
+    if crate::widgets::asked_delete(ui, asking, view.label()) == Some(true) {
+        actions.push(LegendAction::Remove(view.slot));
+    }
 }
 
 /// The row's colour dot: the first plot's own colour, so the row and the

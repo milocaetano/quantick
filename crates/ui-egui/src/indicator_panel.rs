@@ -412,6 +412,7 @@ fn preset_row(
     preset_name_draft: &mut String,
     outcome: &mut SettingsOutcome,
 ) {
+    let asking = egui::Id::unique(("indicator-preset-delete", slot_id));
     let palette = theme::get(ui.ctx());
     ui.horizontal(|ui| {
         ui.label(
@@ -440,7 +441,7 @@ fn preset_row(
                         *outcome = SettingsOutcome::LoadPreset(Some(name.clone()));
                     }
                     if row.secondary_clicked() {
-                        *outcome = SettingsOutcome::DeletePreset(name.clone());
+                        crate::widgets::ask_delete(ui, asking, name);
                     }
                 }
             });
@@ -458,6 +459,11 @@ fn preset_row(
             *outcome = SettingsOutcome::SavePreset(preset_name_draft.trim().to_owned());
         }
     });
+    if let Some(name) = ui.data(|data| data.get_temp::<String>(asking))
+        && crate::widgets::asked_delete(ui, asking, &name) == Some(true)
+    {
+        *outcome = SettingsOutcome::DeletePreset(name);
+    }
 }
 
 /// One label + widget row. The value enum always matches its spec variant

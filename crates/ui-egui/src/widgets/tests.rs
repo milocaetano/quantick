@@ -295,8 +295,14 @@ fn a_wheel_event_reaches_the_travel_rule() {
     assert_eq!(seen, egui::vec2(0.0, -40.0));
 }
 
-/// One pass of an inline confirm row under `events`.
-fn confirm_pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Option<bool>, egui::FullOutput) {
+/// One pass of a confirm question on "Scalp" under `events`: raised first when
+/// `raise`, read as standing for `name`.
+fn confirm_pass(
+    ctx: &egui::Context,
+    (name, raise): (&str, bool),
+    events: Vec<egui::Event>,
+) -> (Option<bool>, egui::FullOutput) {
+    let id = egui::Id::unique("asked");
     let input = egui::RawInput {
         events,
         ..Default::default()
@@ -304,29 +310,35 @@ fn confirm_pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Option<bool>,
     let mut answer = None;
     let output = ctx.test_pass(input, |ctx| {
         egui::CentralPanel::default().show_in_root(ctx, |ui| {
-            answer = confirm_row(ui, "Delete it?", "Delete", "");
+            if raise {
+                ask_delete(ui, id, "Scalp");
+            }
+            answer = asked_delete(ui, id, name);
         });
     });
     (answer, output)
 }
 
-/// Wiring only: neither Enter nor Esc deletes, only the deed's own button
-/// does, and the row leaves the keyboard to the hotkeys.
+/// Wiring only: neither Enter nor Esc deletes, only the Delete button does,
+/// the row leaves the keyboard to the hotkeys, and a question belongs to the
+/// name it was raised on.
 #[test]
-fn the_confirm_row_deletes_only_on_its_own_button() {
-    for pressed in [egui::Key::Enter, egui::Key::Escape] {
-        let ctx = egui::Context::default();
-        let _ = confirm_pass(&ctx, Vec::new());
-        let _ = confirm_pass(&ctx, Vec::new());
-        let answer = confirm_pass(&ctx, vec![key_press(pressed)]).0;
-        assert_eq!(answer, Some(false), "{pressed:?}");
-    }
+fn a_delete_is_chosen_only_on_its_own_button() {
     let ctx = egui::Context::default();
-    let _ = confirm_pass(&ctx, Vec::new());
-    let output = confirm_pass(&ctx, Vec::new()).1;
+    let stands = ("Scalp", false);
+    let pass = |what, events| confirm_pass(&ctx, what, events).0;
+    for pressed in [egui::Key::Enter, egui::Key::Escape] {
+        pass(("Scalp", true), Vec::new());
+        assert_eq!(pass(stands, vec![key_press(pressed)]), Some(false));
+        assert_eq!(pass(stands, Vec::new()), None, "{pressed:?} kept it");
+    }
+    pass(("Scalp", true), Vec::new());
+    let output = confirm_pass(&ctx, stands, Vec::new()).1;
     assert!(ctx.memory(|memory| memory.focused()).is_none());
     let pos = painted_text_center(&output, "Delete").expect("the Delete button is painted");
-    let _ = confirm_pass(&ctx, press_at(pos, true));
-    let answer = confirm_pass(&ctx, vec![pointer_button(pos, false)]).0;
-    assert_eq!(answer, Some(true));
+    pass(stands, press_at(pos, true));
+    assert_eq!(pass(stands, vec![pointer_button(pos, false)]), Some(true));
+    pass(("Scalp", true), Vec::new());
+    assert_eq!(pass(("Flow", false), Vec::new()), None);
+    assert_eq!(pass(stands, Vec::new()), None, "another name drops it");
 }

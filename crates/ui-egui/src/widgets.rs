@@ -382,6 +382,24 @@ pub(crate) fn confirm_row(
     .inner
 }
 
+/// Raise the delete question on `name` under `id`, for [`asked_delete`].
+pub(crate) fn ask_delete(ui: &egui::Ui, id: egui::Id, name: &str) {
+    ui.data_mut(|data| data.insert_temp(id, name.to_owned()));
+}
+
+/// The question raised under `id`, painted while it stands for `name`:
+/// `None` when none does, `Some(true)` once the delete is chosen. Any other
+/// `name` drops it, so it never comes back to one unread.
+pub(crate) fn asked_delete(ui: &mut egui::Ui, id: egui::Id, name: &str) -> Option<bool> {
+    let asked = ui.data(|data| data.get_temp::<String>(id))?;
+    let answer =
+        (asked == name).then(|| confirm_row(ui, &format!("Delete \"{name}\"?"), "Delete", ""));
+    if answer.is_none_or(|answer| answer.is_some()) {
+        ui.data_mut(|data| data.remove_temp::<String>(id));
+    }
+    answer.map(|answer| answer == Some(true))
+}
+
 /// A button in the accent: Enter's answer, or the Save held edits wait for.
 pub fn accent_button(palette: &theme::Palette, label: &str) -> egui::Button<'static> {
     let accent = palette.accent();

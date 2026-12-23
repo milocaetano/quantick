@@ -1,0 +1,3 @@
+# Four more deletes of saved things ask first (drawing, bubble and indicator presets, the legend's
+# trash): each question is raised and painted where the view already is.
+crates/ui-egui +12

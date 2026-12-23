@@ -231,11 +231,22 @@ pub(super) fn preset_picker(
     {
         edited = true;
     }
-    if ui
-        .add_enabled(has_selection, egui::Button::new("Delete").small())
-        .clicked()
-    {
-        host.delete_custom_preset(tool_id, &selected);
+    let asking = selected_id.with("delete");
+    // The question takes a line of its own: the picker's row has no room.
+    if ui.data(|data| data.get_temp::<String>(asking)).is_some() {
+        ui.end_row();
+    }
+    match crate::widgets::asked_delete(ui, asking, &selected) {
+        Some(true) => host.delete_custom_preset(tool_id, &selected),
+        Some(false) => {}
+        None => {
+            if ui
+                .add_enabled(has_selection, egui::Button::new("Delete").small())
+                .clicked()
+            {
+                crate::widgets::ask_delete(ui, asking, &selected);
+            }
+        }
     }
     (has_selection.then_some(selected), edited)
 }
