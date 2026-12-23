@@ -1,9 +1,5 @@
 use super::*;
-use std::str::FromStr as _;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 #[test]
 fn prints_on_one_level_within_the_window_are_one_cluster() {

@@ -1,4 +1,5 @@
 //! The settings surface must describe the projection currently being painted.
+use crate::event_test_support::{key_press_with, pointer_button};
 use crate::panel_test_support::TestPass as _;
 
 use super::*;
@@ -133,15 +134,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
             .unwrap();
         for pressed in [true, false] {
             draw(
-                vec![
-                    egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ],
+                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
                 true,
             );
         }
@@ -150,17 +143,14 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
             .expect("bubble preset name takes focus");
         draw(vec![egui::Event::Text("Readable".into())], true);
         draw(
-            vec![egui::Event::Key {
-                key: egui::Key::A,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers {
+            vec![key_press_with(
+                egui::Key::A,
+                egui::Modifiers {
                     ctrl: true,
                     command: true,
                     ..Default::default()
                 },
-            }],
+            )],
             true,
         );
         let range = egui::TextEdit::load_state(&ctx, id)
@@ -173,15 +163,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
         ctx.memory_mut(|memory| memory.surrender_focus(id));
         for pressed in [true, false] {
             draw(
-                vec![
-                    egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ],
+                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
                 false,
             );
         }
@@ -304,15 +286,7 @@ fn open_controls(view: &mut OrderflowView) -> (egui::Context, PaintedText) {
             let _ = paint(
                 view,
                 &ctx,
-                vec![
-                    egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ],
+                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
             );
         }
         text = paint(view, &ctx, vec![egui::Event::PointerGone]);
@@ -498,24 +472,10 @@ fn fixed_native_size_control_edits_the_drawn_reference_and_preserves_grouping() 
             let _ = paint(
                 &mut view,
                 &ctx,
-                vec![
-                    egui::Event::PointerMoved(pos),
-                    egui::Event::PointerButton {
-                        pos,
-                        button: egui::PointerButton::Primary,
-                        pressed,
-                        modifiers: egui::Modifiers::NONE,
-                    },
-                ],
+                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
             );
         }
-        let key = |key, modifiers| egui::Event::Key {
-            key,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers,
-        };
+        let key = |key, modifiers| key_press_with(key, modifiers);
         let _ = paint(
             &mut view,
             &ctx,

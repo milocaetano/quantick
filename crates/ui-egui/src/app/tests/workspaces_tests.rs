@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
@@ -77,7 +77,7 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
 #[test]
 fn saved_workspace_restores_both_right_and_vertical_rails() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
+    let (mut app, _commands) = bare_app_with_history(50);
     app.runtime
         .workspace
         .files
@@ -207,7 +207,7 @@ fn parking_the_properties_popup_autosaves_it_to_the_workspace() {
 /// file from a popup drag would undo the reset the trader just asked for.
 #[test]
 fn parking_the_popup_never_recreates_a_workspace_that_was_reset() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     app.runtime
         .workspace
         .files
@@ -319,7 +319,7 @@ fn grouping_restart_commits_only_after_command_is_queued() {
 #[test]
 fn a_restored_workspace_puts_the_window_back() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
+    let (mut app, _commands) = bare_app_with_history(50);
     app.restore_workspace(ui_state::Workspace::new(
         true,
         None,
@@ -387,7 +387,7 @@ fn a_restored_workspace_puts_the_window_back() {
 #[test]
 fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
+    let (mut app, _commands) = bare_app_with_history(50);
     app.runtime
         .workspace
         .files
@@ -417,7 +417,7 @@ fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
 #[test]
 fn closing_the_window_writes_nothing_when_autosave_is_off() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
+    let (mut app, _commands) = bare_app_with_history(50);
     app.runtime
         .workspace
         .files
@@ -447,7 +447,7 @@ fn closing_the_window_writes_nothing_when_autosave_is_off() {
 #[test]
 fn a_workspace_this_build_cannot_read_survives_a_star() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(50);
+    let (mut app, _commands) = bare_app_with_history(50);
     app.runtime
         .workspace
         .files

@@ -1,27 +1,8 @@
 use super::*;
+use crate::event_test_support::{key_press, pointer_button};
+use crate::paint_test_support::painted_text;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
-
-/// Every string one frame painted, so a test can ask what reached the
-/// screen rather than what the builder was handed.
-fn painted_text(output: &egui::FullOutput) -> Vec<String> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<String>) {
-        match shape {
-            egui::Shape::Text(text) => found.push(text.galley.text().to_owned()),
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
 
 /// The letter has to reach the screen, not just the builder. A vector
 /// icon takes the *strokes* branch of the paint, which is exactly the
@@ -239,12 +220,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
     );
     let right = (save.max.x - body.max.x).abs();
     assert!(right < 12.0, "the row ends where the body does: {texts:?}");
-    let press = |pressed| egui::Event::PointerButton {
-        pos: corner,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let press = |pressed| pointer_button(corner, pressed);
     let _ = frame(vec![egui::Event::PointerMoved(corner), press(true)]);
     let (clicked, _) = frame(vec![press(false)]);
     assert!(!clicked, "the scrim took the click");
@@ -267,13 +243,7 @@ fn a_focus_loss_is_reported_on_one_pass() {
     let mut pass = |enter: bool| {
         let_go |= enter;
         let events = if enter {
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: None,
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }]
+            vec![key_press(egui::Key::Enter)]
         } else {
             Vec::new()
         };

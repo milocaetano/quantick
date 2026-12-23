@@ -2,6 +2,7 @@
 //! it is judged against, and the effects carried out by a stub shell.
 
 use super::*;
+use quantick_engine::test_support::flat_bar;
 use quantick_engine::{Side, Trade};
 use quantick_sources::candles::OlderCandles;
 use quantick_sources::history_reach::{Outage, ReachBounds};
@@ -23,17 +24,7 @@ pub(crate) fn trade(ms: i64) -> Trade {
 }
 
 pub(crate) fn candle(open_time: i64) -> Bar {
-    Bar {
-        open_time,
-        close_time: open_time + MINUTE - 1,
-        open: Decimal::ONE,
-        high: Decimal::ONE,
-        low: Decimal::ONE,
-        close: Decimal::ONE,
-        buy_volume: Decimal::ONE,
-        sell_volume: Decimal::ZERO,
-        trade_count: 1,
-    }
+    flat_bar(open_time, open_time + MINUTE - 1)
 }
 
 /// A print a minute from 09:00 to 18:00 of `day`.

@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
@@ -40,16 +41,7 @@ fn trade_actions_keep_readable_labels() {
                     events: if hovered {
                         vec![egui::Event::PointerMoved(egui::pos2(40.0, 20.0))]
                     } else if state == 2 {
-                        vec![
-                            egui::Event::PointerGone,
-                            egui::Event::Key {
-                                key: egui::Key::Tab,
-                                physical_key: None,
-                                pressed: true,
-                                repeat: false,
-                                modifiers: egui::Modifiers::NONE,
-                            },
-                        ]
+                        vec![egui::Event::PointerGone, key_press(egui::Key::Tab)]
                     } else {
                         vec![egui::Event::PointerGone]
                     },
@@ -643,12 +635,7 @@ fn reverse_shows_only_beside_an_open_position() {
 fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
     let ctx = egui::Context::default();
     theme::apply(&ctx);
-    let button = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::default(),
-    };
+    let button = |pressed| pointer_button(at, pressed);
     let mut actions = Vec::new();
     for events in [
         vec![egui::Event::PointerMoved(at)],

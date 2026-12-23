@@ -1,3 +1,5 @@
+use crate::event_test_support::pointer_button;
+use crate::paint_test_support::painted_text_center;
 use crate::event_test_support::key_press;
 use crate::panel_test_support::TestPass as _;
 use std::time::Instant;
@@ -213,15 +215,6 @@ fn a_focused_widget_keeps_typed_digits_and_escape_surrenders_query_focus() {
 
 #[test]
 fn clicking_a_painted_row_routes_its_current_candidate() {
-    fn center(shape: &egui::Shape, label: &str) -> Option<egui::Pos2> {
-        match shape {
-            egui::Shape::Text(text) if text.galley.text() == label => {
-                Some(text.visual_bounding_rect().center())
-            }
-            egui::Shape::Vec(shapes) => shapes.iter().find_map(|shape| center(shape, label)),
-            _ => None,
-        }
-    }
     let ctx = egui::Context::default();
     let mut surface = new_surface();
     surface.open(7, PaneSide::Time(1), "2000t");
@@ -237,10 +230,7 @@ fn clicking_a_painted_row_routes_its_current_candidate() {
         surface.draw(ctx, &env);
     });
     let label = surface.candidates()[1].quick_label();
-    let pos = output
-        .shapes
-        .iter()
-        .find_map(|shape| center(&shape.shape, &label))
+    let pos = painted_text_center(&output, &label)
         .expect("candidate row painted");
     let mut request = None;
     for pressed in [true, false] {
@@ -249,12 +239,7 @@ fn clicking_a_painted_row_routes_its_current_candidate() {
             &ctx,
             vec![
                 egui::Event::PointerMoved(pos),
-                egui::Event::PointerButton {
-                    pos,
-                    button: egui::PointerButton::Primary,
-                    pressed,
-                    modifiers: egui::Modifiers::NONE,
-                },
+                pointer_button(pos, pressed),
             ],
             &env,
         )

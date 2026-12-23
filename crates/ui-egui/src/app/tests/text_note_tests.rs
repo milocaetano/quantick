@@ -1,9 +1,9 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 
 #[test]
 fn text_properties_t_commits_and_rearms_without_copying_content() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = app_harness(bare_app_with_history(200).0, TEST_WINDOW);
     crate::theme::install_fonts(&h.ctx);
     arm_drawing_from_toolbox(&mut h, "text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
@@ -60,7 +60,7 @@ fn text_properties_t_commits_and_rearms_without_copying_content() {
 
 #[test]
 fn inline_note_moves_out_of_the_chart_with_its_anchor_during_pan_and_zoom() {
-    let mut h = app_harness(app_with_history(200).0, TEST_WINDOW);
+    let mut h = app_harness(bare_app_with_history(200).0, TEST_WINDOW);
     arm_drawing_from_toolbox(&mut h, "text");
     click_at(&mut h, egui::pos2(700.0, 300.0));
     h.step();
@@ -272,7 +272,7 @@ fn switching_tabs_closes_the_editor_and_leaves_the_note_on_its_own_tab() {
 /// screenshot of this state is a screenshot of the real surface.
 #[test]
 fn the_text_note_hook_opens_the_editor_without_a_click() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     edit_chrome(&mut app).set_pending_text_note(true);
@@ -311,16 +311,7 @@ fn typing_into_the_on_chart_editor_fills_the_note_and_escape_keeps_it() {
     };
     assert_eq!(note(h.state()), "daily high", "the words reach the object");
 
-    step_events(
-        &mut h,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
-    );
+    step_events(&mut h, vec![key_press(egui::Key::Escape)]);
     h.step();
     assert_eq!(
         h.state().surfaces.drawing_chrome.inline_text_editing(),

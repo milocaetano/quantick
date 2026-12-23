@@ -1,5 +1,9 @@
 use super::*;
-pub(super) use crate::event_test_support::{key_press_with, pointer_button, press_at};
+pub(super) use crate::event_test_support::{
+    key_press, key_press_with, key_release_with, middle_button, pointer_button, press_at,
+    secondary_button,
+};
+pub(super) use crate::paint_test_support::{painted_text, painted_text_center, painted_texts_at};
 use crate::panel_test_support::TestPass as _;
 
 /// The slot a stored fractional anchor sits on, asked of the one owner.
@@ -124,44 +128,6 @@ pub(super) fn painted_rects(output: &egui::FullOutput) -> Vec<&egui::epaint::Rec
         walk(&clipped.shape, &mut found);
     }
     found
-}
-
-/// Every string the frame painted, panels and chart alike.
-pub(super) fn painted_text(output: &egui::FullOutput) -> Vec<String> {
-    (painted_texts_at(output).into_iter())
-        .map(|(text, _)| text)
-        .collect()
-}
-
-/// Every string the frame painted with its visual centre, in paint order.
-pub(super) fn painted_texts_at(output: &egui::FullOutput) -> Vec<(String, egui::Pos2)> {
-    fn walk(shape: &egui::Shape, found: &mut Vec<(String, egui::Pos2)>) {
-        match shape {
-            egui::Shape::Text(text) => {
-                let center = text.visual_bounding_rect().center();
-                found.push((text.galley.text().to_owned(), center));
-            }
-            egui::Shape::Vec(shapes) => {
-                for shape in shapes {
-                    walk(shape, found);
-                }
-            }
-            _ => {}
-        }
-    }
-    let mut found = Vec::new();
-    for clipped in &output.shapes {
-        walk(&clipped.shape, &mut found);
-    }
-    found
-}
-
-/// The visual centre of one exact painted label, for tests that operate the
-/// same egui popup or submenu a trader clicks.
-pub(super) fn painted_text_center(output: &egui::FullOutput, wanted: &str) -> Option<egui::Pos2> {
-    (painted_texts_at(output).into_iter())
-        .find(|(text, _)| text == wanted)
-        .map(|(_, center)| center)
 }
 
 /// Whether the frame drew the price axis over the test's price range —
@@ -296,7 +262,10 @@ pub(super) fn step_with(
 /// The bare drawing canvas under kittest: 200 trades of history, the tape
 /// chart off, in the test window.
 pub(super) fn canvas_harness() -> AppHarness {
-    app_harness(super::bare_canvas::app_with_history(200).0, TEST_WINDOW)
+    app_harness(
+        super::bare_canvas::bare_app_with_history(200).0,
+        TEST_WINDOW,
+    )
 }
 
 /// [`canvas_harness`] with the drawing tool `id` armed from the rail.
@@ -407,12 +376,9 @@ pub(super) fn drag_sized(
     end: egui::Pos2,
 ) {
     for events in [
-        vec![
-            egui::Event::PointerMoved(start),
-            pointer_button(start, true),
-        ],
+        press_at(start, true),
         vec![egui::Event::PointerMoved(end)],
-        vec![egui::Event::PointerMoved(end), pointer_button(end, false)],
+        press_at(end, false),
     ] {
         run_frame_sized(app, ctx, size, events, egui::Modifiers::NONE);
     }
@@ -478,16 +444,9 @@ pub(super) fn click_sized(
     position: egui::Pos2,
 ) {
     for pressed in [true, false] {
-        let events = vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, pressed),
-        ];
+        let events = press_at(position, pressed);
         run_sized_frame(app, ctx, size, events);
     }
-}
-
-pub(super) fn key_press(key: egui::Key) -> egui::Event {
-    key_press_with(key, egui::Modifiers::NONE)
 }
 
 /// Shift, then Ctrl, each held for a few frames as egui-winit sends them: the
@@ -503,18 +462,6 @@ pub(super) fn hold_shift_then_ctrl(app: &mut QuantickApp, ctx: &egui::Context) {
         }
         let none = egui::Modifiers::NONE;
         run_frame_with_modifiers(app, ctx, vec![key_release_with(key, none)], none);
-    }
-}
-
-/// The release half of a chord — the only half the platform is guaranteed
-/// to deliver for a paste shortcut.
-pub(super) fn key_release_with(key: egui::Key, modifiers: egui::Modifiers) -> egui::Event {
-    egui::Event::Key {
-        key,
-        physical_key: None,
-        pressed: false,
-        repeat: false,
-        modifiers,
     }
 }
 
