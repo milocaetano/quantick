@@ -581,6 +581,7 @@ fn apply_recipe_switches<S: TabShell + 'static>(
     let Some(tab) = runtime.tabs.by_id_mut(id) else {
         return;
     };
+    let before = tab.flow_pane.layer_read().mask(&runtime.style);
     let saved = saved_tab_of(tab);
     if let Some(styles) = &recipe.candle_styles {
         tab.restore_candle_styles(styles);
@@ -596,4 +597,8 @@ fn apply_recipe_switches<S: TabShell + 'static>(
         let (pane, index) = (write, side.index());
         tab_record::put_pane_recipe(pane, recipe, index, registered.layers(), window);
     }
+    // The workspace moved these switches, not the trader: no chart default.
+    let after = tab.flow_pane.layer_read().mask(&runtime.style);
+    let filed = runtime.workspace.files.layers_mut();
+    filed.settle(id, before, after);
 }

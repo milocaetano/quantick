@@ -5,8 +5,9 @@ depth and render a Bookmap-inspired liquidity map. Capture starts with any feed 
 depth; the map itself is **hidden by default** and shown from the chart
 controls. The **⚙ L2** button docks a settings panel to
 the left of the chart — the chart keeps the remaining width instead of being
-covered — including a deterministic preview of every visual state, so themes
-and grouping can be tuned without waiting for a rare live-book event.
+covered. Its first page holds what changes most, the Tape's and the Trail's
+rows apart, with each bubble style as a picture drawn by the chart's own
+functions.
 
 The order flow splits into two independent layers, each with its own toolbar
 switch and its own docked panel:

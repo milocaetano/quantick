@@ -5,7 +5,9 @@
 //! health summary keeps its cadence and asks the window only when one is due,
 //! and each tab's drain is told the time it begins.
 
+use std::borrow::BorrowMut as _;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
@@ -19,7 +21,7 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_control_handlers::orderflow_settings::OrderflowSettingsOwner as _;
 use quantick_control_handlers::workspace_book::WorkspaceOwner as _;
 use quantick_drawings::presets::PresetStore;
-use quantick_layers::LayerRegistry;
+use quantick_layers::{ChartLayer, LayerRegistry, apply_states};
 use quantick_paper::trading_lock::store::{DAY_FILE, HostedLock, RULES_FILE};
 use quantick_session::canvas_model::CanvasModel;
 use quantick_session::pane_stack::TabPane as _;
@@ -47,6 +49,9 @@ use crate::layout_adapter::{LayoutAdapter, LayoutChrome};
 use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_owners::WorkspaceOwners;
+
+#[path = "workspace_runtime_tests/script_replace_tests.rs"]
+mod script_replace_tests;
 
 quantick_test_support::scratch!();
 
@@ -360,6 +365,43 @@ fn a_recipe_put_on_a_tab_reads_back_from_it() {
     assert_eq!(owners.live_recipe(tab + 1), None, "a tab not open");
 }
 
+/// The switches a landing recipe moves are no hand's flip, so they are not
+/// filed for every chart; one flipped by hand just before still is.
+#[test]
+fn a_landing_recipe_files_no_layer_as_the_traders_choice() {
+    let mut desk = Desk::new();
+    let (tab, mut lent) = (desk.runtime.tabs.active_id(), Lent::new(&desk));
+    let recipe = (desk.owners(&mut lent).live_recipe(tab)).expect("an open tab");
+    let runtime = &mut desk.runtime;
+    let pane = &mut runtime.tabs.by_id_mut(tab).unwrap().flow_pane;
+    let was = pane.layer_read().states(&runtime.style)[&ChartLayer::Crosshair];
+    let flip = |layer, on| BTreeMap::from([(layer, on)]);
+    apply_states(&mut pane.layer_write(), &flip(ChartLayer::Crosshair, !was));
+    let baseline = pane.layer_read().mask(&runtime.style);
+    runtime
+        .workspace
+        .files
+        .layers_mut()
+        .rebaseline(tab, baseline);
+    apply_states(&mut pane.layer_write(), &flip(ChartLayer::Drawings, false));
+
+    desk.owners(&mut lent).apply_recipe_switches(tab, &recipe);
+
+    let runtime = &mut desk.runtime;
+    let pane = &runtime.tabs.by_id(tab).unwrap().flow_pane;
+    let shown = pane.layer_read().states(&runtime.style);
+    assert_eq!(shown[&ChartLayer::Crosshair], was, "the recipe landed");
+    let mask = pane.layer_read().mask(&runtime.style);
+    let layers = LayerRegistry::default();
+    let slot = (layers.layers().iter()).position(|layer| *layer == ChartLayer::Drawings);
+    let by_hand = runtime.workspace.files.layers_mut().observe(tab, mask);
+    assert_eq!(
+        by_hand,
+        slot.map(|slot| 1_u32 << slot),
+        "only the hand's flip"
+    );
+}
+
 /// The book's owner closes a tab only when told to, hands the strip what it
 /// let go, answers for tabs no longer open and writes the desk's autosave.
 #[test]
@@ -409,4 +451,26 @@ fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {
         "stamped at drain begin, never before the print"
     );
     assert_eq!(tab.tape_age_at(tab.core.now.wall_ms), Some(30));
+}
+
+/// After a stall the prints that waited may order a flatten: the broker knows
+/// the time now by the first of them, or the close would leave expired.
+#[test]
+fn a_drain_tells_the_broker_the_time_before_the_prints_that_waited() {
+    use quantick_paper::fake_broker::{TradeMode, broker};
+    let mut desk = Desk::new();
+    let (venue, script) = broker(TradeMode::Demo);
+    let tab = desk.runtime.active_tab_mut();
+    let account: &mut quantick_paper::PaperAccount = tab.paper.account_mut().borrow_mut();
+    account.attach_broker(venue);
+    let restored = 21 * 60_000;
+    for id in 1..=2 {
+        let print = quantick_session::tab::test_support::trade(id);
+        let live = quantick_sources::feed_event::FeedEvent::Live(print);
+        tab.port.events.push_back(live);
+    }
+    crate::metrics::pin_wall_clock(Some(restored));
+    desk.runtime.drain_tabs(&test_config());
+    crate::metrics::pin_wall_clock(None);
+    assert_eq!(script.borrow().prints_at, [Some(restored); 2]);
 }

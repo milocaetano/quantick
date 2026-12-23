@@ -27,13 +27,12 @@ It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs
 
 Every act by hand that has an exact call goes through one entry: `Hand::invoke(Invoke)`, in `crates/shell-runtime/src/hand_calls.rs`. A call is exact when it does what the click did, journal and trace rows included. The window's implementation runs `control_action` as `Human`, which lends the gateway and runs the registered handler. `Hand` takes no origin, so code holding it can only act as the trader.
 
-One exception remains: **the discipline window** calls `control_action` itself, with the same `Human` origin, for its Save and Restore. A refusal falls back to the lock and is not toasted.
-
 The caller decides what becomes of the answer, and the code shows which it chose:
 
 - **The trader is told.** `run_all` runs calls and toasts each refusal. `toast_refusal` does the same for one answer, for a caller that also uses it.
 - **The caller stays silent.** It writes `_ = window.invoke(call)`. Most toolbar buttons, the trade buttons and keys (the desk toasts its own refusal), replay transport, the palette's shortcuts and Esc on a running history drop the answer, refusal included. Silence is a choice at that call, not something the entry does.
 - **Another place shows it.** The alert editor and the Settings window's theme row show their own refusal; the canvas and the mark log theirs.
+- **The act happens another way.** When Save or Restore in the discipline window is refused, the window applies it to the lock directly and shows no toast.
 
 The other names a reader meets are not second paths:
 
@@ -55,7 +54,7 @@ Some acts stay on an owner, for one of two reasons. Either no exact call exists:
 
 ## What is converted
 
-Every family, listed file by file in `CONVERTED`. Three of the older ways are finished: a `lent_host!` host trait, a `UiCommand` variant and a handler registered by hand. The guard refuses them everywhere, and no raise lifts that.
+Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. Three of the older ways are finished: a `lent_host!` host trait, a `UiCommand` variant and a handler registered by hand. The guard refuses them everywhere, and no raise lifts that. It also refuses the names in `RETIRED` in every Rust file under `crates/`, tests included, and each token in `SCOPED` in one folder's production code, outside the few files that ban excepts.
 
 The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. An agent's are recorded.
 
@@ -75,7 +74,7 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 
 - Hiding or locking every drawing, because `annotate.drawings.set_all` only shows or unlocks all.
 - Edits to one drawing from its bar, the manager or the rail, because the calls add journal rows a hand edit does not leave today.
-- A pane header's layer, view, window, lights and sample controls, which save the asset's settings by a different path from the calls.
+- A pane header's layer, view, window and bubble-size controls, which save the asset's settings by a different path from the calls.
 - Reconnect and Reload in the feed notice. They run before the frame settles paper orders, and a call would run after.
 - Workspace rows, which open prompts and already journal as the hand through the same operations the calls use.
 - Adding a script from the indicator picker, opening a recorded file, undoing a drawing, and deleting a layout, which has no call because no policy admits a destructive one yet.

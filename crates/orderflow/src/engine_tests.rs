@@ -1067,6 +1067,43 @@ fn a_price_pan_inside_the_held_rows_reuses_the_settled_half() {
     assert_eq!(engine.projection_builds, 2);
 }
 
+/// A setting, a snapshot or a gap landing in the middle of a drag drops the
+/// settled half; the rows it was built over stay, and with them the span
+/// the grouping is measured on.
+#[test]
+fn an_invalidation_keeps_the_rows_and_the_span_they_group_on() {
+    let mut engine = BookEngine::new("BTCUSDT");
+    engine.set_enabled(true, 10);
+    engine.handle_depth_event(snapshot_event(10));
+    let bars = [bar(900, 1_100)];
+    let rows = |engine: &BookEngine| engine.settled_cache.rows.expect("rows");
+
+    engine
+        .project(&request(&bars, (98.0, 102.0)), SettledAge::Recent)
+        .unwrap();
+    let opened = rows(&engine);
+    // Wider, inside the zoom band and the rows: neither is read again.
+    let dragged = request(&bars, (97.0, 103.5));
+    engine.project(&dragged, SettledAge::Recent).unwrap();
+    assert_eq!(rows(&engine), opened, "the drag stays on the held rows");
+
+    engine.invalidate_projection(crate::rebuild_cause::Invalidation::Snapshot);
+    engine.project(&dragged, SettledAge::Recent).unwrap();
+    assert_eq!(engine.projection_builds, 2, "the settled half is rebuilt");
+    assert_eq!(rows(&engine), opened, "on the rows it was built over");
+
+    // A zoom past the band still opens new rows, grouped on the new span.
+    let zoomed = (90.0, 110.0);
+    engine
+        .project(&request(&bars, zoomed), SettledAge::Recent)
+        .unwrap();
+    assert_eq!(
+        rows(&engine),
+        super::price_rows::PriceRows::next(None, zoomed),
+        "a zoom reads and groups again"
+    );
+}
+
 #[test]
 fn soft_invalidation_keeps_the_last_frame_published() {
     let mut engine = BookEngine::new("BTCUSDT");

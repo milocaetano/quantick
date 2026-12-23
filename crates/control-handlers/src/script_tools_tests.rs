@@ -7,11 +7,32 @@ use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, Scr
 use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,
-/// else an indicator; `const = ;` does not parse, on the wrapped body's line 3
-/// (the source's line 2). Only the shell links the real one.
+/// else an indicator; `const = ;` does not parse and `throw` throws on every
+/// bar, both on the wrapped body's line 3 (the source's line 2). `crawl` takes
+/// a whole bar's fuel for each bar and throws on its 30th. Only the shell
+/// links the real one.
 pub(crate) struct Engine;
 
-struct Declared(&'static str);
+struct Declared(&'static str, bool);
+
+/// The `crawl` script; its state is the bars it has run.
+struct Slow;
+
+impl Script for Slow {
+    fn call(&mut self, _: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        let Some(bars) = input["bars"].as_array() else {
+            return Declared("indicator", false).call("", input, 0);
+        };
+        if bars.len() > 1 {
+            return Err(ScriptFault::OutOfFuel);
+        }
+        let ran = input["state"].as_str().map_or(1, |bars| bars.len() + 1);
+        if ran == 30 {
+            return Declared("indicator", true).call("__quantickRun", input, 0);
+        }
+        Ok(json!({"results": [[[], [], null]], "state": "x".repeat(ran)}))
+    }
+}
 
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
@@ -21,17 +42,26 @@ impl ScriptRuntime for Engine {
                 lines: vec![3],
             });
         }
+        if source.contains("crawl;") {
+            return Ok(Box::new(Slow));
+        }
         let kind = if source.contains("strategy(\"") {
             "strategy"
         } else {
             "indicator"
         };
-        Ok(Box::new(Declared(kind)))
+        Ok(Box::new(Declared(kind, source.contains("throw"))))
     }
 }
 
 impl Script for Declared {
-    fn call(&mut self, _: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+    fn call(&mut self, hook: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+        if self.1 && hook == "__quantickRun" {
+            return Err(ScriptFault::Thrown {
+                message: "boom".into(),
+                lines: vec![3],
+            });
+        }
         Ok(json!({
             "declared": {"kind": self.0, "title": "Ring", "overlay": false},
             "inputs": [],
@@ -147,6 +177,50 @@ fn a_check_without_an_engine_answers_the_error_and_rings_nothing() {
     );
 }
 
+fn checked(source: &str) -> Value {
+    let (mut window, mut access) = (window(), FakeAccess::default());
+    let input = json!({ "source": source });
+    call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("a check answers")
+}
+
+#[test]
+fn a_check_lists_the_syntax_error_on_its_line_before_the_run_s_own_errors() {
+    let answer = checked("indicator(\"x\");\nconst a = 1;\nconst b = ;\n");
+    assert_eq!(answer["ok"], false);
+    assert_eq!(answer["diagnostics"][0]["line"], 3);
+    assert_eq!(answer["diagnostics"][0]["severity"], "error");
+    let errors: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(errors[0].starts_with("JS_CHECK line 3: "), "{errors:?}");
+    assert!(
+        errors.last().expect("two").starts_with("JS_ONLY: "),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn a_check_warns_of_a_misspelt_name_without_calling_it_an_error() {
+    let answer = checked("plot(ta.emma(close, 9), \"x\");");
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "unknown name `ta.emma`"
+    );
+    assert_eq!(answer["diagnostics"][0]["severity"], "warning");
+    let errors = answer["errors"].as_array().expect("errors");
+    assert_eq!(errors.len(), 1, "only the run's: {errors:?}");
+}
+
+#[test]
+fn a_check_answers_the_first_findings_and_says_how_to_shorten_a_long_source() {
+    let many = checked(&"nope;\n".repeat(150));
+    let listed = many["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(listed.len(), 100);
+    let long = checked(&"é".repeat(40_000));
+    let first = long["errors"][0].as_str().expect("an error");
+    assert!(first.ends_with("Fix: shorten the script."), "{first}");
+}
+
 #[test]
 fn disabling_a_script_nothing_armed_disarms_nothing() {
     let (mut window, mut access) = (window(), FakeAccess::default());
@@ -228,6 +302,60 @@ fn a_save_keeps_each_role_in_its_library() {
         !scratch.path().join("x.js").exists(),
         "a refused save writes nothing"
     );
+}
+
+/// A replacing save whose source does not load, or throws on a bar, is
+/// refused with its line before anything is written, so the charts keep the
+/// version they draw. With no bar loaded yet there is none to throw on, and
+/// every role still saves.
+#[test]
+fn a_replacing_save_that_fails_is_refused_with_its_line_and_writes_nothing() {
+    let scratch = crate::scratch::ScratchDir::new("script-save-throws");
+    let throws = [
+        ("indicator", "indicator('x');\nthrow boom;"),
+        ("alarm", "indicator('x');\nthrow boom;"),
+        ("strategy", "strategy(\"x\");\nthrow boom;"),
+    ];
+    let save = |window: &mut Window, role: &str, source: &str| {
+        let input = json!({"name": "line.js", "source": source, "role": role, "replace": true});
+        let mut access = FakeAccess::default();
+        let answer = call(docked::<SaveInput, _>(), window, &mut access, input);
+        answer.map_err(|error| error.message)
+    };
+    let mut window = js_window(&scratch);
+    window.close_a_bar();
+    let load = ("indicator", "indicator('x');\nconst = ;");
+    for (role, source) in throws.into_iter().chain([load]) {
+        let message = save(&mut window, role, source).expect_err(role);
+        assert!(message.contains("line 2"), "{role}: {message}");
+        assert!(window.indicators.written.is_empty(), "{role}");
+        assert!(!scratch.path().join("line.js").exists(), "{role}");
+        assert!(window.strategies.script_readings().is_empty(), "{role}");
+    }
+    let mut empty = js_window(&scratch);
+    for (role, source) in throws {
+        save(&mut empty, role, source).expect(role);
+    }
+}
+
+/// A save checks a slow source only as far as its cap, so one that throws
+/// later is still written; `script.check` runs every bar and names the line.
+#[test]
+fn a_slow_source_saves_and_only_the_asked_for_check_reaches_its_late_throw() {
+    let scratch = crate::scratch::ScratchDir::new("script-save-slow");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    window.close_a_bar();
+    for agg_id in 3..60 {
+        window.print(agg_id);
+    }
+    let source = "indicator('x');\ncrawl;";
+    let input = json!({"name": "slow.js", "source": source, "role": "indicator"});
+    call(docked::<SaveInput, _>(), &mut window, &mut access, input).expect("saves");
+    assert_eq!(window.indicators.written.len(), 1);
+    let input = json!({"source": source});
+    let checked = call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("runs");
+    let error = checked["errors"][0].as_str().expect("an error");
+    assert!(error.starts_with("JS_THROWN line 2"), "{error}");
 }
 
 /// Enabling with no side arms one instance per side under the asked rule;

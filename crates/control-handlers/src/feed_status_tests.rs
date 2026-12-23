@@ -88,8 +88,8 @@ fn a_roll_on_offer_stands_in_the_scene_as_the_roll() {
     );
 }
 
-/// The popup fills and paints the stall's own recovery first — Reload for a
-/// connected feed gone silent — and the scene lists it first too.
+/// The popup fills and paints the stall's own recovery first, and the
+/// scene lists it first too.
 #[test]
 fn the_scene_lists_the_popup_s_primary_first() {
     assert_eq!(

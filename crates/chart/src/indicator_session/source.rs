@@ -147,6 +147,11 @@ impl IndicatorSource {
         }
     }
 
+    /// Whether this is a JavaScript script.
+    pub(crate) fn is_javascript(&self) -> bool {
+        matches!(self, Self::Script { name, .. } if is_javascript(name))
+    }
+
     /// The constructor this instance was added through, as a stable string.
     ///
     /// It is the durable half of a pane's identity: unlike the slot id (a

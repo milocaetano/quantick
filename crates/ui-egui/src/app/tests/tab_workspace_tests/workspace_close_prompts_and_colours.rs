@@ -112,6 +112,21 @@ fn an_exit_with_held_edits_asks_and_esc_keeps_the_app() {
     assert!(app.runtime.book().tab_row(first).1, "the edit stays held");
 }
 
+/// The same close from the taskbar of a minimised window, which paints
+/// nothing: the window comes back to ask instead of leaving without a word.
+#[test]
+fn a_minimised_exit_with_held_edits_brings_the_window_back_to_ask() {
+    let (mut app, first, _, _layouts) = scratch_desk("workspace-exit-asks-minimised");
+    edit_split(&mut app, first, 0.29);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    let commands = hidden_tick(&mut app, &ctx, true);
+    assert!(commands.contains(&egui::ViewportCommand::CancelClose));
+    assert!(commands.contains(&egui::ViewportCommand::Minimized(false)));
+    let queue = &app.chrome.window_menu.tab_workspace.close;
+    assert!(queue.question().is_some());
+}
+
 /// A custom colour set by `workspace.colour.set` reads alike on every
 /// surface: the open tab's symbol, the capsule's border and bar, the menu's
 /// row and header slots, the scene, `workspace.list` and `workspace.summary`;

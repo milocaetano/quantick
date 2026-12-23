@@ -619,3 +619,86 @@ fn a_trip_locks_the_day_through_the_lock_its_charts_share() {
         "a clear lifts none of it"
     );
 }
+
+/// A venue that judges charts itself, whatever their feed says.
+struct Judging(Connector, Rc<RefCell<Option<&'static str>>>);
+
+impl quantick_trading::BrokerConnector for Judging {
+    fn label(&self) -> &'static str {
+        "Fake Venue"
+    }
+    fn route_block(&self, chart: quantick_trading::broker::ChartRoute<'_>) -> Option<&'static str> {
+        assert_eq!(chart.symbol, "WINZ26", "asked about the active chart");
+        *self.1.borrow()
+    }
+    fn connect(&mut self, symbol: &str) -> Option<Box<dyn BrokerVenue>> {
+        self.0.connect(symbol)
+    }
+}
+
+#[test]
+fn the_venue_judges_the_chart_over_its_feed_and_its_sentence_is_shown_verbatim() {
+    const EXPIRED: &str = "WING27 is past its `until` date";
+    let block = Rc::new(RefCell::new(Some(EXPIRED)));
+    let judging = |mode, link| {
+        let wiring = Rc::default();
+        Judging(Connector { mode, link, wiring }, Rc::clone(&block))
+    };
+    let mut host = Host::new(LIVE);
+    let mut session = BrokerSession::new(Box::new(judging(None, None)), false);
+    session.press(&mut host, RoutePress::OpenList);
+    let sheet = session.sheet().expect("offered");
+    assert_eq!(sheet.rows[1].title, "Fake Venue");
+    assert_eq!(sheet.footer.as_deref(), Some(EXPIRED), "no venue built yet");
+
+    let mut session = BrokerSession::new(Box::new(judging(Some(TradeMode::Real), None)), false);
+    session.press(&mut host, RoutePress::OpenList);
+    let sheet = session.sheet().expect("offered");
+    assert!(sheet.locked);
+    assert_eq!(sheet.rows[1].gesture, RowGesture::None);
+    assert_eq!(sheet.footer.as_deref(), Some(EXPIRED));
+    let hold = |session: &mut BrokerSession, host: &mut Host| {
+        session.press(host, RoutePress::HoldStart);
+        host.now_ms += HOLD_TO_ARM_MS;
+        session.press(host, RoutePress::HoldStill);
+        session.frame(host);
+        session.read(host).route
+    };
+    assert_eq!(hold(&mut session, &mut host), Route::Sim);
+    let refused = format!("SIM: {EXPIRED}");
+    assert_eq!(host.toasts.last(), Some(&refused));
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    let refusal = session.request(&mut host, demo).expect_err("blocked");
+    assert_eq!(refusal, Refusal::VenueCannotRoute(EXPIRED));
+    assert_eq!(refusal.code(), "route.source_cannot_route");
+
+    // A feed that routes nothing, and a venue that takes the chart anyway.
+    host.source.source_routes = false;
+    *block.borrow_mut() = None;
+    assert_eq!(hold(&mut session, &mut host), Route::Real);
+    assert!(!session.sheet().expect("offered").locked);
+    *block.borrow_mut() = Some(EXPIRED);
+    session.frame(&mut host);
+    assert_eq!(session.read(&host).route, Route::Sim);
+    let disarmed = format!("REAL: {EXPIRED} - disarmed, orders now go to Simulated");
+    assert_eq!(host.toasts.last(), Some(&disarmed));
+}
+
+#[test]
+fn an_agents_broker_request_starts_nothing_and_the_traders_still_connects() {
+    for route in [Route::Demo, Route::Real] {
+        let (mut session, wiring) = session(Some(TradeMode::Demo), Some(LinkState::Lost));
+        let mut host = Host::new(LIVE);
+        let by = |actor| RouteRequest::new(route, actor, None);
+        let refused = Err(Refusal::AgentCannotArm);
+        assert_eq!(session.request(&mut host, by(Actor::Agent)), refused);
+        assert!(!session.has_venue());
+        assert_eq!(wiring.borrow().built, 0, "{route:?}: no connect");
+
+        let _ = session.request(&mut host, by(Actor::Trader));
+        assert!(session.has_venue());
+        assert_eq!(wiring.borrow().built, 1, "{route:?}: the trader's connects");
+        assert_eq!(session.request(&mut host, by(Actor::Agent)), refused);
+        assert_eq!(wiring.borrow().revived, 0, "{route:?}: no revive");
+    }
+}

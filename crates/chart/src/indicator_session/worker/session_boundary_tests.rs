@@ -132,6 +132,7 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
         IndicatorCommand::SetInputs {
             slot: SlotId(0),
             values: vec![InputValue::Int(2)],
+            declared: vec![],
         }
         .into(),
         WorkerCommand::Flush(ack_tx),
@@ -139,6 +140,7 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
         IndicatorCommand::SetInputs {
             slot: SlotId(0),
             values: vec![InputValue::Int(3)],
+            declared: vec![],
         }
         .into(),
         IndicatorCommand::PartialUpdated {
@@ -206,10 +208,12 @@ fn applying_effect_unwind_keeps_the_reached_subsets_in_the_actual_runtime_guard(
         IndicatorCommand::SetInputs {
             slot: SlotId(9),
             values: vec![],
+            declared: vec![],
         },
         IndicatorCommand::SetInputs {
             slot: SlotId(9),
             values: vec![],
+            declared: vec![],
         },
         IndicatorCommand::PartialUpdated {
             partial: Some(partial.clone().into()),

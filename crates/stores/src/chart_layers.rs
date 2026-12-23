@@ -102,6 +102,18 @@ pub fn shipped_default(registry: &LayerRegistry) -> BTreeMap<ChartLayer, bool> {
     LayerDocument::restore(EMBEDDED_DEFAULT, None, registry)
 }
 
+/// Write `switches` over what the file says, and nothing else of the chart
+/// they moved on: its other layers may be a workspace's.
+pub fn save_switches(
+    path: &Path,
+    switches: BTreeMap<ChartLayer, bool>,
+    registry: &LayerRegistry,
+) -> Result<(), StoreError> {
+    let mut states = load(path, registry);
+    states.extend(switches);
+    save(path, &states)
+}
+
 /// Write the current visibility of every layer this file owns. A session that
 /// writes no store is refused without a log line; any other failure is logged.
 pub fn save(path: &Path, states: &BTreeMap<ChartLayer, bool>) -> Result<(), StoreError> {

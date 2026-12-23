@@ -10,7 +10,7 @@ use crate::report::ledger_rows::Item;
 use quantick_engine::Side;
 use quantick_engine::civil::CivilDate;
 use quantick_engine::civil::fmt_duration;
-use quantick_trading::{ClosedTrade, Positions};
+use quantick_trading::{ClosedTrade, Positions, deepest_drawdown};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -245,28 +245,17 @@ impl EquityWalk {
         let mut points = vec![Decimal::ZERO];
         let mut plot = vec![0.0_f32];
         let (mut low, mut high) = (0.0_f32, 0.0_f32);
-        let (mut sum, mut peak, mut peak_at) = (Decimal::ZERO, Decimal::ZERO, 0usize);
-        let mut drawdown = None;
-        for (index, value) in values.into_iter().enumerate() {
-            let k = index + 1;
+        let mut sum = Decimal::ZERO;
+        for value in values {
             sum = sum.saturating_add(value);
             points.push(sum);
             let as_f32 = sum.to_f64().unwrap_or_default() as f32;
             low = low.min(as_f32);
             high = high.max(as_f32);
             plot.push(as_f32);
-            // The same rule as the report's own drawdown: a new high moves
-            // the peak, the deepest fall below it is the one kept.
-            if sum > peak {
-                peak = sum;
-                peak_at = k;
-            }
-            let depth = peak.saturating_sub(sum);
-            if drawdown.is_none_or(|(_, _, deepest)| depth > deepest) && depth > Decimal::ZERO {
-                drawdown = Some((peak_at, k, depth));
-            }
         }
         Self {
+            drawdown: deepest_drawdown(&points),
             points,
             plot,
             low,
@@ -274,7 +263,6 @@ impl EquityWalk {
             primary,
             unit,
             fallback: None,
-            drawdown,
             label: String::new(),
         }
     }
@@ -483,12 +471,14 @@ impl LedgerTotals {
         let journals = exits
             .iter()
             .map(|&(pnl, session, trade)| ((pnl.symbol, session), trade));
-        let mut totals = Self::default();
-        for position in Positions::group(journals).all() {
-            totals.trades += 1;
-            if position.total.net_points() > Decimal::ZERO {
-                totals.wins += 1;
-            }
+        let positions = Positions::group(journals);
+        let tally = positions.tally();
+        let mut totals = Self {
+            trades: tally.count as usize,
+            wins: tally.wins as usize,
+            ..Self::default()
+        };
+        for position in positions.all() {
             exits[position.exits[0]]
                 .0
                 .add_to(&mut totals.net, &position.total);
@@ -543,10 +533,12 @@ impl LedgerTotals {
         }
     }
 
-    /// Whole-percent win rate; `None` when there is nothing to divide by.
+    /// Whole-percent win rate, rounded as the headline tile rounds it;
+    /// `None` when there is nothing to divide by.
     #[must_use]
     pub fn win_rate(&self) -> Option<usize> {
-        (self.wins * 100).checked_div(self.trades)
+        let rate = Positions::whole_win_rate(self.wins as u64, self.trades as u64)?;
+        usize::try_from(rate).ok()
     }
 
     /// The strip's count line: trades and win rate over everything in

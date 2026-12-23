@@ -12,11 +12,13 @@ pub mod confirm;
 pub mod discipline;
 pub mod dismiss;
 pub mod error;
+pub mod flow_page;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
+pub mod input_orders;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_scenario;

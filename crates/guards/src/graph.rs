@@ -92,6 +92,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("cli", 7),
     ("mcp", 2),
     ("orderflow", 2),
+    ("script-lint", 2),
     ("sim", 2),
     ("control-host", 1),
     ("control-local", 1),
@@ -315,17 +316,17 @@ pub const EXEMPTIONS_SECTION: &str = "single-consumer";
 pub const REMEDY_SINGLE_CONSUMER: &str = "A crate linked by exactly one other workspace crate is \
     that crate with a manifest: it moved lines without drawing a boundary anything else can \
     reuse. Give it a second shipped consumer (backtest, the bot, another domain crate), fold it \
-    back into its consumer, or sign for it with one `<crate> <reason>` line in \
-    crates/guards/single-consumer-exemptions.txt saying why one consumer is the design. A \
-    shell-layer crate (`SHELL_LAYER` in crates/guards/src/graph.rs) that only `ui-egui` links is \
-    that design, not a fold-back case: its second consumer is the next shell, so sign for it \
-    with that reason.";
+    back into its consumer, or sign for it with one `<crate> <reason>` line in the \
+    [single-consumer] section of crates/guards/manifest.txt saying why one consumer is the \
+    design. A shell-layer crate (`SHELL_LAYER` in crates/guards/src/graph.rs) that only \
+    `ui-egui` links is that design, not a fold-back case: its second consumer is the next \
+    shell, so sign for it with that reason.";
 
 /// What the guard asks for when an exemption line is malformed or stale.
-pub const REMEDY_EXEMPTION: &str = "Every line in crates/guards/single-consumer-exemptions.txt is \
-    blank, a `#` comment, or `<crate> <reason>`: a directory under crates/ with exactly one \
-    shipped consumer, and why. An exemption for a crate that is gone, or no longer has exactly \
-    one consumer, permits nothing — delete the line.";
+pub const REMEDY_EXEMPTION: &str = "Every line in the [single-consumer] section of \
+    crates/guards/manifest.txt is blank, a `#` comment, or `<crate> <reason>`: a directory \
+    under crates/ with exactly one shipped consumer, and why. An exemption for a crate that is \
+    gone, or no longer has exactly one consumer, permits nothing — delete the line.";
 
 /// Every violation of the crate graph and of manifest hygiene, and every
 /// unsigned single-consumer crate.
@@ -894,7 +895,6 @@ fn unsigned_consumers(root: &Path) -> Vec<Finding> {
         root,
         EXEMPTIONS_FILE,
         EXEMPTIONS_SECTION,
-        None,
         REMEDY_EXEMPTION,
         &|_| None,
     );

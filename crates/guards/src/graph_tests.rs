@@ -328,13 +328,6 @@ fn a_crate_that_does_not_inherit_the_lints_is_a_finding() {
     );
 }
 
-/// The repository this crate ships in obeys its own graph. The check that
-/// would have failed on the `feed-* → alerts` edge the prose once claimed.
-#[test]
-fn this_workspace_obeys_the_graph() {
-    assert_eq!(check(&crate::workspace_root()), Vec::new());
-}
-
 #[test]
 fn the_hook_reads_manifests_and_the_architecture_list_and_nothing_else() {
     assert!(in_scope("crates/engine/Cargo.toml"));

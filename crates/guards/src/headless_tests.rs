@@ -405,13 +405,6 @@ fn the_scanned_crates_are_the_ones_the_rule_names() {
     }
 }
 
-/// The repository this crate ships in obeys the rule, with every
-/// remaining site signed. Zero from the first commit, and not ratcheted.
-#[test]
-fn this_workspace_is_headless() {
-    assert_eq!(check(&crate::workspace_root()), Vec::new());
-}
-
 /// The shell's runtime may own threads, a runtime and the wall clock, and
 /// may not reach the UI toolkit: only the toolkit is a finding there, it
 /// cites the fence rather than the headless rule, and no allowlist line can

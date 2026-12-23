@@ -289,11 +289,7 @@ fn a_held_past_keeps_its_own_scale_and_reads_its_book_once() {
     record(&mut engine, &mut clock, &tail[300..]);
     let (after, _) = panned(&mut engine, head, end_ms);
 
-    let rows = engine
-        .settled_cache
-        .half
-        .as_ref()
-        .map(|half| half.rows.window());
+    let rows = engine.settled_cache.rows.map(|rows| rows.window());
     assert_eq!(
         Some(Some(after.heat.prices)),
         rows,

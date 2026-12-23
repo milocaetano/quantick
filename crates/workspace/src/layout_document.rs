@@ -436,6 +436,17 @@ impl LayoutBook {
             .find(|layout| layout.id == id)
     }
 
+    /// Every saved entry of library script `name`, a tab's own copies
+    /// included.
+    pub fn script_entries_mut<'a>(
+        &'a mut self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a mut SavedIndicator> + 'a {
+        let layouts = self.layouts.iter_mut().chain(&mut self.private);
+        let entries = layouts.flat_map(|layout| &mut layout.indicators);
+        entries.filter(move |entry| entry.kind.is_script(name))
+    }
+
     /// Whether `id` is a tab's own copy rather than a strip layout.
     #[must_use]
     pub fn is_private(&self, id: LayoutId) -> bool {

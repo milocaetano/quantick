@@ -557,3 +557,38 @@ mod cutoff_tests;
 
 #[path = "asset_tests.rs"]
 mod asset_tests;
+
+/// What ends a losing run: a position at or above zero before fees, and a new
+/// session date. The same date told again keeps the run.
+#[test]
+fn a_losing_run_is_read_before_fees_and_ends_with_the_session_date() {
+    let streak = |lock: &TradingLock| {
+        let day = lock.day.as_ref().expect("a day runs");
+        day.ledger(Route::Sim.into())
+            .map_or(0, |ledger| ledger.losing_streak)
+    };
+    let mut rules = only(LockRule::Pause);
+    rules.pause.after_losses = 5;
+    let mut lock = lock_on(rules);
+    let close = |lock: &mut TradingLock, minutes: i64, pnl: i64, fees: i64| {
+        let mut trade = closed(at(minutes), 1, pnl);
+        trade.fees_points = Decimal::from(fees);
+        lock.record_close(Route::Sim, &trade);
+        streak(lock)
+    };
+    assert_eq!(close(&mut lock, 0, -50, 0), 1);
+    assert_eq!(close(&mut lock, 10, -50, 0), 2);
+    assert_eq!(close(&mut lock, 20, 0, 0), 0, "breakeven ends the run");
+    assert_eq!(close(&mut lock, 30, -50, 0), 1);
+    assert_eq!(
+        close(&mut lock, 40, 5, 20),
+        0,
+        "a win the fees ate still ends the run"
+    );
+    assert_eq!(close(&mut lock, 50, -50, 0), 1);
+    lock.tell(at(60), today(), ClockTime::hm(23, 59));
+    assert_eq!(streak(&lock), 1, "the same date keeps the run");
+    lock.tell(at(70), tomorrow(), ClockTime::hm(0, 0));
+    assert_eq!(streak(&lock), 0, "a new date starts over");
+    assert_eq!(close(&mut lock, 80, -50, 0), 1);
+}

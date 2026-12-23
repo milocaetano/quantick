@@ -29,6 +29,7 @@ fn set_inputs_binds_a_scripts_declared_input() {
     worker.send(IndicatorCommand::SetInputs {
         slot,
         values: vec![InputValue::Int(3)],
+        declared: vec![],
     });
     worker.flush();
     for event in worker.drain_events() {
@@ -73,6 +74,7 @@ fn set_inputs_recomputes_like_a_fresh_instance() {
     worker.send(IndicatorCommand::SetInputs {
         slot,
         values: vec![InputValue::Int(2), InputValue::Source(SourceId::Hl2)],
+        declared: vec![],
     });
     worker.flush();
     for event in worker.drain_events() {

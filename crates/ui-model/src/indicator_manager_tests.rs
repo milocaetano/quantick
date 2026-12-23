@@ -214,6 +214,7 @@ fn a_legend_action_lands_on_the_pane_that_drew_it() {
                     target,
                     title,
                     values,
+                    ..
                 }),
             ) => {
                 assert_eq!(target, at(side, ema), "{row}");
@@ -294,4 +295,25 @@ fn a_launch_request_opens_the_focused_pane_before_the_flow_pane() {
     );
     assert!(first(false, false).is_none(), "only when requested");
     assert!(first(true, true).is_none(), "never over an open dialog");
+}
+
+/// Only a script the app saved binds by name, as its charts do: an edit made
+/// outside forgets the order.
+#[test]
+fn only_a_script_the_app_saved_reloads_by_name() {
+    let dir = ScratchDir::new("manager-by-name");
+    std::fs::write(dir.join("line.js"), "indicator('x');").unwrap();
+    let mut manager = manager(&dir);
+    let mut pane = FakePane::default();
+    let mut attach = |manager: &mut IndicatorManager, name: &str| {
+        let index = index(manager, name);
+        let added = manager.add_library(&mut pane, (TAB, PaneSide::Flow), index);
+        added.unwrap().1.attachment.unwrap().target
+    };
+    let script = attach(&mut manager, "line.js");
+    assert!(!manager.reloads_by_name(script), "never saved by the app");
+    manager.input_orders.remember("line.js", Vec::new());
+    assert!(manager.reloads_by_name(script));
+    manager.input_orders.forget("line.js");
+    assert!(!manager.reloads_by_name(script), "edited outside");
 }

@@ -85,7 +85,7 @@ impl IndicatorPanes for Panes<'_> {
     }
     fn send(&mut self, at: PaneAt, command: IndicatorCommand) {
         let sent = match command {
-            IndicatorCommand::SetInputs { slot, values } => Sent::SetInputs(slot, values),
+            IndicatorCommand::SetInputs { slot, values, .. } => Sent::SetInputs(slot, values),
             _ => Sent::Other,
         };
         self.host(at).expect("sent to a known pane").sent.push(sent);
@@ -98,6 +98,7 @@ struct Desk {
     registry: IndicatorRegistry,
     store: LayoutStore,
     library: ScriptLibrary,
+    orders: crate::input_orders::InputOrders,
 }
 
 impl Desk {
@@ -123,6 +124,7 @@ impl Desk {
             registry: IndicatorRegistry::new(WORKSPACE),
             store,
             library: ScriptLibrary::default(),
+            orders: Default::default(),
         }
     }
 
@@ -132,6 +134,7 @@ impl Desk {
             registry: &mut self.registry,
             store: &mut self.store,
             library: &self.library,
+            orders: &mut self.orders,
             now: Instant::now(),
         }
     }
