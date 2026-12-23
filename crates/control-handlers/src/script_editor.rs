@@ -80,10 +80,10 @@ pub fn run(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.source.edit",
     title: "Read, copy and edit Pine source",
-    reach: "Indicators > Scripts > View source; Pine source window",
+    reach: "the code icon on a script row of the indicator picker (Ctrl+Enter); Pine source window",
     keys: &[(
         Source::Authored,
-        "View source / Create editable copy / Save / source text editor",
+        "Source code icon / Create editable copy / Save / source text editor",
     )],
     mapping: Mapping::Capabilities(&["indicator.library.edit"]),
 }];
