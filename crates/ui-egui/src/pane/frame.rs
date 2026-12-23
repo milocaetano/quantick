@@ -45,13 +45,9 @@ pub struct PaneFrame {
     pub area: Option<PixelRect>,
     /// A flow pane's row of side headers as [`quantick_chart::pane_bands::split_flow_pane`] carved it.
     pub side_row: Option<PixelRect>,
-    /// The pane-local layout strip reserved below [`Self::area`].
-    ///
-    /// The tab owns the split because it knows which panes are visible; the
-    /// app reads the published rectangle afterwards to draw the shared layout
-    /// catalogue once for each of them. Keeping the measured rectangle here
-    /// makes the chart, overlays and strip agree about the same boundary.
-    pub layout_strip: Option<PixelRect>,
+    /// Whether the last draw stood on the canvas: a floating chart has no
+    /// layout strip, nor has one that is not drawn.
+    pub docked: bool,
     /// The controls the pane's header line and capsules painted last, for the
     /// scene.
     pub header_controls: crate::pane_header::PaintedControls,
@@ -118,7 +114,7 @@ impl Default for PaneFrame {
             chart_rect: None,
             area: None,
             side_row: None,
-            layout_strip: None,
+            docked: false,
             header_controls: Default::default(),
             capsules: [None; 2],
             price_gutter: None,
@@ -148,7 +144,7 @@ impl PaneFrame {
         self.chart_rect = None;
         self.area = None;
         self.side_row = None;
-        self.layout_strip = None;
+        self.docked = false;
         self.price_gutter = None;
         self.time_strip = None;
         self.lane_time_strip = None;

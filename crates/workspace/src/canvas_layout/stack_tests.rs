@@ -3,9 +3,6 @@
 use super::*;
 use crate::canvas::CanvasRect;
 
-/// The footer a context chart carries under its plot.
-const FOOTER_PX: f32 = 28.0;
-
 fn stack(count: usize) -> ContextStack {
     let mut stack = ContextStack::default();
     stack.heights = vec![PaneWidth::Auto; count];
@@ -27,7 +24,7 @@ fn resizing_one_pair_keeps_its_neighbor_and_short_columns_stay_put() {
         let mut stack = stack(3);
         let before = carve(column, &stack.heights);
         let bottom = column.bottom();
-        let result = stack.resize(0, bottom, column, before.dividers(), FOOTER_PX);
+        let result = stack.resize(0, bottom, column, before.dividers());
         let result = result.unwrap();
         let after = carve(column, &stack.heights);
         let (was, now) = (before.dividers[1], after.dividers[1]);
@@ -59,7 +56,7 @@ fn a_boundary_drag_trades_height_in_the_direction_it_moves() {
         let before = lengths(&stack);
         let dividers = carve(column, &stack.heights).dividers().to_vec();
         let wanted = split::centre(dividers[0]) + step;
-        let moved = stack.resize(0, wanted, column, &dividers, FOOTER_PX);
+        let moved = stack.resize(0, wanted, column, &dividers);
         assert!(moved.unwrap().changed);
         let after = lengths(&stack);
         assert_eq!(
@@ -81,13 +78,13 @@ fn either_context_pane_can_collapse_and_reopen_repeatedly() {
         for slot in [0, 1, 1, 0] {
             let before = carve(column, &stack.heights);
             let edge = if slot == 0 { column.y } else { column.bottom() };
-            let folded = stack.resize(0, edge, column, before.dividers(), FOOTER_PX);
+            let folded = stack.resize(0, edge, column, before.dividers());
             assert!(folded.unwrap().changed);
             assert!(stack.heights[slot].is_collapsed());
             let folded = carve(column, &stack.heights);
             assert_eq!(length(folded.panes[slot]), 0.0);
             let middle = column.y + column.h / 2.0;
-            let opened = stack.resize(0, middle, column, folded.dividers(), FOOTER_PX);
+            let opened = stack.resize(0, middle, column, folded.dividers());
             assert!(opened.unwrap().changed);
             assert!(stack.heights.iter().all(|height| !height.is_collapsed()));
             let opened = carve(column, &stack.heights);
@@ -205,9 +202,7 @@ fn a_fold_by_hand_keeps_the_boundary_of_the_press() {
         let wanted = stack.hand(0, Hand::of([false, true, false], -60.0), at);
         let dividers = carve(column, &stack.heights).dividers().to_vec();
         let (_, wanted) = wanted.expect("the hand moved");
-        stack
-            .resize(0, wanted, column, &dividers, FOOTER_PX)
-            .unwrap();
+        stack.resize(0, wanted, column, &dividers).unwrap();
     }
     assert!(stack.heights[0].is_collapsed(), "dragged to the top edge");
     stack.expand();
@@ -312,7 +307,7 @@ fn the_stack_and_the_model_hold_one_fold() {
     let was = open(&mut stack, &mut state);
     let fold = |stack: &mut ContextStack| {
         let dividers = carve(column, &stack.heights).dividers().to_vec();
-        stack.resize(0, column.bottom(), column, &dividers, FOOTER_PX)
+        stack.resize(0, column.bottom(), column, &dividers)
     };
     on_stack(&mut stack, (&mut state, &mut seats, true), fold).unwrap();
     assert_eq!(
@@ -353,7 +348,7 @@ fn drag_fold(stack: &mut ContextStack, column: CanvasRect, grabbed: usize, (grab
             continue;
         };
         let dividers = carve(column, &stack.heights).dividers().to_vec();
-        stack.resize(index, wanted, column, &dividers, 0.0).unwrap();
+        stack.resize(index, wanted, column, &dividers).unwrap();
         moved = Some(index);
     }
     let at = boundary(column, &stack.heights, moved.expect("the drag moved"));
@@ -391,9 +386,7 @@ fn a_fold_in_a_taller_stack_reopens_at_its_height() {
     let line = boundary(column, &stack.heights, 0);
     stack.hand(0, crate::canvas::Hand::of([true, true, false], 0.0), line);
     let dividers = carve(column, &stack.heights).dividers().to_vec();
-    stack
-        .resize(0, column.bottom(), column, &dividers, 0.0)
-        .unwrap();
+    stack.resize(0, column.bottom(), column, &dividers).unwrap();
     assert_eq!(stack.collapsed_slots(), [false, true, false]);
     stack.expand();
     for (height, was) in stack.height_shares().into_iter().zip([0.3, 0.3, 0.4]) {

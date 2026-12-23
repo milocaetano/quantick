@@ -39,10 +39,12 @@ impl ChartPane {
             let chart = ctx.data(|data| data.get_temp::<bool>(mark(id)).is_some());
             id != here && (chart || id == strip || crate::widget_surfaces::is_window(id))
         };
-        let (pane, axes) = (boxed(area), self.frame.axis_metrics);
+        // Only a chart standing on the canvas draws the corner button.
+        let (pane, axes, docked) = (boxed(area), self.frame.axis_metrics, self.frame.docked);
         let on_pane = |at: Option<egui::Pos2>| {
-            let at =
-                at.filter(|&at| area.contains(at) && !in_corner_cell(pane, axes, at.into()))?;
+            let at = at.filter(|&at| {
+                area.contains(at) && !(docked && in_corner_cell(pane, axes, at.into()))
+            })?;
             let layer = ctx.layer_id_at(at)?.id;
             (!elsewhere(layer)).then_some(layer)
         };

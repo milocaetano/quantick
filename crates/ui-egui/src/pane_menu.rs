@@ -177,6 +177,7 @@ pub(crate) fn corner_button(
     area: Rect,
     (slot, state): (PaneSlot, &CanvasState),
     menus: &mut PaneMenus,
+    ink: Color32,
     session: &mut UpdateSession<'_, Model>,
 ) {
     let palette = theme::get(ui.ctx());
@@ -195,7 +196,7 @@ pub(crate) fn corner_button(
     if response.clicked() {
         session.update(Intent::Pick(slot, item));
     }
-    let ink = premultiplied(palette.text_muted()).into();
+    let ink = premultiplied(ink).into();
     let prims = pane_menu_scene::menu_button(boxed(cell), response.hovered(), glyph(item), ink);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     menus.publish(name, item.label(), cell, Some(item_capability(item)));

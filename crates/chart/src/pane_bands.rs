@@ -1,6 +1,6 @@
 //! A pane's bands, cut from its area in the window's points: the header strip
-//! on top, the layout-tab strip at the bottom, the flow pane's chrome, a lane's
-//! span across the chart and the jump-to-live chip on the time strip.
+//! on top, the flow pane's chrome, a lane's span across the chart and the
+//! jump-to-live chip on the time strip.
 //!
 //! Contract: one geometry for paint and pointer, so a click can never miss the
 //! pixels it aims at. The pane splits clamp inside their area, never inverting
@@ -9,7 +9,6 @@
 
 use crate::flow_band::{FlowPaneLayout, flow_pane_layout_scaled};
 use crate::flow_geometry::FlowRect;
-use quantick_workspace::canvas_layout::strip_height;
 
 /// Width of the jump-to-live chip on the time strip, in pixels.
 pub const LIVE_CHIP_WIDTH_PX: f32 = 56.0;
@@ -27,13 +26,6 @@ pub struct PaneHeaderBands {
     pub chart: FlowRect,
 }
 
-/// One visible pane split into its chart body and its layout-tab footer.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct PaneBodyBands {
-    pub body: FlowRect,
-    pub layout_strip: FlowRect,
-}
-
 /// Carve a pane's header strip off the top of its area (§11); the rest is the
 /// chart. The header is a strip rather than an overlay so it is never painted
 /// across market data.
@@ -46,28 +38,6 @@ pub fn split_pane_header(area: FlowRect, height: f32) -> PaneHeaderBands {
             ..area
         },
         chart: FlowRect {
-            top: split_y,
-            ..area
-        },
-    }
-}
-
-/// Reserve a layout-tab strip [`strip_height`] tall inside the bottom of one
-/// visible pane.
-///
-/// The footer is part of the pane rather than the canvas around it: two panes
-/// beside or above one another therefore keep two stable selectors, whatever
-/// focus does. Clamping makes a temporarily tiny band spend its available
-/// height on chrome instead of producing an inverted chart rectangle.
-#[must_use]
-pub fn split_pane_layout_strip(area: FlowRect) -> PaneBodyBands {
-    let split_y = (area.bottom - strip_height()).max(area.top);
-    PaneBodyBands {
-        body: FlowRect {
-            bottom: split_y,
-            ..area
-        },
-        layout_strip: FlowRect {
             top: split_y,
             ..area
         },

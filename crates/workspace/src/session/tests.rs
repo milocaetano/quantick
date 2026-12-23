@@ -298,7 +298,8 @@ fn what_is_not_shown_names_lost_kinds_and_lost_settings() {
 }
 
 /// What a pane's drawings belong to: its strip layout, a copy read as the one
-/// it came from, and the default for a pane that names none.
+/// it came from, and the default for a pane that names none. A pane on a copy
+/// counts as one showing its origin.
 #[test]
 fn a_panes_strip_layout_reads_a_copy_as_its_origin() {
     let mut book = LayoutBook::default();
@@ -308,6 +309,9 @@ fn a_panes_strip_layout_reads_a_copy_as_its_origin() {
     assert_eq!(session.strip_layout_of(Some(copy)), LayoutId(1));
     assert_eq!(session.strip_layout_of(Some(other)), other);
     assert_eq!(session.strip_layout_of(None), session.book().active_id());
+    let view = session.register(1, Some(copy));
+    assert!(session.shows_origin(&view, LayoutId(1)));
+    assert!(!session.shows_origin(&view, other));
 }
 
 #[test]

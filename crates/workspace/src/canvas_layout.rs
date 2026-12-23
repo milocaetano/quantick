@@ -71,14 +71,6 @@ pub use crate::canvas::{
 /// hold the whole catalogue.
 pub const STRIP_HEIGHT: f32 = 28.0;
 
-/// The height the layout strip reserves at the foot of each pane, in pixels:
-/// the one answer the band split and the stack resize read. None, because the
-/// strip opens over the chart.
-#[must_use]
-pub const fn strip_height() -> f32 {
-    0.0
-}
-
 pub mod column;
 #[cfg(test)]
 mod column_tests;
