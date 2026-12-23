@@ -1,5 +1,6 @@
-//! A pane nobody looks at: its worker stores the book and builds no picture,
-//! and the first request after that gets the picture a watched pane has.
+//! A pane nobody looks at: its worker stores the book and builds a picture
+//! only rarely, paced by what a pass costs, and the first request after
+//! that gets the picture a watched pane has.
 
 use super::*;
 use quantick_backpressure::progress::test_support::TEST_QUEUE;
@@ -185,13 +186,42 @@ fn at_ms(n: u64) -> i64 {
 }
 
 /// The told time between two changes of the book.
-const STEP_MS: u64 = 6_000;
+const STEP_MS: u64 = 2_000;
 
 /// An hour of a changing book.
 const HOUR: u64 = 3_600_000 / STEP_MS;
 
+fn after(start: Instant, ms: u64) -> Instant {
+    start + Duration::from_millis(ms)
+}
+
 #[test]
-fn a_pane_nobody_looks_at_builds_no_picture_and_is_right_at_the_first_request_after() {
+fn an_unwatched_picture_waits_five_seconds_or_fifty_times_its_own_cost() {
+    let start = told();
+    let mut pace = RarePace::default();
+    assert!(pace.due(start), "the first picture waits for nothing");
+
+    // A cheap pass, 3 ms: the floor of five seconds decides.
+    pace.built(start, after(start, 3));
+    assert!(!pace.due(after(start, 5_002)));
+    assert!(pace.due(after(start, 5_003)));
+
+    // An expensive one, 130 ms: 6.5 s, a fiftieth of a core.
+    pace.built(start, after(start, 130));
+    assert!(!pace.due(after(start, 130 + 6_499)));
+    assert!(pace.due(after(start, 130 + 6_500)));
+
+    // A pass that grows spaces itself out with it: 2 s, then 20 s.
+    pace.built(start, after(start, 2_000));
+    assert!(!pace.due(after(start, 2_000 + 99_999)));
+    assert!(pace.due(after(start, 2_000 + 100_000)));
+    pace.built(start, after(start, 20_000));
+    assert!(!pace.due(after(start, 20_000 + 999_999)));
+    assert!(pace.due(after(start, 20_000 + 1_000_000)));
+}
+
+#[test]
+fn a_pane_nobody_looks_at_builds_rarely_and_is_right_at_the_first_request_after() {
     // Looked at for ten changes, then hidden for an hour.
     let hidden = Pane::open();
     let mut last = hidden.change(1, true);
@@ -203,14 +233,19 @@ fn a_pane_nobody_looks_at_builds_no_picture_and_is_right_at_the_first_request_af
     for n in 11..=10 + HOUR {
         last = hidden.change(n, false);
     }
-    assert_eq!(
-        builds(&last),
-        at_hide,
-        "a hidden pane built pictures of a book nobody saw"
+    // A pass costs nothing on this clock, so the five seconds decide: one
+    // picture for every third change, each of both halves.
+    let hidden_builds = builds(&last) - at_hide;
+    assert!(
+        hidden_builds <= 2 * 3_600 / 5,
+        "a hidden pane built a picture for every change: {hidden_builds}"
     );
+    assert!(hidden_builds > 0, "a hidden pane keeps a recent picture");
     // The book itself went on.
     assert_eq!(last.health.depth_updates, 10 + HOUR);
     assert_eq!(last.ladder.as_ref().unwrap().bids, vec![level(99, 5)]);
+    // The hour's last change got a rare picture; the request that follows
+    // 20 ms later does not wait for the next rare one.
     let shown = hidden.shown_at(10 + HOUR);
     hidden.close();
 

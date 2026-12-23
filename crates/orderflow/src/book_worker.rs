@@ -223,10 +223,40 @@ const PROJECT_GAP: Duration = Duration::from_millis(16);
 
 /// How long a picture request stands for someone looking at the pane. A
 /// painted pane renews its request every frame; a hidden tab or a minimised
-/// window sends none, and its worker then stores the book and builds no
-/// picture, whatever the history holds. The next request builds within a
+/// window sends none, and its worker then stores the book and builds a
+/// picture only rarely ([`RarePace`]). The next request builds within a
 /// frame.
 const LOOKING_FOR: Duration = Duration::from_secs(1);
+
+/// The shortest time between two pictures of a pane nobody looks at.
+const RARE_GAP: Duration = Duration::from_secs(5);
+
+/// How many times its own duration a picture nobody looks at waits for the
+/// next: about a fiftieth of one core, however much history a pass reads.
+const RARE_COST_SHARE: u32 = 50;
+
+/// The pace of a pane nobody looks at: it comes back with a picture a few
+/// seconds old, and a pass that grows heavy spaces itself out.
+#[derive(Debug, Default)]
+struct RarePace {
+    /// When the last picture was finished, and how long it took.
+    last: Option<(Instant, Duration)>,
+}
+
+impl RarePace {
+    /// A picture begun at `began` was finished at `ended`.
+    fn built(&mut self, began: Instant, ended: Instant) {
+        self.last = Some((ended, ended.saturating_duration_since(began)));
+    }
+
+    /// Whether a pane nobody looks at gets a picture at `now`.
+    fn due(&self, now: Instant) -> bool {
+        self.last.is_none_or(|(at, cost)| {
+            let gap = RARE_GAP.max(cost.saturating_mul(RARE_COST_SHARE));
+            now.saturating_duration_since(at) >= gap
+        })
+    }
+}
 
 /// How old the settled half is, told to the engine: new history reaches it
 /// once [`PROJECTION_INTERVAL`] has passed since it was last built, so a
@@ -297,8 +327,8 @@ fn run(
 ) {
     let _lifecycle = progress.lifecycle(std::thread::panicking);
     // Kept across batches so the worker can re-project after data changes
-    // without waiting for the UI to ask again, while someone is looking
-    // ([`LOOKING_FOR`]).
+    // without waiting for the UI to ask again: every frame while someone is
+    // looking ([`LOOKING_FOR`]), rarely otherwise ([`RarePace`]).
     let mut last_request: Option<Box<SideRequests>> = None;
     let mut tape_epoch = 0;
     let mut through_ordinal = 0;
@@ -309,6 +339,7 @@ fn run(
     let mut projected_at: Option<Instant> = None;
     let mut owed = false;
     let mut asked_at: Option<Instant> = None;
+    let mut rare = RarePace::default();
     let mut cadences = SideCadences::default();
 
     loop {
@@ -437,11 +468,16 @@ fn run(
         let looking = !flushes.is_empty()
             || engine.held_fold_pending()
             || asked_at.is_some_and(|at| now().saturating_duration_since(at) < LOOKING_FOR);
+        let wanted = looking || rare.due(now());
+        let began = now();
         let projected = project
-            && looking
+            && wanted
             && last_request.as_ref().is_some_and(|request| {
                 engine.any_layer_enabled() && cadences.project(&mut engine, request, now)
             });
+        if project && wanted {
+            rare.built(began, now());
+        }
         if projected {
             engine.note_depth_projected(now());
         }
