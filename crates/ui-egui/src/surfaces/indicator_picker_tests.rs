@@ -353,10 +353,8 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
         frame_with_entries(&mut surface, &ctx, click(at, false), size, &[], &scripts);
     let late = response.late();
     assert!(late.indicator_actions.is_empty(), "the icon adds nothing");
-    let open_call = EditorOperation::Open {
-        id: "zz-probe.pine".into(),
-    };
-    assert_eq!(late.hand, vec![by_hand(open_call)]);
+    let id = "zz-probe.pine".into();
+    assert_eq!(late.hand, vec![by_hand(EditorOperation::Open { id })]);
     for (modifiers, adds) in [
         (egui::Modifiers::NONE, true),
         (

@@ -3,7 +3,7 @@
 use super::SurfaceResponse;
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_stores::script_editor::{ScriptEditor, copy_id};
+use quantick_stores::script_editor::copy_id;
 use quantick_stores::script_library::{ScriptEditorAction, ScriptEntry};
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State};
@@ -160,6 +160,8 @@ impl View {
                             .desired_width(f32::INFINITY),
                     );
                     if response.changed() {
+                        // A refused edit restores the document's text.
+                        self.source_revision = None;
                         let source = self.source.clone();
                         let actions = vec![ScriptEditorAction::ReplaceSource { source }];
                         intents.push(Intent::Requests { actions });
@@ -173,7 +175,7 @@ impl View {
                     .show(ui, |ui| ui.colored_label(palette.sell(), error));
                 ui.label("The chart keeps the last valid version.");
             } else {
-                ui.label(status(document.read_only, editor));
+                ui.label(state.status());
             }
         });
         crate::dock::note_panel(ctx, id, shown.response.rect);
@@ -189,19 +191,6 @@ impl View {
         for intent in intents {
             session.update(intent);
         }
-    }
-}
-
-/// The footer's word on a source with no error.
-fn status(read_only: bool, editor: &ScriptEditor) -> &'static str {
-    if editor.validation_pending() && !editor.dirty {
-        "Checking source…"
-    } else if editor.dirty {
-        "Waiting for typing to stop…"
-    } else if read_only {
-        "Make a copy to edit this source."
-    } else {
-        "Saved"
     }
 }
 

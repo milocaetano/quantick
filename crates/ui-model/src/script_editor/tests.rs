@@ -302,6 +302,7 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
     );
     open(&mut state, &mut library);
     let document = state.editor().document.clone().unwrap();
+    assert_eq!(state.status(), "Checking source…");
     let copy = EditorOperation::Copy {
         id: "copy".into(),
         new_id: "copy-copy.js".into(),

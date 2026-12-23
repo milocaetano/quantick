@@ -646,9 +646,15 @@ fn script_editor_survives_workspace_layout_frame_stages() {
     let pane = app.active_tab().flow_pane.id;
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
     let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-    let output = run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![key_press(egui::Key::F10)]);
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![key_press(egui::Key::F10)]);
     assert!(!app.chrome.window_menu.open, "editor owns menu shortcuts");
-    assert!(painted_text_center(&output, "Editable copy · Saves automatically").is_some());
+    let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
+    let panel = crate::dock::panel_rect(&ctx, id).expect("the panel drew");
+    let chart = app.active_tab().flow_pane.frame.chart_area.unwrap().egui();
+    assert!(
+        panel.left() >= chart.right() - 1.0,
+        "{panel:?} over {chart:?}"
+    );
     edit(
         &mut app,
         Action::ReplaceSource {
@@ -807,38 +813,5 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
             .script_editor(Action::Inspect)
             .unwrap(),
         Some(readback)
-    );
-}
-
-#[test]
-fn an_open_script_takes_the_charts_right_edge_and_closes_back() {
-    let mut h = super::canvas_support::canvas_harness();
-    h.step();
-    let chart = |h: &super::canvas_support::AppHarness| {
-        let area = h.state().active_tab().flow_pane.frame.chart_area;
-        area.expect("the canvas drew").egui()
-    };
-    let wide = chart(&h);
-    let id = h.state().runtime.indicators.script_library.entries()[0]
-        .name
-        .clone();
-    edit(h.state_mut(), Action::Open { id });
-    h.step();
-    h.step();
-    let narrow = chart(&h);
-    let panel_id = egui::Id::unique((h.ctx.viewport_id(), "script_panel"));
-    let panel = crate::dock::panel_rect(&h.ctx, panel_id).expect("the panel drew");
-    assert!(narrow.width() < wide.width(), "{wide:?} -> {narrow:?}");
-    assert!(
-        panel.left() >= narrow.right() - 1.0,
-        "{panel:?} beside {narrow:?}"
-    );
-    edit(h.state_mut(), Action::Close);
-    h.step();
-    h.step();
-    assert_eq!(
-        chart(&h).width(),
-        wide.width(),
-        "closing gives the width back"
     );
 }

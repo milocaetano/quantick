@@ -35,6 +35,19 @@ impl State {
             .as_deref()
             .invariant("script action must settle before observation")
     }
+    /// The panel's footer word on a source with no error.
+    pub fn status(&self) -> &'static str {
+        let editor = self.editor();
+        if editor.validation_pending() && !editor.dirty {
+            "Checking source…"
+        } else if editor.dirty {
+            "Waiting for typing to stop…"
+        } else if editor.document.as_ref().is_some_and(|file| file.read_only) {
+            "Make a copy to edit this source."
+        } else {
+            "Saved"
+        }
+    }
 }
 #[derive(Debug)]
 pub enum Intent {
