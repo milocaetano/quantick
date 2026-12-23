@@ -4,6 +4,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
+use quantick_orderflow::kept_screen::KeptScreen;
 use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, FadingHeat, HeldHeat, MarketTransform};
 
 use quantick_appearance::scene::{ScenePrim, texts};
@@ -14,15 +15,15 @@ use quantick_orderflow::{BubbleRenderMode, DotRungMemory, HeatmapCell, LiveEdge,
 use rust_decimal::Decimal;
 
 use super::bubble_support::{
-    cheap_dots, circles, empty_projection, mark, native_config, rect, shapes, style_for,
+    cheap_dots, circles, empty_projection, kept_only, mark, native_config, rect, shapes, style_for,
 };
 use super::context::RenderContext;
 use super::context::TapeProjector;
-use super::heatmap::PENDING_DEPTH_LABEL;
 use super::pane::{
     BubblePass, DepthPass, KeptFlow, KeyPass, TapeMemory, bubble_layers, depth_layers, flow_key,
     painted_bubbles,
 };
+use super::uncovered::PENDING_DEPTH_LABEL;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
 use crate::viewport::Viewport;
@@ -138,7 +139,7 @@ fn a_held_tape_keeps_the_frame_book_off_its_lane_and_draws_its_own() {
                 style: &style,
                 kept: KeptFlow {
                     held,
-                    ..KeptFlow::default()
+                    ..kept_only(&KeptScreen::default())
                 },
                 tape_live,
                 pointer: None,
@@ -194,7 +195,7 @@ fn a_stretch_a_read_just_added_never_paints_brighter_than_it_settles() {
                 style: &style,
                 kept: KeptFlow {
                     held: Some(&held),
-                    ..KeptFlow::default()
+                    ..kept_only(&KeptScreen::default())
                 },
                 tape_live: false,
                 pointer: None,
@@ -251,7 +252,7 @@ fn the_depth_pass_marks_each_layer_with_its_primitives() {
                     transform: quantick_orderflow::projection::MarketTransform::IDENTITY,
                     fading: None,
                 }),
-                ..KeptFlow::default()
+                ..kept_only(&KeptScreen::default())
             },
             tape_live: false,
             pointer: None,
@@ -312,7 +313,7 @@ fn bars_newer_than_the_drawn_frame_read_as_pending_depth() {
                 price_range: (0.0, 1.0),
                 bubbles: None,
                 pixels_per_point: 1.0,
-                kept: KeptFlow::default(),
+                kept: kept_only(&KeptScreen::default()),
             },
             &mut (),
         );
@@ -358,6 +359,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             native_tape: true,
             tape_live,
             past_tape: None,
+            screen: &KeptScreen::default(),
             carried: None,
             tape_edge: None,
             feed_gaps: &[],
@@ -406,6 +408,7 @@ fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
             native_tape: true,
             tape_live,
             past_tape: None,
+            screen: &KeptScreen::default(),
             carried: None,
             tape_edge: Some(LiveEdge::new(now_ms, 10_000)),
             feed_gaps: &[],
@@ -535,7 +538,7 @@ fn a_book_projected_on_an_older_window_paints_under_the_dots_of_its_instant() {
                 price_range: (0.0, 1.0),
                 bubbles: None,
                 pixels_per_point: 1.0,
-                kept: KeptFlow::default(),
+                kept: kept_only(&KeptScreen::default()),
             },
             &mut (),
         );

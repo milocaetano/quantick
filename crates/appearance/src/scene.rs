@@ -263,6 +263,57 @@ pub enum ScenePrim {
     RotatedText(FixedRun, f32),
 }
 
+impl Ink {
+    /// This ink at `opacity` of itself.
+    #[must_use]
+    pub fn faded(self, opacity: f32) -> Self {
+        match self {
+            Self::Token(token, own) => Self::Token(token, own * opacity),
+            Self::Rgba(rgba) => Self::Rgba(rgba.gamma_multiply(opacity)),
+        }
+    }
+}
+
+impl ScenePrim {
+    /// Every colour it paints at `opacity` of itself: one side of a crossfade.
+    pub fn fade(&mut self, opacity: f32) {
+        let ink = |ink: &mut Ink| *ink = ink.faded(opacity);
+        let rgba = |color: &mut PremultipliedRgba| *color = color.gamma_multiply(opacity);
+        match self {
+            Self::Rect(.., fill)
+            | Self::EndsRect(.., fill)
+            | Self::Circle(.., fill)
+            | Self::Polygon(_, fill)
+            | Self::CornerRect(.., fill)
+            | Self::BlurredRect(_, _, fill, _) => ink(fill),
+            Self::RectStroke(.., line)
+            | Self::Line(_, line)
+            | Self::Segment(_, line)
+            | Self::Ring(.., line)
+            | Self::Dashed(_, line, ..) => ink(&mut line.ink),
+            Self::Plate(.., fill, line) => {
+                ink(fill);
+                line.iter_mut().for_each(|line| ink(&mut line.ink));
+            }
+            Self::OutlinedPolygon(_, fill, line)
+            | Self::OutlinedRect(.., fill, line)
+            | Self::OutlinedCircle(.., fill, line) => {
+                ink(fill);
+                ink(&mut line.ink);
+            }
+            Self::Text(run) | Self::FittedText(run, _) => ink(&mut run.ink),
+            Self::FixedText(run) | Self::RotatedText(run, _) => ink(&mut run.ink),
+            Self::Spans(spans) => spans.runs.iter_mut().for_each(|run| ink(&mut run.ink)),
+            Self::SpanRun(run) => run.spans.iter_mut().for_each(|(_, own)| ink(own)),
+            Self::Mesh(mesh) => mesh.vertices.iter_mut().for_each(|(_, color)| rgba(color)),
+            Self::Quads(quads) => quads.0.iter_mut().for_each(|quad| {
+                rgba(&mut quad.left);
+                rgba(&mut quad.right);
+            }),
+        }
+    }
+}
+
 #[cfg(any(test, feature = "test-support"))]
 pub mod testkit;
 
