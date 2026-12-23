@@ -4,16 +4,20 @@ use super::*;
 use crate::book_worker::SideCadences;
 use crate::lane_side::LaneSide;
 
+type Axis = (f64, f64);
+/// One field of a request changed, by its name.
+type Edit = (&'static str, fn(&mut ProjectionRequest));
+
 /// The trail shows eight times the tape's prices, so one shared set of rows
 /// would group the tape's book far coarser.
-const TRAIL: (f64, f64) = ((MID - 1_200) as f64, (MID + 1_200) as f64);
-const TAPE: (f64, f64) = ((MID - 150) as f64, (MID + 150) as f64);
+const TRAIL: Axis = ((MID - 1_200) as f64, (MID + 1_200) as f64);
+const TAPE: Axis = ((MID - 150) as f64, (MID + 150) as f64);
 const SIDES: [LaneSide; 2] = [LaneSide::Trail, LaneSide::Tape];
 
 /// One paint as the worker answers it, each side `Some` shown on its axis.
 fn paint(
     (session, cadences): (&mut Session, &mut SideCadences),
-    (trail, tape): (Option<(f64, f64)>, Option<(f64, f64)>),
+    (trail, tape): (Option<Axis>, Option<Axis>),
 ) {
     let bars = session.bars.len();
     let on = |price_range| ProjectionRequest {
@@ -40,7 +44,7 @@ fn sides_asking_for_different_ranges_in_turn_each_keep_their_own_frame() {
     let (mut pane, mut trail_alone, mut tape_alone) = (fresh(), fresh(), fresh());
     for step in 0..40 {
         // Each axis moves on its own turns, the other standing still.
-        let moved = |axis: (f64, f64), on: i64| {
+        let moved = |axis: Axis, on: i64| {
             let by = ((step + on) / 2 * 10) as f64;
             Some((axis.0 + by, axis.1 + by))
         };
@@ -115,7 +119,7 @@ fn a_difference_in_any_field_sets_the_sides_apart() {
     let mut pane = session(3, false, 15_000);
     let bars = pane.bars.len();
     let tape = request(&pane, 0, bars, 1);
-    let edits: [(&str, fn(&mut ProjectionRequest)); 12] = [
+    let edits: [Edit; 12] = [
         ("timeline_revision", |ask| ask.timeline_revision += 1),
         ("first_bar_index", |ask| ask.first_bar_index += 1),
         ("zoom_slots", |ask| ask.zoom_slots += 50),
