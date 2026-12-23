@@ -4,7 +4,7 @@ use quantick_chart::indicator_registry::{TabSlot, remap_side};
 use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_indicators::{InputSpec, InputValue, carry_by_name};
+use quantick_indicators::{InputSpec, InputValue, bind_by_position, carry_by_name};
 
 #[path = "indicator_settings/preset.rs"]
 mod preset;
@@ -43,10 +43,20 @@ pub struct SettingsDialog {
     pub committed: Vec<InputValue>,
     /// The inputs `draft` and `committed` hold a value for, one each.
     pub declared: Vec<InputSpec>,
+    /// What the target's chart ran when last read, a preview included.
+    pub running: Vec<InputValue>,
     pub previewed: bool,
     pub settled: bool,
     pub preset_label: Option<String>,
     pub preset_name_draft: String,
+}
+
+impl SettingsDialog {
+    /// Whether `view` still runs what it did when last read.
+    #[must_use]
+    pub fn follows(&self, view: &IndicatorView) -> bool {
+        self.declared == view.descriptor.inputs && self.running == view.input_values
+    }
 }
 
 #[derive(Debug, Default)]
@@ -101,10 +111,13 @@ pub enum Intent {
         declared: Vec<InputSpec>,
         values: Vec<InputValue>,
     },
-    /// The target now runs a version declaring other inputs, bound to `values`.
-    Redeclared {
+    /// The target's chart now runs `values` under the inputs `declared`.
+    /// `by_name` is how the chart bound them to a new declaration, else by
+    /// position.
+    Running {
         declared: Vec<InputSpec>,
         values: Vec<InputValue>,
+        by_name: bool,
     },
     ObserveTarget {
         valid: bool,
@@ -157,6 +170,16 @@ impl Intent {
             title: view.label().to_owned(),
             declared: view.descriptor.inputs.clone(),
             values: view.input_values.clone(),
+        }
+    }
+
+    /// What `view` runs now; see [`Intent::Running`].
+    #[must_use]
+    pub fn running(view: &IndicatorView, by_name: bool) -> Self {
+        Self::Running {
+            declared: view.descriptor.inputs.clone(),
+            values: view.input_values.clone(),
+            by_name,
         }
     }
 }
@@ -245,6 +268,7 @@ impl crate::Model for Model {
                     title,
                     tab: SettingsTab::Inputs,
                     committed: values.clone(),
+                    running: values.clone(),
                     draft: values,
                     declared,
                     previewed: false,
@@ -253,19 +277,35 @@ impl crate::Model for Model {
                     preset_name_draft: String::new(),
                 });
             }
-            Intent::Redeclared { declared, values } => {
+            Intent::Running {
+                declared,
+                values,
+                by_name,
+            } => {
                 let Some(dialog) = &mut state.dialog else {
                     return Effects::default();
                 };
-                // Each value stays with its input's name; an input new here
-                // takes what the chart runs it with.
-                let current: Vec<_> = values.into_iter().map(Some).collect();
-                for held in [&mut dialog.draft, &mut dialog.committed] {
-                    *held = carry_by_name(&dialog.declared, held, &declared, &current);
+                let redeclared = dialog.declared != declared;
+                if redeclared {
+                    let shown = !dialog.previewed && dialog.committed == dialog.running;
+                    let current: Vec<_> = values.iter().cloned().map(Some).collect();
+                    for held in [&mut dialog.draft, &mut dialog.committed] {
+                        *held = if shown {
+                            values.clone()
+                        } else if by_name {
+                            carry_by_name(&dialog.declared, held, &declared, &current)
+                        } else {
+                            let cells: Vec<_> = held.drain(..).map(Some).collect();
+                            bind_by_position(&declared, &cells).values
+                        };
+                    }
+                    dialog.declared = declared;
                 }
-                dialog.declared = declared;
-                // The new version runs the applied values: preview the draft again.
-                if dialog.previewed {
+                // A reloaded chart runs the applied values: preview the draft
+                // again.
+                let reverted = values == dialog.committed && values != dialog.draft;
+                dialog.running = values;
+                if dialog.previewed && (redeclared || reverted) {
                     return finish(state, SettingsOutcome::Preview);
                 }
             }

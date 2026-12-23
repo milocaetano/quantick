@@ -30,6 +30,7 @@ pub(crate) struct IndicatorPanelEnv<'a> {
     pub target: Option<quantick_chart::indicator_registry::TabSlot>,
     pub view: Option<&'a mut quantick_chart::indicator_views::IndicatorView>,
     pub kind: Option<&'a quantick_workspace::indicator_document::SavedKind>,
+    pub reloads_by_name: bool,
     pub presets: &'a mut quantick_stores::indicator_presets::PresetStore,
     pub presets_path: &'a std::path::Path,
 }

@@ -110,10 +110,11 @@ fn a_throw_inside_the_cap_is_refused_with_its_line() {
     assert_eq!(saved("80 7"), Ok(7));
 }
 
-/// One bar over its own limit is refused: no chart could run it.
+/// A bar that needs more than its own fuel ends the check and passes: a chart
+/// gives a call of many bars all their fuel, so it may run there.
 #[test]
-fn a_bar_over_its_own_limit_is_refused() {
-    assert_eq!(saved("170 -"), Err(("JS_OUT_OF_FUEL".to_owned(), None)));
+fn a_bar_over_its_own_fuel_ends_the_check_and_passes() {
+    assert_eq!(saved("170 -"), Ok(0));
 }
 
 /// What a save lets through, the asked-for check still finds: it runs every

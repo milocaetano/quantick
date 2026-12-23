@@ -28,16 +28,17 @@ pub struct SaveCheck {
     pub title: String,
     pub strategy: bool,
     /// How many bars ran, from the oldest: fewer than the history when the
-    /// pass spent its fuel first.
+    /// fuel ran out first.
     pub bars: usize,
 }
 
 /// Loads `source` and runs it once over `history`, oldest bar first, until
-/// the bars or the pass's fuel run out. Neither end is an error.
+/// the bars or the fuel run out: the pass's, or a single bar's own. No such
+/// end is an error.
 ///
 /// # Errors
 ///
-/// The first fault of the load or of a bar the pass reached.
+/// The first fault of the load, or of a bar that ran inside its fuel.
 pub fn check_save(
     source: &str,
     history: &[HistoricalClose],
@@ -46,7 +47,6 @@ pub fn check_save(
     PASS.set(Some(Pass {
         runtime,
         left: PASS_FUEL,
-        stopped: false,
         thrown: None,
     }));
     let checked = run(source, history);
@@ -62,7 +62,10 @@ fn run(source: &str, history: &[HistoricalClose]) -> Result<SaveCheck, Diagnosti
         let end = bars.len().min(done + take);
         match script.run(&bars[done..end], &Value::Null, |_| {}) {
             Ok(()) => done = end,
-            Err((ran, _)) if stopped() => {
+            // Either the pass is spent, or one bar needs more than its own
+            // fuel. A chart runs such a bar inside a call of many, so no
+            // verdict on it fits this pass.
+            Err((ran, error)) if matches!(error.code, "JS_OUT_OF_FUEL" | "JS_OUT_OF_TIME") => {
                 done += ran;
                 break;
             }
@@ -87,16 +90,10 @@ thread_local! {
 struct Pass {
     runtime: &'static dyn ScriptRuntime,
     left: u64,
-    /// A load or a call was refused for want of fuel.
-    stopped: bool,
     /// The throw that ended a call of several bars. The host answers one by
     /// loading again and running a bar a call, which the fuel may not cover,
     /// so the load gives the same throw back.
     thrown: Option<ScriptFault>,
-}
-
-fn stopped() -> bool {
-    PASS.with_borrow(|pass| pass.as_ref().is_some_and(|pass| pass.stopped))
 }
 
 /// Takes `fuel` from the running pass and answers the engine to spend it on.
@@ -106,13 +103,7 @@ fn take(fuel: u64) -> Result<&'static dyn ScriptRuntime, ScriptFault> {
         if let Some(thrown) = &pass.thrown {
             return Err(thrown.clone());
         }
-        match pass.left.checked_sub(fuel) {
-            Some(left) if !pass.stopped => pass.left = left,
-            _ => {
-                pass.stopped = true;
-                return Err(ScriptFault::OutOfFuel);
-            }
-        }
+        pass.left = pass.left.checked_sub(fuel).ok_or(ScriptFault::OutOfFuel)?;
         Ok(pass.runtime)
     })
 }
@@ -131,7 +122,7 @@ struct CappedScript(Box<dyn Script>);
 
 impl Script for CappedScript {
     /// A call of several bars gets one bar's fuel; any other gets what it
-    /// asked for, so one bar is held to the limit it has on a chart.
+    /// asked for.
     fn call(&mut self, hook: &str, input: &Value, fuel: u64) -> Result<Value, ScriptFault> {
         let several = input["bars"].as_array().is_some_and(|bars| bars.len() > 1);
         let fuel = if several { BAR_FUEL } else { fuel };

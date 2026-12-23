@@ -262,6 +262,7 @@ pub fn focused_editor_pane<S: TabShell>(
         panes: Tabs(tabs),
         registry: &runtime.indicators.registry,
         store: runtime.workspace.files.layouts(),
+        orders: &runtime.indicators.input_orders,
         at,
     }
 }

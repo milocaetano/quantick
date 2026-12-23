@@ -21,8 +21,10 @@ use quantick_chart::indicator_views::IndicatorViews;
 use quantick_chart::indicator_views::legend::LegendAction;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_wire::command::Invoke;
+use quantick_indicators::script_runtime::is_javascript;
 use quantick_stores::indicator_presets::PresetStore;
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary, script_title};
+use quantick_workspace::indicator_document::SavedKind;
 use quantick_workspace::lifetime::WorkspaceId;
 
 use crate::indicator_layout::IndicatorEdit;
@@ -220,6 +222,13 @@ impl IndicatorManager {
                     Intent::SelectTab(settings_tab),
                 ])
             })
+    }
+
+    /// Whether a reload binds `target`'s inputs by name: a JavaScript script the
+    /// app saved. A file edited outside, like any other kind, binds by position.
+    pub fn reloads_by_name(&self, target: TabSlot) -> bool {
+        matches!(self.registry.kind(target), Some(SavedKind::Script { name })
+            if is_javascript(name) && self.input_orders.get(name).is_some())
     }
 
     /// A deferred launch opens the flow pane's first view with editable

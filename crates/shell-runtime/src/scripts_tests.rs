@@ -162,8 +162,8 @@ mod on_a_tape {
     use quantick_engine::Side;
     use quantick_engine::bar_registry::BUILTIN_BARS;
     use quantick_engine::civil::CivilDate;
-    use quantick_indicators::FootprintBar;
-    use quantick_indicators::javascript::TEMPLATES;
+    use quantick_indicators::javascript::{JsScript, TEMPLATES};
+    use quantick_indicators::{FootprintBar, IndicatorBar};
     use quantick_paper::PaperAccount;
     use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
     use quantick_session::error::SessionError;
@@ -468,6 +468,23 @@ mod on_a_tape {
         let slow = "indicator('slow');\nlet x = 0;\nfor (let i = 0; i < 20000; i++) x += Math.sqrt(i);\nplot(x, 'p');";
         let bars = save(slow).expect("a slow source saves").bars;
         assert!((4..100).contains(&bars), "{bars} bars ran");
+    }
+
+    /// Heavy work done once, on the first bar, is more than that bar's own
+    /// fuel and less than the call of 64 bars a chart puts it in: it runs on
+    /// a chart, so it saves.
+    #[test]
+    fn a_script_heavy_on_its_first_bar_alone_still_saves() {
+        let source = "indicator('once');\nif (!isNaN(close[0]) && !state.sum) {\n  state.sum = 1;\n  for (let i = 0; i < 100000; i++) state.sum += Math.sqrt(i);\n}\nplot(state.sum ?? 0, 'p');";
+        let history = save_history();
+        let bars: Vec<IndicatorBar> = (history.iter())
+            .map(|sample| IndicatorBar::from(&sample.close.bar))
+            .collect();
+        let mut chart = JsScript::load(script_runtime(), source).expect("loads");
+        chart
+            .run(&bars, &serde_json::Value::Null, |_| {})
+            .expect("a chart runs it");
+        script_draft::check_save(source, &history, script_runtime()).expect("saves");
     }
 
     /// Every template checks clean on the tape; the alarm's rings thin out

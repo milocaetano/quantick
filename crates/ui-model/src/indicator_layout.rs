@@ -375,8 +375,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
 
     /// The origin's own view, for the edit a mirror copies.
     pub(crate) fn view_at(&self, at: TabSlot) -> Option<&IndicatorView> {
-        let pane = self.panes.pane((at.tab, at.side))?;
-        pane.views.all().iter().find(|view| view.slot == at.slot)
+        view_at(&self.panes, at)
     }
 
     fn view_mut(&mut self, at: TabSlot) -> Option<&mut IndicatorView> {
@@ -470,10 +469,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
         declared: &[InputSpec],
         values: &[InputValue],
     ) -> Vec<InputValue> {
-        let ordered = match self.registry.kind(origin) {
-            Some(SavedKind::Script { name }) if is_javascript(name) => self.saved_order(name),
-            _ => None,
-        };
+        let ordered = saved_order_of(&self.panes, self.registry, self.orders, origin);
         let entry = saved_entry(&self.panes, self.registry, self.store, origin);
         match (ordered, entry) {
             (Some(ordered), Some(entry)) if !declared.is_empty() => {
@@ -484,17 +480,10 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
         }
     }
 
-    /// The inputs script `name`'s saved values are ordered by: the order
-    /// remembered, else what a view running the file declares, else what one
-    /// still on an older version does. `None` before any view has answered.
+    /// The inputs script `name`'s saved values are ordered by; see
+    /// [`saved_order`].
     pub(crate) fn saved_order(&self, name: &str) -> Option<Vec<InputSpec>> {
-        if let Some(ordered) = self.orders.get(name) {
-            return Some(ordered.to_vec());
-        }
-        let views = (self.registry.script_slots(name)).filter_map(|owner| self.view_at(owner));
-        let declaring = views.filter(|view| !view.descriptor.inputs.is_empty());
-        let running = declaring.min_by_key(|view| view.stale.is_some())?;
-        Some(running.descriptor.inputs.clone())
+        saved_order(&self.panes, self.registry, self.orders, name)
     }
 
     /// Mirror the origin's style layer: the entry records it, and the same
@@ -691,6 +680,70 @@ fn saved_entry<'s>(
 ) -> Option<&'s SavedIndicator> {
     let (layout, index) = edit_coordinates(panes, registry, store, owner)?;
     store.book().get(layout)?.indicators.get(index)
+}
+
+fn view_at(panes: &impl PaneReads, at: TabSlot) -> Option<&IndicatorView> {
+    let pane = panes.pane((at.tab, at.side))?;
+    pane.views.all().iter().find(|view| view.slot == at.slot)
+}
+
+/// The inputs script `name`'s saved values are ordered by: the order
+/// remembered, else what a view running the file declares, else what one
+/// still on an older version does. `None` before any view has answered.
+fn saved_order(
+    panes: &impl PaneReads,
+    registry: &IndicatorRegistry,
+    orders: &InputOrders,
+    name: &str,
+) -> Option<Vec<InputSpec>> {
+    if let Some(ordered) = orders.get(name) {
+        return Some(ordered.to_vec());
+    }
+    let views = (registry.script_slots(name)).filter_map(|owner| view_at(panes, owner));
+    let declaring = views.filter(|view| !view.descriptor.inputs.is_empty());
+    let running = declaring.min_by_key(|view| view.stale.is_some())?;
+    Some(running.descriptor.inputs.clone())
+}
+
+/// [`saved_order`] of the script `owner` runs, when it is JavaScript: any
+/// other kind's saved values are in its view's own order.
+fn saved_order_of(
+    panes: &impl PaneReads,
+    registry: &IndicatorRegistry,
+    orders: &InputOrders,
+    owner: TabSlot,
+) -> Option<Vec<InputSpec>> {
+    match registry.kind(owner)? {
+        SavedKind::Script { name } if is_javascript(name) => {
+            saved_order(panes, registry, orders, name)
+        }
+        _ => None,
+    }
+}
+
+/// [`saved_inputs`] in the order `view`, `owner`'s own, declares its inputs.
+/// The view shows the version before the last save until its worker answers,
+/// and the saved values are already in the new version's order: each goes to
+/// its input's name, and an input only the view has keeps what it runs with.
+pub fn saved_inputs_for(
+    panes: &impl PaneReads,
+    registry: &IndicatorRegistry,
+    store: &LayoutStore,
+    orders: &InputOrders,
+    (owner, view): (TabSlot, &IndicatorView),
+) -> Option<Vec<InputValue>> {
+    let saved = saved_inputs(panes, registry, store, owner)?;
+    let declared = &view.descriptor.inputs;
+    let ordered = saved_order_of(panes, registry, orders, owner);
+    Some(match ordered.filter(|ordered| ordered != declared) {
+        // No value was saved: every input is at its default.
+        Some(_) if saved.is_empty() => saved,
+        Some(ordered) => {
+            let running: Vec<_> = view.input_values.iter().cloned().map(Some).collect();
+            carry_by_name(&ordered, &saved, declared, &running)
+        }
+        None => saved,
+    })
 }
 
 /// Read the same durable values materialisation uses, never a live preview.

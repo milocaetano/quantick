@@ -41,11 +41,9 @@ impl super::View<Model> for View {
         });
         let dialog = session.state().dialog();
         if let Some((dialog, view)) = dialog.zip(env.view.as_deref())
-            && dialog.declared != view.descriptor.inputs
+            && !dialog.follows(view)
         {
-            let declared = view.descriptor.inputs.clone();
-            let values = view.input_values.clone();
-            session.update(Intent::Redeclared { declared, values });
+            session.update(Intent::running(view, env.reloads_by_name));
         }
         if session.state().dialog().is_none() {
             return SurfaceResponse::default();

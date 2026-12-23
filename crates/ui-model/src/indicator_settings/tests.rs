@@ -108,9 +108,10 @@ mod cases {
                 paint(&mut state, false, SettingsOutcome::Open);
                 edit(&mut state, 7);
                 Model::update(&mut state, Intent::Preview);
-                let redeclared = Intent::Redeclared {
+                let redeclared = Intent::Running {
                     declared: declared(names),
                     values: ints(runs),
+                    by_name: true,
                 };
                 let effects = Model::update(&mut state, redeclared);
                 (state, effects)
@@ -130,6 +131,84 @@ mod cases {
             let (mut state, _) = replaced();
             let discarded = Model::update(&mut state, Intent::Close);
             assert_eq!(discarded, sends(runs, false), "{row}: Discard");
+        }
+    }
+
+    /// A window on inputs `names` at `values`, its paint settled.
+    fn window(names: &[&str], values: &[i64]) -> State {
+        let mut state = State::default();
+        let open = Intent::Open {
+            target: target(),
+            title: "Line".to_owned(),
+            declared: declared(names),
+            values: values.iter().copied().map(InputValue::Int).collect(),
+        };
+        Model::update(&mut state, open);
+        paint(&mut state, false, SettingsOutcome::Open);
+        state
+    }
+
+    fn runs(state: &mut State, names: &[&str], values: &[i64], by_name: bool) -> Effects {
+        let running = Intent::Running {
+            declared: declared(names),
+            values: values.iter().copied().map(InputValue::Int).collect(),
+            by_name,
+        };
+        Model::update(state, running)
+    }
+
+    /// A reload with the same inputs puts the chart back on the applied
+    /// values, so the draft the window marks as previewed is sent again: once,
+    /// and not for the preview's own answer.
+    #[test]
+    fn a_reload_under_the_same_inputs_previews_the_draft_again() {
+        let mut state = window(&["Length"], &[5]);
+        edit(&mut state, 7);
+        assert_eq!(Model::update(&mut state, Intent::Preview), inputs(7, false));
+        assert_eq!(runs(&mut state, &["Length"], &[7], true), Effects::default());
+        assert_eq!(runs(&mut state, &["Length"], &[5], true), inputs(7, false));
+        assert!(state.previewed());
+        assert_eq!(runs(&mut state, &["Length"], &[7], true), Effects::default());
+
+        let mut state = window(&["Length"], &[5]);
+        edit(&mut state, 7);
+        Model::update(&mut state, Intent::Apply);
+        assert_eq!(runs(&mut state, &["Length"], &[5], true), Effects::default());
+    }
+
+    /// A chart that binds by position keeps each value at its place, two
+    /// inputs of one title included; the draft and the applied values do as
+    /// the chart does, with one value per input whatever the new count.
+    #[test]
+    fn a_chart_that_binds_by_position_keeps_the_window_by_position() {
+        let ints = |values: &[i64]| -> Vec<_> { values.iter().copied().map(InputValue::Int).collect() };
+        let old = ["Length", "Length"];
+        let rows: [(&str, &[&str], &[i64], &[i64]); 3] = [
+            ("added", &["Length", "Length", "Shift"], &[5, 3, 1], &[7, 3, 1]),
+            ("renamed", &["Scale", "Length"], &[5, 3], &[7, 3]),
+            ("removed", &["Length"], &[5], &[7]),
+        ];
+        for (row, names, applied, drafted) in rows {
+            let mut state = window(&old, &[5, 3]);
+            edit(&mut state, 7);
+            Model::update(&mut state, Intent::Preview);
+            runs(&mut state, names, applied, false);
+            let dialog = state.dialog().unwrap();
+            assert_eq!(dialog.draft, ints(drafted), "{row}");
+            assert_eq!(dialog.committed, ints(applied), "{row}");
+        }
+    }
+
+    /// With nothing edited the window shows what the chart runs, a default
+    /// the new version changed included.
+    #[test]
+    fn an_unedited_window_shows_what_the_new_version_runs() {
+        for by_name in [true, false] {
+            let mut state = window(&["Length"], &[5]);
+            runs(&mut state, &["Length", "Shift"], &[8, 1], by_name);
+            let dialog = state.dialog().unwrap();
+            assert_eq!(dialog.draft, [8, 1].map(InputValue::Int));
+            assert_eq!(dialog.committed, dialog.draft);
         }
     }
 

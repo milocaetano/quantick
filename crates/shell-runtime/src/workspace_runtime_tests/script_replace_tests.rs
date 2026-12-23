@@ -4,13 +4,15 @@
 
 use quantick_chart::indicator_session::IndicatorCommand;
 use quantick_chart::indicator_views::IndicatorView;
+use quantick_control_wire::script_editor::NumericValue;
 use quantick_indicators::InputValue;
-use quantick_stores::script_library::ScriptLibrary;
+use quantick_stores::script_editor::ScriptEditor;
+use quantick_stores::script_library::{ScriptEditorAction, ScriptLibrary};
 use quantick_ui_model::indicator_settings::Change;
 use quantick_workspace::indicator_document::SavedIndicator;
 
 use super::*;
-use crate::indicator_ops::{apply_settings_change, write_library_script};
+use crate::indicator_ops::{apply_settings_change, focused_editor_pane, write_library_script};
 
 /// `Length` 5 and `Scale` 2 over the close.
 const FIRST: &str = "indicator(\"first\");
@@ -320,6 +322,43 @@ fn an_edit_that_overtakes_the_reload_binds_by_name() {
     save(&mut desk, REORDERED);
     commit_on(&mut desk, FLOW, &[7, 3]);
     let expected = [3, 1000, 7].map(InputValue::Int);
+    assert_eq!(view(&mut desk, 0, FLOW).input_values, expected);
+    assert_eq!(view(&mut desk, 0, CONTEXT).input_values, expected);
+    assert_eq!(reopened(&mut desk), expected);
+}
+
+/// The script editor open on the version the charts showed before a save they
+/// have not answered yet: it reads each saved value under its own input, and
+/// setting one changes no other, on any chart or in the layout.
+#[test]
+fn a_numeric_edit_that_overtakes_the_reload_keeps_the_other_inputs() {
+    let mut desk = desk_running();
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    let inputs = view(&mut desk, 0, CONTEXT).descriptor.inputs.clone();
+    view(&mut desk, 0, FLOW);
+    let mut editor = ScriptEditor::default();
+    let open = ScriptEditorAction::Open {
+        id: "line.js".into(),
+    };
+    (editor.dispatch(&mut desk.runtime.indicators.script_library, open)).unwrap();
+    editor.complete(editor.revision, None, inputs);
+
+    save(&mut desk, REORDERED);
+    let focused = focused_editor_pane(&desk.runtime);
+    let read = focused.inspect(&editor, &[], 0, 1).numeric_inputs;
+    let read: Vec<_> = (read.into_iter())
+        .map(|input| (input.name, input.value))
+        .collect();
+    let row = |name: &str, value| (name.to_owned(), NumericValue::Int(value));
+    assert_eq!(read, [row("Length", 7), row("Scale", 3)]);
+    let scale = NumericValue::Int(4);
+    let (target, values) = (focused.numeric_input(&editor, false, "line.js", "Scale", &scale))
+        .expect("the editor is ready");
+    assert_eq!(target.side, CONTEXT, "the focused chart");
+    assert_eq!(values, [7, 4].map(InputValue::Int));
+
+    commit_on(&mut desk, CONTEXT, &[7, 4]);
+    let expected = [4, 1000, 7].map(InputValue::Int);
     assert_eq!(view(&mut desk, 0, FLOW).input_values, expected);
     assert_eq!(view(&mut desk, 0, CONTEXT).input_values, expected);
     assert_eq!(reopened(&mut desk), expected);
