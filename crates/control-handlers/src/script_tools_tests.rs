@@ -7,11 +7,12 @@ use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, Scr
 use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,
-/// else an indicator; `const = ;` does not parse, on the wrapped body's line 3
-/// (the source's line 2). Only the shell links the real one.
+/// else an indicator; `const = ;` does not parse and `throw` throws on every
+/// bar, both on the wrapped body's line 3 (the source's line 2). Only the
+/// shell links the real one.
 pub(crate) struct Engine;
 
-struct Declared(&'static str);
+struct Declared(&'static str, bool);
 
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
@@ -26,12 +27,18 @@ impl ScriptRuntime for Engine {
         } else {
             "indicator"
         };
-        Ok(Box::new(Declared(kind)))
+        Ok(Box::new(Declared(kind, source.contains("throw"))))
     }
 }
 
 impl Script for Declared {
-    fn call(&mut self, _: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+    fn call(&mut self, hook: &str, _: &Value, _: u64) -> Result<Value, ScriptFault> {
+        if self.1 && hook == "__quantickRun" {
+            return Err(ScriptFault::Thrown {
+                message: "boom".into(),
+                lines: vec![3],
+            });
+        }
         Ok(json!({
             "declared": {"kind": self.0, "title": "Ring", "overlay": false},
             "inputs": [],
@@ -236,6 +243,24 @@ fn a_save_keeps_each_role_in_its_library() {
         !scratch.path().join("x.js").exists(),
         "a refused save writes nothing"
     );
+}
+
+/// Run with a source that throws on a bar is refused with its line before
+/// anything is written, so the charts keep the version they draw.
+#[test]
+fn a_replacing_save_that_throws_on_a_bar_is_refused_with_its_line() {
+    let scratch = crate::scratch::ScratchDir::new("script-save-throws");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    window.close_a_bar();
+    let input = json!({
+        "name": "line.js", "source": "indicator('x');\nthrow boom;",
+        "role": "indicator", "replace": true,
+    });
+    let message = call(docked::<SaveInput, _>(), &mut window, &mut access, input)
+        .expect_err("refused")
+        .message;
+    assert!(message.contains("line 2"), "{message}");
+    assert!(window.indicators.written.is_empty(), "nothing written");
 }
 
 /// Enabling with no side arms one instance per side under the asked rule;

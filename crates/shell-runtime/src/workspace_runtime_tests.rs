@@ -3,7 +3,8 @@
 //! indicator target is refused once its workspace, tab, pane or slot is gone,
 //! whatever has focus, and a reordered context pane never retargets it. Its
 //! health summary keeps its cadence and asks the window only when one is due,
-//! and each tab's drain is told the time it begins.
+//! each tab's drain is told the time it begins, and a replaced library script
+//! reloads at once on every pane running it.
 
 use std::cell::Cell;
 use std::sync::mpsc::Receiver;
@@ -27,6 +28,7 @@ use quantick_session::tab::Tab;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab, test_config};
 use quantick_session::tab_core::Now;
 use quantick_stores::config::AppConfig;
+use quantick_stores::script_library::ScriptLibrary;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::layout_dialogs::{self, Effects, Intent, Model};
 use quantick_ui_model::replay_browser::State as ReplayState;
@@ -408,4 +410,58 @@ fn a_drain_stamps_its_prints_with_the_time_told_at_its_start_not_the_tick() {
         "stamped at drain begin, never before the print"
     );
     assert_eq!(tab.tape_age_at(tab.core.now.wall_ms), Some(30));
+}
+
+/// The library script `line.js`, on the real engine, attached from the
+/// library to the flow pane and one context pane.
+fn line_on_two_panes(desk: &mut Desk) -> [PaneSide; 2] {
+    let library = desk.dir.join("indicators");
+    std::fs::create_dir_all(&library).unwrap();
+    std::fs::write(library.join("line.js"), "indicator(\"one\");\nplot(close, \"one\");\n").unwrap();
+    let runtime = &mut desk.runtime;
+    runtime.indicators.script_library = ScriptLibrary::open(&library);
+    let index = runtime.indicators.script_library.index_of("line.js").unwrap();
+    let (tab, at) = (runtime.tabs.active_id(), runtime.tabs.active_index());
+    let sides = [PaneSide::Flow, PaneSide::Time(0)];
+    for side in sides {
+        let pane = runtime.tabs.runtime_mut(at).pane_mut(side);
+        pane.indicator_worker = crate::indicator_worker::spawn();
+        let (_, added) = runtime.indicators.add_library(&mut **pane, (tab, side), index).unwrap();
+        runtime.indicators.watch_attachment(added.watch);
+    }
+    sides
+}
+
+/// The title each of `sides` shows once its worker has settled.
+fn titles(desk: &mut Desk, sides: [PaneSide; 2]) -> Vec<String> {
+    let at = desk.runtime.tabs.active_index();
+    let tabs = &mut desk.runtime.tabs;
+    (sides.into_iter())
+        .map(|side| {
+            let pane = tabs.runtime_mut(at).pane_mut(side);
+            pane.indicator_worker.flush();
+            pane.apply_indicator_events();
+            let views = pane.indicators.all();
+            assert_eq!(views.len(), 1, "{side:?}: one slot, never a second");
+            views[0].descriptor.title.clone()
+        })
+        .collect()
+}
+
+/// Run is a replacing save: every pane running the script redraws the new
+/// version in its own slot, and the file watcher does not reload it again.
+#[test]
+fn a_replaced_library_script_reloads_at_once_on_every_pane_running_it() {
+    let mut desk = Desk::new();
+    let sides = line_on_two_panes(&mut desk);
+    assert_eq!(titles(&mut desk, sides), ["one", "one"]);
+    let edited = "indicator(\"two\");\nplot(close * 2, \"two\");\n";
+    crate::indicator_ops::write_library_script(&mut desk.runtime, "line.js", edited, true)
+        .expect("replaces");
+    assert_eq!(titles(&mut desk, sides), ["two", "two"], "reloaded in place");
+    let later = Instant::now() + Duration::from_secs(5);
+    assert!(
+        desk.runtime.indicators.poll_script_files(later).is_empty(),
+        "the write was seen; the watcher has nothing left to reload"
+    );
 }
