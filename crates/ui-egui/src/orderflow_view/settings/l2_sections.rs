@@ -190,10 +190,10 @@ impl ScaleHistorySection<'_> {
         let mut minutes = (ui.data_mut(|data| data.remove_temp(held))).unwrap_or(set / 60_000.0);
         let slider = egui::Slider::new(&mut minutes, 1.0..=1_440.0).logarithmic(true);
         let hand = ui.add(slider.text("retention min").update_while_editing(false));
-        // A lower retention erases recorded book: only the value let go applies.
+        let let_go = hand.drag_stopped() || hand.changed(); // A lower one erases recorded book.
         if hand.dragged() {
             ui.data_mut(|data| data.insert_temp(held, minutes));
-        } else if hand.drag_stopped() || hand.changed() {
+        } else if let_go && !ui.input(|input| input.key_pressed(egui::Key::Escape)) {
             config.retention_ms = (minutes * 60_000.0) as i64;
         }
         let mut automatic = matches!(config.intensity_mode, IntensityMode::BookScale);
@@ -211,7 +211,7 @@ impl ScaleHistorySection<'_> {
                     .speed(1.0)
                     .prefix("full qty "),
             );
-            let maximum = Decimal::from_f64(maximum).unwrap_or(Decimal::ONE);
+            let maximum = Decimal::from_f64(maximum.max(0.000_000_01)).unwrap_or(Decimal::ONE);
             config.intensity_mode = IntensityMode::Fixed(maximum);
         }
         ui.checkbox(&mut config.show_legend, "show chart legend");
@@ -225,7 +225,7 @@ impl ScaleHistorySection<'_> {
                         .speed(0.01),
                 );
             });
-            let candidate = Decimal::from_f64(*draft).unwrap_or(Decimal::new(1, 2));
+            let candidate = Decimal::from_f64(draft.max(0.000_000_01)).unwrap_or(Decimal::new(1, 2));
             if ui
                 .add_enabled(
                     candidate != config.price_grouping,

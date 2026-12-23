@@ -40,10 +40,16 @@ fn retention_applies_only_the_value_let_go() {
     let label = frame(&ctx, &mut config, Vec::new());
     let rail = |x| egui::pos2(x, label.center().y);
     frame(&ctx, &mut config, press_at(rail(100.0), true));
-    for x in [60.0, 10.0, 60.0, 100.0] {
+    for x in [60.0, 100.0, 60.0, 10.0] {
         frame(&ctx, &mut config, vec![egui::Event::PointerMoved(rail(x))]);
         assert_eq!(config.retention_ms, before, "held at {x}");
     }
+    // Escape ends a drag with the button still down: nothing was let go.
+    frame(&ctx, &mut config, vec![key_press(egui::Key::Escape)]);
+    frame(&ctx, &mut config, press_at(rail(10.0), false));
+    assert_eq!(config.retention_ms, before, "escaped");
+
+    frame(&ctx, &mut config, press_at(rail(100.0), true));
     frame(&ctx, &mut config, press_at(rail(60.0), false));
     let let_go = config.retention_ms;
     assert!((MINUTE_MS..before).contains(&let_go), "let go: {let_go}");
