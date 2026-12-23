@@ -182,7 +182,9 @@ fn a_broker_route_sends_exactly_one_flatten() {
     account.on_trade(&print(4, 8900));
     assert_eq!(script.borrow().flattens, 0, "-1100 waits for the link");
     let waits = account.take_lock_close().expect("said while it waits");
-    assert!(waits.message.contains("nothing was sent"), "{waits:?}");
+    for part in ["nothing was sent", "today", "LOCKX is on screen"] {
+        assert!(waits.message.contains(part), "{waits:?}");
+    }
     account.on_trade(&print(4, 8900));
     assert_eq!(account.take_lock_close(), None, "said once");
     script.borrow_mut().link = None;
