@@ -9,43 +9,43 @@ use quantick_stores::config::FeedConfig;
 #[test]
 fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     let mut config = test_config();
-    config.feeds[0].bubble_preset = Some("live lane pie".to_string());
+    config.feeds[0].bubble_preset = Some("mini index regions".to_string());
     config.feeds[0].symbols.push("OTHERUSDT".to_string());
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
-    assert_eq!(tab.tape().look().look_name(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "mini index regions");
     assert!(
-        tab.tape().cached_config().bubble_candle_summary,
-        "the pie preset folds closed bars into per-price summaries"
+        !tab.tape().cached_config().live_lane.stable_size,
+        "the mini index look sizes its tape on what is on screen"
     );
 
     // The user picks a different look by hand on this symbol...
-    assert!(tab.tape_mut().apply_preset("dense tape"));
+    assert!(tab.tape_mut().apply_preset("Crypto default"));
     // ...then hops to another symbol of the same feed, which is another
     // asset: it opens on the look the feed declares for it.
     tab.core.symbol = "OTHERUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().look().look_name(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "mini index regions");
 
     // Coming back brings the hand-picked look back with it.
     tab.core.symbol = "TESTUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().look().look_name(), "dense tape");
+    assert_eq!(tab.tape().look().look_name(), "Crypto default");
 }
 
 #[test]
 fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
-    // Feed "binance" declares nothing; a second feed declares the pie
-    // look. Opening on the first must not apply it — moving to the
+    // Feed "binance" declares nothing; a second feed declares the
+    // mini index look. Opening on the first must not apply it — moving to the
     // second must.
     let mut config = test_config();
     config.feeds.push(FeedConfig {
-        bubble_preset: Some("live lane pie".to_string()),
+        bubble_preset: Some("Crypto default".to_string()),
         ..FeedConfig::new("mt", "MetaTrader 5", ProviderKind::MetaTrader, &["WINQ26"])
     });
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
     let opened_with = tab.tape().look().look_name().to_string();
     assert_ne!(
-        opened_with, "live lane pie",
+        opened_with, "Crypto default",
         "nothing declared, nothing applied"
     );
 
@@ -53,30 +53,30 @@ fn switching_to_a_feed_with_a_declared_preset_applies_it_then() {
     tab.core.feed_id = "mt".to_string();
     tab.core.symbol = "WINQ26".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().look().look_name(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "Crypto default");
 }
 
 #[test]
 fn a_symbol_hop_onto_a_symbol_declared_preset_applies_it() {
-    // The feed declares the pie look; one of its symbols reads
+    // The feed declares the mini index look; one of its symbols reads
     // differently and says so. Hopping onto that symbol applies its
     // look; hopping back applies the feed-wide one again, because the
     // resolved declarations differ in both directions.
     let mut config = test_config();
-    config.feeds[0].bubble_preset = Some("live lane pie".to_string());
+    config.feeds[0].bubble_preset = Some("mini index regions".to_string());
     config.feeds[0]
         .symbol_bubble_presets
-        .insert("ETHUSDT".to_string(), "dense tape".to_string());
+        .insert("ETHUSDT".to_string(), "Crypto default".to_string());
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
-    assert_eq!(tab.tape().look().look_name(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "mini index regions");
 
     tab.core.symbol = "ETHUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().look().look_name(), "dense tape");
+    assert_eq!(tab.tape().look().look_name(), "Crypto default");
 
     tab.core.symbol = "TESTUSDT".to_string();
     tab.apply_asset_bubbles_after_switch(&config);
-    assert_eq!(tab.tape().look().look_name(), "live lane pie");
+    assert_eq!(tab.tape().look().look_name(), "mini index regions");
 }
 
 #[test]

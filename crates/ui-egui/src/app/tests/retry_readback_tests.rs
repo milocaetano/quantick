@@ -533,7 +533,7 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             let ids = btc_bubbles(app);
             // Off the factory look, so the reset moves the readback.
             let tape = app.active_tab_mut().tape_mut();
-            assert!(tape.apply_preset("dense tape"));
+            assert!(tape.apply_preset("mini index regions"));
             ids
         }),
         ("orderflow.bubbles.tick.set", 1, Stays, btc_bubbles_as_worn),

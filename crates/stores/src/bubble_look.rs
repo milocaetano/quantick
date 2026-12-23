@@ -13,9 +13,8 @@ use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
 
 use crate::bubble_asset_store::{Adoption, AssetBinding, RunHold, SaveSwitch};
 use crate::bubble_assets::AssetBubbles;
-use crate::bubble_presets::{
-    BubblePreset, BubblePresetFile, PresetSource, RETIRED_LOOK, opening_look, save_to,
-};
+use crate::bubble_presets::{BubblePreset, BubblePresetFile, PresetSource, opening_look, save_to};
+use crate::removed_looks::is_removed_look;
 mod preset;
 mod tick;
 pub use preset::PRESET_PAGE_MAX;
@@ -233,7 +232,6 @@ impl BubbleLook {
     ) {
         let (window, width_share) = (config.live_lane.window, config.live_lane.width_share);
         settings.look.apply_to(config);
-        self.adopt_preset_peaks(config);
         let marked = settings.look.live_lane.old_tape_fold.0;
         let spent = self.spend_old_tape_fold(&settings.look.name);
         if marked {
@@ -368,8 +366,8 @@ impl BubbleLook {
     }
 
     /// Apply the stored preset `name` to `config` and file it for the asset;
-    /// an unknown name changes nothing and returns `false`. The Trail keeps
-    /// the style it wears and stays shown or hidden as it was.
+    /// an unknown name changes nothing and returns `false`. Both sizes stay,
+    /// and the Trail keeps the style it wears, shown or hidden as it was.
     pub fn apply_preset(&mut self, name: &str, config: &mut HeatmapConfig) -> bool {
         self.apply_preset_with(
             name,
@@ -486,7 +484,7 @@ impl BubbleLook {
     }
 
     fn refused_preset_name(&mut self, name: &str) -> bool {
-        if name == RETIRED_LOOK {
+        if is_removed_look(name) {
             self.status = Some(format!("'{name}' was removed; pick another name"));
             return true;
         }
@@ -558,16 +556,17 @@ fn unbound_look(presets: &BubblePresetFile) -> BubblePreset {
 /// Dress `config` in a whole-preset pick. What is the trader's and not the
 /// style's stays as worn: the Trail's own style
 /// (`orderflow.bubbles.tick.set`), whether it shows
-/// (`orderflow.tape.view.set`), the Tape's window and width, and the heat's
-/// model, which is the L2 settings' choice.
+/// (`orderflow.tape.view.set`), the bubble sizes on both, the Tape's window
+/// and width, and the heat's model, which is the L2 settings' choice.
 fn dress(
     preset: &BubblePreset,
     config: &mut HeatmapConfig,
     appearance: &quantick_appearance::orderflow::OrderflowAppearance,
 ) {
     let (worn, model) = (config.volume_dots.tick_bubbles, config.heat_model());
-    let lane = config.live_lane.clone();
+    let (lane, sizes) = (config.live_lane.clone(), config.bubbles.display_scale);
     preset.apply_to(config);
+    config.bubbles.display_scale = sizes;
     config.set_heat_model(model);
     config.live_lane.tape_only = lane.tape_only;
     config.live_lane.window = lane.window;

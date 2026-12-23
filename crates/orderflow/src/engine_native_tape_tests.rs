@@ -108,16 +108,16 @@ fn tick_style_changes_preserve_the_native_tape_seal_and_factual_groups() {
     changed.volume_dots.tick_bubbles = Some(crate::TickBubbleStyle {
         max_radius: 25.0,
         opacity: 0.8,
-        ..crate::TickBubbleStyle::fixed(30.0)
+        ..crate::TickBubbleStyle::at_least(30.0)
     });
-    let mut visible = changed.clone();
-    visible
+    let mut rescaled = changed.clone();
+    rescaled
         .volume_dots
         .tick_bubbles
         .as_mut()
         .unwrap()
-        .reference_mode = crate::TickReferenceMode::VisibleMax;
-    for style in [changed.clone(), visible, changed, worker.config.clone()] {
+        .reference_quantity = 90.0;
+    for style in [changed.clone(), rescaled, changed, worker.config.clone()] {
         worker.apply_visual_config(style);
         let after = worker.project(&input, SettledAge::Due).unwrap();
         assert_eq!(worker.config_revision, revision);

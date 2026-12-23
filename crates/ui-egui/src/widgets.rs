@@ -342,7 +342,7 @@ pub(crate) fn ask_noting(
         ctx.move_to_top(shown.response.layer_id);
     }
     let pressed = |key| ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
-    if pressed(egui::Key::Escape) {
+    if crate::popup::take_escape(ctx, id) || pressed(egui::Key::Escape) {
         Some(prompt.escape)
     } else if pressed(egui::Key::Enter) {
         Some(prompt.enter)

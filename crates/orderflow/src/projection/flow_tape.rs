@@ -14,12 +14,8 @@ use constants::{FLOW_MERGE_HEIGHT_PX, FLOW_MERGE_WIDTH_PX};
 pub use constants::{
     FLOW_MERGE_SUPPORT_RADIUS_PX, FLOW_RADIUS_LIMIT_PX, FLOW_REGION_HOLD_BAND,
     FLOW_REGION_MIN_WIDTH_PX, FLOW_REGION_WINDOW_MS, FLOW_SCALE_HOLD,
-    LARGE_REGION_REFERENCE_DIVISOR, MAX_FLOW_EXECUTIONS, PEAK_BALANCED_STRENGTH,
-    PEAK_LABEL_SHARE_DIVISOR, PEAK_MIN_RADIUS_PX, PEAK_PROFILE_MAX_ROWS, PEAK_PROMINENCE_PERCENT,
-    PEAK_RADIUS_SHARES, PEAK_RANK_STOPS, PEAK_ROW_MAX_DOUBLINGS, PEAK_SIGMA_RADIUS_SHARE,
-    PEAK_SMOOTHING_KERNEL, PEAK_SMOOTHING_SIGMA_TICKS,
+    LARGE_REGION_REFERENCE_DIVISOR, MAX_FLOW_EXECUTIONS,
 };
-mod peaks;
 mod region;
 pub use region::FlowRegionSpan;
 mod reading;
@@ -40,36 +36,22 @@ pub enum FlowReference {
     /// One common reference from the final visible regional groups.
     #[default]
     VisibleRegions,
-    /// The pane's fixed reference (the tick spheres' preset value): no pan,
-    /// zoom or new print resizes a sphere, and a larger region caps at the
-    /// radius limit.
-    Typed(Decimal),
     /// Visible ordinary region maximum with a configured floor. This keeps
     /// ordinary areas proportional when regions exceed the preset quantity.
     VisibleRegionsAtLeast(Decimal),
 }
 impl FlowReference {
-    pub fn typed(self) -> Option<Decimal> {
+    /// The configured quantity the scale never goes below.
+    pub fn floor(self) -> Option<Decimal> {
         match self {
             Self::VisibleRegions => None,
-            Self::Typed(value) | Self::VisibleRegionsAtLeast(value) => Some(value),
+            Self::VisibleRegionsAtLeast(value) => Some(value),
         }
-    }
-
-    /// Whether a first daily region past the reference stops at the radius
-    /// limit like any region: a typed reference does; visible regions, floored
-    /// or not, draw its earned area past the limit. The sphere's radius and the
-    /// caption's note both read this, so the note never claims an undrawn area.
-    fn caps_oversized_opening(self) -> bool {
-        matches!(self, Self::Typed(_))
     }
 }
 impl From<crate::TickBubbleStyle> for FlowReference {
     fn from(style: crate::TickBubbleStyle) -> Self {
-        match style.reference_mode {
-            crate::TickReferenceMode::Fixed => Self::Typed(style.reference()),
-            crate::TickReferenceMode::VisibleMax => Self::VisibleRegionsAtLeast(style.reference()),
-        }
+        Self::VisibleRegionsAtLeast(style.reference())
     }
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,15 +60,7 @@ pub enum FlowScaleBasis {
     VisibleRegionMax,
     VisibleOrdinaryRegionMax,
     OpeningOnlyFallback,
-    TypedReference,
     VisibleRegionMaxWithFloor,
-    /// Peak spheres: each mass's radius is its rank among `masses` visible
-    /// masses (the opening left out when it is ignored); the largest is
-    /// drawn at full radius and masses from `labelled_from` up carry labels.
-    RankedVisibleMasses {
-        masses: usize,
-        labelled_from: Decimal,
-    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -261,7 +235,6 @@ impl FlowTapeFrame {
     }
 
     fn order_for_paint(&mut self) {
-        self.rank_peaks();
         self.paint_order = (0..self.dots.len()).collect();
         self.paint_order.sort_by_key(|&index| {
             let dot = &self.dots[index];
@@ -401,7 +374,7 @@ fn merge_frame(view: FlowTapeView) -> (BubbleStyle, DotSizing, TapeDotGeometry) 
             tape_column_px: 0.0,
             candle_column_px: 0.0,
             px_per_price: 0.0,
-            typed_full: view.reference.typed(),
+            typed_full: view.reference.floor(),
         },
         TapeDotGeometry {
             left_x: 0.0,
@@ -426,10 +399,6 @@ enum Admission {
 }
 
 fn admit(group: &Group, view: FlowTapeView) -> Admission {
-    if view.region.divides_at_peaks() {
-        // A region's profile reads every cell; the axis drops whole masses.
-        return Admission::Mergeable;
-    }
     if !(0.0..=1.0).contains(&group.y()) {
         return Admission::OffAxis(group.members.len());
     }
@@ -471,17 +440,8 @@ fn region_window(group: &Group, view: FlowTapeView) -> i64 {
         .key(group.first_slot, group.first_timestamp_ms())
 }
 
-/// One region window's mergeable groups, merged: divided at the peaks of
-/// their volume profile, or pooled by proximity.
-fn merge_window(
-    window: Vec<Group>,
-    view: FlowTapeView,
-    key: i64,
-    peaks: peaks::PeakDivision<'_>,
-) -> Vec<Group> {
-    if view.region.divides_at_peaks() {
-        return peaks.divide(key, window, view);
-    }
+/// One region window's mergeable groups, pooled by proximity.
+fn merge_window(window: Vec<Group>, view: FlowTapeView) -> Vec<Group> {
     let (bubbles, sizing, geometry) = merge_frame(view);
     collide(
         window,
@@ -497,9 +457,7 @@ fn merge_window(
 
 /// A merged group as the sphere drawn against `effective_reference`;
 /// `exclusion` says whether opening regions are kept out of the scale. An
-/// oversized opening draws its earned area past the radius limit only over
-/// visible regions: a typed reference caps it like any region
-/// ([`FlowReference::caps_oversized_opening`]), and the caption says which.
+/// oversized opening draws its earned area past the radius limit.
 fn finish_group(
     mut group: Group,
     view: FlowTapeView,
@@ -536,7 +494,7 @@ fn resize_dot(dot: &mut FlowTapeDot, view: FlowTapeView, reference: Decimal, exc
     dot.mark.size = super::normalized_area_size(dot.mark.quantity, reference);
     dot.opening_oversized = exclusion && dot.opening_anchor && dot.mark.quantity > reference;
     dot.radius = view.radius_limit
-        * if dot.opening_oversized && !view.reference.caps_oversized_opening() {
+        * if dot.opening_oversized {
             use rust_decimal::prelude::ToPrimitive as _;
             (dot.mark.quantity.to_f64().unwrap_or_default() / reference.to_f64().unwrap_or(1.0))
                 .sqrt() as f32
@@ -652,7 +610,6 @@ impl FlowTapeFrame {
 fn finish_groups(
     groups: Vec<Group>,
     view: FlowTapeView,
-    peaks: peaks::PeakDivision<'_>,
 ) -> (
     Vec<FlowTapeDot>,
     Option<Decimal>,
@@ -680,11 +637,10 @@ fn finish_groups(
         }
     }
     let mut groups = Vec::new();
-    for (key, window) in windows {
-        groups.extend(merge_window(window, view, key, peaks));
+    for window in windows.into_values() {
+        groups.extend(merge_window(window, view));
     }
     groups.append(&mut standalone);
-    off_axis_executions += peaks::drop_off_axis(&mut groups, view);
     offscreen_executions += clip_merged(&mut groups, view, |group| group);
     let Some(full_max) = groups.iter().map(Group::quantity).max() else {
         return (
@@ -710,14 +666,6 @@ fn finish_groups(
         .unwrap_or_default();
     let has_opening = groups.iter().any(|group| group.opening_anchor);
     let (effective_reference, scale_basis, opening_exclusion_effective) = match view.reference {
-        // The pane's one scale: nothing on screen moves it. A region larger
-        // than the reference caps at the radius limit instead of shrinking
-        // every other sphere (`normalized_area_size` clamps the ratio).
-        FlowReference::Typed(reference) => (
-            reference,
-            FlowScaleBasis::TypedReference,
-            view.exclude_opening && has_opening,
-        ),
         FlowReference::VisibleRegionsAtLeast(reference) => (
             reference.max(ordinary_max),
             FlowScaleBasis::VisibleRegionMaxWithFloor,

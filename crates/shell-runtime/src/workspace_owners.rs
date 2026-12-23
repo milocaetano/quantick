@@ -30,7 +30,7 @@ use quantick_control_handlers::{TabDirectory, tab_index};
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
 use quantick_layers::LayerRegistry;
-use quantick_orderflow::ConfigDoor;
+use quantick_orderflow::{ConfigDoor, LaneSide};
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
@@ -357,8 +357,8 @@ where
     fn workspace_store_ref(&self) -> Option<&WorkspaceBookStore> {
         Some(self.runtime.book())
     }
-    fn show_tab_recipe(&mut self, tab: u64, recipe: &WorkspaceRecipe) {
-        book_upkeep::show_recipe(self, tab, recipe);
+    fn show_tab_recipe(&mut self, tab: u64, recipe: &WorkspaceRecipe, told: bool) {
+        book_upkeep::show_recipe_as(self, tab, recipe, told);
         self.layout().follow_market_changes(instant_now());
     }
     fn follow_workspace_owner(&mut self, _tab: u64) {
@@ -524,8 +524,8 @@ where
     fn apply_recipe_switches(&mut self, id: u64, recipe: &WorkspaceRecipe) {
         apply_recipe_switches(self.runtime, id, recipe, &(self.layers)());
     }
-    fn apply_recipe_indicators(&mut self, id: u64, recipe: &WorkspaceRecipe) {
-        self.layout().ops().show_recipe(id, recipe);
+    fn apply_recipe_indicators(&mut self, id: u64, recipe: &WorkspaceRecipe, told: bool) {
+        self.layout().ops().show_recipe(id, recipe, told);
     }
 }
 
@@ -592,7 +592,9 @@ fn apply_recipe_switches<S: TabShell + 'static>(
             .map_err(|error| ModelError::host(error.to_string()))
     });
     for (pane, side) in tab.panes_with_sides_mut() {
-        let (pane, index) = (PaneMenuWrite::of(&mut **pane), side.index());
+        // The record reads the trail's view.
+        let write = PaneMenuWrite::of(&mut **pane, LaneSide::Trail);
+        let (pane, index) = (write, side.index());
         tab_record::put_pane_recipe(pane, recipe, index, registered.layers(), window);
     }
     // The workspace moved these switches, not the trader: no chart default.

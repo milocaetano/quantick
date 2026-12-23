@@ -91,8 +91,9 @@ pub trait WorkspaceOwner: TabDirectory {
                 .map_err(|error| PersistError::failed(error.to_string()))
         })
     }
-    /// Put a recipe on a tab's charts.
-    fn show_tab_recipe(&mut self, _tab: u64, _recipe: &WorkspaceRecipe) {}
+    /// Put a recipe on a tab's charts. `told`: the trader discarded the tab's
+    /// edits or undid that, so it wins over what other tabs there show.
+    fn show_tab_recipe(&mut self, _tab: u64, _recipe: &WorkspaceRecipe, _told: bool) {}
     /// Rebind drawings after an owner change without replacing the tab's live recipe.
     fn follow_workspace_owner(&mut self, _tab: u64) {}
     /// Validate, then select a generic strip layout for a newly created workspace.
@@ -394,10 +395,19 @@ where
 
 /// Redraw each tab on the arrangement the book now holds for it.
 fn show<H: WorkspaceOwner + ?Sized>(app: &mut H, tabs: &[u64]) -> Result<(), ControlError> {
+    show_as(app, tabs, false)
+}
+
+/// [`show`], `told` as [`WorkspaceOwner::show_tab_recipe`] reads it.
+fn show_as<H: WorkspaceOwner + ?Sized>(
+    app: &mut H,
+    tabs: &[u64],
+    told: bool,
+) -> Result<(), ControlError> {
     for tab in tabs {
         let copy = book(app)?.tab_copy(*tab).cloned();
         if let Some(copy) = copy {
-            app.show_tab_recipe(*tab, &copy);
+            app.show_tab_recipe(*tab, &copy, told);
         }
     }
     Ok(())
@@ -794,7 +804,7 @@ fn settle_in_place<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
         Some(true) => save_to_journaled(app, to, tab).map(drop),
         Some(false) => {
             if book(app)?.discard_edits(tab) {
-                show(app, &[tab])?;
+                show_as(app, &[tab], true)?;
             }
             Ok(())
         }

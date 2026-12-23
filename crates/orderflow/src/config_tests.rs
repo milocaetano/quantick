@@ -81,10 +81,6 @@ fn defaults_are_off_and_bounded() {
         config.live_lane.scaled_radii(&config.bubbles),
         (config.bubbles.min_radius, config.bubbles.max_radius)
     );
-    assert!(
-        !config.bubbles.hollow_small_buys,
-        "a small print keeps its fill; side is carried by luminance and the nudge"
-    );
     assert_eq!(config.bubbles.opacity, DEFAULT_BUBBLE_OPACITY);
     assert_eq!(config.bubbles.max_radius, DEFAULT_BUBBLE_MAX_RADIUS);
     // Every visual layer defaults to on: gaining per-layer switches must

@@ -65,33 +65,8 @@ impl BubbleLook {
         Ok(self.tick_style(preset)?.map(|style| tuning.apply(style)))
     }
 
-    /// A saved look from before peak spheres (`peak_spheres` absent) that
-    /// otherwise wears a preset takes that preset's peak switch;
-    /// a look that says `false` keeps it.
-    pub fn adopt_preset_peaks(&self, config: &mut quantick_orderflow::HeatmapConfig) {
-        let Some(tick) = &mut config.volume_dots.tick_bubbles else {
-            return;
-        };
-        if tick.peak_spheres.is_some() {
-            return;
-        }
-        let bare = |style: TickBubbleStyle| TickBubbleStyle {
-            peak_spheres: None,
-            ..style
-        };
-        let preset = self
-            .presets()
-            .presets
-            .iter()
-            .filter_map(|preset| preset.tick_bubbles)
-            .find(|style| bare(*style) == bare(*tick));
-        if let Some(preset) = preset {
-            tick.peak_spheres = preset.peak_spheres;
-        }
-    }
-
     /// The offered sphere preset `current` is, if it is one. A pane's own
-    /// tuning of a preset (peak spheres, opacity) still wears that preset.
+    /// tuning of a preset (its opacity) still wears that preset.
     #[must_use]
     pub fn tick_preset_worn(&self, current: Option<TickBubbleStyle>) -> Option<String> {
         let tuned = |style: Option<TickBubbleStyle>| {

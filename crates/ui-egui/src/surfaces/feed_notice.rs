@@ -25,13 +25,8 @@ impl FeedNoticeView {
         report: &Report<'_>,
     ) -> (NoticeAction, bool) {
         let (action, popup) = feed_notice::draw_popup(ui, area, chip, report);
-        let dismissed = ui.input(|input| {
-            input.pointer.any_click()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|at| !popup.contains(at) && !chip.contains(at))
-        });
+        let inside = |at| popup.contains(at) || chip.contains(at);
+        let dismissed = crate::popup::press_outside(ui.ctx(), inside);
         (action, dismissed)
     }
 }

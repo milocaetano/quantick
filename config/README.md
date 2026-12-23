@@ -5,7 +5,7 @@ working directory it runs in (the repository root, for `cargo run`).
 
 | File | What it is | Tracked? |
 |---|---|---|
-| `config/bubbles.toml` | Named looks for the **aggression bubbles** panel (bubble size, the consumption mark, the trail, colours, labels). Written by the panel's `save` button; safe to edit by hand. | yes — this is the point |
+| `config/bubbles.toml` | Named looks for the **aggression bubbles** panel (bubble size, colours, labels, the tape beside the candles). Written by the panel's `save` button; safe to edit by hand. | yes — this is the point |
 | `crates/ui-egui/config/feeds.toml` | Built-in feed/symbol list, compiled into the binary as the fallback. | yes |
 | `crates/ui-egui/config/bubbles.toml` | Built-in bubble presets, compiled in as the fallback. | yes |
 | `./quantick.toml` | **Local** feed/symbol override for one machine (which broker contracts your terminal really has). | no — gitignored |
@@ -42,9 +42,9 @@ render_mode = "sphere"    # "flat" (classic disc) or "sphere" (shaded 3D ball);
 sphere_shading = 0.6      # spheres keep overlapping prints readable as separate
 sphere_highlight = 0.4    # bubbles on a dense tape
 side_offset = 3.5         # buys nudged up, sells down, so both sides are readable
-front_width = 3.0         # the vertical consumption mark ("risco")
-trail_length = 18.0       # the glow into the consumed side ("rastro")
 buy_color = [46, 224, 150]  # omit to follow the chart theme
+front_color = [255, 246, 205]  # the crown on a print that ate resting
+                          # liquidity; omitted, it follows the print's side
 
 [presets.live_lane]       # the rolling tape pinned to the chart's right edge
 width_share = 0.35        # share of the chart, up to 0.5; candle zoom never changes it
@@ -81,3 +81,9 @@ decision in the panel, so having this file can never start capture by itself.
 Quantities (`min_quantity`, `size_reference_quantity`) are in the symbol's own
 units — contracts on the mini index, coins on Binance — so a size-based preset
 says which market it was built for.
+
+Two looks ship: "Crypto default" and "mini index regions". A look saved here or
+per asset that names a removed look, or asks for a removed drawing, opens on the
+look of its venue with your own window, display scale, layers and colours, and
+the log says so. Before the first save over such a file its old text is kept beside it,
+as `<file>.before-removed-looks`.

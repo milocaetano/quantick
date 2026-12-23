@@ -1,22 +1,19 @@
 //! The aggression layer as a scene: one bubble per clustered print, the
-//! consumption trails behind them, the factual tape's path and each bubble's
-//! label.
+//! factual tape's path and each bubble's label.
 //!
 //! A print that aligned with a resting-liquidity reduction is drawn eating the
-//! wall, at the exact price level, with a short glow leaking into the consumed
-//! (later) side. That keeps the "aggression consuming the book" legible even
-//! when price is going sideways and the prints stack into a horizontal band.
+//! wall, at the exact price level: a crown sits outside its rim on the side
+//! of the book it ate.
 
 use super::bubble::{
     BubbleColors, BubbleMark, bubble, bubble_radius, inside_right_edge, style_colors,
-    trail_half_height, trail_rect,
 };
 use super::context::RenderContext;
 use super::lane::tape_path;
 use super::layer;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
-use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextMeasure, TextRun};
+use quantick_appearance::scene::{Align, Ink, ScenePrim, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Token};
 use quantick_orderflow::config::painting::label_font_px;
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, finite_unit};
@@ -453,9 +450,6 @@ pub fn aggression_bubbles(
         let gaps = super::lane::feed_gap_spans(context);
         layers.push(layer(lane, tape_path(centers, &gaps)));
     }
-    if let Some(trail) = trails(&placement, &colors) {
-        layers.push(layer(context.layout.chart_rect, vec![trail]));
-    }
     let clip_for = |trade: &AggressionPrimitive| {
         if placement.live_tape(trade) || context.layout.in_lane(trade.x) {
             lane
@@ -487,42 +481,6 @@ pub fn aggression_bubbles(
         }
     }
     layers
-}
-
-/// The consumption trails behind the bubbles, so a bubble's own fill never
-/// hides them; one mesh for every print that ate liquidity.
-fn trails(placement: &Placement<'_>, colors: &BubbleColors) -> Option<ScenePrim> {
-    let bubbles = &placement.resolved.style.bubbles;
-    if bubbles.trail_length <= 0.0 {
-        return None;
-    }
-    let mut quads = Quads::default();
-    let fade = colors.trail.gamma_multiply(bubbles.trail_opacity);
-    for trade in placement.marks() {
-        if trade.matched_fraction <= 0.0 && trade.liquidity_event_ids.is_empty() {
-            continue;
-        }
-        let Some(center) = placement.center_of(trade) else {
-            continue;
-        };
-        let pane = placement.pane_at(trade);
-        let half_height = trail_half_height(placement.drawn(trade).1);
-        let [x0, y0, x1, y1] = trail_rect(center, half_height, bubbles.trail_length, pane.right);
-        let cut = FlowRect {
-            left: x0,
-            top: y0,
-            right: x1,
-            bottom: y1,
-        }
-        .intersect(pane);
-        let rect = [cut.left, cut.top, cut.right, cut.bottom];
-        quads.gradient_rect(
-            rect,
-            fade,
-            quantick_appearance::PremultipliedRgba::from_premultiplied([0; 4]),
-        );
-    }
-    (!quads.0.is_empty()).then_some(ScenePrim::Quads(quads))
 }
 
 /// One aggression mark drawn `(size, radius)` at `center`.

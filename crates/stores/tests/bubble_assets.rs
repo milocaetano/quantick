@@ -61,14 +61,14 @@ fn the_win_family_is_one_asset_declared_by_a_config_pattern() {
     }
     let wdo = asset("metatrader-b3", "WDO$N");
     assert_eq!(wdo.key, "WDO$N");
-    assert_eq!(wdo.preset.as_deref(), Some("live lane pie"));
+    assert_eq!(wdo.preset.as_deref(), Some("mini index regions"));
     let btc = asset("binance", "BTCUSDT");
     assert_eq!(btc.key, "BTCUSDT");
     assert_eq!(btc.preset.as_deref(), Some(CRYPTO_PRESET));
 }
 
 #[test]
-fn only_win_and_the_crypto_markets_open_on_native_tape() {
+fn every_shipped_market_opens_on_native_tape() {
     let store = memory();
     let config = shipped_config();
     for feed in &config.feeds {
@@ -80,10 +80,9 @@ fn only_win_and_the_crypto_markets_open_on_native_tape() {
                 "binance" | "binance-futures" | "hyperliquid"
             );
             let lane = &settings.look.live_lane;
-            let native = symbol.starts_with("WIN") || crypto;
             assert!(lane.enabled, "{at} lane on");
-            assert_eq!(lane.native_tape, native, "{at} native tape");
-            assert_eq!(settings.look.overlap_merge, native, "{at} volume dots");
+            assert!(lane.native_tape, "{at} native tape");
+            assert!(settings.look.overlap_merge, "{at} volume dots");
             if crypto {
                 assert!(lane.depth_time_averaging, "{at} averaged depth");
                 assert!(lane.forward_book_preview, "{at} forward book");
@@ -162,10 +161,10 @@ fn one_asset_key_resolves_to_one_declared_look_whichever_feed_shows_it() {
     let config = shipped_config();
     let wdo = config.bubble_asset("binance", "WDO$N");
     assert_eq!(wdo, asset("metatrader-b3", "WDO$N"));
-    assert_eq!(wdo.preset.as_deref(), Some("live lane pie"));
+    assert_eq!(wdo.preset.as_deref(), Some("mini index regions"));
     assert_eq!(
         config.bubble_asset("binance", "XAUUSD").preset.as_deref(),
-        Some("live lane pie")
+        Some("mini index regions")
     );
 }
 
@@ -186,13 +185,13 @@ fn a_pattern_on_one_venue_does_not_capture_another_venues_symbol() {
     hyperliquid.symbol_bubble_presets.remove("BTC");
     hyperliquid
         .symbol_bubble_presets
-        .insert("BTC*".to_owned(), "live lane pie".to_owned());
+        .insert("BTC*".to_owned(), "mini index regions".to_owned());
     let btc = config.bubble_asset("binance", "BTCUSDT");
     assert_eq!(btc.key, "BTCUSDT", "Binance's BTCUSDT is its own asset");
     assert_eq!(btc.preset.as_deref(), Some(CRYPTO_PRESET));
     let perp = config.bubble_asset("hyperliquid", "BTC");
     assert_eq!(perp.key, "BTC*");
-    assert_eq!(perp.preset.as_deref(), Some("live lane pie"));
+    assert_eq!(perp.preset.as_deref(), Some("mini index regions"));
 }
 
 /// Review round 2, finding 2: a symbol no feed lists — a dated mini dollar
@@ -203,9 +202,9 @@ fn an_unlisted_symbol_opens_on_its_tab_feeds_preset() {
     let config = shipped_config();
     let roll = config.bubble_asset("metatrader-b3", "WDOX26");
     assert_eq!(roll.key, "WDOX26");
-    assert_eq!(roll.preset.as_deref(), Some("live lane pie"));
+    assert_eq!(roll.preset.as_deref(), Some("mini index regions"));
     let silver = config.bubble_asset("metatrader-tickmill", "XAGUSD");
-    assert_eq!(silver.preset.as_deref(), Some("live lane pie"));
+    assert_eq!(silver.preset.as_deref(), Some("mini index regions"));
     assert_eq!(config.bubble_asset("binance", "WDOX26").preset, None);
 }
 
@@ -222,7 +221,7 @@ fn a_key_two_feeds_declare_opens_on_the_first_ones_preset() {
         .expect("the Tickmill feed");
     tickmill
         .symbol_bubble_presets
-        .insert("WIN*".to_owned(), "live lane pie".to_owned());
+        .insert("WIN*".to_owned(), CRYPTO_PRESET.to_owned());
     for tab_feed in ["metatrader-b3", "metatrader-tickmill", "binance"] {
         let win = config.bubble_asset(tab_feed, "WINV26");
         assert_eq!(win.key, "WIN*");
@@ -244,7 +243,7 @@ fn a_key_two_feeds_declare_opens_on_the_first_ones_preset() {
         assert_eq!(win.key, "WIN*");
         assert_eq!(
             win.preset.as_deref(),
-            Some("live lane pie"),
+            Some(CRYPTO_PRESET),
             "in a {tab_feed} tab"
         );
     }
@@ -358,7 +357,7 @@ fn the_looks_assets_open_on_are_refused_as_save_names() {
     let store = memory();
     let presets = bubble_presets::embedded();
     let (btc, _) = bind_with(&store, "BTCUSDT", &presets);
-    for name in [presets.active.as_str(), NATIVE_PRESET, "live lane pie"] {
+    for name in [presets.active.as_str(), NATIVE_PRESET, CRYPTO_PRESET] {
         assert!(btc.refuses_preset_name(name, &presets).is_some(), "{name}");
     }
     assert_eq!(btc.refuses_preset_name("my btc", &presets), None);
@@ -792,7 +791,7 @@ fn a_file_without_known_heat_colours_loads_whole() {
     }
 }
 
-/// A file saved while five assets wore the removed look opens with each on
+/// A file saved while assets wore removed looks opens with each on
 /// the look its market gets now, what the trader set kept, every other asset
 /// untouched, once, in the same format version.
 #[test]
@@ -821,17 +820,19 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
     assert_eq!(after.version, before.version);
     assert!(before.assets.keys().all(|key| after.get(key).is_some()));
     let moves = [
+        ("BTC", CRYPTO_PRESET, false),
         ("BTCBRL", CRYPTO_PRESET, true),
         ("ETHUSDT", CRYPTO_PRESET, false),
         ("WIN*", NATIVE_PRESET, true),
         ("binance:ETHUSDT", CRYPTO_PRESET, true),
         ("binance-futures:BTCUSDT.p", CRYPTO_PRESET, true),
         ("cakeusdt", CRYPTO_PRESET, true),
+        ("hyperliquid:BTC", CRYPTO_PRESET, true),
     ];
     for (key, old) in &before.assets {
         let new = after.get(key).unwrap();
         let Some((_, look, spheres)) = moves.iter().find(|(moved, ..)| moved == key) else {
-            assert_eq!(new, old, "{key} did not wear the removed look");
+            assert_eq!(new, old, "{key} did not wear a removed look");
             continue;
         };
         assert_eq!(new.look.name, *look, "{key}");
@@ -855,7 +856,17 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
             )
         };
         assert_eq!(mine(new), mine(old), "{key}");
-        if *key != "binance-futures:BTCUSDT.p" {
+        assert_eq!(new.look.palette, old.look.palette, "{key}");
+        let presets = bubble_presets::embedded();
+        let drawn = &presets.get(look).unwrap().live_lane;
+        let mut lane = old.look.live_lane.clone();
+        lane.native_tape = drawn.native_tape;
+        lane.cluster_ms = drawn.cluster_ms;
+        lane.radius_scale = drawn.radius_scale;
+        lane.stable_size = drawn.stable_size;
+        lane.forward_book_preview = drawn.forward_book_preview;
+        assert_eq!(new.look.live_lane, lane, "{key}");
+        if !old.look.bubbles.display_scale.is_identity() {
             assert_eq!(
                 new.look.bubbles.display_scale, old.look.bubbles.display_scale,
                 "{key}"
@@ -889,10 +900,10 @@ fn an_added_symbol_opens_like_the_ones_its_venue_declares() {
         ("binance", "CAKEUSDT", CRYPTO_PRESET, true),
         ("binance", "WINUSDT", CRYPTO_PRESET, true),
         ("binance", "SOLUSDT", NATIVE_PRESET, false),
-        ("metatrader-b3", "PETR4", "live lane pie", false),
+        ("metatrader-b3", "PETR4", "mini index regions", false),
         ("binance-futures", "ETHUSDT.p", CRYPTO_PRESET, true),
         ("hyperliquid", "DOGE", CRYPTO_PRESET, true),
-        ("metatrader-b3", "WDOX26", "live lane pie", false),
+        ("metatrader-b3", "WDOX26", "mini index regions", false),
         ("binance", "WINV26", NATIVE_PRESET, true),
         ("unknown", "VALE3", NATIVE_PRESET, false),
     ] {
@@ -913,7 +924,7 @@ fn a_feed_naming_the_removed_look_opens_on_the_active_one() {
     let mut config = shipped_config();
     config.feeds[0].bubble_preset = Some("default".to_owned());
     let mut presets = bubble_presets::embedded();
-    presets.active = "dense tape".to_owned();
+    presets.active = CRYPTO_PRESET.to_owned();
     let at = (config.feeds[0].id.clone(), "NEWUSDT".to_owned());
     let (binding, settings) =
         AssetBinding::bind(memory(), &config, (&at.0, &at.1), &presets, false);

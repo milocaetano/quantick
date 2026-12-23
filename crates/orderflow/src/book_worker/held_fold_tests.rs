@@ -58,7 +58,7 @@ fn the_worker_finishes_a_held_fold_alone_and_a_flush_waits_for_it() {
         native_tape_config(false, WINDOW_MS),
     )));
     worker.send(BookCommand::HistoryTrades(trades.clone()));
-    worker.send(BookCommand::Project(request(&trades)));
+    worker.send(BookCommand::Project(Box::new(request(&trades).into())));
     worker.flush();
 
     // Held with nothing sent after it: the worker comes back for the rest.
