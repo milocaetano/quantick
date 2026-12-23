@@ -151,10 +151,9 @@ fn picture(ui: &mut egui::Ui, side: LaneSide, look: &Look, samples: &Samples<'_>
     };
     (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Inside);
     let words = egui::Label::new(egui::RichText::new(name).small());
-    ui.put(
-        rect.with_min_y(frame.bottom()),
-        words.truncate().selectable(false),
-    );
+    // A child of its own: the name must not move the row the pictures wrap in.
+    let below = egui::UiBuilder::new().max_rect(rect.with_min_y(frame.bottom()));
+    ui.new_child(below).add(words.truncate().selectable(false));
     response.on_hover_text(name).clicked()
 }
 
