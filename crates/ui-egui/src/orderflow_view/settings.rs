@@ -22,7 +22,6 @@ use quantick_session::pane_flow::PanelEdit;
 
 mod bubble_sections;
 mod l2_sections;
-mod preview;
 #[cfg(test)]
 #[path = "settings/tests/tape_only_controls.rs"]
 mod tape_only_controls;
@@ -35,7 +34,6 @@ use l2_sections::{
     BookHealthSection, LiquidityRangesSection, LiquidityResponseSection, ScaleHistorySection,
     VisualLayersSection,
 };
-use preview::draw_preview;
 
 /// Save and reload for the named bubble looks; the page above picks one.
 ///
@@ -144,45 +142,42 @@ impl OrderflowView {
     pub fn draw_l2_tab(&mut self, ui: &mut egui::Ui) -> bool {
         let palette = crate::theme::get(ui.ctx());
         self.edit_panel(|panel| {
-        ui.label(
-            egui::RichText::new(panel.published.status.label())
-                .small()
-                .color(*palette.get(status_token(&panel.published.status))),
-        );
-        ui.small("Brightness is resting liquidity. Green/red bubbles are confirmed trades.");
-        ui.small(
+            ui.label(
+                egui::RichText::new(panel.published.status.label())
+                    .small()
+                    .color(*palette.get(status_token(&panel.published.status))),
+            );
+            ui.small("Brightness is resting liquidity. Green/red bubbles are confirmed trades.");
+            ui.small(
             "A bite means a compatible L2 reduction; a violet tail is an unattributed withdrawal.",
         );
-        draw_preview(ui, &*panel.config, panel.lights_on).on_hover_text(
-                    "Deterministic preview: persistent wall, aligned depletion, full withdrawal and clustered trades.",
-                );
 
-        LiquidityRangesSection {
-            config: &mut *panel.config,
-        }
-        .show(ui);
-        VisualLayersSection {
-            config: &mut *panel.config,
-        }
-        .show(ui);
-        LiquidityResponseSection {
-            config: &mut *panel.config,
-        }
-        .show(ui);
-        ScaleHistorySection {
-            config: &mut *panel.config,
-            capture_grouping_draft: panel.capture_grouping.draft_mut(),
-        }
-        .show(ui);
-        panel_chrome::block_footer(ui, |ui| {
-            BookHealthSection {
-                published: panel.published,
+            LiquidityRangesSection {
+                config: &mut *panel.config,
             }
             .show(ui);
-            if ui.button("reset L2 visuals").clicked() {
-                panel.reset_l2_visuals();
+            VisualLayersSection {
+                config: &mut *panel.config,
             }
-        });
+            .show(ui);
+            LiquidityResponseSection {
+                config: &mut *panel.config,
+            }
+            .show(ui);
+            ScaleHistorySection {
+                config: &mut *panel.config,
+                capture_grouping_draft: panel.capture_grouping.draft_mut(),
+            }
+            .show(ui);
+            panel_chrome::block_footer(ui, |ui| {
+                BookHealthSection {
+                    published: panel.published,
+                }
+                .show(ui);
+                if ui.button("reset L2 visuals").clicked() {
+                    panel.reset_l2_visuals();
+                }
+            });
         })
     }
 
@@ -196,9 +191,6 @@ impl OrderflowView {
                     "Confirmed executions from the trade stream. Colour is the aggressor side; area is quantity.",
                 );
         ui.small("This layer is independent: it keeps drawing with L2 capture off.");
-        draw_preview(ui, &*panel.config, panel.lights_on).on_hover_text(
-                    "Deterministic preview: every control below shows its effect here, without waiting for a trade.",
-                );
         panel_chrome::caption(ui, "preset");
         let rule = TickSpherePane::new(tick_chart, panel.look.asset_mode().is_some());
         draw_bubble_presets(panel, ui);

@@ -19,8 +19,6 @@ pub struct PanelEdit<'a> {
     /// The capture bucket, whose draft the bucket control edits.
     pub capture_grouping: &'a mut CaptureGrouping,
     pub published: &'a BookPublished,
-    /// The preview's lights, as the panel switches them.
-    pub lights_on: bool,
     /// The flow pane's opening rule an asset worn here carries.
     worn_ignore_opening: Option<bool>,
 }
@@ -68,7 +66,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             look: &mut self.look,
             capture_grouping: &mut self.capture_grouping,
             published: &self.published,
-            lights_on: self.settings_panel.lights_on(),
             worn_ignore_opening: None,
         };
         edit(&mut panel);
