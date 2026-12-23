@@ -318,7 +318,7 @@ impl<'a> FlowFrame<'a> {
         let tick_regions = owner.and_then(|owner| {
             legend_tick_regions(
                 owner.flow_execution_replaces_history(),
-                owner.cached_config().volume_dots.tick_bubbles.is_some(),
+                owner.flow_config().volume_dots.tick_bubbles.is_some(),
                 self.regional.as_ref().map(|(_, drawing)| &drawing.plan),
             )
         });

@@ -115,9 +115,11 @@ impl PendingTape {
     }
 
     /// A small mirror also observes ordinary-mode admissions, so enabling a
-    /// tape mid-session cannot mistake the newest visible print for its opening.
+    /// tape mid-session cannot mistake the newest visible print for its opening
+    /// nor what that tape replaces for older than it was.
     pub fn observe_opening_burst(&mut self, timestamp_ms: i64) {
         self.opening_bursts.observe(timestamp_ms);
+        self.newest_ms = self.newest_ms.max(Some(timestamp_ms));
     }
 
     /// Source/session resets clear facts; display and worker epochs do not.

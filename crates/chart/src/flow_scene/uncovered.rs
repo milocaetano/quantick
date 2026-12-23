@@ -23,7 +23,8 @@ use quantick_orderflow::projection::{
 };
 
 use super::heatmap::{
-    DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, fill_unread, palette_of, text_with_shadow,
+    DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, fill_unread, palette_of, read_layout,
+    text_with_shadow,
 };
 use super::kept_bars::{hand_over, paint_bars};
 use super::{dashed_vertical, layer, rgba, stroke};
@@ -231,7 +232,6 @@ pub fn uncovered_depth(
             }
             Uncovered::CarriedBook if previewed => {}
             Uncovered::CarriedBook => {
-                let from = mesh.0.len();
                 for cell in frame.newest_book_cells() {
                     let Some((rgb, alpha)) =
                         heat_fill_parts(&style, cell.side, cell.intensity, cell.alpha)
@@ -244,7 +244,12 @@ pub fn uncovered_depth(
                         mesh.gradient_rect(corners(row), fill, fill);
                     }
                 }
-                fill_unread(&mut mesh, from, rows, &style);
+                let on = read_layout(rows);
+                let booked = (frame.newest_book_cells()).map(|cell| {
+                    let row = on.carried_rect(rect, &cell, style.min_cell_height);
+                    (row, (cell.intensity, cell.alpha))
+                });
+                fill_unread(&mut mesh, rows, &style, booked);
             }
             Uncovered::NoBook(label) => {
                 prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));

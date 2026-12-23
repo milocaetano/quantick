@@ -1,4 +1,4 @@
-//! The tape a change of look or grouping replaces: it stays on screen, on the
+//! The tape a change of look replaces: it stays on screen, on the
 //! clock and axis painted now, until the worker answered for the new one, and
 //! then fades out as that one fades in. Every such change goes through
 //! [`OrderflowPane::restart_tape`]; none clears the tape or moves its end.
@@ -34,7 +34,7 @@ impl Outgoing {
 }
 
 impl<T: WorkerThreads> OrderflowPane<T> {
-    /// Start the same-frame tape over under another look or grouping: its dots
+    /// Start the same-frame tape over under another look: its dots
     /// are the worker's to answer again, its unpublished prints stay. What
     /// was drawn under `before` stays until then.
     pub(super) fn restart_tape(&mut self, before: &HeatmapConfig) {
@@ -71,6 +71,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                 frame,
                 style,
                 native: before.native_tape(),
+                until_ms: self.pane_tape.pending().latest_ms(),
                 past,
                 carried,
             },
@@ -92,11 +93,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// One paint opened: the outgoing tape fades a step once a whole paint of
     /// its replacement was made, its dots grouped and its past read.
-    pub(super) fn advance_outgoing(&mut self) {
+    pub(super) fn advance_outgoing(&mut self, lane: bool) {
         let Some(outgoing) = &mut self.outgoing else {
             return;
         };
-        let read = self.tape_end.is_live()
+        let read = !lane
+            || self.tape_end.is_live()
             || (self.published.past_tape.as_ref()).is_some_and(|past| !past.is_partial());
         let whole =
             read && self.published.frame.is_some() && !self.tape_rebuilds.get_mut().is_running();

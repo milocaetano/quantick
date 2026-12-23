@@ -52,7 +52,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.sync_published();
         // Zoom, retention and the live edge all move under a held end.
         self.clamp_tape_end(self.tape_end);
-        self.advance_outgoing();
+        self.advance_outgoing(lane);
         let request = ProjectionRequest {
             timeline_revision: timeline.revision,
             first_bar_index: timeline.first_bar_index,

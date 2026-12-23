@@ -1246,3 +1246,37 @@ fn a_change_of_look_never_empties_the_tape_nor_leaves_the_past() {
         empty.join("\n")
     );
 }
+
+/// A worker still owing the new look hides no print that arrived since.
+#[test]
+fn a_print_arriving_during_a_change_of_look_shows_at_once() {
+    let prints = hour_of_prints();
+    let (mut view, _stall, now) = recorded_tape(&prints, (false, false));
+    view.edit_config(|config| config.volume_dots.enabled = false);
+    let _ = tape_frame(&mut view, &prints, now);
+    view.edit_config(|config| config.volume_dots.enabled = true);
+    let frame = tape_frame(&mut view, &prints, now);
+    let before = lane_marks(&view, &frame);
+    let now = now + 5_000;
+    let arrived = print(prints.len() as u64 + 1, now, 104, 9, Side::Sell);
+    view.record_trade(&arrived);
+    let frame = tape_frame(&mut view, &prints, now + 1_000);
+    assert!(view.outgoing.is_some(), "the old look is still on screen");
+    assert!(lane_marks(&view, &frame) > before);
+}
+
+/// A slider dragged over a setting the look does not turn on sends one change
+/// a paint: each repaints the tape there is, and none restarts it.
+#[test]
+fn a_dragged_setting_never_restarts_the_tape() {
+    let prints = hour_of_prints();
+    let (mut view, _stall, now) = recorded_tape(&prints, (false, false));
+    let epoch = view.pane_tape.pending().epoch();
+    for _ in 0..10 {
+        view.edit_config(|config| config.opacity *= 0.98);
+        let frame = tape_frame(&mut view, &prints, now);
+        assert!(lane_marks(&view, &frame) > 0);
+    }
+    assert_eq!(view.pane_tape.pending().epoch(), epoch);
+    assert!(view.outgoing.is_none());
+}

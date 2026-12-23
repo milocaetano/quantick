@@ -17,7 +17,7 @@ use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
 use quantick_orderflow::kept_screen::{KeptMarks, KeptScreen, MarksFade, retain_marks};
 use quantick_orderflow::projection::{
-    CarriedTape, HeldHeat, PastTape, TapeDotMemory, held_marks_at,
+    CarriedTape, HeldHeat, PastTape, TapeDotMemory, TapeHorizontalGeometry, held_marks_at,
 };
 use quantick_orderflow::{DotRungMemory, LiveEdge};
 
@@ -253,12 +253,14 @@ pub struct BubblePass<'a> {
     pub outgoing: Option<(&'a OutgoingTape, f32)>,
 }
 
-/// A tape as the pane last painted it, before another look or grouping.
+/// A tape as the pane last painted it, before another look.
 pub struct OutgoingTape {
     pub frame: Arc<VisibleOrderflow>,
     pub style: OrderflowRenderStyle,
     /// It ran on its own clock.
     pub native: bool,
+    /// Its newest print: later ones are the new tape's alone.
+    pub until_ms: Option<i64>,
     /// What a tape held in the past was drawn from.
     pub past: Option<Arc<PastTape>>,
     /// The dots it drew, when it drew volume dots.
@@ -299,11 +301,42 @@ fn outgoing_tape(
     .unwrap_or_default()
 }
 
+/// The part of the tape in `layers` past the instant `until_ms`, cut out of
+/// them: prints no other tape shows, so they never wait for a crossfade.
+fn newer_than(
+    pass: &BubblePass<'_>,
+    until_ms: Option<i64>,
+    layers: &mut [SceneLayer],
+) -> Vec<SceneLayer> {
+    let lane = pass.layout.lane_rect();
+    let edge = pass.tape_edge.or(pass.frame.live_edge);
+    let Some((until, edge)) = until_ms.zip(edge).filter(|(_, edge)| edge.window_ms > 0) else {
+        return vec![];
+    };
+    let ago = edge.now_ms.saturating_sub(until) as f64 / edge.window_ms as f64;
+    if ago <= 0.0 {
+        return vec![];
+    }
+    let geometry =
+        TapeHorizontalGeometry::resolve(lane.width(), lane.height(), &pass.style.bubbles);
+    let from = lane.left + geometry.x((1.0 - ago).max(0.0));
+    let on_tape = layers.iter_mut().filter(|layer| layer.clip == Some(lane));
+    let cut = on_tape.map(|layer| {
+        let newer = SceneLayer {
+            clip: Some(FlowRect { left: from, ..lane }),
+            ..layer.clone()
+        };
+        layer.clip = Some(lane.with_right(from));
+        newer
+    });
+    cut.collect()
+}
+
 /// Every mark `layers` paint on the tape `lane` at `opacity`; the candles' stay
 /// as they are, or go when `alone`.
 fn fade_tape(layers: &mut Vec<SceneLayer>, lane: FlowRect, opacity: f32, alone: bool) {
     layers.retain_mut(|layer| {
-        if layer.clip == Some(lane) {
+        if layer.clip.is_some_and(|clip| clip.left >= lane.left) {
             layer.prims.iter_mut().for_each(|prim| prim.fade(opacity));
             return true;
         }
@@ -370,7 +403,9 @@ pub fn bubble_layers(
             && context.style.lane_aggression_layer
         {
             let lane = pass.layout.lane_rect();
+            let newer = newer_than(pass, outgoing.until_ms, &mut layers);
             fade_tape(&mut layers, lane, 1.0 - weight, false);
+            layers.extend(newer);
             let mut old = outgoing_tape(pass, outgoing, measure, fold_glyph);
             fade_tape(&mut old, lane, weight, true);
             layers.extend(old);

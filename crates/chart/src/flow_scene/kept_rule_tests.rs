@@ -623,6 +623,7 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
             "axis opened at once over a deep book",
             deep(vec![PriceZoom(10.0)]),
         ),
+        ("axis moved past the rows read", deep(vec![PriceShift(3.0)])),
         (
             "axis moved over a deep book",
             deep([repeat(PriceShift(0.25), 6), repeat(PriceShift(-0.5), 3)].concat()),
