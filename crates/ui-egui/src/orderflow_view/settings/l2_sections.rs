@@ -51,14 +51,9 @@ impl LiquidityRangesSection<'_> {
         });
         ui.small(config.heat_model().words());
         ui.horizontal(|ui| {
-            let themes = PaletteChoice::SELECTABLE.map(|it| (it, it.label()));
-            choice(
-                ui,
-                "theme",
-                config.palette.label(),
-                &mut config.palette,
-                themes,
-            );
+            let (shown, themes) = (config.palette.label(), PaletteChoice::SELECTABLE);
+            let themes = themes.into_iter().map(|it| (it, it.label()));
+            choice(ui, "theme", shown, &mut config.palette, themes);
         });
         ui.horizontal(|ui| {
             let (value, choices) = (&mut config.display_grouping, DisplayGrouping::choices());
