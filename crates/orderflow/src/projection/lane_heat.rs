@@ -535,9 +535,9 @@ pub(super) fn project_lane_heat_scaled(
         drafts.extend(current);
         finish_with_priority(drafts, heat_key, config, true)
     } else {
-        // The current book's rows are one a row on screen and are kept
-        // whole: the lane's bands share what they leave of the cap.
-        let (current, _) = finish_capped(current, heat_key, config, config.max_visible_cells);
+        // The current book's rows, one a row on screen, come first: the
+        // lane's bands share what they leave of the cap.
+        let (current, cut) = finish_capped(current, heat_key, config, config.max_visible_cells);
         let room = (config.max_visible_cells)
             .saturating_sub(sealed.cells.len())
             .saturating_sub(current.len());
@@ -550,7 +550,7 @@ pub(super) fn project_lane_heat_scaled(
         if over > 0 {
             finish_coloured(&mut cells, config);
         }
-        (cells, dropped + sealed.dropped + over)
+        (cells, cut + dropped + sealed.dropped + over)
     };
     // The lead only takes what the lane left of the cap, newest first: it
     // never displaces a band of the lane's own window.

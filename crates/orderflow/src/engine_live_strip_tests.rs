@@ -93,10 +93,9 @@ fn frame(engine: &mut BookEngine, now_ms: i64) -> (BTreeMap<Row, Shade>, BTreeMa
 #[test]
 fn a_strip_row_has_the_colour_of_the_band_beside_it() {
     let mut engine = previewing(10_000);
-    let mut update_id = 11;
     // The book grows tenfold around levels that rest: the scale steps, the
     // resting levels keep the colour they began with.
-    for step in 0..40_i64 {
+    for (step, update_id) in (0..40_i64).zip((11_u64..).step_by(2)) {
         let book_ms = 2_000 + step * 2_000;
         rest(
             &mut engine,
@@ -105,7 +104,8 @@ fn a_strip_row_has_the_colour_of_the_band_beside_it() {
             96 + step % 5,
             2_000 + step * 100,
         );
-        update_id += 1;
+        // The new run has stood for 10 ms when the frame reads it.
+        confirm(&mut engine, update_id + 1, book_ms + 10);
         let (strip, newest) = frame(&mut engine, book_ms + 20);
         assert!(
             strip.len() > BIDS.len() + ASKS.len(),
@@ -183,8 +183,9 @@ fn a_slow_drift_never_leaves_the_colour_over_a_tenth_behind() {
 /// The lane's bands never take a strip row's place under the cell cap.
 #[test]
 fn the_cell_cap_drops_no_strip_row() {
-    let mut engine = previewing(9);
-    // One level changing every 10 ms: more bands in the window than the cap.
+    // The history holds four times the visual cap: eight cells for seven rows.
+    let mut engine = previewing(2);
+    // One level changing every 10 ms: more bands in the window than the room left.
     for (step, update_id) in (0..25_i64).zip(11_u64..) {
         let quantity = if step % 2 == 0 { 900 } else { 400 };
         rest(&mut engine, update_id, 1_100 + step * 10, 94, quantity);
