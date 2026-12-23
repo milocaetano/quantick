@@ -1291,7 +1291,8 @@ fn a_dragged_setting_never_restarts_the_tape() {
 #[test]
 fn a_setting_changed_in_the_past_keeps_the_dots_while_the_window_folds_again() {
     let prints = hour_of_prints();
-    let edits: [(&str, fn(&mut HeatmapConfig)); 2] = [
+    type Edit = fn(&mut HeatmapConfig);
+    let edits: [(&str, Edit); 2] = [
         ("averaged over time", |config| {
             config.live_lane.depth_time_averaging = true;
         }),
@@ -1306,8 +1307,9 @@ fn a_setting_changed_in_the_past_keeps_the_dots_while_the_window_folds_again() {
         let end_ms = now - 300_000;
         let mut projection = (*whole.projection).clone();
         let mut facts = (projection.tape_facts.as_deref().cloned()).expect("folded prints");
-        facts.clusters = (facts.clusters.iter().cloned())
+        facts.clusters = (facts.clusters.iter())
             .filter(|cell| cell.last_timestamp_ms >= end_ms - 60_000)
+            .cloned()
             .collect();
         projection.tape_facts = Some(Arc::new(facts));
         let folding = Arc::new(PastTape {
