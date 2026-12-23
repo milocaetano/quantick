@@ -82,6 +82,7 @@ fn only_a_tape_drawing_averaged_levels_says_so() {
             layout: ProjectedLayout::new(chart(1000.0, 100.0), &viewport, 4, 0, 4, 5.0),
             style: &style,
             current_book_live: true,
+            now_ms: None,
         });
         assert_eq!(said.is_some(), says, "averaging {averaging}, book {depth}");
     }
@@ -102,6 +103,7 @@ fn the_lane_marks_need_a_lane_and_permission_but_keep_the_offline_boundary() {
             layout,
             style,
             current_book_live: true,
+            now_ms: None,
         };
         live_lane_marks(frame).map_or(0, |scene| segments(&scene.prims))
     };
@@ -264,6 +266,7 @@ fn the_tape_draws_its_bbo_lines_as_uncased_hairlines_in_the_side_colours() {
         layout,
         style: &style,
         current_book_live: true,
+        now_ms: None,
     };
     let scene = bbo_lines(frame, close_up());
     let strokes: Vec<_> = (scene.prims.iter())
@@ -295,6 +298,7 @@ fn a_line_from_the_tape_opening_stays_on_the_tape_with_the_candles_panned() {
         layout,
         style: &style,
         current_book_live: true,
+        now_ms: None,
     };
     let scene = bbo_lines(frame, close_up());
     let xs: Vec<f32> = scene
@@ -343,6 +347,7 @@ fn a_stale_frames_best_bid_lands_on_the_clock_and_axis_painted_now() {
         layout,
         style: &style,
         current_book_live: true,
+        now_ms: None,
     };
     let scene = bbo_lines(frame, close_up());
     let Some(ScenePrim::Line(points, _)) = scene.prims.last() else {
