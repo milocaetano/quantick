@@ -161,8 +161,7 @@ pub fn page(
     let offset = usize::try_from(input.offset.get()).map_err(|_| PageError::OffsetTooLarge)?;
     let revision = quantick_control::canonical::canonical_digest(&serde_json::json!(
         look.presets()
-            .presets
-            .iter()
+            .looks()
             .map(|preset| &preset.name)
             .collect::<Vec<_>>()
     ))
@@ -178,7 +177,7 @@ pub fn page(
     let names = look
         .preset_page(offset, input.limit)
         .map_err(PageError::Store)?;
-    let total = look.presets().presets.len();
+    let total = look.presets().looks().count();
     let next = offset + names.len();
     Ok(ListResult {
         tab_id: input.tab_id,

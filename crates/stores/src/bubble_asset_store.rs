@@ -20,7 +20,7 @@ use quantick_orderflow::{HeatmapConfig, LaneWindow};
 use crate::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
 use crate::bubble_presets::{BubblePreset, BubblePresetFile, shipped};
 use crate::config::{AppConfig, BubbleAsset};
-use crate::removed_looks;
+use crate::removed_looks::{self, RETIRED_LOOK, venue_look};
 
 mod replacement;
 
@@ -325,6 +325,8 @@ impl AssetBubblesStore {
 pub struct AssetBinding {
     store: SharedAssetBubbles,
     asset: BubbleAsset,
+    /// The shipped look of the asset's venue.
+    venue: &'static str,
     candle_default: bool,
     /// Every preset name some asset opens on, from the feed config.
     opening_presets: BTreeSet<String>,
@@ -464,7 +466,8 @@ pub fn export_caveat<'a>(
 impl AssetBinding {
     /// Bind to the asset `symbol` belongs to in a tab on `feed_id`
     /// ([`AppConfig::bubble_asset`]). Settings: stored, else declared preset,
-    /// else the presets file's active look, else the shipped one. An unknown
+    /// else the presets file's active look, else the shipped one (the venue's
+    /// where the active one was removed). An unknown
     /// declared name is logged and falls through: a typo must not restyle.
     #[must_use]
     pub fn bind(
@@ -478,16 +481,19 @@ impl AssetBinding {
         if let Some(name) = asset
             .preset
             .as_deref()
-            .filter(|name| presets.pick(name).is_none() && shipped().get(name).is_none())
+            .filter(|&name| name != RETIRED_LOOK && presets.get(name).is_none())
         {
             tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "FEED_BUBBLE_PRESET_UNKNOWN", symbol, preset = name,
                 action = "use_default_look",
                 "feed declares a bubble preset that is not in the presets file; ignoring");
         }
+        let venue = (config.provider_saved_under(&asset.key))
+            .or_else(|| config.feed(feed_id).map(|feed| feed.provider));
+        let venue = venue_look(venue);
         let (settings, seen, presets_seen, (declared_source, declared)) = {
             let shared = store.borrow();
-            let declared = baseline(&asset, &shared, presets, candle_default);
+            let declared = baseline((&asset, venue), &shared, presets, candle_default);
             let settings = shared.get(&asset.key).unwrap_or(&declared.1).clone();
             (
                 settings,
@@ -499,6 +505,7 @@ impl AssetBinding {
         let binding = Self {
             store,
             asset,
+            venue,
             candle_default,
             opening_presets: config.opening_bubble_presets(),
             feed_presets: config.feed_bubble_presets(feed_id),
@@ -553,7 +560,9 @@ impl AssetBinding {
         } else {
             presets
         };
-        declared(&self.asset, source, self.candle_default).1.look
+        declared((&self.asset, self.venue), source, self.candle_default)
+            .1
+            .look
     }
 
     #[must_use]
@@ -766,7 +775,7 @@ impl AssetBinding {
             && self.held.is_none()
             && self.store.borrow().get(&self.asset.key).is_none();
         (self.declared_source, self.declared) = baseline(
-            &self.asset,
+            (&self.asset, self.venue),
             &self.store.borrow(),
             presets,
             self.candle_default,
@@ -802,7 +811,7 @@ fn lane_moved(from: &AssetBubbles, to: &AssetBubbles) -> bool {
 /// look. A contract the config resolves to itself still wears the family the
 /// trader tuned, and an edit there starts from it.
 fn baseline(
-    asset: &BubbleAsset,
+    (asset, venue): (&BubbleAsset, &str),
     store: &AssetBubblesStore,
     presets: &BubblePresetFile,
     candle_default: bool,
@@ -811,7 +820,7 @@ fn baseline(
         .filter(|(key, _)| **key != asset.key)
         .map(|(_, family)| family.clone());
     let Some(mut settings) = family else {
-        return declared(asset, presets, candle_default);
+        return declared((asset, venue), presets, candle_default);
     };
     if asset.mode.is_none() {
         settings.look.tick_bubbles = None;
@@ -819,23 +828,17 @@ fn baseline(
     (AssetSource::Stored, settings)
 }
 
-/// The look `asset` opens on, and where it comes from. A presets file from
-/// before a shipped look was added lacks it: a config naming it gets it as shipped.
+/// The look `asset`, on a venue whose shipped look is `venue`, opens on, and
+/// where it comes from.
 fn declared(
-    asset: &BubbleAsset,
+    (asset, venue): (&BubbleAsset, &str),
     presets: &BubblePresetFile,
     candle_default: bool,
 ) -> (AssetSource, AssetBubbles) {
-    let named = |name| presets.get(name).or_else(|| shipped().get(name));
-    let (source, preset) = match asset.preset.as_deref().and_then(named) {
+    let named = asset.preset.as_deref().and_then(|name| presets.get(name));
+    let (source, preset) = match named {
         Some(preset) => (AssetSource::Declared, preset.clone()),
-        None => (
-            AssetSource::Default,
-            presets
-                .get(&presets.active)
-                .cloned()
-                .unwrap_or_else(crate::bubble_presets::opening_look),
-        ),
+        None => (AssetSource::Default, presets.opening_on(venue)),
     };
     let mut settings = AssetBubbles::declared(&preset, candle_default);
     if asset.mode.is_none() {
