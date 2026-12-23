@@ -374,7 +374,7 @@ class ExecSession(TransportMixin):
             reply["error"] = f"the close may still have been sent: {reply['error']}"
         elif reply["retcode"] not in MAY_FILL:
             return
-        self.cache.closes.remember(trade_request, reply.get("order", 0), self.close_identifier)
+        self.cache.closes.remember(self.terminal, trade_request, reply.get("order", 0), self.close_identifier)
 
     def long_side(self, kind: str, request: dict) -> bool | None:
         """Whether the protection belongs to a long (True), a short (False),
@@ -550,6 +550,8 @@ class ExecSession(TransportMixin):
             if any(close.unread for close, _ in waiting):
                 # What to do comes first: quantick shows the first 96 bytes.
                 raise RequestError(f"close it by hand in the terminal: {names} may still fill, its lookup failed")
+            if any(close.overdue() for close, _ in waiting):
+                raise RequestError(f"close it by hand in the terminal: {names} may still fill, its end is not known")
             raise RequestError(f"{names} already closes this position and is not done: nothing left to close")
         volume = min(need_number(request, "volume"), left)
         self.close_facts["sent_volume"] = _volume_text(volume)

@@ -710,7 +710,8 @@ never waits on that read.
 
 The bridge also remembers the closes it sent (`quantick_bridge_closes.py`) and
 takes off what the terminal shows nowhere yet: not working, not dealt, not
-ended in the order history. `"working_closes"` counts these too. A smaller
+ended in the order history. A close counts by account, symbol and side, whatever
+position it was sent for. `"working_closes"` counts these too. A smaller
 position settles none of them, since another order may have taken it down. A
 timeout, or no answer from the package, counts as sent.
 
@@ -719,7 +720,8 @@ deals were all read and none names it. After 30 s of that in a row its outcome
 is unknown: the next `state` names it in `unknown_closes`, once, and it holds
 nothing back any more. Time without a link, without a login or with a failed
 read does not count, and a close found resting counts for as long as it rests.
-While a lookup fails, a `close` with nothing left is refused saying so. A lost
+While a lookup fails, or 30 s after an order that is neither listed nor ended,
+a `close` with nothing left is refused with the advice to close by hand. A lost
 close that shows up later is named in `late_closes` and counts again.
 
 This is not a guarantee:

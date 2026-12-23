@@ -521,6 +521,36 @@ def test_a_close_for_a_position_that_was_replaced_counts_against_the_new_one():
 
 
 @watched_test
+def test_a_part_filled_close_without_an_end_asks_for_a_hand():
+    w = Watch(answered(1234567890))
+    w.broker.positions = [position(side=0, volume=1.0)]
+    part = ns(ticket=901, order=1234567890, position_id=77, symbol=SYMBOL, type=1, entry=1, reason=3, volume=0.5, price=1.0, magic=MAGIC, time_msc=1_000, comment="w-1")
+    w.broker.history_deals_get = lambda *_range, **_asked: [part]
+    w.broker.positions = [position(side=0, volume=0.5)]
+    said = w.next_close()["error"]
+    check("at first only waits", "is not done" in said, said)
+    check("a trace is not lost", w.look(40) == [], w.session.lines)
+    said = w.next_close()["error"]
+    check("then asks for a hand", said.startswith("close it by hand") and len(said.encode()) <= 96, said)
+
+
+@watched_test
+def test_a_close_sent_on_another_account_holds_nothing_back_here():
+    w = Watch(answered(501))
+    w.broker.account.login = 7654321
+    told = w.look(40)
+    check("not told on this account", told == [], told)
+    w.next_close()
+    check("sent whole", volumes(w.broker) == [1.0, 3.0], w.broker.sent)
+    w.session.cache.closes.sent.pop()
+    w.broker.account.login = 1234567
+    told = w.look(30)
+    check("the count starts again", told == [], told)
+    told = w.look(5)
+    check("told on its own account", told == [("unknown_closes", 501)], told)
+
+
+@watched_test
 def test_time_without_quantick_does_not_count():
     w = Watch(answered(501))
     w.look(20)

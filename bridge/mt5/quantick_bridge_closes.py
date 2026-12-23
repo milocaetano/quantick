@@ -58,6 +58,9 @@ class SentClose:
     comment: str
     #: The position's `identifier`, by which history knows it.
     identifier: int
+    #: The account it was sent on; `None` when that could not be read.
+    login: int | None
+    sent_at: float
     #: Since when every look found nothing; `None` after one that failed or
     #: found a trace.
     nothing_since: float | None = None
@@ -65,6 +68,14 @@ class SentClose:
     unread: bool = False
     #: When it was given up as lost.
     lost_at: float = 0.0
+
+    def overdue(self) -> bool:
+        """Sent so long ago that its missing end needs a hand."""
+        return time.monotonic() - self.sent_at >= UNKNOWN_AFTER_S
+
+    def of(self, login: int | None) -> bool:
+        """Whether it may be of the account `login`."""
+        return None in (self.login, login) or self.login == login
 
 
 @dataclass
@@ -83,6 +94,11 @@ def ask(terminal, lookup, **what):
     return rows
 
 
+def login_of(terminal) -> int | None:
+    info = terminal.account_info()
+    return None if info is None else int(info.login)
+
+
 class OwnCloses:
     """Outlives a connection to quantick, like the remembered replies."""
 
@@ -92,17 +108,26 @@ class OwnCloses:
         self.lost: deque[SentClose] = deque(maxlen=REMEMBERED)
         self.looked_at = float("-inf")
 
-    def remember(self, trade: dict, order: int, identifier: int) -> None:
-        close = SentClose(trade["symbol"], trade["type"], order, trade["volume"], trade["comment"], identifier)
+    def remember(self, terminal, trade: dict, order: int, identifier: int) -> None:
+        close = SentClose(
+            trade["symbol"],
+            trade["type"],
+            order,
+            trade["volume"],
+            trade["comment"],
+            identifier,
+            login_of(terminal),
+            time.monotonic(),
+        )
         self.sent.append(close)
 
     def unseen(self, terminal, orders) -> list[tuple[SentClose, float]]:
-        """The closes that are not accounted for, on any symbol, each with the volume that neither its deals, its order
-        record nor `orders`, the listed ones, explain. To be asked before the
-        position is read: a fill in between then counts twice, never not at
-        all."""
-        waiting = []
-        for close in list(self.sent):
+        """This account's closes that are not accounted for, on any symbol,
+        each with the volume that neither its deals, its order record nor
+        `orders`, the listed ones, explain. To be asked before the position is
+        read: a fill in between then counts twice, never not at all."""
+        waiting, login = [], login_of(terminal)
+        for close in [c for c in self.sent if c.of(login)]:
             look = self.look(terminal, close, orders)
             if look.left <= 0.0:
                 self.sent.remove(close)
@@ -150,9 +175,9 @@ class OwnCloses:
             return [], []
         watched = now - self.looked_at <= WATCH_GAP_S and self.connected(terminal)
         self.looked_at = now
-        orders = ask(terminal, terminal.orders_get)
+        orders, login = ask(terminal, terminal.orders_get), login_of(terminal)
         unknown, late = [], []
-        for close in list(self.lost):
+        for close in [c for c in self.lost if c.of(login)]:
             look = self.look(terminal, close, orders)
             if look.trace:
                 self.lost.remove(close)
@@ -161,6 +186,9 @@ class OwnCloses:
             elif now - close.lost_at >= LOOK_FOR_LOST_S:
                 self.lost.remove(close)
         for close in list(self.sent):
+            if not close.of(login):
+                close.nothing_since = None
+                continue
             look = self.look(terminal, close, orders)
             if look.left <= 0.0:
                 self.sent.remove(close)
