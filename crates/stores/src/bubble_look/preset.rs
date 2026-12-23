@@ -6,7 +6,7 @@ use quantick_orderflow::HeatmapConfig;
 pub const PRESET_PAGE_MAX: usize = 64;
 
 impl BubbleLook {
-    /// Picker order is preserved; a reload may change it between pages.
+    /// File order is preserved; a reload may change it between pages.
     pub fn preset_page(&self, offset: usize, limit: usize) -> Result<Vec<String>, StoreError> {
         if !(1..=PRESET_PAGE_MAX).contains(&limit) {
             return Err(StoreError::invalid(format!(
@@ -60,7 +60,6 @@ impl BubbleLook {
             return Ok(false);
         }
         self.apply_preset_with(name, config, appearance);
-        self.note_edit();
         Ok(true)
     }
 

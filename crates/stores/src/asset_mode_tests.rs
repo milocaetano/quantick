@@ -808,3 +808,23 @@ fn an_asset_is_offered_its_venues_looks_and_always_the_one_it_wears() {
         }
     }
 }
+
+/// A pick files the look alone: a width the trader only navigated to stays
+/// on screen and never becomes the asset's saved one.
+#[test]
+fn a_pick_never_files_the_lane_navigation_shows() {
+    let (config, presets) = (shipped(), bubble_presets::embedded());
+    let store = AssetBubblesStore::default().shared();
+    let open = || wearing(&store, &presets, &config, ("binance", "BTCUSDT"));
+    let (mut look, mut screen) = open();
+    let lane = |screen: &HeatmapConfig| (screen.live_lane.window, screen.live_lane.width_share);
+    let (filed, setting) = (lane(&screen), look.lane_window_setting());
+    screen.live_lane.width_share = 0.37;
+    assert!(look.apply_preset("dense tape", &mut screen));
+    look.sync(&screen, false, false);
+    assert_eq!(screen.live_lane.width_share, 0.37, "kept on screen");
+    assert_eq!(look.lane_window_setting(), setting);
+    let (reopened, saved) = open();
+    assert_eq!(reopened.look_name(), "dense tape", "the look is filed");
+    assert_eq!(lane(&saved), filed, "the navigated width is not");
+}
