@@ -594,6 +594,11 @@ fn repeat(step: Step, times: usize) -> Vec<Step> {
 fn events() -> Vec<(&'static str, Vec<Step>)> {
     use Step::*;
     let zoom = |sizes: &[f32]| sizes.iter().map(|&px| PxPerBar(px)).collect::<Vec<_>>();
+    // The axis closed on a tenth of the book, and the worker done reading it.
+    let deep = |steps: Vec<Step>| {
+        let settled = repeat(Wait, 2 * LATE + HELD_CROSSFADE_FRAMES as usize + 4);
+        [vec![PriceZoom(0.1)], settled, steps].concat()
+    };
     vec![
         ("slow pan", repeat(Pan(15.0), 20)),
         ("fast pan", repeat(Pan(90.0), 6)),
@@ -607,10 +612,21 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
         ("price zoom out", repeat(PriceZoom(1.25), 8)),
         ("price zoom in", repeat(PriceZoom(0.8), 6)),
         (
-            "price zoom out and back",
-            [repeat(PriceZoom(1.3), 6), repeat(PriceZoom(0.7), 6)].concat(),
+            "axis opened over a deep book",
+            deep(repeat(PriceZoom(1.3), 9)),
         ),
-        ("price axis opened at once", vec![PriceZoom(12.0)]),
+        (
+            "axis opened and closed over a deep book",
+            deep([repeat(PriceZoom(1.3), 6), repeat(PriceZoom(0.7), 6)].concat()),
+        ),
+        (
+            "axis opened at once over a deep book",
+            deep(vec![PriceZoom(10.0)]),
+        ),
+        (
+            "axis moved over a deep book",
+            deep([repeat(PriceShift(0.25), 6), repeat(PriceShift(-0.5), 3)].concat()),
+        ),
         (
             "auto-fit step",
             vec![PriceShift(0.3), Wait, PriceShift(-0.5)],
