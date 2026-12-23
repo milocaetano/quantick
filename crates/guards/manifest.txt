@@ -35,7 +35,7 @@ host_trait 5
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
 # It only falls; `--tighten` writes the cut. The entry is its own budget; the raise files in `crates/guards/raises/` add to it;
-# the rule is in crates/guards/src/ui_tests.rs.
+# the rule is in crates/guards/src/ui_test_lines.rs.
 crates/ui-egui 77745
 
 [durable-write]

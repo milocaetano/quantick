@@ -59,8 +59,8 @@ fn invalid_policy_prevents_any_fold_writes() {
     let root = tree();
     crate::guard_manifest::write_section(
         root.path(),
-        crate::ui_tests::LINES_POLICY.baseline_file,
-        crate::ui_tests::LINES_POLICY.section,
+        crate::ui_test_lines::LINES_POLICY.baseline_file,
+        crate::ui_test_lines::LINES_POLICY.section,
         "corrupt\n",
     )
     .unwrap();

@@ -10,7 +10,7 @@
 //! not ([`app_lines`]), the window's and ports' declared shapes hold
 //! ([`extension_boundary`]), no production file may return a
 //! `Result<_, String>` nor carry an inline test module ([`panic_hygiene`]), the
-//! UI crate's test code may not grow in total ([`ui_tests`]), a
+//! UI crate's test code may not grow in total ([`ui_test_lines`]), a
 //! test's temporary directory is minted by its crate's scratch module rather
 //! than spelled by hand ([`scratch`]), the crate graph runs one way and a
 //! crate with one consumer is signed for ([`graph`]), everything below the
@@ -83,7 +83,7 @@ pub mod scratch_dir;
 pub mod size;
 #[cfg(test)]
 mod strategy_describe_tests;
-pub mod ui_tests;
+pub mod ui_test_lines;
 pub(crate) mod walk;
 #[cfg(test)]
 mod wire_reach_tests;
@@ -310,14 +310,14 @@ pub const GUARDS: &[Guard] = &[
     },
     Guard {
         name: "ui-tests",
-        check: ui_tests::check,
-        check_file: ui_tests::check_file,
+        check: ui_test_lines::check,
+        check_file: ui_test_lines::check_file,
         ratchets: &[Ratchet {
             name: "ui-test-lines",
-            tighten: ui_tests::tighten_lines,
-            policy: &ui_tests::LINES_POLICY,
-            measured: ui_tests::measured,
-            delta: Some(Delta::Scalar(ui_tests::ENTRY)),
+            tighten: ui_test_lines::tighten_lines,
+            policy: &ui_test_lines::LINES_POLICY,
+            measured: ui_test_lines::measured,
+            delta: Some(Delta::Scalar(ui_test_lines::ENTRY)),
         }],
     },
     Guard {
