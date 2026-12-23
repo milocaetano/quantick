@@ -162,6 +162,11 @@ fn a_close_after_a_silent_absence_still_expires_by_when_the_link_was_last_alive(
     venue.flatten();
     let close = only(&bridge.take_sent(), "close");
     assert_eq!(close["expires_ms"], 1_000 + STALE_AFTER_MS);
+    let events = venue.tick(1_000 + 21 * 60_000);
+    assert!(
+        notices(&events).contains(&VenueNotice::LinkLost),
+        "being told the time hides no silence"
+    );
 }
 
 /// Every order request carries the moment the link could first be declared

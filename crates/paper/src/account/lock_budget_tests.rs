@@ -179,14 +179,14 @@ fn a_broker_route_sends_exactly_one_flatten() {
     script.borrow_mut().link = Some(quantick_trading::LinkState::Lost);
     account.on_trade(&print(4, 8900));
     assert_eq!(script.borrow().flattens, 0, "-1100 waits for the link");
+    script.borrow_mut().link = None;
+    let _ = account.poll_broker(0);
+    assert_eq!(script.borrow().flattens, 1, "sent once the link is up");
     let toast = account.take_toast().unwrap_or_default();
     assert!(
         toast.contains("if it refuses, close the position by hand"),
         "{toast}"
     );
-    script.borrow_mut().link = None;
-    let _ = account.poll_broker(0);
-    assert_eq!(script.borrow().flattens, 1, "sent once the link is up");
     for now_ms in 0..3 {
         let _ = account.poll_broker(now_ms);
     }
@@ -217,7 +217,7 @@ fn a_close_the_broker_refused_says_the_position_is_still_open() {
             request: Some(request),
         })
     };
-    let mut said = |account: &mut PaperAccount, request| {
+    let said = |account: &mut PaperAccount, request| {
         script.borrow_mut().said.push(refused(request));
         let _ = account.poll_broker(0);
         account.take_toast().unwrap_or_default()
