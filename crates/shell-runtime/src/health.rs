@@ -11,13 +11,16 @@ use quantick_chart::health_summary::{
     EnvelopePane, HealthReading, LiveEnvelope, ReplayFigures, WindowGeometry,
     record_worker_progress,
 };
+use quantick_chart_interaction::frame_plan::REPAINT_INTERVAL;
 use quantick_chart_interaction::frame_stats::FrameStats;
+use quantick_chart_interaction::frame_watch::{FrameStart, FrameWatch, StalledFrame};
 use quantick_layers::ChartLayer;
 use quantick_orderflow::ConfigDoor;
 use quantick_orderflow::engine::OrderflowHealth;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::arrangement::windows::WindowId;
 
 use crate::metrics;
 use crate::window_capture::WindowCapture;
@@ -37,6 +40,9 @@ pub struct HealthCounters {
     /// the toolkit. Separates "we are slow" from "we are waiting for the display".
     pub cpu_frames: FrameStats,
 
+    /// What each frame's time went to, for the line a stalled one logs.
+    watch: FrameWatch,
+
     /// Live trades taken in since the last perf summary, across every tab —
     /// what the window is ingesting, not what one market prints.
     pub trades_since_summary: u64,
@@ -55,6 +61,7 @@ impl Default for HealthCounters {
             show_perf: true,
             frames: FrameStats::new(120),
             cpu_frames: FrameStats::new(120),
+            watch: FrameWatch::new(REPAINT_INTERVAL),
             trades_since_summary: 0,
             envelope: LiveEnvelope::default(),
             last_summary: metrics::instant_now(),
@@ -63,6 +70,33 @@ impl Default for HealthCounters {
 }
 
 impl HealthCounters {
+    /// A frame begins: record the toolkit's time for the one before
+    /// (`cpu_usage`, in seconds) and say so if that one stalled. Asked in every
+    /// pass and for a hidden window too, whose frames run no stage; a second
+    /// `pass` is the same frame.
+    pub fn begin_frame(&mut self, pass: usize, cpu_usage: Option<f32>) {
+        if pass > 0 {
+            return;
+        }
+        // The toolkit repeats the last shown frame's time while hidden.
+        let cpu_usage = cpu_usage.filter(|_| self.watch.is_shown());
+        if let Some(cpu) = cpu_usage {
+            self.cpu_frames.record(cpu * 1000.0);
+        }
+        let start = FrameStart {
+            measured: cpu_usage.and_then(|cpu| Duration::try_from_secs_f32(cpu).ok()),
+            thread_cpu: quantick_platform::current_thread_cpu_time(),
+        };
+        if let Some(stall) = self.watch.begin(metrics::instant_now(), start) {
+            log_stall(&stall);
+        }
+    }
+
+    /// `stage` ended in `window`; the time since the last call is its.
+    pub fn stage_ended(&mut self, stage: &'static str, window: WindowId) {
+        self.watch.ended(stage, window.0, metrics::instant_now());
+    }
+
     /// Periodically log a perf summary and warn on threshold breaches.
     ///
     /// The window's geometry is asked of `window` only when a summary is due;
@@ -96,6 +130,26 @@ impl HealthCounters {
         runtime.active_tab_mut().tape_mut().reset_summary_counters();
         self.last_summary = now;
     }
+}
+
+/// The line that names what held the window.
+fn log_stall(stall: &StalledFrame) {
+    let ms = |time: Duration| time.as_secs_f64() * 1000.0;
+    tracing::warn!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "UI_FRAME_STALLED",
+        total_ms = ms(stall.total),
+        slowest = stall.slowest,
+        slowest_ms = ms(stall.slowest_time),
+        window = stall.window,
+        after_stages_ms = ms(stall.after_stages),
+        paint_ms = stall.paint.map(ms),
+        thread_cpu_ms = stall.thread_cpu.map(ms),
+        swallowed = stall.swallowed,
+        action = "none",
+        "a frame held the window"
+    );
 }
 
 /// Every worker owner's progress, at the summary's cadence; `false` while

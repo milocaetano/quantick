@@ -3988,6 +3988,7 @@ version = "0.1.0"
 dependencies = [
  "quantick-alerts",
  "quantick-appearance",
+ "quantick-backpressure",
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-engine",

@@ -37,7 +37,7 @@ pub use pump::HiddenRootPump;
 /// The bound `ClientProbe::new` and `HiddenRootPump::attach` take, so a caller
 /// names the surface handle without a dependency of its own.
 pub use raw_window_handle::HasWindowHandle;
-pub use thread_time::thread_cpu_time;
+pub use thread_time::{current_thread_cpu_time, thread_cpu_time};
 
 /// Give one market child window the Windows 11 DPI-transition rectangle fix.
 ///

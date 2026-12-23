@@ -122,6 +122,7 @@ fn a_blocked_store_refuses_with_the_reason_and_writes_nothing() {
         blocked: true,
         sync: TabRecipeSync::default(),
         drawing_reservation: Cell::new((0, None)),
+        writer: None,
     };
     assert!(
         store
