@@ -19,7 +19,7 @@ use quantick_control_wire::script_editor::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
 use quantick_indicators::javascript::JsIndicator;
-use quantick_indicators::script_runtime::{ScriptLanguage, ScriptRuntime};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, ScriptRuntime, is_javascript};
 use quantick_indicators::{Indicator, InputSpec, InputValue};
 use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{
@@ -146,14 +146,12 @@ pub fn validation(
     document: ScriptDocument,
     runtime: &'static dyn ScriptRuntime,
 ) -> CompileResult {
-    let validated = match ScriptLanguage::of(&document.id) {
-        Some(ScriptLanguage::JavaScript) => JsIndicator::load(runtime, &document.source)
+    let validated = if is_javascript(&document.id) {
+        JsIndicator::load(runtime, &document.source)
             .map(|loaded| loaded.descriptor().inputs.clone())
-            .map_err(|error| error.to_string()),
-        Some(ScriptLanguage::Pine) | None => {
-            quantick_control_wire::script::validate_script(&document.source, &document.title)
-                .map_err(|error| error.to_string())
-        }
+            .map_err(|error| error.to_string())
+    } else {
+        Err(NOT_JAVASCRIPT.to_owned())
     };
     let (inputs, error) = match validated {
         Ok(inputs) => (inputs, None),

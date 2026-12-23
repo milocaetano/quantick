@@ -17,6 +17,11 @@ impl Point {
     pub const fn new(x: f32, y: f32) -> Self {
         Self { x, y }
     }
+
+    #[must_use]
+    pub fn distance(self, other: Self) -> f32 {
+        (self.x - other.x).hypot(self.y - other.y)
+    }
 }
 
 /// An axis-aligned rectangle, in pixels: `min` is the top-left corner.
@@ -120,6 +125,9 @@ pub const HANDLE_CLEAR_PX: f32 = 12.0;
 /// How far (in pixels) a press on the entry line must travel before it
 /// commits to creating one bracket leg — the drawings' drag threshold.
 pub const CREATE_DECIDE_THRESHOLD_PX: f32 = 4.0;
+/// How far (in pixels) the pointer may stray from its press and still click an
+/// entry onto the chart: the window's own click distance, past which it pans.
+pub const CLICK_TRAVEL_PX: f32 = 6.0;
 /// Vertical clearance between a paper chip's centre and the last-price
 /// chip's, in pixels: just over one chip height, so a chip at the fill
 /// price is never overprinted by the last-price chip.

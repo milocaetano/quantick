@@ -114,6 +114,7 @@ impl Rig {
                 indicators,
                 INDICATOR_EVENT_QUEUE,
                 str::to_owned,
+                None,
             ),
             book: BookWorker::start::<TestThreads>(SYMBOL, book),
             next_update_id: GENERATION + 1,

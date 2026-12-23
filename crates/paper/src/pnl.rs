@@ -9,11 +9,11 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, LazyLock};
 
-use quantick_engine::display::round_for_display;
+use quantick_engine::display::{display_decimal, round_for_display};
 use quantick_trading::{ClosedTrade, Currency, InstrumentMoney, Money};
 use rust_decimal::Decimal;
 
-use crate::format::{fmt_decimal, fmt_exact};
+use crate::format::fmt_exact;
 pub use crate::instruments::PnlPrimary;
 use crate::instruments::{InstrumentBook, InstrumentCatalog, InstrumentSpec, PriceUnit};
 
@@ -535,7 +535,7 @@ pub fn fmt_amount(value: Decimal, primary: PnlPrimary, unit: &str) -> String {
     match primary {
         PnlPrimary::Money => fmt_cents(value, unit),
         PnlPrimary::PointsPerContract | PnlPrimary::PointsTimesQty => {
-            format!("{} {unit}", signed(value, fmt_decimal(value)))
+            format!("{} {unit}", signed(value, display_decimal(value)))
         }
     }
 }
@@ -555,9 +555,9 @@ pub fn secondary_of(primary: PnlPrimary) -> PnlPrimary {
 pub fn fmt_per_unit(pnl: &TradePnl, units: &PnlUnits<'_>) -> String {
     format!(
         "{} {} × {}",
-        signed(pnl.per_unit, fmt_decimal(pnl.per_unit)),
+        signed(pnl.per_unit, display_decimal(pnl.per_unit)),
         units.unit_suffix(),
-        fmt_decimal(pnl.quantity)
+        display_decimal(pnl.quantity)
     )
 }
 
@@ -566,7 +566,7 @@ pub fn fmt_per_unit(pnl: &TradePnl, units: &PnlUnits<'_>) -> String {
 pub fn fmt_grouped(pnl: &TradePnl, units: &PnlUnits<'_>) -> String {
     format!(
         "{} {}",
-        signed(pnl.grouped, fmt_decimal(pnl.grouped)),
+        signed(pnl.grouped, display_decimal(pnl.grouped)),
         units.unit_suffix()
     )
 }
@@ -622,7 +622,7 @@ pub fn fmt_row_figure(pnl: &TradePnl, units: &PnlUnits<'_>, primary: PnlPrimary)
         // The row already heads with the quantity.
         PnlPrimary::PointsPerContract => format!(
             "{} {}",
-            signed(pnl.per_unit, fmt_decimal(pnl.per_unit)),
+            signed(pnl.per_unit, display_decimal(pnl.per_unit)),
             units.unit_suffix()
         ),
         PnlPrimary::PointsTimesQty => fmt_grouped(pnl, units),
@@ -762,7 +762,7 @@ impl PnlTotal {
             }
             PnlPrimary::Money => match self.money() {
                 None => UNSET_MONEY.to_owned(),
-                Some(money) if money.is_empty() => fmt_decimal(Decimal::ZERO),
+                Some(money) if money.is_empty() => display_decimal(Decimal::ZERO),
                 Some(money) => money
                     .iter()
                     .map(|(currency, amount)| fmt_money(&Money::new(*amount, currency.clone())))
@@ -771,10 +771,13 @@ impl PnlTotal {
             },
             PnlPrimary::PointsPerContract => format!(
                 "{} {unit}/ct",
-                signed(self.per_unit, fmt_decimal(self.per_unit))
+                signed(self.per_unit, display_decimal(self.per_unit))
             ),
             PnlPrimary::PointsTimesQty => {
-                format!("{} {unit}", signed(self.grouped, fmt_decimal(self.grouped)))
+                format!(
+                    "{} {unit}",
+                    signed(self.grouped, display_decimal(self.grouped))
+                )
             }
         }
     }
