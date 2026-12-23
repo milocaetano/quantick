@@ -8,6 +8,7 @@
 
 use crate::StoreError;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
 
 use serde::{Deserialize, Serialize};
 
@@ -47,6 +48,29 @@ pub fn save_operator(
 
 /// Built-in presets, compiled in so the app works with no external file.
 const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/bubbles.toml");
+
+/// The look every asset once opened on, removed: its bubbles regrouped while a
+/// bar formed. A file still holding it loses it, and one naming it reads the
+/// active look; no look can be saved under the name.
+pub const RETIRED_LOOK: &str = "default";
+
+/// The built-in presets, parsed once.
+#[must_use]
+pub fn shipped() -> &'static BubblePresetFile {
+    static SHIPPED: OnceLock<BubblePresetFile> = OnceLock::new();
+    SHIPPED.get_or_init(embedded)
+}
+
+/// The shipped active look: what a view wears when its presets file has no
+/// active one.
+#[must_use]
+pub fn opening_look() -> BubblePreset {
+    let shipped = shipped();
+    shipped
+        .get(&shipped.active)
+        .cloned()
+        .unwrap_or_else(|| BubblePreset::capture(String::new(), &HeatmapConfig::default()))
+}
 
 const fn default_cluster_ms() -> i64 {
     DEFAULT_BUBBLE_CLUSTER_MS
@@ -234,7 +258,7 @@ impl BubblePreset {
 
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 pub struct BubblePresetFile {
-    /// Name of the preset the panel opens on. Empty means "none".
+    /// Name of the preset the panel opens on. Empty means the shipped one.
     #[serde(default)]
     pub active: String,
     /// In file order.
@@ -253,6 +277,17 @@ impl BubblePresetFile {
     #[must_use]
     pub fn get(&self, name: &str) -> Option<&BubblePreset> {
         self.presets.iter().find(|preset| preset.name == name)
+    }
+
+    /// The preset a pick or a config means by `name`: the active one for the
+    /// retired look's name, else [`Self::get`].
+    #[must_use]
+    pub fn pick(&self, name: &str) -> Option<&BubblePreset> {
+        self.get(if name == RETIRED_LOOK {
+            &self.active
+        } else {
+            name
+        })
     }
 
     /// Store `preset`, replacing any with the same name.
@@ -277,11 +312,19 @@ impl BubblePresetFile {
         self.presets.len() != before
     }
 
-    /// Drop nameless or duplicate presets; clamp the rest, never drop them.
+    /// Drop nameless or duplicate presets and the retired look; clamp the
+    /// rest, never drop them.
     fn sanitize(&mut self) {
         let mut seen: Vec<String> = Vec::with_capacity(self.presets.len());
         self.presets.retain_mut(|preset| {
             preset.name = preset.name.trim().to_owned();
+            if preset.name == RETIRED_LOOK {
+                tracing::info!(target: "quantick::app", schema_version = 1_u8,
+                    event_code = "BUBBLE_PRESET_RETIRED", preset = RETIRED_LOOK,
+                    action = "drop_preset",
+                    "the presets file still holds a removed bubble look; it is not offered");
+                return false;
+            }
             if preset.name.is_empty() || seen.contains(&preset.name) {
                 return false;
             }
@@ -289,7 +332,10 @@ impl BubblePresetFile {
             preset.sanitize();
             true
         });
-        let active = std::mem::take(&mut self.active).trim().to_owned();
+        let mut active = std::mem::take(&mut self.active).trim().to_owned();
+        if active == RETIRED_LOOK {
+            active = opening_look().name;
+        }
         if self.get(&active).is_some() {
             self.active = active;
         }

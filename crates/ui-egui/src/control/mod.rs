@@ -25,9 +25,11 @@ mod types;
 mod workspace;
 
 #[cfg(test)]
-pub(crate) use quantick_control::annotation::{
+pub(crate) use quantick_control::annotation::{PROFILE_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID};
+#[cfg(test)]
+pub(crate) use quantick_control_handlers::annotate::tools::{
     FIB_PROJECTION_CAPABILITY_ID, FIB_RETRACEMENT_CAPABILITY_ID, PARALLEL_CHANNEL_CAPABILITY_ID,
-    PROFILE_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID, TREND_LINE_CAPABILITY_ID,
+    TREND_LINE_CAPABILITY_ID,
 };
 #[cfg(test)]
 pub(crate) use quantick_control_host::authority::SNAPSHOT_CAPABILITY_ID;

@@ -150,7 +150,7 @@ fn native_resize_is_disabled_for_maximized_minimized_and_fullscreen_viewports() 
             egui::pos2(1198.0, 758.0),
         ] {
             for pressed in [true, false] {
-                let events = vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)];
+                let events = press_at(at, pressed);
                 let output = frame(&mut h, events);
                 assert!(resize_commands(&output).is_empty(), "{state} at {at:?}");
             }

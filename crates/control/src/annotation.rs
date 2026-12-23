@@ -17,42 +17,13 @@ pub const ANNOTATE_MODULE_ID: &str = "annotate";
 /// The scope that lets an operator add objects to the chart.
 pub const ANNOTATE_CHART_PERMISSION_ID: &str = "annotate.chart";
 
-pub const LABEL_CAPABILITY_ID: &str = "annotate.label.create";
-pub const ARROW_CAPABILITY_ID: &str = "annotate.arrow.create";
 pub const ZONE_CAPABILITY_ID: &str = "annotate.zone.create";
 /// A rectangle on future-aware chart anchors. Its own id rather than a second
 /// zone version, so a version-less caller of the zone keeps the zone's shape.
 pub const RECTANGLE_CAPABILITY_ID: &str = "annotate.rectangle.create";
-pub const RECTANGLE_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
-pub const TREND_LINE_CAPABILITY_ID: &str = "annotate.trend_line.create";
-pub const TREND_LINE_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
 pub const HORIZONTAL_LEVELS_CAPABILITY_ID: &str = "annotate.horizontal_levels.create";
-pub const HORIZONTAL_LEVELS_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
-pub const PARALLEL_CHANNEL_CAPABILITY_ID: &str = "annotate.parallel_channel.create";
-pub const PARALLEL_CHANNEL_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
 pub const PROFILE_CAPABILITY_ID: &str = "annotate.fixed_range_profile.create";
 pub const PROFILE_CAPABILITY_VERSION: u32 = 2;
-pub const FIB_RETRACEMENT_CAPABILITY_ID: &str = "annotate.fib_retracement.create";
-pub const FIB_PROJECTION_CAPABILITY_ID: &str = "annotate.fib_projection.create";
-pub const FIB_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
-pub const LONG_POSITION_CAPABILITY_ID: &str = "annotate.long_position.create";
-pub const SHORT_POSITION_CAPABILITY_ID: &str = "annotate.short_position.create";
-pub const POSITION_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
-/// The rail's remaining shapes on future-aware chart anchors, one version.
-pub const RAY_CAPABILITY_ID: &str = "annotate.ray.create";
-pub const EXTENDED_LINE_CAPABILITY_ID: &str = "annotate.extended_line.create";
-pub const ELLIPSE_CAPABILITY_ID: &str = "annotate.ellipse.create";
-pub const MEASURE_CAPABILITY_ID: &str = "annotate.measure.create";
-pub const DATE_RANGE_CAPABILITY_ID: &str = "annotate.date_range.create";
-pub const PRICE_RANGE_CAPABILITY_ID: &str = "annotate.price_range.create";
-pub const TRIANGLE_CAPABILITY_ID: &str = "annotate.triangle.create";
-pub const SHAPE_CAPABILITY_VERSION: u32 = CAPABILITY_VERSION;
-/// The rail's remaining one-anchor marks, on v1 market-time anchors.
-pub const HORIZONTAL_RAY_CAPABILITY_ID: &str = "annotate.horizontal_ray.create";
-pub const VERTICAL_LINE_CAPABILITY_ID: &str = "annotate.vertical_line.create";
-pub const ARROW_MARK_UP_CAPABILITY_ID: &str = "annotate.arrow_mark_up.create";
-pub const ARROW_MARK_DOWN_CAPABILITY_ID: &str = "annotate.arrow_mark_down.create";
-pub const ANCHORED_VWAP_CAPABILITY_ID: &str = "annotate.anchored_vwap.create";
 pub const REMOVE_CAPABILITY_ID: &str = "annotate.remove";
 
 pub const ANNOTATION_CREATED_EVENT_KIND: &str = "annotate.object.created";
@@ -66,8 +37,6 @@ pub const UI_BOUNDED_COST_ID: &str = "ui_bounded";
 /// looked up by id in `DRAWING_TOOLS`, exactly as the rail does, so a rename
 /// in the tool registry is a compile-time-visible lookup failure here rather
 /// than a second list of tools.
-pub const LABEL_TOOL_ID: &str = "text";
-pub const ARROW_TOOL_ID: &str = "arrow";
 pub const ZONE_TOOL_ID: &str = "rectangle";
 pub const TREND_LINE_TOOL_ID: &str = "trend-line";
 pub const HORIZONTAL_LINE_TOOL_ID: &str = "horizontal-line";

@@ -1,10 +1,6 @@
 use super::*;
+use crate::test_support::dec;
 use crate::{DEFAULT_LEVEL_CAP, FootprintBuilder, Side, Trade};
-use core::str::FromStr;
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).unwrap()
-}
 
 fn trade(agg_id: u64, price: &str, quantity: &str, side: Side) -> Trade {
     Trade {

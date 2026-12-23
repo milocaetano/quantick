@@ -54,8 +54,7 @@ pub struct BubbleAssetSnapshot {
     /// `saved`), `declared` (the preset the feed config declares) or
     /// `default` (the presets file's active look).
     pub source: String,
-    /// The preset the look on screen started from; empty once the panel's
-    /// defaults replaced it.
+    /// The preset the look on screen started from.
     pub preset: String,
     /// The asset's "Save changes for this asset" (default on), the same in
     /// every tab on it; `orderflow.bubbles.save_changes.set` switches it.
@@ -209,7 +208,7 @@ pub const BUBBLE_RESET: Spec = Spec {
     id: BUBBLE_RESET_CAPABILITY_ID,
     module: ORDERFLOW_MODULE_ID,
     title: "Reset bubble look to the asset's factory preset",
-    description: "Does what the Bubbles settings button reset bubble visuals does: puts back the look a fresh open of the pane's asset shows, tick spheres included. That is the preset the feed config declares for the asset as the shipped presets hold it (never the operator's edited copy of that name); without a shipped declared preset, the look the operator's presets open the asset on. Only the look, the native tape it sets included: the pane's tape-only view stays. A pane with no asset gets the code defaults and an empty preset; otherwise preset names the look worn. Changes follow the asset save switch. Read selection and effective policies in orderflow.bubbles.",
+    description: "Does what the Bubbles settings button reset bubble visuals does: puts back the look a fresh open of the pane's asset shows, tick spheres included. That is the preset the feed config declares for the asset as the shipped presets hold it (never the operator's edited copy of that name); without a shipped declared preset, the look the operator's presets open the asset on. Only the look, the native tape it sets included: the pane's tape-only view stays. A pane with no asset gets the look the presets open on, without tick spheres. preset names the look worn. Changes follow the asset save switch. Read selection and effective policies in orderflow.bubbles.",
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
         "Stable tab/pane IDs are checked before mutation. A pane already on its factory look is a no-op answering changed false. Keyed retries replay the first answer.",
@@ -246,7 +245,7 @@ pub const READBACKS: &[crate::readback::Readback] = &[
         IdempotencyPolicy::Optional,
         ORDERFLOW_BUBBLES_SCOPE_ID,
         "tabs[].panes[].bubbles.preset",
-        "the addressed pane reports the factory look it wears after the reset, or an empty preset on the code defaults",
+        "the addressed pane reports the factory look it wears after the reset",
         &[crate::readback::EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
 ];

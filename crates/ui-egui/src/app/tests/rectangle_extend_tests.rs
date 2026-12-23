@@ -67,7 +67,7 @@ fn drawn_rectangle() -> (AppHarness, mpsc::Receiver<FeedCommand>) {
 }
 
 fn drawn_rectangle_with_fill(fill_alpha: u8) -> (AppHarness, mpsc::Receiver<FeedCommand>) {
-    let (app, commands) = super::bare_canvas::app_with_history(200);
+    let (app, commands) = super::bare_canvas::bare_app_with_history(200);
     let mut h = app_harness(app, TEST_WINDOW);
     arm_drawing_from_toolbox(&mut h, "rectangle");
     drag_on(&mut h, egui::pos2(LEFT, TOP), egui::pos2(RIGHT, BOTTOM));

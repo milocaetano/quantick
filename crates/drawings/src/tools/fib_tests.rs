@@ -267,18 +267,10 @@ fn context<'a>(
     halo: bool,
 ) -> DrawContext<'a> {
     DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload,
-        anchors,
-        scale,
         px_per_bar: 1.0,
-        unit: super::super::ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
         selected,
         halo,
-        content_editing: false,
-        text: &crate::UNMEASURED,
+        ..DrawContext::base(payload, anchors, scale)
     }
 }
 

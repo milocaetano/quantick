@@ -1,15 +1,11 @@
 //! The liquidity history read through the view's config: a display toggle
 //! never changes what the history keeps or when its clock moves.
 
+use quantick_engine::test_support::dec;
 use quantick_engine::{Side, Trade};
 use rust_decimal::Decimal;
-use std::str::FromStr as _;
 
 use crate::{HeatmapConfig, LiquidityHistory};
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn enabled_config() -> HeatmapConfig {
     HeatmapConfig {

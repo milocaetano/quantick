@@ -2,10 +2,7 @@
 //! `is_bullish` from the app.
 
 use super::*;
-
-fn dec(text: &str) -> rust_decimal::Decimal {
-    <rust_decimal::Decimal as std::str::FromStr>::from_str(text).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 fn bar(open: &str, close: &str) -> quantick_engine::Bar {
     let open = dec(open);

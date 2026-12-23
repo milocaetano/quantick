@@ -107,13 +107,13 @@ impl Rig {
     /// a frame to settle: the fills that frame painted.
     fn drag(&self, app: &mut QuantickApp, from: egui::Pos2, to: egui::Pos2) -> Fills {
         self.frame(app, vec![egui::Event::PointerMoved(from)]);
-        let press = vec![egui::Event::PointerMoved(from), pointer_button(from, true)];
+        let press = press_at(from, true);
         self.frame(app, press);
         for step in 1..=STEPS {
             let at = from.lerp(to, step as f32 / STEPS as f32);
             self.frame(app, vec![egui::Event::PointerMoved(at)]);
         }
-        let release = vec![egui::Event::PointerMoved(to), pointer_button(to, false)];
+        let release = press_at(to, false);
         self.frame(app, release);
         self.frame(app, Vec::new())
     }
@@ -123,10 +123,7 @@ impl Rig {
     fn drag_through(&self, app: &mut QuantickApp, points: &[egui::Pos2]) {
         let from = points[0];
         self.frame(app, vec![egui::Event::PointerMoved(from)]);
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(from), pointer_button(from, true)],
-        );
+        self.frame(app, press_at(from, true));
         for leg in points.windows(2) {
             for step in 1..=STEPS {
                 let at = leg[0].lerp(leg[1], step as f32 / STEPS as f32);
@@ -134,24 +131,15 @@ impl Rig {
             }
         }
         let to = points[points.len() - 1];
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(to), pointer_button(to, false)],
-        );
+        self.frame(app, press_at(to, false));
         self.frame(app, Vec::new());
     }
 
     /// A press and a release at `at` without a move between.
     fn click(&self, app: &mut QuantickApp, at: egui::Pos2) {
         self.frame(app, vec![egui::Event::PointerMoved(at)]);
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(at), pointer_button(at, true)],
-        );
-        self.frame(
-            app,
-            vec![egui::Event::PointerMoved(at), pointer_button(at, false)],
-        );
+        self.frame(app, press_at(at, true));
+        self.frame(app, press_at(at, false));
         self.frame(app, Vec::new());
     }
 

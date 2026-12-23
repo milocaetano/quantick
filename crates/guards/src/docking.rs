@@ -307,6 +307,7 @@ pub const CONVERTED: &[Converted] = &[
         family: "annotate",
         files: &[
             "crates/control-handlers/src/annotate.rs",
+            "crates/control-handlers/src/annotate/tools.rs",
             "crates/control-handlers/src/drawing_text.rs",
         ],
         refused: &[

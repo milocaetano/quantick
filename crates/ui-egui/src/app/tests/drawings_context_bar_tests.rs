@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::drawings::StyleColor32;
 use crate::theme;
@@ -138,7 +138,7 @@ fn giving_the_placement_back_is_saved_as_well() {
 /// 320 px panel over the chart. It raises the strip, and nothing else.
 #[test]
 fn selecting_a_drawing_raises_the_context_bar_not_the_panel() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -170,7 +170,7 @@ fn selecting_a_drawing_raises_the_context_bar_not_the_panel() {
 /// per frame the popover was open.
 #[test]
 fn the_bar_recolours_a_drawing_in_two_clicks() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -224,7 +224,7 @@ fn the_bar_recolours_a_drawing_in_two_clicks() {
 /// `open_inspector` shortcut the rest of these tests use legitimate.
 #[test]
 fn the_gear_on_the_context_bar_opens_the_inspector() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces
@@ -259,7 +259,7 @@ fn the_gear_on_the_context_bar_opens_the_inspector() {
 /// drawing there and back without opening another surface.
 #[test]
 fn the_context_bar_shares_a_drawing_across_charts_in_one_click() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     app.surfaces

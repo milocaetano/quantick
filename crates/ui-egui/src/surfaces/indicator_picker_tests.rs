@@ -1,3 +1,4 @@
+use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::TestPass as _;
 use super::*;
 use crate::surfaces::Surface;
@@ -121,13 +122,7 @@ fn picker_focuses_search_filters_and_escape_dismisses_at_compact_size() {
     frame(
         &mut surface,
         &ctx,
-        vec![egui::Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: egui::Modifiers::NONE,
-        }],
+        vec![key_press(egui::Key::Escape)],
         size,
     );
     assert!(surface.model_state.picker.target.is_none());
@@ -181,12 +176,7 @@ fn filtered_native_click_returns_original_toolbar_action() {
     let at = text_rect(&output, "CVD pane")
         .expect("filtered row visible")
         .center();
-    let pointer = |pressed| egui::Event::PointerButton {
-        pos: at,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let pointer = |pressed| pointer_button(at, pressed);
     frame(
         &mut surface,
         &ctx,
@@ -276,12 +266,7 @@ fn a_drag_on_the_scrim_leaves_the_window_reachable() {
 fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
     vec![
         egui::Event::PointerMoved(at),
-        egui::Event::PointerButton {
-            pos: at,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        },
+        pointer_button(at, pressed),
     ]
 }
 #[test]

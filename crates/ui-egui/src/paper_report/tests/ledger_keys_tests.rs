@@ -1,4 +1,5 @@
 use crate::event_test_support::key_press;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 use crate::paper_report::ReportTestControls as _;
 // The ledger frame by frame through egui: the inline rename saves on Enter
@@ -147,12 +148,7 @@ fn the_inline_rename_answers_esc_only_while_it_holds_the_keyboard() {
     start(&ctx, &mut paper, SessionPress::StartRename(session()));
     let away = egui::pos2(200.0, 400.0);
     for pressed in [true, false] {
-        let click = egui::Event::PointerButton {
-            pos: away,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        let click = pointer_button(away, pressed);
         frame(
             &ctx,
             &mut paper,

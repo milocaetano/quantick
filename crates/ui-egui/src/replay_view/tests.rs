@@ -109,15 +109,7 @@ fn replay_format_paragraphs_and_csv_selection_survive_real_browser_scrolling() {
                                 &mut view,
                                 &ctx,
                                 width,
-                                vec![
-                                    egui::Event::PointerMoved(pos),
-                                    egui::Event::PointerButton {
-                                        pos,
-                                        button: egui::PointerButton::Primary,
-                                        pressed,
-                                        modifiers: egui::Modifiers::NONE,
-                                    },
-                                ],
+                                vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)],
                             );
                         }
                     }

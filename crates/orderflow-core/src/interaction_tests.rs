@@ -1,10 +1,6 @@
 use super::*;
 use crate::capture::DisplayGrouping;
-use std::str::FromStr as _;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 fn aggression(
     id: u64,

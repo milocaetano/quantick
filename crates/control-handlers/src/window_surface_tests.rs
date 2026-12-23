@@ -2,7 +2,7 @@
 //! journals that it ran, and a stranger is refused before anything moves.
 
 use super::*;
-use crate::test_support::{FakeAccess, FakeWindow};
+use crate::test_support::{FakeAccess, FakeWindow, run_call};
 use crate::window_act::WindowOwner;
 use quantick_control::envelope::ActorContext;
 use quantick_control_wire::window_surface::{
@@ -36,15 +36,6 @@ impl Lend<Surfaces> for FakeSurfaces {
     }
 }
 
-fn run<C: Call<FakeSurfaces>>(
-    host: &mut FakeSurfaces,
-    access: &mut FakeAccess,
-    actor: &ActorContext,
-    input: &Value,
-) -> Result<Value, ControlError> {
-    crate::call::handler::<C, FakeSurfaces, FakeAccess>()(host, access, actor, input)
-}
-
 type Run =
     fn(&mut FakeSurfaces, &mut FakeAccess, &ActorContext, &Value) -> Result<Value, ControlError>;
 
@@ -54,61 +45,61 @@ fn each_call_runs_its_act_once_and_journals_its_capability() {
         (
             DOCK_TOGGLE_CAPABILITY_ID,
             WindowAct::ToggleDock,
-            run::<Plain<0>>,
+            run_call::<Plain<0>, FakeSurfaces>,
             json!({}),
         ),
         (
             TOOLRAIL_VISIBLE_TOGGLE_CAPABILITY_ID,
             WindowAct::ToggleToolbox,
-            run::<Plain<1>>,
+            run_call::<Plain<1>, FakeSurfaces>,
             json!({}),
         ),
         (
             REPLAY_BROWSER_OPEN_CAPABILITY_ID,
             WindowAct::Open("replay_browser"),
-            run::<Plain<2>>,
+            run_call::<Plain<2>, FakeSurfaces>,
             json!({}),
         ),
         (
             REPLAY_FORMAT_HELP_CAPABILITY_ID,
             WindowAct::Open("replay_format_help"),
-            run::<Plain<3>>,
+            run_call::<Plain<3>, FakeSurfaces>,
             json!({}),
         ),
         (
             REPLAY_CLOSE_CAPABILITY_ID,
             WindowAct::CloseReplay,
-            run::<Plain<4>>,
+            run_call::<Plain<4>, FakeSurfaces>,
             json!({}),
         ),
         (
             LEGEND_COLLAPSE_CAPABILITY_ID,
             WindowAct::ToggleLegend,
-            run::<Plain<5>>,
+            run_call::<Plain<5>, FakeSurfaces>,
             json!({}),
         ),
         (
             WINDOW_OPEN_CAPABILITY_ID,
             WindowAct::Open("discipline"),
-            run::<WindowOpenInput>,
+            run_call::<WindowOpenInput, FakeSurfaces>,
             json!({ "id": "discipline" }),
         ),
         (
             DOCK_TAB_OPEN_CAPABILITY_ID,
             WindowAct::OpenDockTab(DockTab::Trades),
-            run::<DockTabInput>,
+            run_call::<DockTabInput, FakeSurfaces>,
             json!({ "panel": "trades" }),
         ),
         (
             TOOLRAIL_DOCK_SET_CAPABILITY_ID,
             WindowAct::SetToolboxDock(ToolboxDock::Bottom),
-            run::<ToolboxDockInput>,
+            run_call::<ToolboxDockInput, FakeSurfaces>,
             json!({ "edge": "bottom" }),
         ),
         (
             INDICATOR_SETTINGS_CAPABILITY_ID,
             WindowAct::OpenIndicatorSettings(7),
-            run::<IndicatorSettingsInput>,
+            run_call::<IndicatorSettingsInput, FakeSurfaces>,
             json!({ "slot": "7" }),
         ),
     ];
@@ -142,23 +133,48 @@ fn a_stranger_is_refused_before_the_window_moves() {
     for (name, refused) in [
         (
             "an unknown panel",
-            run::<DockTabInput>(&mut host, &mut access, &actor, &json!({ "panel": "l2" })),
+            run_call::<DockTabInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "panel": "l2" }),
+            ),
         ),
         (
             "the right edge",
-            run::<ToolboxDockInput>(&mut host, &mut access, &actor, &json!({ "edge": "right" })),
+            run_call::<ToolboxDockInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "edge": "right" }),
+            ),
         ),
         (
             "a slot that is not a string number",
-            run::<IndicatorSettingsInput>(&mut host, &mut access, &actor, &json!({ "slot": -1 })),
+            run_call::<IndicatorSettingsInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "slot": -1 }),
+            ),
         ),
         (
             "a window the table does not hold",
-            run::<WindowOpenInput>(&mut host, &mut access, &actor, &json!({ "id": "nowhere" })),
+            run_call::<WindowOpenInput, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "id": "nowhere" }),
+            ),
         ),
         (
             "a field on a plain call",
-            run::<Plain<0>>(&mut host, &mut access, &actor, &json!({ "extra": 1 })),
+            run_call::<Plain<0>, FakeSurfaces>(
+                &mut host,
+                &mut access,
+                &actor,
+                &json!({ "extra": 1 }),
+            ),
         ),
     ] {
         assert!(refused.is_err(), "{name} is refused");
@@ -188,7 +204,8 @@ fn an_act_that_changed_nothing_says_so_and_journals_nothing() {
     };
     let mut access = FakeAccess::default();
     let actor = FakeWindow::assistant();
-    let answer = run::<Plain<4>>(&mut host, &mut access, &actor, &json!({})).unwrap();
+    let answer =
+        run_call::<Plain<4>, FakeSurfaces>(&mut host, &mut access, &actor, &json!({})).unwrap();
     assert_eq!(answer, json!({ "changed": false }));
     assert_eq!(host.acts, [WindowAct::CloseReplay]);
     assert!(access.events.is_empty());

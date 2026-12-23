@@ -1,4 +1,4 @@
-use super::bare_canvas::{app_with_history, app_with_history_and_launch};
+use super::bare_canvas::{bare_app_with_history, bare_app_with_history_and_launch};
 use super::*;
 
 /// The repo's capability rule: an unsupported property is *absent* from
@@ -278,7 +278,7 @@ fn the_inspector_hook_survives_the_demo_that_runs_before_it() {
         quantick_ui_model::drawing_chrome::scenario::launch_env::DrawingChromeLaunch::capture(
             |name| (name == "QUANTICK_DRAWING_INSPECTOR").then(|| "1".into()),
         );
-    let (mut app, _commands) = app_with_history_and_launch(
+    let (mut app, _commands) = bare_app_with_history_and_launch(
         500,
         AppLaunch {
             drawing_chrome: input,
@@ -317,7 +317,7 @@ fn the_inspector_hook_survives_the_demo_that_runs_before_it() {
 
 #[test]
 fn a_narrow_chart_opens_the_inspector_pinned_until_the_pin_is_touched() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     let narrow = egui::vec2(1_150.0, 900.0);
     run_sized_frame(&mut app, &ctx, narrow, Vec::new());
@@ -393,7 +393,7 @@ fn a_narrow_chart_opens_the_inspector_pinned_until_the_pin_is_touched() {
 #[test]
 fn a_position_that_no_longer_fits_is_repaired_for_drawing_and_kept_in_the_file() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     app.runtime
         .workspace
         .files
@@ -483,7 +483,7 @@ fn hovering_the_inspector_sets_no_chart_cursor() {
 
 #[test]
 fn the_object_manager_opens_beside_the_rail() {
-    let (mut app, _commands) = app_with_history(200);
+    let (mut app, _commands) = bare_app_with_history(200);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     let objects = app

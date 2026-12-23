@@ -61,13 +61,7 @@ fn f10_opens_and_closes_the_menu_and_leaves_the_tabs_alone() {
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);
     let tabs = app.runtime.tabs.len();
-    let press = vec![egui::Event::Key {
-        key: egui::Key::F10,
-        physical_key: None,
-        pressed: true,
-        repeat: false,
-        modifiers: egui::Modifiers::NONE,
-    }];
+    let press = vec![key_press(egui::Key::F10)];
     let output = run_sized_frame(&mut app, &ctx, TEST_WINDOW, press.clone());
     assert!(app.chrome.window_menu.open);
     assert_eq!(app.runtime.tabs.len(), tabs);
@@ -201,7 +195,7 @@ fn the_kebab_reads_pressed_while_held_and_while_its_menu_is_open() {
     run_frame(&mut app, &ctx);
     assert!(!app.chrome.title_bar.kebab_pressed);
     let at = kebab(&app).center();
-    let held = vec![egui::Event::PointerMoved(at), pointer_button(at, true)];
+    let held = press_at(at, true);
     run_sized_frame(&mut app, &ctx, TEST_WINDOW, held);
     assert!(
         app.chrome.title_bar.kebab_pressed,
@@ -339,15 +333,7 @@ fn the_top_right_corner_of_a_restored_window_closes_rather_than_resizes() {
     run_frame(&mut app, &ctx);
     let close = app.chrome.title_bar.control_rect("close").unwrap();
     let corner = close.right_top() + egui::vec2(-1.0, 1.0);
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(corner),
-            pointer_button(corner, true),
-        ],
-    );
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, press_at(corner, true));
     let output = run_sized_frame(
         &mut app,
         &ctx,
@@ -504,24 +490,8 @@ fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
             .area_rect(egui::Id::unique("control_access_panel"))
             .is_none()
     }));
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(manage),
-            pointer_button(manage, true),
-        ],
-    );
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(manage),
-            pointer_button(manage, false),
-        ],
-    );
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, press_at(manage, true));
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, press_at(manage, false));
     assert!(app.surfaces.access_panel.model_state.open);
     assert!(ctx.memory(|memory| {
         memory
