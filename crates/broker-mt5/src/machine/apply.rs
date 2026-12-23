@@ -15,8 +15,8 @@ use super::{
 };
 use crate::account::facts_from_line;
 use crate::wire::{
-    self, ClosedOrderLine, DealLine, EXEC_SCHEMA_VERSION, Inbound, OrderLine, PositionLine, Reply,
-    Request, State,
+    self, CloseLine, ClosedOrderLine, DealLine, EXEC_SCHEMA_VERSION, Inbound, OrderLine,
+    PositionLine, Reply, Request, State,
 };
 
 impl BrokerCore {
@@ -265,20 +265,29 @@ impl BrokerCore {
     }
 
     fn on_state(&mut self, state: &State) -> Vec<VenueEvent> {
-        let ticket = |order: &u64| (*order != 0).then_some(*order);
-        let mut events: Vec<_> = (state.unknown_closes.iter().map(ticket))
-            .map(|order| VenueEvent::Notice(VenueNotice::CloseUnknown { order }))
+        let ticket = |close: &CloseLine| (close.order != 0).then_some(close.order);
+        let mut events: Vec<_> = (state.unknown_closes.iter())
+            .map(|close| {
+                let order = ticket(close);
+                VenueEvent::Notice(VenueNotice::CloseUnknown { order })
+            })
             .collect();
         events.extend(self.apply_state(state));
-        let read = state.symbol == self.config.symbol && state.account.is_some() && !state.unread;
-        let net = read.then(|| {
-            (self.book.position()).map_or(Decimal::ZERO, |open| match open.side {
-                Side::Buy => open.quantity,
-                Side::Sell => -open.quantity,
-            })
+        // A net is said only when it is all there is on the close's symbol.
+        let read = state.symbol == self.config.symbol
+            && state.account.is_some()
+            && !state.unread
+            && self.foreign.is_empty();
+        let late = state.late_closes.iter().map(|close| {
+            let net = (read && close.symbol == state.symbol).then(|| {
+                (self.book.position()).map_or(Decimal::ZERO, |open| match open.side {
+                    Side::Buy => open.quantity,
+                    Side::Sell => -open.quantity,
+                })
+            });
+            let order = ticket(close);
+            VenueEvent::Notice(VenueNotice::CloseAppeared { order, net })
         });
-        let late = (state.late_closes.iter().map(ticket))
-            .map(|order| VenueEvent::Notice(VenueNotice::CloseAppeared { order, net }));
         events.extend(late);
         events
     }

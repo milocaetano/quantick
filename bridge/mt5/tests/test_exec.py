@@ -408,6 +408,11 @@ def test_an_order_history_calls_filled_is_settled_without_its_deals():
     check("the rest goes whole", volumes(broker) == [1.0, 2.0], broker.sent)
 
 
+def told_order(line: dict) -> int:
+    check("with its symbol", line["symbol"] == SYMBOL, line)
+    return line["order"]
+
+
 class Watch:
     """A session whose clock only moves when told, looked at every second."""
 
@@ -427,7 +432,7 @@ class Watch:
         for _ in range(seconds):
             self.now += 1
             self.session.pump()
-        return [(key, order) for line in self.session.lines for key in ("unknown_closes", "late_closes") for order in line.get(key, [])]
+        return [(key, order) for line in self.session.lines for key in ("unknown_closes", "late_closes") for order in map(told_order, line.get(key, []))]
 
     def next_close(self) -> dict:
         self.now += 0.1
@@ -494,12 +499,25 @@ def test_only_time_in_which_every_lookup_answered_counts():
 
 @watched_test
 def test_a_close_that_cannot_be_looked_up_is_held_and_said():
-    w = Watch(answered(501))
-    w.broker.positions = [position(side=0, volume=1.0)]
-    w.broker.history_deals_get = lambda *_range, **_asked: None
-    w.look(60)
-    reply = w.next_close()
-    check("still held", len(w.broker.sent) == 1 and "could not look up order 501" in reply["error"], reply)
+    for result, name in ((answered(1234567890), "order 1234567890"), (answered(0, 10012), "a close without an answer")):
+        w = Watch(result)
+        w.broker.positions = [position(side=0, volume=1.0)]
+        w.broker.history_deals_get = lambda *_range, **_asked: None
+        w.look(60)
+        reply = w.next_close()
+        said = reply["error"]
+        check("still held", len(w.broker.sent) == 1 and name in said and "by hand" in said, reply)
+        check("short enough to be shown whole", len(said.encode()) <= 96, len(said))
+
+
+def test_a_close_for_a_position_that_was_replaced_counts_against_the_new_one():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=1.0)]
+    s = session(broker)
+    s.answer(close("x-43", "1"))
+    broker.positions = [position(side=0, volume=1.0, ticket=88)]
+    reply = s.answer({**close("x-44", "1"), "position": 88})
+    check("one close went", len(broker.sent) == 1 and reply["retcode"] is None, reply)
 
 
 @watched_test

@@ -173,9 +173,9 @@ class ReplyCache:
         self.capacity = capacity
         self.replies: OrderedDict[str, dict] = OrderedDict()
         self.closes = OwnCloses()
-        # Order tickets of closes with news quantick has not been told yet, by
+        # Closes with news quantick has not been told yet, by
         # the state's key for it: a lost link must not eat one.
-        self.untold: dict[str, list[int]] = {}
+        self.untold: dict[str, list[dict]] = {}
 
     def get(self, request_id: str) -> dict | None:
         reply = self.replies.get(request_id)
@@ -371,7 +371,7 @@ class ExecSession(TransportMixin):
         if reply["retcode"] is None:
             if self.terminal.last_error()[0] in NEVER_SENT:
                 return
-            reply["error"] += "; the close may still have been sent"
+            reply["error"] = f"the close may still have been sent: {reply['error']}"
         elif reply["retcode"] not in MAY_FILL:
             return
         self.cache.closes.remember(trade_request, reply.get("order", 0), self.close_identifier)
@@ -548,10 +548,8 @@ class ExecSession(TransportMixin):
             # A close the terminal timed out on came back without a ticket.
             names = ", ".join(f"order {t}" if t else "a close without an answer" for t in dict.fromkeys(tickets))
             if any(close.unread for close, _ in waiting):
-                raise RequestError(
-                    f"the terminal could not look up {names}, which may still close this position: "
-                    "check the position in the terminal and close it by hand there"
-                )
+                # What to do comes first: quantick shows the first 96 bytes.
+                raise RequestError(f"close it by hand in the terminal: {names} may still fill, its lookup failed")
             raise RequestError(f"{names} already closes this position and is not done: nothing left to close")
         volume = min(need_number(request, "volume"), left)
         self.close_facts["sent_volume"] = _volume_text(volume)
@@ -580,7 +578,7 @@ class ExecSession(TransportMixin):
         between the reads is then counted twice, not missed."""
         t = self.terminal
         orders = t.orders_get()
-        waiting = self.cache.closes.unseen(t, ticket, orders)
+        waiting = self.cache.closes.unseen(t, orders)
         found = t.positions_get(ticket=ticket)
         if found is None:
             raise RequestError(f"position {ticket} could not be read: nothing was sent")
@@ -591,7 +589,7 @@ class ExecSession(TransportMixin):
         position = found[0]
         closing_buy = int(position.type) != const(t, "POSITION_TYPE_BUY", 0)
         closing_type = const(t, "ORDER_TYPE_BUY", 0) if closing_buy else const(t, "ORDER_TYPE_SELL", 1)
-        waiting = [(close, left) for close, left in waiting if close.side == closing_type]
+        waiting = [(close, left) for close, left in waiting if (close.symbol, close.side) == (position.symbol, closing_type)]
         if orders is None:
             return position, closing_buy, closing_type, None, waiting
         working = [o for o in orders if o.symbol == position.symbol and int(o.type) == closing_type]
@@ -648,11 +646,12 @@ class ExecSession(TransportMixin):
         if elsewhere is None:
             state["own_elsewhere_unknown"] = True
         unknown, late = self.cache.closes.news(self.terminal)
-        for key, orders in (("unknown_closes", unknown), ("late_closes", late)):
-            if orders:
-                log("EXEC_CLOSE_NEWS", kind=key, orders=orders)
-                self.cache.untold[key] = self.cache.untold.get(key, []) + orders
-        state.update({key: list(orders) for key, orders in self.cache.untold.items()})
+        for key, closes in (("unknown_closes", unknown), ("late_closes", late)):
+            if closes:
+                lines = [{"order": close.order, "symbol": close.symbol} for close in closes]
+                log("EXEC_CLOSE_NEWS", kind=key, closes=lines)
+                self.cache.untold[key] = self.cache.untold.get(key, []) + lines
+        state.update({key: list(lines) for key, lines in self.cache.untold.items()})
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state

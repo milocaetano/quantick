@@ -23,8 +23,9 @@ UNKNOWN_AFTER_S = 30.0
 LOOK_EVERY_S = 1.0
 WATCH_GAP_S = 5.0
 
-#: Closes remembered, and lost ones still looked for.
+#: Closes remembered, and lost ones still looked for, those for a day.
 REMEMBERED = 64
+LOOK_FOR_LOST_S = 24 * 60 * 60.0
 
 #: `TRADE_RETCODE_PLACED`, `_DONE`, `_DONE_PARTIAL`, and `_TIMEOUT`, which may
 #: still have reached the broker.
@@ -36,6 +37,7 @@ MAY_FILL = frozenset((10008, 10009, 10010, 10012))
 NEVER_SENT = frozenset((-2, -5, -6, -7, -8, -10003, -10004))
 
 #: The package's `RES_S_OK`: `None` beside it is an empty answer, not a failure.
+#: Whether an unknown ticket answers so, or like a failure, is `DEMO_RUN.md`'s.
 ANSWERED = 1
 
 #: `ORDER_STATE_CANCELED`, `_PARTIAL`, `_REJECTED`, `_EXPIRED`: the rest of
@@ -48,7 +50,7 @@ FILLED = 4
 
 @dataclass(eq=False)
 class SentClose:
-    position: int
+    symbol: str
     side: int
     #: 0 until known: a timeout answers without a ticket.
     order: int
@@ -61,6 +63,8 @@ class SentClose:
     nothing_since: float | None = None
     #: The last look failed somewhere: what it did not find may be there.
     unread: bool = False
+    #: When it was given up as lost.
+    lost_at: float = 0.0
 
 
 @dataclass
@@ -89,17 +93,16 @@ class OwnCloses:
         self.looked_at = float("-inf")
 
     def remember(self, trade: dict, order: int, identifier: int) -> None:
-        close = SentClose(trade["position"], trade["type"], order, trade["volume"], trade["comment"], identifier)
+        close = SentClose(trade["symbol"], trade["type"], order, trade["volume"], trade["comment"], identifier)
         self.sent.append(close)
 
-    def unseen(self, terminal, position: int, orders) -> list[tuple[SentClose, float]]:
-        """The closes sent for the position ticket `position` that are not
-        accounted for, each with the volume that neither its deals, its order
+    def unseen(self, terminal, orders) -> list[tuple[SentClose, float]]:
+        """The closes that are not accounted for, on any symbol, each with the volume that neither its deals, its order
         record nor `orders`, the listed ones, explain. To be asked before the
         position is read: a fill in between then counts twice, never not at
         all."""
         waiting = []
-        for close in [c for c in self.sent if c.position == position]:
+        for close in list(self.sent):
             look = self.look(terminal, close, orders)
             if look.left <= 0.0:
                 self.sent.remove(close)
@@ -115,6 +118,8 @@ class OwnCloses:
         history = ask(terminal, terminal.history_orders_get, **asked)
         deals = ask(terminal, terminal.history_deals_get, **asked)
         close.unread = orders is None or history is None or deals is None
+        if close.unread:
+            close.nothing_since = None
         rows, history, deals = orders or (), history or (), deals or ()
         if not close.order:
             # By its request id, which is the order's comment.
@@ -123,6 +128,7 @@ class OwnCloses:
             if not named:
                 return Look(close.volume, 0.0, False)
             close.order = named[0]
+            close.nothing_since = None
         rows = [o for o in rows if int(o.ticket) == close.order]
         history = [o for o in history if int(o.ticket) == close.order]
         deals = [d for d in deals if int(d.order) == close.order]
@@ -131,11 +137,14 @@ class OwnCloses:
             left = 0.0
         elif history and int(history[0].state) in ENDED:
             left -= float(history[0].volume_current)
-        return Look(round(left, 8), sum(float(o.volume_current) for o in rows), bool(rows or history or deals))
+        trace = bool(rows or history or deals)
+        if trace:
+            close.nothing_since = None
+        return Look(round(left, 8), sum(float(o.volume_current) for o in rows), trace)
 
-    def news(self, terminal) -> tuple[list[int], list[int]]:
-        """The order tickets, 0 for one without, of closes found to be of
-        unknown outcome, and of lost ones that showed up after all."""
+    def news(self, terminal) -> tuple[list[SentClose], list[SentClose]]:
+        """The closes found to be of unknown outcome, and the lost ones that
+        showed up after all."""
         now = time.monotonic()
         if not (self.sent or self.lost) or now - self.looked_at < LOOK_EVERY_S:
             return [], []
@@ -148,20 +157,24 @@ class OwnCloses:
             if look.trace:
                 self.lost.remove(close)
                 self.sent.append(close)
-                close.nothing_since = None
-                late.append(close.order)
+                late.append(close)
+            elif now - close.lost_at >= LOOK_FOR_LOST_S:
+                self.lost.remove(close)
         for close in list(self.sent):
             look = self.look(terminal, close, orders)
             if look.left <= 0.0:
                 self.sent.remove(close)
-            elif look.trace or close.unread or not watched:
+            elif look.trace or close.unread:
+                continue
+            elif not watched:
                 close.nothing_since = None
             elif close.nothing_since is None:
                 close.nothing_since = now
             elif now - close.nothing_since >= UNKNOWN_AFTER_S:
                 self.sent.remove(close)
+                close.lost_at = now
                 self.lost.append(close)
-                unknown.append(close.order)
+                unknown.append(close)
         return unknown, late
 
     def connected(self, terminal) -> bool:

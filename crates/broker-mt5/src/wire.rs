@@ -99,16 +99,23 @@ pub struct State {
     /// The terminal could not list the account: `own_elsewhere` says nothing.
     #[serde(default)]
     pub own_elsewhere_unknown: bool,
-    /// Order tickets of closes that left no trace for 30 s; 0 without one.
+    /// Closes that left no trace for 30 s.
     #[serde(default)]
-    pub unknown_closes: Vec<u64>,
+    pub unknown_closes: Vec<CloseLine>,
     /// Those of them that showed up after all.
     #[serde(default)]
-    pub late_closes: Vec<u64>,
+    pub late_closes: Vec<CloseLine>,
     /// The terminal is logged in and could not list the watched symbol: its
     /// empty lists say nothing.
     #[serde(default)]
     pub unread: bool,
+}
+
+/// A close the bridge lost sight of; `order` is 0 when it got no ticket.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct CloseLine {
+    pub order: u64,
+    pub symbol: String,
 }
 
 /// Own exposure on one other symbol: net volume (bought positive), open

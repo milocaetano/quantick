@@ -843,9 +843,9 @@ every reply, and at least every two seconds.
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not
   list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
-- `unknown_closes` — order tickets of closes sent 30 s ago that left no trace,
-  `0` for one the terminal gave no ticket for. Added only when there are some.
-- `late_closes` — tickets of such closes that showed up after all.
+- `unknown_closes` — closes that left no trace for 30 s: `order`, `0` when the
+  terminal gave no ticket, and `symbol`. Added only when there are some.
+- `late_closes` — such closes that showed up after all, the same way.
 - `unread` — `true` when the terminal is logged in and could not list the
   watched symbol. The empty lists then say nothing: quantick keeps what it
   read last and refuses entries until a state without it.

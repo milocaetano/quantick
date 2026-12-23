@@ -11,7 +11,7 @@ use quantick_engine::Side;
 use quantick_trading::reconcile::{ACCOUNT_UNREAD, MismatchKind, UNRECONCILED};
 use quantick_trading::{OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice};
 use serde_json::{Value, json};
-use support::{AutoBroker, MAGIC, Snapshot, config, connected, deal, dec, position, reply};
+use support::{AutoBroker, MAGIC, SYMBOL, Snapshot, config, connected, deal, dec, position, reply};
 
 /// A core whose bridge said hello and pushed a flat first state, handed the
 /// time just after.
@@ -149,20 +149,28 @@ fn a_state_the_terminal_could_not_read_closes_nothing() {
     push(&mut core, &long.line());
     let mut unread = Snapshot::new().line();
     unread["unread"] = json!(true);
-    unread["unknown_closes"] = json!([501, 0]);
+    unread["unknown_closes"] =
+        json!([{"order": 501, "symbol": SYMBOL}, {"order": 0, "symbol": SYMBOL}]);
     let told =
         [Some(501), None].map(|order| VenueEvent::Notice(VenueNotice::CloseUnknown { order }));
     assert_eq!(push(&mut core, &unread), told);
     let open = core.book().position().expect("still long");
     assert_eq!(open.quantity, dec(2));
     assert_eq!(core.entry_block(), Some(ACCOUNT_UNREAD));
-    let mut late = long.line();
-    late["late_closes"] = json!([501]);
-    let appeared = VenueNotice::CloseAppeared {
-        order: Some(501),
-        net: Some(dec(2)),
+    let appeared = |net| {
+        let order = Some(501);
+        VenueEvent::Notice(VenueNotice::CloseAppeared { order, net })
     };
-    assert_eq!(push(&mut core, &late), [VenueEvent::Notice(appeared)]);
+    let foreign = Snapshot::new().position(position(8, "sell", 1, 100, MAGIC + 1));
+    for (state, symbol, net) in [
+        (&foreign, SYMBOL, None),
+        (&long, "WDOZ26", None),
+        (&long, SYMBOL, Some(dec(2))),
+    ] {
+        let mut late = state.line();
+        late["late_closes"] = json!([{"order": 501, "symbol": symbol}]);
+        assert!(push(&mut core, &late).contains(&appeared(net)), "{symbol}");
+    }
     assert_ne!(core.entry_block(), Some(ACCOUNT_UNREAD));
     push(&mut core, &Snapshot::new().line());
     assert!(
