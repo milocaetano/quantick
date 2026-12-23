@@ -182,8 +182,20 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
         // A script the library lacks or cannot read still takes a slot, an
         // error slot saying so: the layout addresses its panes by entry
         // index, so a missing slot would land every later edit one entry off.
-        let loaded = self.library.load(name);
+        let library = self.library;
+        let loaded = library.load(name);
         let index = loaded.index();
+        // A retired built-in's name loads, and is saved again as, its twin.
+        let renamed;
+        let (name, kind) = match index.map(|index| &library.entries()[index].name) {
+            Some(resolved) if resolved != name => {
+                renamed = SavedKind::Script {
+                    name: resolved.clone(),
+                };
+                (resolved, &renamed)
+            }
+            _ => (name, kind),
+        };
         let file_info = index.and_then(|index| self.library.file_info(index));
         let added = match loaded {
             LoadedScript::Read { text, .. } => {

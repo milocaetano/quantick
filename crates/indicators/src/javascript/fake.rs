@@ -164,7 +164,7 @@ impl Script for Loaded {
             let alerts: Vec<Value> = (alerts.into_iter())
                 .map(|(text, side)| json!([text, if side == Side::Buy { "buy" } else { "sell" }]))
                 .collect();
-            results.push(json!([[], alerts]));
+            results.push(json!([[], alerts, null]));
             before = Some(bar);
             index += 1;
         }

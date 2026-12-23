@@ -72,6 +72,26 @@ impl super::HeatmapConfig {
         self.same_tape_settings(&compared)
     }
 
+    /// Whether a change leaves every bubble holding the prints it held, drawn
+    /// in the same mode: how it is shaded, sized or dimmed may differ.
+    #[must_use]
+    pub fn same_bubbles(&self, other: &Self) -> bool {
+        let bubbles = |config: &Self| {
+            (
+                (config.price_grouping, config.display_grouping),
+                (config.bubble_cluster_ms, config.bubble_dust_merge_ms),
+                (config.bubble_region_rows, config.bubble_region_ms),
+                (
+                    config.live_lane.cluster_ms,
+                    config.max_aggression_primitives,
+                ),
+                (config.native_tape(), config.volume_dots.enabled),
+                config.bubbles.render_mode,
+            )
+        };
+        bubbles(self) == bubbles(other)
+    }
+
     /// Whether a change keeps the tape's painted groups
     /// ([`TapeDotMemory`](crate::projection::TapeDotMemory)): the same tape
     /// settings but for the lane's width share. Native tape groups also survive

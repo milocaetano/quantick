@@ -42,6 +42,7 @@ use preview::draw_preview;
 /// Every change is kept for the asset on screen; saving names the look
 /// as a preset any asset can pick, never over a look other assets open on.
 fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
+    let asking = egui::Id::unique("bubble_preset_delete");
     ui.horizontal(|ui| {
         ui.label(format!("preset · {}", panel.look.look_name()));
         if ui
@@ -75,9 +76,13 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
                 .on_hover_text("remove this preset from the file")
                 .clicked()
             {
-                panel.look.delete_preset(save_presets);
+                crate::widgets::ask_delete(ui, asking, panel.look.name_draft_mut());
             }
         });
+    let draft = panel.look.name_draft_mut().clone();
+    if crate::widgets::asked_delete(ui, asking, &draft) {
+        panel.look.delete_preset(save_presets);
+    }
     ui.small(format!("presets · {}", panel.look.source()));
     draw_asset_save(panel.look, ui);
 }

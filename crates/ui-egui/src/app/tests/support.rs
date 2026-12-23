@@ -165,13 +165,14 @@ use quantick_shell_runtime::hand_calls::HandResult;
 /// An agent's call from inside the window, attributed as a remote
 /// assistant's: the hooks' own door, minus their untraced origin.
 pub(super) trait AgentCall {
-    fn run_agent_action(&mut self, id: &str, input: serde_json::Value) -> HandResult;
+    fn run_agent_action(&mut self, id: &'static str, input: serde_json::Value) -> HandResult;
 }
 
 impl AgentCall for QuantickApp {
-    fn run_agent_action(&mut self, id: &str, input: serde_json::Value) -> HandResult {
+    fn run_agent_action(&mut self, id: &'static str, input: serde_json::Value) -> HandResult {
+        use quantick_control_wire::command::{CommandId, Invoke};
         use quantick_control_wire::local_invoke::ActionOrigin::Remote;
-        self.run_hook_action(id, input, Remote)
+        self.run_hook_action(Invoke::new(CommandId::new(id), &input), Remote)
     }
 }
 

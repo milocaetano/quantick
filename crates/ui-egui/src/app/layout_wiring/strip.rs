@@ -22,7 +22,7 @@ pub(in crate::app) fn draw_layout_strips(window: &mut QuantickApp, ui: &mut efra
 }
 
 /// The confirmation a delete waits on: the layout's name, what goes with
-/// it, and the two buttons. Enter deletes and Escape cancels — both
+/// it, and the two buttons. Enter and Escape both cancel — both
 /// consumed here, so neither reaches the chart's own key handling —
 /// and nothing else on the window is touched while it is up.
 pub(in crate::app) fn draw_layout_delete_confirm(

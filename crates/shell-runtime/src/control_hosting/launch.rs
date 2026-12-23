@@ -9,6 +9,9 @@
 
 use std::collections::BTreeSet;
 
+use quantick_control_host::authority::CAPABILITY_VERSION;
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::notify;
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
@@ -130,17 +133,12 @@ impl EvidenceSummary {
     }
 }
 
-/// A notification request resolved to the capability that carries it, or
-/// refused because it names no channel.
+/// A notification request resolved to the call that carries it, or refused
+/// because it names no channel.
 #[derive(Debug)]
 pub enum NotificationStep {
-    Ready {
-        capability: &'static str,
-        input: Value,
-    },
-    Refused {
-        channel: String,
-    },
+    Ready(Invoke),
+    Refused { channel: String },
 }
 
 /// Test support, published on purpose: what is still pending, read by the
@@ -180,16 +178,20 @@ impl LaunchScenarios {
         self.pending_control_evidence.is_some()
     }
 
-    /// The annotation's input once the chart has an anchor to hang it on —
+    /// The annotation's call once the chart has an anchor to hang it on —
     /// the newest bar's open time and close; until then the text stays
     /// pending. The close goes on the wire through
     /// [`crate::wire::canonical_decimal`], never through `f64`.
-    pub fn annotation_at(&mut self, anchor: Option<(i64, Decimal)>) -> Option<Value> {
+    pub fn annotation_at(&mut self, anchor: Option<(i64, Decimal)>) -> Option<Invoke> {
         let (time_unix_ms, close) = anchor?;
         let text = self.pending_control_annotation.take()?;
         let price = quantick_control::wire::canonical_decimal(close);
         let anchor = json!({ "time_unix_ms": time_unix_ms, "price": price });
-        Some(json!({ "anchors": [anchor], "text": text }))
+        Some(Invoke {
+            id: "annotate.label.create",
+            version: CAPABILITY_VERSION,
+            input: json!({ "anchors": [anchor], "text": text }),
+        })
     }
 
     /// `channel:message`, or a bare message for the toast.
@@ -198,20 +200,21 @@ impl LaunchScenarios {
         let (channel, message) = request
             .split_once(':')
             .unwrap_or(("toast", request.as_str()));
-        let capability = match channel.trim() {
-            "popup" => "notify.popup",
-            "sound" => "notify.sound",
-            "toast" => "notify.toast",
+        let id = match channel.trim() {
+            "popup" => notify::POPUP_CAPABILITY_ID,
+            "sound" => notify::SOUND_CAPABILITY_ID,
+            "toast" => notify::TOAST_CAPABILITY_ID,
             other => {
                 return Some(NotificationStep::Refused {
                     channel: other.to_owned(),
                 });
             }
         };
-        Some(NotificationStep::Ready {
-            capability,
+        Some(NotificationStep::Ready(Invoke {
+            id,
+            version: CAPABILITY_VERSION,
             input: json!({ "message": message, "title": "From your assistant" }),
-        })
+        }))
     }
 
     /// Take the pending evidence request and expand it against the grants in

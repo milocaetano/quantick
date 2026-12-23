@@ -8,6 +8,7 @@ mod catalog;
 pub mod cell_menu;
 pub mod colour_palette;
 pub mod command;
+pub mod confirm;
 pub mod discipline;
 pub mod error;
 pub mod flow_page;
