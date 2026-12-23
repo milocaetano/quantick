@@ -67,8 +67,9 @@ pub trait TabRecipeHost {
     /// every pane the tab has now: run again once every pane stands, so a
     /// chart built after the canvas takes a rule that is not an interval.
     fn apply_recipe_switches(&mut self, tab: u64, recipe: &WorkspaceRecipe);
-    /// Each pane by role takes the recipe's set, onto a layout entry only it holds.
-    fn apply_recipe_indicators(&mut self, tab: u64, recipe: &WorkspaceRecipe);
+    /// Each pane by role takes the recipe's set, onto its workspace's copy;
+    /// `told` as [`crate::session::LayoutSession::landing_sets`] reads it.
+    fn apply_recipe_indicators(&mut self, tab: u64, recipe: &WorkspaceRecipe, told: bool);
     /// The drawing sets (anchored studies among them) the tab's panes hold.
     fn tab_drawing_keys(&self, _tab: u64) -> Vec<DrawingKey> {
         Vec::new()
@@ -245,7 +246,9 @@ pub fn apply_pending_recipes<H: TabRecipeHost + ?Sized>(host: &mut H) {
     for id in host.recipe_book().1.pending_tabs() {
         let (book, sync) = host.recipe_book();
         let on = book.tab_state(id).map(|state| state.workspace);
-        let arrived = sync.stands_on(id, on)
+        let stands = sync.stands_on(id, on);
+        let told = stands && sync.is_settled(id);
+        let arrived = stands
             && host.tab_settled(id)
             && (host
                 .live_recipe(id)
@@ -262,7 +265,7 @@ pub fn apply_pending_recipes<H: TabRecipeHost + ?Sized>(host: &mut H) {
         };
         if !arrived {
             host.apply_recipe_switches(id, &recipe);
-            host.apply_recipe_indicators(id, &recipe);
+            host.apply_recipe_indicators(id, &recipe, told);
         }
         settle(host, id);
         if !arrived {
@@ -317,6 +320,12 @@ pub fn observe_tab<H: TabRecipeHost + ?Sized>(host: &mut H, id: u64) -> bool {
     if !host.recipe_book().1.is_settled(id) {
         settle(host, id);
         return false;
+    }
+    // A rename or a save as moves the tab's workspace under its panes.
+    let (book, sync) = host.recipe_book_mut();
+    let on = book.tab_state(id).map(|state| state.workspace);
+    if let Some(on) = on.filter(|on| !sync.stands_on(id, Some(on))) {
+        sync.settled_on(id, on);
     }
     let signal = host.recipe_signal(id);
     if host.recipe_book().1.is_quiet(id, signal) {

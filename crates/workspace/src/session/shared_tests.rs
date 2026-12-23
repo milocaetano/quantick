@@ -310,11 +310,11 @@ impl TabRecipeHost for Desk {
     fn apply_recipe_switches(&mut self, _tab: u64, _recipe: &WorkspaceRecipe) {}
     /// What the window does: the copies follow first, then each pane the
     /// session names shows the set it names.
-    fn apply_recipe_indicators(&mut self, tab: u64, recipe: &WorkspaceRecipe) {
+    fn apply_recipe_indicators(&mut self, tab: u64, recipe: &WorkspaceRecipe, told: bool) {
         self.share();
         let wanted = (panes(tab).into_iter().enumerate())
             .map(|(role, pane)| (pane, recipe.for_pane(role).0));
-        let shown = self.session.landing_sets(wanted);
+        let shown = self.session.landing_sets(wanted, told);
         for (pane, set) in shown {
             let copy = self.session.layout(pane);
             *self.session.indicators_mut(copy).unwrap() = set;
@@ -547,6 +547,57 @@ fn a_held_edit_outlives_a_switch_away_from_one_tab() {
 #[test]
 fn a_held_edit_outlives_a_close_without_saving() {
     held_edit_outlives(|desk| desk.close(10));
+}
+
+/// The trader's report: two tabs on one workspace show an edited set, so both
+/// read held at every close, and Close without saving on each left the edit:
+/// each took the set the other still showed. A discard puts the saved set
+/// back on both, whether the edit added or took out, a rename between or not,
+/// and its undo brings the edit back on both.
+#[test]
+fn a_discard_puts_the_saved_set_back_on_every_tab_showing_the_edit() {
+    let cvd = || native("native.cvd");
+    let ema = || native("native.ema");
+    for (row, edited, renamed) in [
+        ("an indicator taken out", vec![ema()], false),
+        ("one added", vec![ema(), cvd(), native("native.rsi")], false),
+        ("one taken out, then a rename", vec![ema()], true),
+    ] {
+        let saved = vec![ema(), cvd()];
+        let mut desk = Desk::open(&[10, 20]);
+        desk.add(11, ema());
+        desk.add(11, cvd());
+        desk.on("Scalp", &[10, 20]);
+        let copy = desk.session.layout(21);
+        desk.session
+            .indicators_mut(copy)
+            .unwrap()
+            .clone_from(&edited);
+        desk.frames(3);
+        if renamed {
+            desk.book.rename("Scalp", "Pair").unwrap();
+            desk.frames(3);
+        }
+        assert!(desk.modified(10) && desk.modified(20), "{row}: held");
+        let shown = |desk: &Desk| [11, 21].map(|pane| desk.set(pane));
+
+        for tab in [10, 20] {
+            if desk.book.revert(tab).unwrap().changed {
+                let recipe = desk.book.tab_copy(tab).cloned().unwrap();
+                show_recipe(&mut desk, tab, &recipe);
+            }
+        }
+        desk.frames(2);
+        assert_eq!(shown(&desk), [saved.clone(), saved], "{row}: discarded");
+        assert!(!desk.modified(10) && !desk.modified(20), "{row}: clean");
+
+        assert!(desk.book.undo_revert(10).unwrap().changed, "{row}");
+        let recipe = desk.book.tab_copy(10).cloned().unwrap();
+        show_recipe(&mut desk, 10, &recipe);
+        desk.frames(2);
+        assert_eq!(shown(&desk), [edited.clone(), edited], "{row}: undone");
+        assert!(desk.modified(10) && desk.modified(20), "{row}: held again");
+    }
 }
 
 /// Save as from the tab that holds an edit it shows writes what it shows.

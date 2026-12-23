@@ -684,10 +684,14 @@ impl LayoutSession {
     /// shown is logged. Any pane of another tab on a copy whose set changes
     /// is listed too, so no pane shows a set its copy no longer holds. Call
     /// after [`Self::own_copies`], once per landing; sets are cloned only here.
+    /// `told`: the tab already stood on the workspace, so the recipe is the
+    /// trader's word there (a discard, its undo) and wins over what the other
+    /// tabs show, unless they show a set it gives already.
     #[must_use]
     pub fn landing_sets<'a>(
         &mut self,
         wanted: impl IntoIterator<Item = (u64, &'a [SavedIndicator])>,
+        told: bool,
     ) -> Vec<(u64, Vec<SavedIndicator>)> {
         let wanted: Vec<(u64, &[SavedIndicator])> = wanted.into_iter().collect();
         let tab = wanted
@@ -724,7 +728,8 @@ impl LayoutSession {
             let from = (self.set_from.get(&copy).copied())
                 .filter(|by| others.clone().any(|other| other == *by))
                 .or(first);
-            let (winner, action) = if !back && settled {
+            let kept = !told || given.clone().any(|set| set == current);
+            let (winner, action) = if !back && settled && kept {
                 (current, "shown_set_kept")
             } else {
                 let landing = tab.unwrap_or_default();

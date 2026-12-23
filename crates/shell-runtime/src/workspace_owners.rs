@@ -524,8 +524,8 @@ where
     fn apply_recipe_switches(&mut self, id: u64, recipe: &WorkspaceRecipe) {
         apply_recipe_switches(self.runtime, id, recipe, &(self.layers)());
     }
-    fn apply_recipe_indicators(&mut self, id: u64, recipe: &WorkspaceRecipe) {
-        self.layout().ops().show_recipe(id, recipe);
+    fn apply_recipe_indicators(&mut self, id: u64, recipe: &WorkspaceRecipe, told: bool) {
+        self.layout().ops().show_recipe(id, recipe, told);
     }
 }
 
