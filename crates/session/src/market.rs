@@ -30,8 +30,8 @@ pub struct TabMarket<D> {
     /// machine making noise and where blocking on an operating-system call
     /// would be on the tape's path.
     alarms: Vec<Cue>,
-    /// What the armed scripts rang, tagged, oldest first: the window records
-    /// them with the indicators' script alarms.
+    /// What the armed scripts rang, tagged, oldest first, until the window
+    /// records them.
     rings: Vec<ScriptAlarm>,
 }
 

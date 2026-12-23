@@ -1,7 +1,7 @@
 //! Validated, exclusive copy creation and atomic source replacement.
 use super::{ScriptDocument, ScriptLibrary, ScriptLibraryPort, ScriptOrigin, is_pine};
 use crate::StoreError;
-use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, ScriptLanguage};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, SCRIPT_EXTENSION};
 use std::{
     io::{Read, Write},
     path::Path,
@@ -23,14 +23,13 @@ pub(super) fn read_source(path: &Path) -> Result<String, StoreError> {
         .map_err(|e| StoreError::Parse(format!("script source is not UTF-8: {e}")))
 }
 
-/// A library name: letters, digits, underscores or hyphens, then a
-/// [`ScriptLanguage`]'s lowercase extension.
+/// A library name: letters, digits, underscores or hyphens, then the
+/// lowercase [`SCRIPT_EXTENSION`].
 pub(super) fn validate_id(id: &str) -> Result<(), StoreError> {
     if is_pine(id) {
         return Err(StoreError::invalid(NOT_JAVASCRIPT));
     }
-    let suffixes = ScriptLanguage::ALL.map(|language| format!(".{}", language.extension()));
-    let stem = (suffixes.iter()).find_map(|suffix| id.strip_suffix(suffix.as_str()));
+    let stem = (id.strip_suffix(SCRIPT_EXTENSION)).and_then(|stem| stem.strip_suffix('.'));
     let valid = |stem: &str| {
         !stem.is_empty()
             && id.len() <= 128
@@ -38,8 +37,7 @@ pub(super) fn validate_id(id: &str) -> Result<(), StoreError> {
     };
     if !stem.is_some_and(valid) {
         return Err(StoreError::invalid(format!(
-            "use letters, digits, underscores or hyphens followed by {}",
-            suffixes.join(" or ")
+            "use letters, digits, underscores or hyphens followed by .{SCRIPT_EXTENSION}"
         )));
     }
     Ok(())

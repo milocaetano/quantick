@@ -122,7 +122,6 @@ impl DrainOwners for Owners {
             integrity: &mut self.integrity,
             quote: &mut self.quote,
             latest_trade_ms: &mut self.latest_trade_ms,
-            replay: None,
             stack: PaneStackMut {
                 flow: &mut self.flow,
                 context: &mut self.context,
@@ -145,7 +144,7 @@ impl DrainOwners for Owners {
     }
     fn live_trade(&mut self, trade: &Trade, received_at_ms: i64) {
         self.flow
-            .ingest_live_trade_observed(trade, 0, &mut |_, _, _, _| {});
+            .ingest_live_trade_observed(trade, &mut |_, _, _, _| {});
         self.calls
             .push(Call::Live(trade.timestamp_ms, received_at_ms));
     }

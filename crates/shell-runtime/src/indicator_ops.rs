@@ -288,9 +288,9 @@ pub fn library_script_to_add<S: TabShell + 'static>(
         .then_some(index))
 }
 
-/// Write `source` as library file `id`. A JavaScript one then reloads at once
-/// in every slot running it, the file's new time marked seen so the watcher
-/// does not reload it again; the watcher reloads any other.
+/// Write `source` as library file `id`. It then reloads at once in every
+/// slot running it, the file's new time marked seen so the watcher does not
+/// reload it again.
 ///
 /// # Errors
 ///
@@ -308,11 +308,9 @@ pub fn write_library_script<S: TabShell + 'static>(
     let document = (indicators.script_library)
         .write(id, source, replace)
         .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
-    if script_reload::reloads_on_save(&document) {
-        let library = &indicators.script_library;
-        editor_host::observe_saved(library, &mut indicators.registry, &document);
-        publish_script(&mut runtime.tabs, indicators, store, &document);
-    }
+    let library = &indicators.script_library;
+    editor_host::observe_saved(library, &mut indicators.registry, &document);
+    publish_script(&mut runtime.tabs, indicators, store, &document);
     Ok(())
 }
 

@@ -61,14 +61,12 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
             time_panes,
             ..
         } = &mut *self.tab;
-        let replay = link.replay.as_ref();
         DrainParts {
             core,
             seams: &mut link.seams,
             integrity: &mut link.feed_integrity,
             quote: &mut link.quote,
             latest_trade_ms: &mut link.latest_trade_ms,
-            replay: replay.map(|replay| replay.session.path.as_path()),
             stack: crate::pane_stack::PaneStackMut {
                 flow: flow_pane,
                 context: time_panes,

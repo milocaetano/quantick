@@ -99,12 +99,6 @@ pub fn send_reload(
     here
 }
 
-/// Whether saving `document` from the app reloads it at once: JavaScript only,
-/// the watcher reloads any other.
-pub fn reloads_on_save(document: &ScriptDocument) -> bool {
-    is_javascript(&document.id)
-}
-
 /// Before a save replaces the file of script `name`: note what order its
 /// saved values are in when no view says it, read off the file they were
 /// saved for. A file that does not load leaves the order unknown.
@@ -127,17 +121,16 @@ pub fn note_order(
 }
 
 /// Reload every slot running `document` with its new source, each keeping the
-/// inputs the trader set. A JavaScript script's values follow their input's
-/// name, on the layouts that save them too; any other binds by position.
+/// inputs the trader set: values follow their input's name, on the layouts
+/// that save them too.
 pub fn publish(
     layout: &mut IndicatorLayout<'_, impl IndicatorPanes>,
     document: &ScriptDocument,
     runtime: &'static dyn ScriptRuntime,
 ) {
     let owners: Vec<TabSlot> = layout.registry.script_slots(&document.id).collect();
-    let declared = is_javascript(&document.id)
-        .then(|| JsScript::load(runtime, &document.source).ok())
-        .flatten()
+    let declared = JsScript::load(runtime, &document.source)
+        .ok()
         .map(|script| script.declaration().inputs.clone());
     if let Some(declared) = &declared {
         order_saved_inputs(layout, &document.id, declared);

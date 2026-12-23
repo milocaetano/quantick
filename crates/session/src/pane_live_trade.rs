@@ -46,7 +46,7 @@ pub struct StackPrint<'a, P, Pa> {
     pub stack: PaneStackMut<'a, P>,
     pub observer: &'a mut dyn pane_alerts::Observer,
     pub received_at_ms: i64,
-    /// Tags each pane's closes with this print's market and that pane's bars.
+    /// Tags each ring with this print's market and its pane's bars.
     pub alarms: Tagger<'a>,
     /// Where pane `P` keeps the layout key its marks are scoped by.
     pub drawings_key: fn(&P) -> Option<&DrawingKey>,
@@ -67,8 +67,7 @@ impl<P: StackPane, Pa: PrintPaper> LiveTradeOwners for StackPrint<'_, P, Pa> {
         };
         let pane = pane.core_mut();
         let mut fold = PaneFold::new(pane.id);
-        let tag = self.alarms.tag(*pane.series.state.spec());
-        pane.ingest_live_trade_observed(trade, tag, &mut |_, bar, poc, slot| {
+        pane.ingest_live_trade_observed(trade, &mut |_, bar, poc, slot| {
             fold.close(bar, poc, slot);
         });
         fold

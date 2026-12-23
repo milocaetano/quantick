@@ -1,21 +1,20 @@
 use std::time::Duration;
 
-use super::ScriptLanguage::{self, JavaScript};
-use super::{ScriptFault, TimeSpent};
+use super::{ScriptFault, TimeSpent, is_javascript, script_stem};
 
 #[test]
-fn a_file_name_reads_its_language_and_stem() {
-    let rows: [(&str, Option<ScriptLanguage>, Option<&str>); 6] = [
-        ("ema.pine", None, None),
-        ("EMA.PINE", None, None),
-        ("flip.js", Some(JavaScript), Some("flip")),
-        ("Flip.JS", Some(JavaScript), Some("Flip")),
-        ("notes.txt", None, None),
-        ("js", None, None),
+fn a_script_file_name_reads_its_stem() {
+    let rows = [
+        ("ema.pine", None),
+        ("EMA.PINE", None),
+        ("flip.js", Some("flip")),
+        ("Flip.JS", Some("Flip")),
+        ("notes.txt", None),
+        ("js", None),
     ];
-    for (name, language, stem) in rows {
-        assert_eq!(ScriptLanguage::of(name), language, "{name}");
-        assert_eq!(ScriptLanguage::stem(name), stem, "{name}");
+    for (name, stem) in rows {
+        assert_eq!(is_javascript(name), stem.is_some(), "{name}");
+        assert_eq!(script_stem(name), stem, "{name}");
     }
 }
 

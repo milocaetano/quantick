@@ -3,27 +3,26 @@ use crate::StoreError;
 use crate::script_library::{
     MAX_SOURCE_BYTES, ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibraryPort,
 };
-use quantick_indicators::script_runtime::ScriptLanguage;
+use quantick_indicators::script_runtime::{SCRIPT_EXTENSION, script_stem};
 
 pub const DEBOUNCE_MS: u64 = 350;
 
-/// The first free name for an editable copy of `id`, in `id`'s language:
+/// The first free name for an editable copy of `id`:
 /// `<stem>-copy.js`, then `<stem>-copy-2.js` and on. A character a new name
 /// may not hold becomes `-`, the stem is cut to keep the name within 128
 /// bytes, and names `entries` holds in any case are skipped.
 #[must_use]
 pub fn copy_id(id: &str, entries: &[ScriptEntry]) -> String {
     let taken = |name: &str| (entries.iter()).any(|entry| entry.name.eq_ignore_ascii_case(name));
-    let extension = (ScriptLanguage::of(id).unwrap_or(ScriptLanguage::JavaScript)).extension();
     let allowed = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
-    let stem: String = (ScriptLanguage::stem(id).unwrap_or(id).chars())
+    let stem: String = (script_stem(id).unwrap_or(id).chars())
         .map(|c| if allowed(c) { c } else { '-' })
         .collect();
     (1..)
         .map(|n| {
             let tail = match n {
-                1 => format!("-copy.{extension}"),
-                n => format!("-copy-{n}.{extension}"),
+                1 => format!("-copy.{SCRIPT_EXTENSION}"),
+                n => format!("-copy-{n}.{SCRIPT_EXTENSION}"),
             };
             format!("{}{tail}", &stem[..stem.len().min(128 - tail.len())])
         })

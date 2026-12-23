@@ -70,21 +70,20 @@ pub struct EvalError {
     pub message: String,
 }
 
-/// One alarm a commit run raised (a script's `alertcondition` that held on
-/// the bar that closed). Preview runs never raise one.
+/// One alarm an armed script rang on the bar that closed. Preview runs never
+/// raise one.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FiredAlert {
     pub title: String,
     pub message: String,
 }
 
-/// A [`FiredAlert`] as the chart received it: which indicator raised it, on
-/// the bar closing when.
+/// A [`FiredAlert`] with what raised it, on the bar closing when.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ScriptAlarm {
     /// The consumer's opaque tag for where the bar closed (its market).
     pub tag: u64,
-    /// The indicator's title, as its legend shows it.
+    /// The name of the script that rang.
     pub indicator: String,
     /// Close time of the bar that raised it, exchange milliseconds.
     pub bar_close_ms: i64,
@@ -176,12 +175,6 @@ pub trait Indicator {
     fn rebind(&self, values: &[InputValue]) -> Option<Box<dyn Indicator>> {
         let _ = values;
         None
-    }
-
-    /// The alarms the last commit run raised, taken so each is seen once.
-    /// Empty after a failed commit run. The default raises none.
-    fn take_fired_alerts(&mut self) -> Vec<FiredAlert> {
-        Vec::new()
     }
 }
 

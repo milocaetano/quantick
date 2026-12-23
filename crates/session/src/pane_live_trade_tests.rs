@@ -3,7 +3,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use quantick_backpressure::worker::test_threads::TestThreads;
-use quantick_chart::state::{BarConfiguration, BarSpec};
+use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::live_trade_plan::LiveTradePlan;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::{ChartPoint, DRAWING_TOOLS, RECTANGLE_TOOL_ID};
@@ -188,25 +188,6 @@ fn a_print_reaches_the_paper_then_every_pane_flow_first() {
             pane(200, None),
             pane(201, None)
         ]
-    );
-}
-
-#[test]
-fn each_close_is_tagged_with_its_own_panes_chart() {
-    let mut tab = Tab::new(1);
-    tab.print();
-    let source = SourceRef::Live("feed");
-    let mut tag = |chart: BarConfiguration| tab.labels.tag(source, SYMBOL, chart);
-    assert_eq!(tag(BarSpec::Tick(3).into()), 1, "the flow pane's bars");
-    assert_eq!(
-        tag(BarSpec::Time(MINUTE_MS).into()),
-        2,
-        "the minute chart's bars"
-    );
-    assert_eq!(
-        tag(BarSpec::Tick(2).into()),
-        3,
-        "no pane tagged any other chart"
     );
 }
 
