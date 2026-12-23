@@ -812,8 +812,8 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
 }
 
 /// A symbol added to a crypto venue opens on the look all its declared ones
-/// share, spheres included, and resets to it, whatever family of another
-/// venue its name falls in; a symbol no feed offers, a feed that declares a
+/// share, spheres included, and resets to it, though another venue
+/// declares a family its name falls in; a symbol no feed offers, a feed that declares a
 /// family and an unknown one keep their own rule.
 #[test]
 fn an_added_symbol_opens_like_the_ones_its_venue_declares() {
@@ -832,12 +832,12 @@ fn an_added_symbol_opens_like_the_ones_its_venue_declares() {
         ("binance", "CAKEUSDT", CRYPTO_PRESET, true),
         ("binance", "WINUSDT", CRYPTO_PRESET, true),
         ("binance", "SOLUSDT", NATIVE_PRESET, false),
-        ("metatrader-b3", "PETR4", NATIVE_PRESET, false),
+        ("metatrader-b3", "PETR4", "live lane pie", false),
         ("binance-futures", "ETHUSDT.p", CRYPTO_PRESET, true),
         ("hyperliquid", "DOGE", CRYPTO_PRESET, true),
         ("metatrader-b3", "WDOX26", "live lane pie", false),
         ("binance", "WINV26", NATIVE_PRESET, true),
-        ("unknown", "PETR4", NATIVE_PRESET, false),
+        ("unknown", "VALE3", NATIVE_PRESET, false),
     ] {
         let (binding, settings) =
             AssetBinding::bind(memory(), &config, (feed, symbol), &presets, false);

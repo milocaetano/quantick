@@ -7,7 +7,8 @@ use serde::Deserialize;
 use super::{AppConfig, BubbleAsset, FeedConfig, ProviderKind, declared};
 
 /// What an asset gets only because the config switches it on, for it or for
-/// every symbol its feed declares: tick-chart spheres sized in its own quantity unit, under a saved-look key of its feed.
+/// every symbol its feed declares: tick-chart spheres sized in its own
+/// quantity unit, under a saved-look key of its feed.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetMode {
@@ -95,8 +96,8 @@ impl FeedConfig {
 
 impl AppConfig {
     /// `symbol`'s asset in a tab on `feed_id` when a mode is switched on for
-    /// it, or for every symbol its feed declares: decided by the feed that offers the symbol (the tab's when it
-    /// does, else the first that does). An unstyled plugin shares an offering
+    /// it, or for every symbol its feed declares: decided by the feed that
+    /// offers the symbol (the tab's when it does, else the first that does). An unstyled plugin shares an offering
     /// feed's mode for the same contract.
     pub(super) fn mode_asset(&self, feed_id: &str, symbol: &str) -> Option<BubbleAsset> {
         let tab_feed = self.feed(feed_id);
