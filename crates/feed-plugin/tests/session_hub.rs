@@ -428,6 +428,47 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
 }
 
 #[tokio::test]
+async fn a_tab_that_stops_reading_is_told_its_gap_and_the_other_tab_misses_nothing() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut slow = hub.subscribe("WINZ26", None).expect("subscribe");
+    let mut quick = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    let room = slow.events.max_capacity() as i64;
+    let last = room + 12;
+    for timestamp_ms in 1..=last {
+        let trade = PluginTradeWire {
+            timestamp_ms,
+            price: Decimal::new(30, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        };
+        let symbol = "WINZ26".to_string();
+        peer.send(&PluginToHostMsg::Trade { symbol, trade }).await;
+        let heard = timeout(Duration::from_secs(2), quick.events.recv()).await;
+        let Ok(Some(FeedEvent::Live(print))) = heard else {
+            panic!("the tab that reads hears print {timestamp_ms}");
+        };
+        assert_eq!(print.timestamp_ms, timestamp_ms);
+    }
+    // No print follows: the hub's own timer tells the gap.
+    for timestamp_ms in 1..=room {
+        let heard = slow.events.recv().await;
+        assert!(
+            matches!(heard, Some(FeedEvent::Live(print)) if print.timestamp_ms == timestamp_ms)
+        );
+    }
+    let told = timeout(Duration::from_secs(2), slow.events.recv()).await;
+    let Ok(Some(FeedEvent::Continuity(told))) = told else {
+        panic!("the gap is told");
+    };
+    let gap = told.gap.expect("bounds");
+    assert_eq!((gap.from_ms, gap.to_ms), (room, last));
+}
+
+#[tokio::test]
 async fn book_burst_resyncs_without_stalling_other_symbols() {
     let (hub, mut peer) = start_authenticated_hub(
         "cedro-crystal",
