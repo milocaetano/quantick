@@ -40,8 +40,9 @@ impl FeedConfig {
 
     /// The asset of a symbol this feed offers and declares nothing for, when
     /// it names no feed-wide look but opens every symbol it does declare on
-    /// one look, with a mode: that look, in the asset's own units, under its own name. A
-    /// family key declares its family alone, so it says nothing of others.
+    /// one look, with a mode: that look, in the asset's own units, under its
+    /// own name. A family key declares its family alone, so it says nothing
+    /// of others.
     pub(super) fn like_the_declared(&self, symbol: &str) -> Option<BubbleAsset> {
         let look = self.symbol_bubble_presets.values().next()?;
         let offered = self.symbols.iter().any(|offered| offered == symbol);
