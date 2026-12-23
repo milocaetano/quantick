@@ -142,6 +142,34 @@ fn a_check_without_an_engine_answers_the_error_and_rings_nothing() {
     );
 }
 
+fn checked(source: &str) -> Value {
+    let (mut window, mut access) = (window(), FakeAccess::default());
+    let input = json!({ "source": source });
+    call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("a check answers")
+}
+
+#[test]
+fn a_check_lists_the_syntax_error_on_its_line_before_the_run_s_own_errors() {
+    let answer = checked("indicator(\"x\");\nconst a = 1;\nconst b = ;\n");
+    assert_eq!(answer["ok"], false);
+    assert_eq!(answer["diagnostics"][0]["line"], 3);
+    assert_eq!(answer["diagnostics"][0]["severity"], "error");
+    let errors: Vec<&str> = (answer["errors"].as_array().expect("errors").iter())
+        .filter_map(Value::as_str)
+        .collect();
+    assert!(errors[0].starts_with("JS_CHECK line 3: "), "{errors:?}");
+    assert!(errors.last().expect("two").starts_with("JS_ONLY: "), "{errors:?}");
+}
+
+#[test]
+fn a_check_warns_of_a_misspelt_name_without_calling_it_an_error() {
+    let answer = checked("plot(ta.emma(close, 9), \"x\");");
+    assert_eq!(answer["diagnostics"][0]["message"], "unknown name `ta.emma`");
+    assert_eq!(answer["diagnostics"][0]["severity"], "warning");
+    let errors = answer["errors"].as_array().expect("errors");
+    assert_eq!(errors.len(), 1, "only the run's: {errors:?}");
+}
+
 #[test]
 fn disabling_a_script_nothing_armed_disarms_nothing() {
     let (mut window, mut access) = (window(), FakeAccess::default());

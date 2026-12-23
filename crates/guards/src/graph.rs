@@ -97,6 +97,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("mcp", 2),
     ("orderflow", 2),
     ("pine", 2),
+    ("script-lint", 2),
     ("sim", 2),
     ("control-host", 1),
     ("control-local", 1),
