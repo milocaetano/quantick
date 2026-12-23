@@ -137,6 +137,61 @@ fn the_live_tape_covers_both_edges_at_every_size() {
     }
 }
 
+/// A book quiet for longer than the window and its lead: the walls still
+/// cover the tape from its left edge to its right, inset and all, with no
+/// hole where the last update fell out of the window.
+#[test]
+fn a_quiet_book_leaves_no_hole_on_the_tape_or_its_inset() {
+    for (max_radius, gain) in SIZES {
+        for width in WIDTHS {
+            for quiet_ms in [WINDOW_MS / 2, WINDOW_MS + 50, 4 * WINDOW_MS, 3_600_000] {
+                let case = format!("radius {max_radius} x{gain}, {width} px, {quiet_ms} ms quiet");
+                let config = sized(max_radius, gain);
+                let geometry =
+                    TapeHorizontalGeometry::from_config(&config, width, LANE_HEIGHT_PX).unwrap();
+                let history = history_from(RECORDED_FROM_MS, config.clone());
+                let (lead_ms, capped) = lead_at(&config, width);
+                let now_ms = LATEST_BOOK_MS + quiet_ms;
+                let bar = quantick_engine::Bar {
+                    open_time: 0,
+                    close_time: now_ms,
+                    open: 100.into(),
+                    high: 101.into(),
+                    low: 99.into(),
+                    close: 100.into(),
+                    buy_volume: Decimal::ONE,
+                    sell_volume: Decimal::ONE,
+                    trade_count: 2,
+                };
+                let edge = crate::LiveEdge::new(now_ms, WINDOW_MS);
+                let timeline = BarTimeline::from_bars(0, &[bar], None, Some(edge))
+                    .with_full_lane_coverage()
+                    .with_lane_lead_ms(lead_ms)
+                    .with_lane_lead_capped(capped);
+                let regions = timeline.region_count();
+                let (cells, _, _) = project_lane_heat(&history, &timeline, prices(), grouping());
+                let wall: Vec<_> = (cells.iter())
+                    .filter(|cell| cell.price_bucket == Decimal::from(95))
+                    .cloned()
+                    .collect();
+                let mut marks = book(painted(geometry, &wall, regions, true));
+                marks.extend(gap_px(geometry, &lead_gaps(&history, &timeline), regions));
+                marks.retain(|((x0, x1), _)| x1 > x0);
+                marks.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+                let mut reached = 0.0_f32;
+                for ((x0, x1), _) in &marks {
+                    assert!(
+                        *x0 <= reached + 0.5,
+                        "{case}: bare from {reached} to {x0} px"
+                    );
+                    reached = reached.max(*x1);
+                }
+                assert!(reached >= width - 0.5, "{case}: bare from {reached} px on");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_held_tape_covers_both_edges_at_every_size() {
     for (max_radius, gain) in SIZES {

@@ -176,21 +176,17 @@ pub struct HeatmapCell {
 }
 
 impl HeatmapCell {
-    /// This band carried over `x0..x1`, a stretch it was not observed on:
-    /// marked carried and as faint as one
-    /// ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)).
+    /// This band standing in over `x0..x1` for a read still on its way:
+    /// marked carried and fainter
+    /// ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)). Never applied to
+    /// its own answer, which would fade it twice.
     #[must_use]
     pub fn carried_over(&self, (x0, x1): (f64, f64)) -> Self {
-        let faint = if self.carried {
-            1.0
-        } else {
-            super::CARRIED_BOOK_ALPHA
-        };
         Self {
             x0,
             x1,
             carried: true,
-            alpha: self.alpha * faint,
+            alpha: self.alpha * super::CARRIED_BOOK_ALPHA,
             ..self.clone()
         }
     }

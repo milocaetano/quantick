@@ -1368,7 +1368,7 @@ fn primitive_caps_report_what_they_dropped_and_what_they_folded() {
 }
 
 /// The book is drawn to the lane's live edge: observed up to its last
-/// confirmation, carried — labelled and dimmer — from there to the edge.
+/// confirmation, carried — labelled, as strong — from there to the edge.
 ///
 /// Pinned to the old contract until 2026-10-09, when the heat stopped at the
 /// last confirmation and left the stretch after it empty on a short tape. The

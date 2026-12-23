@@ -1,6 +1,6 @@
 //! The live book on the tape: read from the history on every frame, on that
-//! frame's own clock, and carried from its last confirmation out to the
-//! lane's live edge while the book is still confirming.
+//! frame's own clock, and carried from its last update out to the lane's
+//! live edge until its generation closes.
 //! The exact lane draws the chunks of market time the book has passed from
 //! their sealed tiles ([`chunk_tiles`]) and sweeps only the open chunk. An
 //! averaged lane is folded once per closed run instead ([`LaneFold`]), on
@@ -462,6 +462,15 @@ pub(super) fn project_lane_heat_scaled(
     let book = synced_source(history);
     let source = book.filter(|_| averaging || config.live_lane.forward_book_preview);
     let mut current = Vec::new();
+    // The same rows over the inset left of the oldest dot, from the last
+    // update to the opening, when that update is older than the window: the
+    // lead's own bands stop at it.
+    let mut held_lead = Vec::new();
+    let lead_from_ms = source.and_then(|(_, source)| {
+        let lead_start_ms = lane_start_ms.saturating_sub(timeline.lane_lead_ms());
+        let from_ms = source.event_ms.max(lead_start_ms);
+        (averaging && from_ms < lane_start_ms).then_some(from_ms)
+    });
     if let Some((generation, source)) = source
         && let Some(x1) = x(lane_end_ms)
         && let Some(x0) = if averaging {
@@ -473,7 +482,7 @@ pub(super) fn project_lane_heat_scaled(
         let read = fold.current.read(history, source, prices, grouping);
         for &((side, price_bucket), (quantity, peak, since_ms)) in read {
             if let Some((y0, y1)) = rows.get(price_bucket) {
-                current.push(DraftCell {
+                let row = DraftCell {
                     generation,
                     side,
                     price_bucket,
@@ -488,7 +497,17 @@ pub(super) fn project_lane_heat_scaled(
                     time_averaged: false,
                     current_book: true,
                     lead_span: None,
-                });
+                };
+                if let (Some(from_ms), Some(opening)) = (lead_from_ms, x(lane_start_ms)) {
+                    held_lead.push(DraftCell {
+                        x0: opening,
+                        x1: opening,
+                        current_book: false,
+                        lead_span: Some((fraction(from_ms), 0.0)),
+                        ..row.clone()
+                    });
+                }
+                current.push(row);
             }
         }
     }
@@ -506,6 +525,7 @@ pub(super) fn project_lane_heat_scaled(
         .flat_map(|run| bands(run, true, &mut rows))
         .map(|band| band.2)
         .collect();
+    lead_drafts.extend(held_lead);
     let (mut cells, mut dropped) = if averaging {
         drafts.extend(current);
         finish_with_priority(drafts, heat_key, config, true)

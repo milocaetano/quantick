@@ -75,7 +75,7 @@ fn spans_time(points: &[StepPoint]) -> bool {
 /// The stepped best-bid and best-ask lines over `[from_ms, observed_until_ms)`,
 /// then, when `carried_until_ms` is past it, the top in force at
 /// `observed_until_ms` — a step starting exactly there included — carried
-/// out to there. Bid lines first, then ask, each in time order with its
+/// out to there, from `from_ms` when the top last changed before it. Bid lines first, then ask, each in time order with its
 /// carried line last.
 #[must_use]
 pub fn bbo_lines(
@@ -85,10 +85,14 @@ pub fn bbo_lines(
     carried_until_ms: Option<i64>,
 ) -> Vec<BboLine<StepPoint>> {
     let mut lines = Vec::new();
-    if observed_until_ms < from_ms {
-        return lines;
-    }
-    let steps: Vec<&BboStep> = trail.steps_between(from_ms, observed_until_ms).collect();
+    // A top last changed before the window has no step inside it: only the
+    // carried line is left to draw.
+    let steps: Vec<&BboStep> = if observed_until_ms < from_ms {
+        Vec::new()
+    } else {
+        trail.steps_between(from_ms, observed_until_ms).collect()
+    };
+    let carried_from_ms = observed_until_ms.max(from_ms);
     let held = trail
         .step_at(observed_until_ms)
         .filter(|step| step.generation.is_some());
@@ -128,12 +132,12 @@ pub fn bbo_lines(
             points,
         }));
         if let (Some(until_ms), Some(value)) = (carried_until_ms, held.and_then(price))
-            && until_ms > observed_until_ms
+            && until_ms > carried_from_ms
         {
             lines.push(BboLine {
                 side,
                 carried: true,
-                points: vec![(observed_until_ms, value), (until_ms, value)],
+                points: vec![(carried_from_ms, value), (until_ms, value)],
             });
         }
     }

@@ -35,7 +35,8 @@ pub struct PendingPrint {
 #[derive(Default)]
 pub struct PaneTape {
     clock: TapeClock,
-    /// Preview freshness follows source time independently of lane geometry.
+    /// The market's time whatever the lane draws: what a book's age is
+    /// counted against.
     depth_clock: TapeClock,
     /// Nothing is coming: the window stops short of the clock, which runs on.
     hold: Option<TapeHold>,

@@ -81,11 +81,9 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     let caption = (style.lane_depth_layer)
         .then(|| quantick_orderflow::projection::depth_caption(&frame.projection.cells, previewed))
         .flatten();
-    // A book kept on screen through a long silence says how old it is, on
-    // the tape as on the strip.
-    let aged = (previewed || style.lane_depth_layer)
-        .then(|| book_age_caption(frame.projection.current_book, frame.now_ms))
-        .flatten();
+    // A book kept on screen through a long silence says how old it is,
+    // wherever it is drawn: the strip, the tape, the space past the candles.
+    let aged = book_age_caption(frame.projection.current_book, frame.now_ms);
     let said = match (caption, aged) {
         (Some(caption), Some(aged)) => Some(format!("{caption}\n{aged}")),
         (Some(caption), None) => Some(caption.to_owned()),
@@ -183,7 +181,7 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
 }
 
 /// Over the prices on screen past the rows `layout` maps, one flat shade: the
-/// mean of the bands in the outer rows, as faint as a carried book. The read is
+/// mean of the bands in the outer rows, as faint as any stand-in. The read is
 /// on its way, and what it lands on is never black beside heat. It claims no
 /// level, and stands only over the times whose outer rows show a book was
 /// recorded. `booked` are the frame's bands, each where [`read_layout`] puts
