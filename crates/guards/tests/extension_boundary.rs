@@ -501,7 +501,7 @@ fn corrupt_or_unreadable_inputs_are_findings() {
     assert!(
         boundary::check(&missing)
             .iter()
-            .any(|f| f.line.contains("unreadable source directory"))
+            .any(|f| f.line.contains("directory could not be listed"))
     );
 }
 
@@ -552,7 +552,7 @@ fn a_failed_scan_is_not_measured_as_zero() {
     let missing = ScratchDir::new("extension-measured-missing-root");
     let failure = boundary::measured(&missing).expect_err("no source is not zero lines");
     assert!(
-        failure.missed[0].contains("unreadable source directory"),
+        failure.missed[0].contains("directory could not be listed"),
         "{failure}"
     );
 }
