@@ -234,6 +234,32 @@ fn a_whole_click_in_one_frame_sends_only_what_a_label_showed() {
     wrong.none();
 }
 
+/// The ticket changes after the label showed and before a one-frame click.
+#[test]
+fn a_whole_click_in_one_frame_sends_no_size_or_stop_no_label_showed() {
+    let mut wrong = Wrong::default();
+    for hand in hands() {
+        for (size, stop, shown) in [("3", "5", true), ("4", "5", false), ("3", "7", false)] {
+            let dir = ScratchDir::new("entry-label-whole-ticket");
+            let mut account = marked_account(&dir);
+            let mut desk = hand.desk();
+            desk.ticket.stop_offset_text = "5".to_owned();
+            hand.pass(&mut desk, &mut account, IDLE, Nothing);
+            desk.ticket.qty_text = size.to_owned();
+            desk.ticket.stop_offset_text = stop.to_owned();
+            let sent = hand.pass(&mut desk, &mut account, WHOLE, Nothing);
+            let want = if shown || hand.armed {
+                hand.order()
+            } else {
+                ChartCommand::Refuse(ClickRefusal::NotShown)
+            };
+            let row = format!("{hand:?}: size {size}, stop {stop}");
+            wrong.check(&sent, &Some(want), &row);
+        }
+    }
+    wrong.none();
+}
+
 fn move_to(frame: &mut ChartFrame, row: fn(f32) -> f32) {
     frame.pointer = frame.pointer.map(|at| Point::new(at.x, row(at.y)));
 }
