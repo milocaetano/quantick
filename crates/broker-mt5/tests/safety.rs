@@ -229,6 +229,30 @@ fn a_log_out_then_in_as_someone_else_is_still_a_change() {
     assert_eq!(notices(&venue.poll()), vec![VenueNotice::AccountChanged]);
 }
 
+/// A logged-out terminal lists nothing. The position leaves the view and
+/// comes back with the login; no fill and no round trip is booked for either.
+#[test]
+fn a_log_out_with_a_position_open_books_no_close() {
+    let (mut venue, bridge) = connected();
+    let open = Snapshot::new()
+        .position(position(77, "buy", 2, 125_000, MAGIC))
+        .line();
+    bridge.push(&open);
+    venue.poll();
+    let mut logged_out = Snapshot::new().line();
+    logged_out["account"] = serde_json::Value::Null;
+    for state in [&logged_out, &open] {
+        bridge.push(state);
+        let events = venue.poll();
+        let booked = events
+            .iter()
+            .any(|event| matches!(event, VenueEvent::Closed { .. } | VenueEvent::Filled(_)));
+        assert!(!booked, "{events:?}");
+        assert!(venue.book().closed_trades().is_empty());
+    }
+    assert_eq!(venue.position().map(|open| open.quantity), Some(dec(2)));
+}
+
 #[test]
 fn another_programs_exposure_blocks_new_entries_and_is_never_touched() {
     let (mut venue, bridge) = connected();

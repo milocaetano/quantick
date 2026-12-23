@@ -279,6 +279,8 @@ pub struct PaperAccount {
     /// The auto-flatten this account already sent its flatten for, by when
     /// it fired (`auto_flatten.rs`).
     flattened_for: Option<i64>,
+    /// What the broker's last readable state showed (`auto_flatten.rs`).
+    last_read: Option<auto_flatten::LastRead>,
     /// How the trader wants the lock's price-axis marks drawn; shared by
     /// every tab and remembered in the sidecar.
     lock_mark: crate::trading_lock::MarkDisplay,
@@ -406,6 +408,7 @@ impl PaperAccount {
             outbox: AccountResponse::default(),
             lock: None,
             flattened_for: None,
+            last_read: None,
             lock_mark: crate::trading_lock::MarkDisplay::default(),
         }
     }

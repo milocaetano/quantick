@@ -14,13 +14,13 @@ use crate::fake_broker::Script;
 const NO_STATE: &str = "no state yet";
 const NOT_NETTING: &str = "this account hedges positions";
 
-/// Long 1 on DEMO at 10000 with a daily limit of 1000 and the auto-flatten
+/// Long 1 on `mode` at 10000 with a daily limit of 1000 and the auto-flatten
 /// 100 past it.
-fn long(dir: &ScratchDir) -> (PaperAccount, LockHandle, Rc<RefCell<Script>>) {
+fn long(dir: &ScratchDir, mode: TradeMode) -> (PaperAccount, LockHandle, Rc<RefCell<Script>>) {
     let mut rules = LockRules::default();
     rules.daily_loss.enabled = true;
     let (mut account, lock) = account_under(dir, rules);
-    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    let (venue, script) = crate::fake_broker::broker(mode);
     account.attach_broker(venue);
     account.seed(&print(1, 10_000));
     assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
@@ -31,7 +31,7 @@ fn long(dir: &ScratchDir) -> (PaperAccount, LockHandle, Rc<RefCell<Script>>) {
 
 /// The same, 1100 down with the link lost: the lock is due.
 fn due_with_the_link_down(dir: &ScratchDir) -> (PaperAccount, LockHandle, Rc<RefCell<Script>>) {
-    let (mut account, lock, script) = long(dir);
+    let (mut account, lock, script) = long(dir, TradeMode::Demo);
     drop_link(&script);
     account.on_trade(&print(3, 8_900));
     assert!(lock.flatten_unclaimed(account.lock_at()), "due and kept");
@@ -146,7 +146,7 @@ fn a_link_that_keeps_dropping_gets_one_flatten_at_most() {
 fn a_venue_that_takes_no_close_is_said_once_after_a_short_wait() {
     for (block, clears) in [(NOT_NETTING, false), (NO_STATE, true)] {
         let dir = ScratchDir::new("account-lock-blocked");
-        let (mut account, lock, script) = long(&dir);
+        let (mut account, lock, script) = long(&dir, TradeMode::Demo);
         script.borrow_mut().write_block = Some(block);
         account.on_trade(&print(3, 8_900));
         let mut said = Vec::new();
@@ -170,9 +170,116 @@ fn a_venue_that_takes_no_close_is_said_once_after_a_short_wait() {
         let [notice] = said.as_slice() else {
             panic!("one popup: {said:?}");
         };
-        assert_eq!(notice.title, "DEMO: LOCKX is open, nothing was sent");
+        assert_eq!(notice.title, "DEMO: nothing was sent to close LOCKX");
         assert!(notice.message.contains(NOT_NETTING), "{}", notice.message);
         assert_eq!(script.borrow().flattens, 0, "nothing was sent");
         assert!(lock.flatten_unclaimed(account.lock_at()), "kept");
     }
+}
+
+/// The lock is due while the venue is blocked, then the terminal logs out and
+/// takes the position out of sight: said once. After the login one close goes
+/// out if the position is open, none if it is gone, and the logout itself is
+/// no close: nothing is journaled.
+#[test]
+fn a_logout_with_the_lock_due_is_said_once_and_the_login_brings_one_close() {
+    for (mode, word) in [(TradeMode::Real, "REAL"), (TradeMode::Demo, "DEMO")] {
+        for open_after in [true, false] {
+            let dir = ScratchDir::new("account-lock-logged-out");
+            let (mut account, lock, script) = long(&dir, mode);
+            script.borrow_mut().write_block = Some(NO_STATE);
+            account.on_trade(&print(3, 8_900));
+            assert!(lock.flatten_unclaimed(account.lock_at()), "due and kept");
+            script.borrow_mut().logged_out = true;
+            let mut said = Vec::new();
+            for tick in 0..100 {
+                let _ = account.poll_broker(tick * 100);
+                said.extend(account.take_lock_close());
+            }
+            let [notice] = said.as_slice() else {
+                panic!("one popup: {said:?}");
+            };
+            assert_eq!(
+                notice.title,
+                format!("{word}: nothing was sent to close LOCKX")
+            );
+            assert!(notice.message.contains("the terminal is logged out"));
+            assert_eq!(script.borrow().flattens, 0);
+            assert!(account.session_trades().is_empty(), "a logout is no close");
+
+            {
+                let mut state = script.borrow_mut();
+                state.logged_out = false;
+                state.write_block = None;
+                state.reads_flat = !open_after;
+            }
+            let (sent, said) = frames(&mut account, &script, 10_000);
+            assert_eq!(sent, u32::from(open_after));
+            assert!(said.iter().all(|notice| notice.update), "{said:?}");
+            assert!(account.session_trades().is_empty(), "nothing filled yet");
+        }
+    }
+}
+
+/// The day passed its limit on closed trades and nothing was open: a logout
+/// later has nothing to warn about.
+#[test]
+fn a_logout_after_a_flat_day_says_nothing() {
+    let dir = ScratchDir::new("account-lock-logged-out-flat");
+    let (mut account, lock, script) = long(&dir, TradeMode::Real);
+    let _ = account.close_position();
+    account.on_trade(&print(3, 8_900));
+    assert!(account.position_summary().is_none(), "closed 1100 down");
+    let _ = account.poll_broker(0);
+    assert!(
+        lock.flatten_unclaimed(account.lock_at()),
+        "due, nothing open"
+    );
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().write_block = Some(NO_STATE);
+    for tick in 0..100 {
+        let _ = account.poll_broker(tick * 100);
+        assert_eq!(account.take_lock_close(), None);
+    }
+    assert_eq!(script.borrow().flattens, 0);
+}
+
+/// The venue goes to another chart before the wait is over: said at once by
+/// the symbol left behind. Nothing is sent there; back on its own chart the
+/// kept attempt goes out, once.
+#[test]
+fn a_chart_left_while_the_close_waits_is_said_and_closed_on_the_way_back() {
+    let dir = ScratchDir::new("account-lock-left-chart");
+    let (mut first, lock, script) = long(&dir, TradeMode::Demo);
+    script.borrow_mut().write_block = Some(NO_STATE);
+    first.on_trade(&print(3, 8_900));
+    let _ = first.poll_broker(0);
+    assert_eq!(first.take_lock_close(), None, "within the wait");
+    let mut second = PaperAccount::with_trades_dir(dir.path().join("second"));
+    second.set_symbol("OTHER");
+    second.set_trading_lock(lock.clone());
+    script.borrow_mut().reads_flat = true;
+    second.attach_broker(first.detach_broker().expect("attached"));
+    let mut said = Vec::new();
+    for tick in 1..40 {
+        let _ = second.poll_broker(tick * 100);
+        said.extend(second.take_lock_close());
+    }
+    first_state(&script);
+    for tick in 40..80 {
+        let _ = second.poll_broker(tick * 100);
+        said.extend(second.take_lock_close());
+    }
+    let [notice] = said.as_slice() else {
+        panic!("one popup: {said:?}");
+    };
+    assert_eq!(notice.title, "DEMO: nothing was sent to close LOCKX");
+    assert_eq!(script.borrow().flattens, 0, "OTHER is not closed for it");
+
+    script.borrow_mut().reads_flat = false;
+    first.attach_broker(second.detach_broker().expect("attached"));
+    for tick in 80..90 {
+        let _ = first.poll_broker(tick * 100);
+    }
+    assert_eq!(script.borrow().flattens, 1);
 }

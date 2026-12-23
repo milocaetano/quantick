@@ -50,6 +50,14 @@ pub struct LockCloseNotice {
     pub update: bool,
 }
 
+/// What a broker's last readable state showed.
+#[derive(Debug, Clone)]
+pub(super) struct LastRead {
+    symbol: String,
+    route: Route,
+    open: bool,
+}
+
 impl PaperAccount {
     /// Keep what `event` says about the lock's close on `route`. It decides
     /// nothing: a refusal does not name its close, so
@@ -179,19 +187,33 @@ impl PaperAccount {
 
     /// Once a poll, after [`Self::watch_lock`]: the lock is due and the venue
     /// takes no close, so nothing was claimed or sent. Said once, with the
-    /// venue's reason: at once for a link that is down, else after
-    /// [`BLOCK_WAIT_MS`].
+    /// venue's reason: at once for a link that is down or a chart that left
+    /// the symbol meanwhile, else after [`BLOCK_WAIT_MS`]. A terminal logged
+    /// out shows no position: it is said too, unless the last state that
+    /// could be read was flat.
     pub(super) fn warn_unsent(&mut self, now_ms: i64) {
-        let route = self.route_kind();
+        self.warn_left_unsent();
         let (Some(block), Some(lock)) = (self.close_block(), self.trading_lock().cloned()) else {
             return;
         };
+        let logged_out = self
+            .broker()
+            .is_some_and(|broker| broker.account().is_none());
+        let mut route = self.route_kind();
+        let mut open = self.position_summary().is_some();
+        if logged_out {
+            open = true;
+            // With no account, the route is the one last read.
+            if let Some(read) = (self.last_read.as_ref()).filter(|of| of.symbol == self.symbol) {
+                (route, open) = (read.route, read.open);
+            }
+        }
         let asset = self.lock_at().asset.to_owned();
         let at = RouteAsset {
             route,
             asset: &asset,
         };
-        if !route.is_broker() || self.position_summary().is_none() || !lock.flatten_unclaimed(at) {
+        if !route.is_broker() || !open || !lock.flatten_unclaimed(at) {
             return;
         }
         let mut waits = (lock.followed_close(route))
@@ -203,20 +225,65 @@ impl PaperAccount {
         if waits.said {
             return;
         }
+        let why = if logged_out {
+            "the terminal is logged out, so Quantick cannot see the position"
+        } else {
+            block
+        };
+        waits.why = Some(why.to_owned());
         waits.wait(now_ms);
         let down = self.broker().map(BrokerVenue::link_state) != Some(LinkState::Up);
         if down || waits.waited_ms >= BLOCK_WAIT_MS {
-            waits.said = true;
-            let symbol = &waits.symbol;
-            self.say_lock_close(
-                format!("{}: {symbol} is open, nothing was sent", route.word()),
-                format!(
-                    "The trading lock fired on {symbol}, but nothing was sent: {block}. Once the broker takes orders again, the lock closes Quantick's whole position in {symbol} once, contracts added to it by hand included. A position opened only in the terminal is not touched. Close by hand in the terminal if you cannot wait."
-                ),
-                false,
-            );
+            self.say_unsent(&mut waits, route);
         }
         lock.follow_close(route, Some(waits));
+    }
+
+    /// The chart went to another symbol while the lock's close waited and
+    /// nothing was said yet: no later check sees that position.
+    fn warn_left_unsent(&mut self) {
+        for route in [Route::Demo, Route::Real] {
+            if self.broker().is_some()
+                && let Some((lock, mut waits)) = self.followed_close(route)
+                && !waits.on_its_way
+                && !waits.said
+                && waits.symbol != self.symbol
+            {
+                self.say_unsent(&mut waits, route);
+                lock.follow_close(route, Some(waits));
+            }
+        }
+    }
+
+    fn say_unsent(&mut self, waits: &mut FollowedClose, route: Route) {
+        waits.said = true;
+        let symbol = &waits.symbol;
+        let why = (waits.why.as_deref()).unwrap_or("the broker takes no orders");
+        self.say_lock_close(
+            format!("{}: nothing was sent to close {symbol}", route.word()),
+            format!(
+                "The trading lock fired on {symbol}, but nothing was sent: {why}. The position may still be open. The lock closes it once, today, only when the broker takes orders again and {symbol} is on screen with this broker account selected. Contracts added to it by hand are closed with it; a position opened only in the terminal is not touched. Close by hand in the terminal if you cannot wait."
+            ),
+            false,
+        );
+    }
+
+    /// Keep what the broker shows now, while it can say: a terminal that logs
+    /// out next takes the position and the account's kind with it.
+    fn note_last_read(&mut self) {
+        let Some(broker) = self.broker() else {
+            return;
+        };
+        let open = broker.position().is_some();
+        if let Some(facts) = broker.account()
+            && (open || broker.write_block().is_none())
+        {
+            self.last_read = Some(LastRead {
+                symbol: self.symbol.clone(),
+                route: Route::of_mode(facts.trade_mode),
+                open,
+            });
+        }
     }
 
     /// The lock's close on `route`, while it is followed.
@@ -257,6 +324,7 @@ impl PaperAccount {
     /// Tell the lock this account's open result, and flatten once when its
     /// route's auto-flatten is due.
     pub(super) fn watch_lock(&mut self) {
+        self.note_last_read();
         let route = self.route_kind();
         let Some(lock) = self.told_lock().cloned() else {
             return;
