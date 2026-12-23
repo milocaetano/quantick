@@ -37,6 +37,11 @@ fn facts(tick_chart: bool, view: LaneView) -> Facts {
         held: false,
         tape: side(vec![look(Some("wide"), true), look(Some("dense"), false)]),
         trail: side(vec![look(None, true), look(Some("spheres"), false)]),
+        heat: Heat {
+            colours: Some(HeatColours::Bluish),
+            smooth: true,
+            lights: Some(false),
+        },
         saved_for: Some("ASSET".to_owned()),
     }
 }
@@ -143,9 +148,10 @@ fn no_switch_on_the_page_empties_the_screen() {
                 continue;
             };
             let at = format!("{block} / {} on {view:?}", row.label);
-            let call = turns.act(!on).call(AT, view);
+            let mut calls = turns.act(!on).calls(AT, view);
+            let call = calls.pop();
             match turns {
-                Turn::Layer(_) => {
+                Turn::Layer(_) | Turn::Smooth | Turn::WhiteGround => {
                     assert!(call.is_some_and(|call| call.input.get("view").is_none()))
                 }
                 Turn::Trail if view == LaneView::CandlesOnly => {
@@ -191,7 +197,7 @@ fn the_trail_rows_say_why_they_wait_for_tick_bars() {
 fn a_look_worn_outside_the_offer_is_named_and_the_scope_line_follows_saving() {
     let mut facts = facts(true, LaneView::Beside);
     let current = |facts: &Facts| match &find(&page(facts), "TAPE", "Bubble style").control {
-        Control::Looks { current, .. } => current.clone(),
+        Control::Pictures { current, .. } => current.clone(),
         other => panic!("{other:?}"),
     };
     assert_eq!(current(&facts), None);
@@ -203,14 +209,17 @@ fn a_look_worn_outside_the_offer_is_named_and_the_scope_line_follows_saving() {
     assert!(page(&facts).scope.contains("Saving is off"));
 }
 
-/// One block of rows serves both sides: the same labels in the same order.
+/// One block of rows serves both sides: the same labels in the same order,
+/// and after them the one row only the live Tape has.
 #[test]
 fn both_sides_have_the_same_rows_and_a_tape_pick_needs_a_name() {
     let page = page(&facts(true, LaneView::Beside));
     let labels = |block: &Block, skip| -> Vec<_> {
         (block.rows.iter().skip(skip).map(|row| row.label)).collect()
     };
-    assert_eq!(labels(&page.blocks[0], 0), labels(&page.blocks[1], 1));
+    let mut tape = labels(&page.blocks[0], 0);
+    assert_eq!(tape.pop(), Some("Smooth live L2"));
+    assert_eq!(tape, labels(&page.blocks[1], 1));
     assert_eq!(
         Act::Look(LaneSide::Tape, None).call(AT, LaneView::Beside),
         None
@@ -292,4 +301,102 @@ fn a_blocked_layer_is_told_in_its_own_reason_never_as_the_feeds() {
         let style = find(&page, "TAPE", "Bubble style");
         assert_eq!(style.note, None, "no dots on the Trail to follow it");
     }
+}
+
+const COLOURS: &str = "L2 COLOURS · Tape and Trail together";
+
+fn colour_pictures(page: &Page) -> Vec<Picture> {
+    match &find(page, COLOURS, "Colours").control {
+        Control::Pictures { pictures, .. } => pictures.clone(),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_l2_colours_are_one_block_for_both_sides_and_smoothing_is_the_tapes() {
+    let page = page(&facts(true, LaneView::Beside));
+    let smooth = find(&page, "TAPE", "Smooth live L2");
+    let turns = Turn::Smooth;
+    assert_eq!(smooth.control, Control::Switch { on: true, turns });
+    assert!(rows(&page).all(|(title, row)| title == "TAPE" || row.label != "Smooth live L2"));
+    let offered = colour_pictures(&page);
+    let worn: Vec<_> = offered.iter().filter(|it| it.worn).collect();
+    assert_eq!(offered.len(), HeatColours::ALL.len());
+    assert_eq!(worn.len(), 1);
+    assert_eq!(worn[0].what, Pictured::Colours(HeatColours::Bluish));
+    for it in &offered {
+        let white = it.what == Pictured::Colours(HeatColours::BlackAndWhite);
+        assert!(
+            matches!(it.act, Act::Colours(_, ground) if ground == white.then_some(true)),
+            "{}",
+            it.label
+        );
+        assert_eq!(it.what.lit(false), white, "{}: its own ground", it.label);
+    }
+    assert_eq!(find(&page, COLOURS, "White ground").off, None);
+}
+
+#[test]
+fn a_theme_without_a_white_ground_greys_its_switch_and_a_pick_leaves_the_lights() {
+    let mut facts = facts(true, LaneView::Beside);
+    facts.heat.lights = None;
+    let page = page(&facts);
+    assert!(find(&page, COLOURS, "White ground").off.is_some());
+    for it in colour_pictures(&page) {
+        assert!(matches!(it.act, Act::Colours(_, None)), "{}", it.label);
+    }
+    let calls = Act::Colours(HeatColours::BlackAndWhite, None).calls(AT, LaneView::Beside);
+    assert_eq!(calls.len(), 1, "only the colours are set");
+}
+
+#[test]
+fn black_and_white_turns_the_white_ground_on_and_other_colours_leave_it() {
+    let ids = |act: Act| -> Vec<&'static str> {
+        let calls = act.calls(AT, LaneView::Beside);
+        calls.iter().map(|call| call.id).collect()
+    };
+    let (look, lights) = (
+        "orderflow.heatmap.look.set",
+        "orderflow.settings.lights.set",
+    );
+    let white = Act::Colours(HeatColours::BlackAndWhite, Some(true));
+    let calls = white.clone().calls(AT, LaneView::Beside);
+    assert_eq!(ids(white), [look, lights]);
+    assert_eq!(calls[0].input["colours"], HeatColours::BlackAndWhite.name());
+    assert_eq!(calls[0].input["model"], json!(null), "the model is kept");
+    assert_eq!(calls[1].input["on"], true);
+    let other = Act::Colours(HeatColours::Bluish, None);
+    assert_eq!(ids(other), [look], "the ground stays where it was put");
+    assert_eq!(ids(Act::Smooth(false)), [look]);
+    assert_eq!(ids(Act::WhiteGround(true)), [lights]);
+}
+
+#[test]
+fn colours_the_app_config_defines_are_named_when_no_picture_is_them() {
+    let mut facts = facts(true, LaneView::Beside);
+    facts.heat.colours = None;
+    let page = page(&facts);
+    assert!(colour_pictures(&page).iter().all(|it| !it.worn));
+    let Control::Pictures { current, .. } = &find(&page, COLOURS, "Colours").control else {
+        panic!("pictures");
+    };
+    assert_eq!(current.as_deref(), Some(APP_CONFIG_COLOURS));
+}
+
+#[test]
+fn smoothing_waits_with_its_side_its_feed_and_its_l2() {
+    let smooth = |facts: &Facts| find(&page(facts), "TAPE", "Smooth live L2").off;
+    let mut shown = facts(true, LaneView::Beside);
+    assert_eq!(smooth(&shown), None);
+    shown.tape.l2.on = false;
+    assert_eq!(smooth(&shown), Some(L2_OFF));
+    shown.tape.l2.blocked = Some(blocks::NO_BOOK);
+    assert_eq!(smooth(&shown), Some(NOT_ON_THIS_FEED));
+    assert_eq!(
+        smooth(&facts(true, LaneView::CandlesOnly)),
+        Some(HIDDEN_SIDE)
+    );
+    let mut held = facts(true, LaneView::Beside);
+    (held.shown, held.held) = (LaneView::CandlesOnly, true);
+    assert_eq!(smooth(&held), Some(MARKET_HOLDS_TAPE));
 }
