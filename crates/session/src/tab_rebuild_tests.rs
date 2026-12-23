@@ -1,13 +1,16 @@
 //! A bar-spec change settles over two frames and re-cuts the series, keeping
 //! the marks and the trader's place on the market clock.
 
-use super::test_support::{Silent, TestPane, TestTab, tab, tab_with_history};
+use super::test_support::{Silent, TestPane, TestTab, tab, tab_with_history, trade};
 use crate::pane_stack::TabPane as _;
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::state::BarSpec;
 use quantick_drawings::{ChartPoint, DrawingTool};
+use quantick_engine::Trade;
 use quantick_engine::bar_registry::BUILTIN_BARS;
+use quantick_sources::feed_event::FeedEvent;
+use rust_decimal::Decimal;
 
 #[test]
 fn bar_spec_change_defers_one_frame_and_shows_the_rebuild() {
@@ -403,8 +406,8 @@ fn late_bars_move_neither_the_price_zoom_nor_the_view_under_a_hand() {
         std::thread::yield_now();
     }
     for _ in 0..10 {
-        // Whichever pane the hand is on, it is one hand.
-        tab.time_panes[0].hand.held = true;
+        // An order just aimed, whichever pane it is on: one hand.
+        tab.time_panes[0].keep_hand(true);
         tab.drain_feed(0);
         assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
         assert_eq!(tab.flow_pane.right_edge_time(), edge);
@@ -420,11 +423,9 @@ fn late_bars_move_neither_the_price_zoom_nor_the_view_under_a_hand() {
     assert_eq!(shown, zoom);
 }
 
-/// The click disarms: a strategy never trades the old bars while the new are cut.
-#[test]
-fn strategies_disarm_when_the_switch_is_asked_for() {
+/// A buy strategy armed over 90 to 110, from the first bar to far ahead.
+fn arm_buyer(tab: &mut TestTab) {
     use quantick_strategy::presets::StoredPreset;
-    let mut tab = tab_with_a_long_tape();
     let rectangle = DrawingTool::by_id("rectangle").expect("registered tool");
     let drawings = &mut tab.flow_pane.drawings;
     drawings.place(rectangle, ChartPoint::at_time(0.0, 90.0, None));
@@ -437,15 +438,54 @@ fn strategies_disarm_when_the_switch_is_asked_for() {
     let side = quantick_chart_interaction::pane::PaneSide::Flow;
     tab.arm_strategy_instance(&mut Silent, side, drawing, &form, "test".to_owned())
         .expect("the form compiles and the drawing exists");
-    let pane = tab.flow_pane.id;
-    let armed = |tab: &TestTab| {
-        let anchors = tab.core.market.strategies.anchors(pane).expect("anchored");
-        anchors.instances[0].watching()
-    };
+}
+
+fn armed(tab: &TestTab) -> bool {
+    let anchors = tab.core.market.strategies.anchors(tab.flow_pane.id);
+    anchors.expect("anchored").instances[0].watching()
+}
+
+/// The click disarms: a strategy never trades the old bars while the new are cut.
+#[test]
+fn strategies_disarm_when_the_switch_is_asked_for() {
+    let mut tab = tab_with_a_long_tape();
+    arm_buyer(&mut tab);
     assert!(armed(&tab));
     assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(100)).unwrap());
     assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
     assert!(!armed(&tab), "at the click, not when the bars land");
+}
+
+/// Nor does one armed while the new bars are cut.
+#[test]
+fn a_strategy_armed_during_the_cut_never_trades_the_old_bars() {
+    for switching in [false, true] {
+        let mut tab = tab();
+        let print = |id: u64, price: &str| Trade {
+            price: Decimal::from_str_exact(price).unwrap(),
+            ..trade(id)
+        };
+        let long = HISTORY_WORKER_TRADES as u64 + 10_000;
+        assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(2)).unwrap());
+        let tape = (1..=long).map(|id| print(id, "100")).collect();
+        tab.port.events.push_back(FeedEvent::Backfilled(tape));
+        tab.drain_feed(0);
+        tab.flow_pane.hold_history_publication(true);
+        if switching {
+            assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(100)).unwrap());
+        }
+        arm_buyer(&mut tab);
+        assert!(armed(&tab));
+        // Three small bars, then one that breaks out.
+        let prices = ["100", "101", "101", "102", "102", "103", "103", "107"];
+        for (id, price) in (long + 1..).zip(prices) {
+            tab.port.events.push_back(FeedEvent::Live(print(id, price)));
+            tab.drain_feed(0);
+        }
+        assert_eq!(tab.flow_pane.recut_pending().is_some(), switching);
+        assert_eq!(tab.paper.is_flat(), switching, "switching: {switching}");
+        assert!(!armed(&tab));
+    }
 }
 
 /// The worker gives up after two failures; the switch the trader asked for
