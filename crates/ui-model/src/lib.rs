@@ -15,7 +15,6 @@ pub mod frame_settlement;
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
-mod invariant;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_scenario;
