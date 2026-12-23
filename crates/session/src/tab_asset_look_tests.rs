@@ -19,7 +19,7 @@ fn each_symbol_of_a_feed_keeps_its_own_panel_look() {
     );
 
     // The user picks a different look by hand on this symbol...
-    assert!(tab.tape_mut().apply_preset("dense tape", false));
+    assert!(tab.tape_mut().apply_preset("dense tape"));
     // ...then hops to another symbol of the same feed, which is another
     // asset: it opens on the look the feed declares for it.
     tab.core.symbol = "OTHERUSDT".to_string();
@@ -83,7 +83,7 @@ fn a_symbol_hop_onto_a_symbol_declared_preset_applies_it() {
 fn an_undeclared_custom_feed_still_keeps_the_users_manual_tape_look() {
     let config = test_config();
     let mut tab = tab_on(&config, "binance", "TESTUSDT");
-    assert!(tab.tape_mut().apply_preset("mini index regions", false));
+    assert!(tab.tape_mut().apply_preset("mini index regions"));
     let appearance = |tab: &super::test_support::TestTab| {
         let tape = tab.tape();
         BubblePreset::capture(tape.look().look_name(), tape.cached_config())

@@ -46,7 +46,7 @@ fn narrow_trade(agg_id: u64, spike: Option<u64>) -> quantick_engine::Trade {
 fn spiked_app(spike: Option<u64>, share: f32) -> AppHarness {
     let (mut app, _commands) = app_with_history(200);
     let tab = app.active_tab_mut();
-    assert!(tab.tape_mut().apply_preset("mini index regions", false));
+    assert!(tab.tape_mut().apply_preset("mini index regions"));
     tab.tape_mut()
         .edit_config(|config| config.live_lane.width_share = share);
     let mut effects = Default::default();

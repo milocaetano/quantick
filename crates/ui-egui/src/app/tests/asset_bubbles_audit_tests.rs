@@ -289,13 +289,7 @@ const EDITS: &[Edit] = &[
     },
     Edit {
         name: "a preset picked",
-        apply: |app, _| {
-            assert!(
-                app.active_tab_mut()
-                    .tape_mut()
-                    .apply_preset("dense tape", false)
-            )
-        },
+        apply: |app, _| assert!(app.active_tab_mut().tape_mut().apply_preset("dense tape")),
         presets: Presets::Untouched,
         moves_win: true,
     },

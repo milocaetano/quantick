@@ -27,7 +27,7 @@ fn tape_app(mode: TapeMode) -> AppHarness {
         TapeMode::Native => assert!(
             app.active_tab_mut()
                 .tape_mut()
-                .apply_preset("mini index regions", false)
+                .apply_preset("mini index regions")
         ),
     }
     let live = quantick_engine::Trade {

@@ -32,13 +32,8 @@ fn bubbles<T: WorkerThreads>(pane: &OrderflowPane<T>) -> BubblesStateSnapshot {
 }
 
 impl<T: WorkerThreads> BubbleLook<Theme> for OrderflowPane<T> {
-    fn wear_preset(
-        &mut self,
-        name: &str,
-        spheres: bool,
-        theme: &Theme,
-    ) -> Result<bool, OwnerFault> {
-        (self.apply_named_preset_with(name, spheres, theme))
+    fn wear_preset(&mut self, name: &str, theme: &Theme) -> Result<bool, OwnerFault> {
+        (self.apply_named_preset_with(name, theme))
             .map_err(|error| OwnerFault::new(error.to_string()))
     }
     fn restore_factory_look(&mut self) -> bool {

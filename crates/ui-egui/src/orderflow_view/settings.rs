@@ -41,11 +41,9 @@ use preview::draw_preview;
 ///
 /// Every change is kept for the asset on screen; saving names the look
 /// as a preset any asset can pick, never over a look other assets open on.
-fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, spheres: bool) {
-    // The picker reads the stored presets while the closure below wants to
-    // mutate them, so it hands back an index and the name is read after.
-    // Cloning every name each frame would be the other way out, and this
-    // runs on the render thread.
+fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
+    // The picker reads the looks while applying one mutates them, so it
+    // hands back the picked name.
     let mut chosen = None;
     let asking = egui::Id::unique("bubble_preset_delete");
     ui.horizontal(|ui| {
@@ -58,12 +56,12 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, spheres: bo
         egui::ComboBox::from_id_salt("bubble_preset")
             .selected_text(selected)
             .show_ui(ui, |ui| {
-                for (index, preset) in panel.look.presets().presets.iter().enumerate() {
+                for preset in panel.look.offered_looks() {
                     if ui
                         .selectable_label(panel.look.look_name() == preset.name, &preset.name)
                         .clicked()
                     {
-                        chosen = Some(index);
+                        chosen = Some(preset.name.clone());
                     }
                 }
             });
@@ -105,20 +103,9 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, spheres: bo
     if crate::widgets::asked_delete(ui, asking, &draft) {
         panel.look.delete_preset(save_presets);
     }
-    if let Some(index) = chosen
-        && let Some(name) = panel
-            .look
-            .presets()
-            .presets
-            .get(index)
-            .map(|preset| preset.name.clone())
-    {
-        panel.look.apply_preset_with(
-            &name,
-            panel.config,
-            spheres,
-            &crate::theme::get(ui.ctx()).resolved.orderflow,
-        );
+    if let Some(name) = chosen {
+        let theme = crate::theme::get(ui.ctx());
+        (panel.look).apply_preset_with(&name, panel.config, &theme.resolved.orderflow);
     }
     ui.small(format!("presets · {}", panel.look.source()));
     draw_asset_save(panel.look, ui);
@@ -238,7 +225,7 @@ impl OrderflowView {
                 );
         panel_chrome::caption(ui, "preset");
         let rule = TickSpherePane::new(tick_chart, panel.look.asset_mode().is_some());
-        draw_bubble_presets(panel, ui, rule.may_choose());
+        draw_bubble_presets(panel, ui);
         draw_tick_bubbles(panel, ui, rule);
         panel_chrome::caption(ui, "clustering");
 

@@ -7,7 +7,7 @@ use quantick_orderflow::{HeatModel, HeatmapConfig};
 pub const PRESET_PAGE_MAX: usize = 64;
 
 impl BubbleLook {
-    /// Picker order is preserved; a reload may change it between pages.
+    /// File order is preserved; a reload may change it between pages.
     pub fn preset_page(&self, offset: usize, limit: usize) -> Result<Vec<String>, StoreError> {
         if !(1..=PRESET_PAGE_MAX).contains(&limit) {
             return Err(StoreError::invalid(format!(
@@ -29,19 +29,17 @@ impl BubbleLook {
             .collect())
     }
 
-    /// Uses the UI picker operation, including same-name reapplication, and
-    /// the same `spheres` verdict ([`BubbleLook::apply_preset`]). An
+    /// Uses the UI picker operation, including same-name reapplication
+    /// ([`BubbleLook::apply_preset`]). An
     /// identical configuration and selection have no asset or lane effects.
     pub fn apply_named_preset(
         &mut self,
         name: &str,
         config: &mut HeatmapConfig,
-        spheres: bool,
     ) -> Result<bool, StoreError> {
         self.apply_named_preset_with(
             name,
             config,
-            spheres,
             &quantick_appearance::ResolvedTheme::bundled_dark().orderflow,
         )
     }
@@ -49,22 +47,20 @@ impl BubbleLook {
         &mut self,
         name: &str,
         config: &mut HeatmapConfig,
-        spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
         let preset = match self.presets.pick(name) {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
             _ => return Err(StoreError::invalid("Unknown or empty bubble preset name")),
         };
-        // Dressed as the pick does, so a look worn without spheres reads as itself.
+        // Dressed as the pick does, so a look worn over another Trail reads as itself.
         let mut desired = config.clone();
-        super::dress(&preset, &mut desired, spheres, appearance);
+        super::dress(&preset, &mut desired, appearance);
         desired.sanitize();
         if desired == *config && self.look_name == preset.name {
             return Ok(false);
         }
-        self.apply_preset_with(name, config, spheres, appearance);
-        self.note_edit();
+        self.apply_preset_with(name, config, appearance);
         Ok(true)
     }
 

@@ -331,13 +331,18 @@ impl AppConfig {
 
     #[must_use]
     pub fn opening_bubble_presets(&self) -> std::collections::BTreeSet<String> {
-        self.feeds
-            .iter()
-            .flat_map(|feed| {
-                feed.bubble_preset
-                    .iter()
-                    .chain(feed.symbol_bubble_presets.values())
-            })
+        let feeds = self.feeds.iter();
+        feeds
+            .flat_map(FeedConfig::bubble_presets)
+            .cloned()
+            .collect()
+    }
+
+    /// The looks feed `feed_id` declares for its own assets: its venue's.
+    #[must_use]
+    pub fn feed_bubble_presets(&self, feed_id: &str) -> std::collections::BTreeSet<String> {
+        let feed = self.feeds.iter().find(|feed| feed.id == feed_id);
+        (feed.into_iter().flat_map(FeedConfig::bubble_presets))
             .cloned()
             .collect()
     }
