@@ -60,7 +60,6 @@ fn compile_edit(app: &mut QuantickApp, source: &str, at: u64) {
 const BASE: &str =
     "indicator(\"Base\");\nconst length = input.int(\"Length\", 9);\nplot(close[0], \"close\");\n";
 const MY_AVERAGE: &str = "indicator(\"My average\", { overlay: true });\nconst length = input.int(\"Length\", 2);\nplot(close[0] * length, \"value\");\n";
-/// One painted line each: the close, and the high.
 const CLOSE_LINE: &str = "indicator(\"Line\"); plot(close[0], \"line\");";
 const HIGH_LINE: &str = "indicator(\"Line\"); plot(high[0], \"line\");";
 
@@ -187,8 +186,7 @@ fn poll_external_reload(app: &mut QuantickApp) {
 fn script_titles_preserve_identity() {
     let (mut app, _commands) = app_with_history(8);
     let directory = crate::scratch::ScratchDir::new("script-titles");
-    let source = drawing("Legacy", "close[0]");
-    std::fs::write(directory.join("legacy_signal.JS"), source).unwrap();
+    std::fs::write(directory.join("legacy_signal.JS"), drawing("Legacy", "close[0]")).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
     let entries = app.runtime.indicators.script_library.entries();
     let picker = quantick_stores::indicator_picker::Picker::default();
