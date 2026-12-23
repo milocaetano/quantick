@@ -1,11 +1,12 @@
 //! The pane split's decisions: one table over the lane's views and the live
-//! strip's width, and the candles' fit width in either view.
+//! strip's width, the side a point stands on, and the candles' fit width in
+//! either view.
 
-use super::{fit_width, resolve};
+use super::{fit_width, resolve, side_at};
 use crate::flow_band::TRAIL_CANDLES_MIN_PX;
 use crate::flow_geometry::FlowRect;
 use crate::price_axis_fit::tape_only_candles_px;
-use quantick_orderflow::{LaneView, LiveLaneStyle};
+use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle};
 
 const CHART: FlowRect = FlowRect {
     left: 20.0,
@@ -103,6 +104,45 @@ fn the_split_follows_the_lane_view_and_the_strip() {
         assert_eq!(split.live_strip, strip, "{row}: strip");
         let history = CHART.with_right(candles_right.unwrap_or(CHART.right));
         assert_eq!(split.history, history, "{row}: history");
+    }
+}
+
+#[test]
+fn a_point_stands_on_one_side_of_the_divider() {
+    const DIVIDER: Option<f32> = Some(700.0);
+    let (trail, tape) = (Some(LaneSide::Trail), Some(LaneSide::Tape));
+    for (row, tape_only, divider, at, side) in [
+        (
+            "the trail's last pixel",
+            false,
+            DIVIDER,
+            [699.9, 300.0],
+            trail,
+        ),
+        ("on the divider", false, DIVIDER, [700.0, 300.0], tape),
+        ("past the divider", false, DIVIDER, [880.0, 300.0], tape),
+        ("no tape", false, None, [880.0, 300.0], trail),
+        ("tape only", true, None, [30.0, 300.0], tape),
+        (
+            "the chart's first corner",
+            false,
+            DIVIDER,
+            [20.0, 30.0],
+            trail,
+        ),
+        (
+            "the chart's last corner",
+            false,
+            DIVIDER,
+            [1020.0, 630.0],
+            tape,
+        ),
+        ("left of the chart", false, DIVIDER, [19.0, 300.0], None),
+        ("right of the chart", false, DIVIDER, [1021.0, 300.0], None),
+        ("above the chart", true, None, [300.0, 29.0], None),
+        ("below the chart", true, None, [300.0, 631.0], None),
+    ] {
+        assert_eq!(side_at(CHART, tape_only, divider, at), side, "{row}");
     }
 }
 

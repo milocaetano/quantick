@@ -14,6 +14,7 @@ use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
 
 use crate::bands::{self, Bands};
+use crate::chart::PriceScale;
 use crate::drawings::{Drawings, egui_rect, pos, px};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::paper_trading::ChartInput;
@@ -32,6 +33,8 @@ use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 pub(super) struct PaperArbitration<'a> {
     pub(super) projection: &'a DrawingProjection<'a>,
     pub(super) drawings: &'a Drawings,
+    /// The scale of the side the hand orders on ([`super::PaneCore::order_side`]).
+    pub(super) scale: Option<PriceScale>,
     pub(super) layer_visible: bool,
     /// The lane divider's grip, or a folded side's rail: chrome, never an aim.
     pub(super) lane_handle: Option<egui::Rect>,
@@ -56,8 +59,6 @@ impl PaperArbitration<'_> {
         pointer: &SharedPointer,
         tool_armed: bool,
     ) -> bool {
-        // Orders are placed at a price, so the scale is the candles' own.
-        let drawing_scale = bands[0].scale;
         let &SharedPointer {
             position: pointer_position,
             area: drawing_area,
@@ -71,7 +72,7 @@ impl PaperArbitration<'_> {
         } = pointer;
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
         // The aim, armed click and line grab live on the whole plot, tape lane
-        // included (one price axis); tags anchor in `tag_band`.
+        // included; tags anchor in `tag_band`.
         let aim_area = areas.chart;
         // Order lines take the pointer before the drawings: they sit higher in
         // the draw stack, and a grabbed stop is operational, not annotational.
@@ -129,7 +130,7 @@ impl PaperArbitration<'_> {
                 pane: chrome.side.index(),
                 chart: drawing_area,
                 aim_area,
-                scale: drawing_scale.as_ref(),
+                scale: self.scale.as_ref(),
                 pointer: pointer_position,
                 primary_pressed: primary_pressed && !range_held,
                 primary_down,
@@ -166,7 +167,7 @@ impl PaperArbitration<'_> {
         if chrome.paper_takes_input
             && !tool_armed
             && let Some(position) = pointer_position.filter(|position| aim_area.contains(*position))
-            && let Some(scale) = drawing_scale.as_ref()
+            && let Some(scale) = self.scale.as_ref()
             && let Some(cursor) = chrome.paper.hover_cursor(position, tags, scale)
         {
             ui.ctx().set_cursor_icon(cursor);
