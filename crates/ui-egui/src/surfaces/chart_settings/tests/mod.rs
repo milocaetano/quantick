@@ -268,17 +268,9 @@ fn settings_persistence_endpoints_are_reachable_through_the_real_scroll_area() {
                 for frame in 0..120 {
                     let mut events = vec![];
                     if frame > 5 && frame % 6 == 0 {
-                        events.extend([
-                            // Settings windows open centred (`crate::popup`).
-                            egui::Event::PointerMoved(egui::pos2(width / 2.0, 390.0)),
-                            egui::Event::MouseWheel {
-                                phase: egui::TouchPhase::Move,
-                                source: egui::MouseWheelSource::Unknown,
-                                unit: egui::MouseWheelUnit::Point,
-                                delta: egui::vec2(0.0, -120.0),
-                                modifiers: egui::Modifiers::NONE,
-                            },
-                        ]);
+                        // Settings windows open centred (`crate::popup`).
+                        let at = egui::pos2(width / 2.0, 390.0);
+                        events = crate::event_test_support::wheel_at(at, -120.0);
                     }
                     let output = ctx.test_pass(
                         egui::RawInput {

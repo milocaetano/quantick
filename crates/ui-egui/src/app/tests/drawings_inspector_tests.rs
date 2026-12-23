@@ -613,16 +613,7 @@ fn the_fib_inspector_mounts_its_level_editor_tab() {
         }
         texts = painted_text(&frame_with(
             &mut h,
-            vec![
-                egui::Event::PointerMoved(over),
-                egui::Event::MouseWheel {
-                    phase: egui::TouchPhase::Move,
-                    source: egui::MouseWheelSource::Unknown,
-                    unit: egui::MouseWheelUnit::Point,
-                    delta: egui::vec2(0.0, -120.0),
-                    modifiers: egui::Modifiers::NONE,
-                },
-            ],
+            crate::event_test_support::wheel_at(over, -120.0),
         ));
     }
     for label in ["band opacity", "log scale"] {

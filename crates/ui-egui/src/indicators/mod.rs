@@ -11,7 +11,8 @@ mod pane_rects;
 mod panes;
 
 pub(crate) use pane_rects::{
-    COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX, pane_disclosure_rect, pane_header_rect,
+    COLLAPSED_CHEVRON, EXPANDED_CHEVRON, PANE_DISCLOSURE_PX, pane_disclosure_rect,
+    pane_divider_rect, pane_header_rect,
 };
 pub(crate) use panes::{PaneSlot, split_panes_with_header};
 

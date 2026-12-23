@@ -104,14 +104,7 @@ fn double_clicking_the_tape_strip_resets_the_lane_window_only() {
     let (mut h, _, lane) = strip_app();
     let default = h.state().active_tab().tape().live_lane_window();
     let at = lane.center();
-    let wheel = egui::Event::MouseWheel {
-        phase: egui::TouchPhase::Move,
-        source: egui::MouseWheelSource::Unknown,
-        unit: egui::MouseWheelUnit::Point,
-        delta: egui::vec2(0.0, 240.0),
-        modifiers: egui::Modifiers::NONE,
-    };
-    step_with(&mut h, [vec![egui::Event::PointerMoved(at), wheel]]);
+    step_with(&mut h, [crate::event_test_support::wheel_at(at, 240.0)]);
     h.step();
     let app = h.state();
     assert_ne!(

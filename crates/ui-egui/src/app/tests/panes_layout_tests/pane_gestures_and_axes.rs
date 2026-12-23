@@ -196,16 +196,7 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
     run_frame_with_events(
         &mut app,
         &ctx,
-        vec![
-            egui::Event::PointerMoved(over),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 120.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
+        crate::event_test_support::wheel_at(over, 120.0),
     );
     let wheeled = pane_range(&app, flow);
     assert!(

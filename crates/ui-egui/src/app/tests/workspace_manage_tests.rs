@@ -436,15 +436,6 @@ fn scroll_dialog(app: &mut QuantickApp, ctx: &egui::Context, size: egui::Vec2, a
         app,
         ctx,
         size,
-        vec![
-            egui::Event::PointerMoved(anchor),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, -160.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
+        crate::event_test_support::wheel_at(anchor, -160.0),
     );
 }

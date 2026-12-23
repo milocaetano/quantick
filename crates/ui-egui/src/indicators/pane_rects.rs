@@ -5,6 +5,7 @@
 use eframe::egui;
 use eframe::egui::Rect;
 use egui_phosphor::regular as icons;
+use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 /// Marks a collapsed pane: a closed disclosure, pointing the way it opens.
 ///
@@ -37,6 +38,14 @@ pub(crate) fn pane_disclosure_rect(band: Rect, collapsed: bool) -> Rect {
             PANE_DISCLOSURE_PX.min(band.height()),
         ),
     )
+}
+
+/// The band over a pane's `top` edge, across the whole `chart`: the resize
+/// handle under the candles, and pixels no order, line or menu takes anywhere.
+#[must_use]
+pub(crate) fn pane_divider_rect(chart: Rect, top: f32) -> Rect {
+    let band = top - PANE_DIVIDER_HANDLE_PX..=top + PANE_DIVIDER_HANDLE_PX;
+    Rect::from_x_y_ranges(chart.x_range(), band)
 }
 
 /// The row along a pane's top that carries its name and its live value — the

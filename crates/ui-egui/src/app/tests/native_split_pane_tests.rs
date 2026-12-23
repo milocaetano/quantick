@@ -72,10 +72,13 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
     assert!(app.active_tab().tape().cached_config().native_tape());
 }
 
+/// A whole number of pixels, so two windows lay the tape out alike.
+const OPEN: PaneSizing = PaneSizing::Manual(128.0);
+
 /// The flow pane of a `height` px window, its tape `alone` or beside the
-/// candles, with `cvds` CVD panes and, beside any, an EMA. A pane to `trade`
-/// on has a live print at 100.05, the paper venue's mark and its cent tick.
-fn tape_pane(height: f32, alone: bool, cvds: usize, trade: bool) -> AppHarness {
+/// candles, with a CVD pane of each of `cvds` and, beside any, an EMA. A pane
+/// to `trade` on has a live print at 100.05, the paper venue's mark and tick.
+fn tape_pane(height: f32, alone: bool, cvds: &[PaneSizing], trade: bool) -> AppHarness {
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
     switch_layer(&mut app, ChartLayer::TapeOnly, alone);
@@ -85,8 +88,8 @@ fn tape_pane(height: f32, alone: bool, cvds: usize, trade: bool) -> AppHarness {
         live.price = Decimal::new(10005, 2);
         tab.ingest_live_trade_at(&live, live.timestamp_ms);
     }
-    let ema = (cvds > 0).then_some("native.ema");
-    for id in std::iter::repeat_n("native.cvd", cvds).chain(ema) {
+    let ema = (!cvds.is_empty()).then_some("native.ema");
+    for id in cvds.iter().map(|_| "native.cvd").chain(ema) {
         let source = quantick_chart::indicator_session::IndicatorSource::Native {
             id: id.to_owned(),
             values: Vec::new(),
@@ -98,14 +101,13 @@ fn tape_pane(height: f32, alone: bool, cvds: usize, trade: bool) -> AppHarness {
         let tab = h.state_mut().active_tab_mut();
         tab.flow_pane.indicator_worker.flush();
         tab.tape_mut().flush_for_test();
-        // A whole number of pixels, so both windows lay the tape out alike.
-        for pane in tab.flow_pane.indicators.visible_panes_mut() {
-            pane.sizing = PaneSizing::Manual(128.0);
+        for (pane, sizing) in (tab.flow_pane.indicators.visible_panes_mut()).zip(cvds) {
+            pane.sizing = *sizing;
         }
         h.step();
     }
     let panes = h.state().active_tab().flow_pane.indicators.visible_panes();
-    assert_eq!(panes.count(), cvds);
+    assert_eq!(panes.count(), cvds.len());
     h
 }
 
@@ -114,24 +116,91 @@ fn chart_of(h: &AppHarness) -> egui::Rect {
     chart.expect("laid out").egui()
 }
 
-/// A click over the tape rests an order at the price of its height, whatever
-/// stands under the candles; the lowest one is 6 px off the tape's bottom edge.
+/// The flow pane's working orders: side, price in cents and size.
+fn orders_of(h: &AppHarness) -> Vec<(quantick_engine::Side, i64, Decimal)> {
+    let orders = h.state().active_tab().paper.working_orders().into_iter();
+    let order = |order: quantick_trading::Order| {
+        let cents = order.price.unwrap() * Decimal::from(100);
+        (order.side, i64::try_from(cents).unwrap(), order.quantity)
+    };
+    orders.map(order).collect()
+}
+
+/// A click over the tape rests one contract at the price of its height,
+/// whatever stands under the candles: a buy with Shift, a sell with Alt. The
+/// lowest is 6 px off the tape's bottom edge.
 #[test]
 fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
-    for (alone, cvds) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
-        let mut h = tape_pane(TEST_WINDOW.y, alone, cvds, true);
+    use quantick_engine::Side::{Buy, Sell};
+    let (shut, tall, short) = (PaneSizing::Collapsed, TEST_WINDOW.y, 360.0);
+    let whole = [10175, 10137, 10086, 10034, 9992];
+    let rows: [(f32, bool, &[PaneSizing], [i64; 5]); 9] = [
+        (tall, false, &[], whole),
+        (tall, false, &[OPEN], [10175, 10137, 10086, 10034, 9993]),
+        (tall, false, &[shut], whole),
+        (
+            tall,
+            false,
+            &[OPEN, shut, OPEN],
+            [10182, 10142, 10085, 10029, 9985],
+        ),
+        (short, false, &[OPEN], [10211, 10159, 10088, 10017, 9959]),
+        (tall, true, &[], whole),
+        (tall, true, &[OPEN], whole),
+        (tall, true, &[OPEN, shut, OPEN], whole),
+        (short, true, &[OPEN], [10202, 10154, 10088, 10021, 9968]),
+    ];
+    let clicked = rows.map(|(height, alone, cvds, _)| {
+        let mut h = tape_pane(height, alone, cvds, true);
         let chart = chart_of(&h);
-        // The shorter tape, over a CVD pane, has a cent more under a pixel.
-        let lowest = 9992 + i64::from(!alone && cvds == 1);
-        let prices = [10175, 10137, 10086, 10034, lowest];
-        for (down, cents) in [0.12, 0.3, 0.55, 0.8, 1.0].into_iter().zip(prices) {
+        let (buy, sell) = ((egui::Modifiers::SHIFT, Buy), (egui::Modifiers::ALT, Sell));
+        let clicks = [
+            (0.12, buy),
+            (0.3, sell),
+            (0.55, buy),
+            (0.8, sell),
+            (1.0, buy),
+        ];
+        clicks.map(|(down, (keys, side))| {
             let y = chart.top() + (chart.height() - 6.0) * down;
-            let at = egui::pos2(chart.right() - 80.0, y);
-            click_with(&mut h, at, egui::Modifiers::SHIFT);
-            let orders = h.state().active_tab().paper.working_orders();
-            let price = orders.last().and_then(|order| order.price);
-            assert_eq!(price, Some(Decimal::new(cents, 2)), "{alone} {cvds} {down}");
+            click_with(&mut h, egui::pos2(chart.right() - 80.0, y), keys);
+            let order = *orders_of(&h).last().expect("the click rested");
+            assert_eq!((order.0, order.2), (side, Decimal::ONE), "{cvds:?} {down}");
+            order.1
+        })
+    });
+    assert_eq!(clicked, rows.map(|row| row.3));
+}
+
+/// A click whose press falls on the frame that takes the candles away, or
+/// brings them back, aims at a scale the trader has not seen: it rests nothing.
+/// The next one rests on the row it points at.
+#[test]
+fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
+    for (alone, together) in [(false, true), (false, false), (true, true), (true, false)] {
+        let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
+        let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
+        switch_layer(h.state_mut(), ChartLayer::TapeOnly, !alone);
+        let mut frames = vec![press_at(at, true), press_at(at, false)];
+        if together {
+            frames = vec![frames.concat()];
         }
+        step_with_modifiers(&mut h, frames, egui::Modifiers::SHIFT);
+        assert_eq!(
+            orders_of(&h),
+            [],
+            "from alone {alone}, one frame {together}"
+        );
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let [(side, cents, size)] = orders_of(&h)[..] else {
+            panic!("the next click rests one order");
+        };
+        assert_eq!((side, size), (quantick_engine::Side::Buy, Decimal::ONE));
+        let row = price_y(h.state(), PaneSide::Flow, cents as f64 / 100.0);
+        assert!(
+            (row - at.y).abs() <= 2.0,
+            "{cents} rests at {row}, not {at}"
+        );
     }
 }
 
@@ -154,7 +223,7 @@ fn shapes_in(h: &AppHarness, area: egui::Rect) -> Vec<(egui::Rect, String)> {
 #[test]
 fn the_tape_paints_the_same_with_and_without_indicators() {
     let tape_side = |height, cvds| {
-        let mut h = tape_pane(height, false, cvds, false);
+        let mut h = tape_pane(height, false, &[OPEN; 2][..cvds], false);
         // The view holds the fit of the height it opened at: fit this one afresh.
         let pane = &mut h.state_mut().active_tab_mut().flow_pane;
         pane.price_view.reset();
@@ -197,7 +266,7 @@ fn the_tape_paints_the_same_with_and_without_indicators() {
 #[test]
 fn the_tape_alone_takes_the_whole_height() {
     let [with, without] = [1, 0].map(|cvds| {
-        let mut h = tape_pane(TEST_WINDOW.y, true, cvds, true);
+        let mut h = tape_pane(TEST_WINDOW.y, true, &[OPEN][..cvds], true);
         let chart = chart_of(&h);
         let at = chart.right_bottom() - egui::vec2(80.0, 6.0);
         move_with(&mut h, at, egui::Modifiers::SHIFT);
@@ -209,30 +278,70 @@ fn the_tape_alone_takes_the_whole_height() {
     assert_eq!(with, without);
 }
 
-/// A sub-pane's resize edge, name row and collapsed strip end with the
-/// candles: under the tape the pointer finds none of them.
+/// A sub-pane's resize edge, name row and collapsed strip answer under the
+/// candles only: under the live strip and the tape the pointer finds none.
+/// The edge's band over the chart is dead to orders all along it.
 #[test]
 fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
     use egui::CursorIcon::{Default, PointingHand, ResizeVertical};
-    let mut h = tape_pane(TEST_WINDOW.y, false, 1, true);
-    let (open, shut) = (PaneSizing::Manual(128.0), PaneSizing::Collapsed);
-    let targets = [(open, 0.0, ResizeVertical), (open, 9.0, PointingHand)];
-    for (sizing, down, icon) in targets.into_iter().chain([(shut, 10.0, PointingHand)]) {
+    let (edge, name, strip) = (
+        (OPEN, -2.0, ResizeVertical),
+        (OPEN, 9.0, PointingHand),
+        (PaneSizing::Collapsed, 10.0, PointingHand),
+    );
+    let mut h = tape_pane(TEST_WINDOW.y, false, &[OPEN], true);
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+    pane.set_layer_visible(
+        ChartLayer::LiveStrip,
+        true,
+        &mut std::default::Default::default(),
+    );
+    let mut spots = [egui::Pos2::ZERO; 3];
+    for (sizing, down, icon) in [name, strip, edge] {
         let pane = &mut h.state_mut().active_tab_mut().flow_pane;
         pane.indicators.visible_panes_mut().next().unwrap().sizing = sizing;
-        h.step();
-        let chart = chart_of(&h);
-        let icons = [chart.left() + 100.0, chart.right() - 80.0].map(|x| {
-            let at = egui::pos2(x, chart.bottom() + down);
+        h.run_steps(2);
+        let (chart, frame) = (chart_of(&h), &h.state().active_tab().flow_pane.frame);
+        let live_strip = (frame.candles_right.unwrap() + frame.lane_divider_x.unwrap()) / 2.0;
+        spots = [chart.left() + 100.0, live_strip, chart.right() - 80.0]
+            .map(|x| egui::pos2(x, chart.bottom() + down));
+        let icons = spots.map(|at| {
             let moved = move_with(&mut h, at, egui::Modifiers::NONE);
             moved.platform_output.cursor_icon
         });
-        assert_eq!(icons, [icon, Default], "{sizing:?}, {down} px down");
+        assert_eq!(
+            icons,
+            [icon, Default, Default],
+            "{sizing:?}, {down} px down"
+        );
     }
-    // So the tape's lowest pixels take an order, not a resize.
-    let at = chart_of(&h).right_bottom() - egui::vec2(80.0, 2.0);
-    click_with(&mut h, at, egui::Modifiers::SHIFT);
-    assert_eq!(h.state().active_tab().paper.working_orders().len(), 1);
+    // An order 4 px over the band's middle: near enough to grab, were it alive.
+    click_with(
+        &mut h,
+        spots[2] - egui::vec2(0.0, 4.0),
+        egui::Modifiers::SHIFT,
+    );
+    let rested = orders_of(&h);
+    assert_eq!(rested.len(), 1);
+    let bottom = chart_of(&h).bottom();
+    for at in spots.into_iter().rev() {
+        move_with(&mut h, at, egui::Modifiers::SHIFT);
+        assert!(!h.state().active_tab().paper.aiming(), "{at}: an aim");
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let right = [true, false].map(|down| vec![secondary_button(at, down)]);
+        step_with(&mut h, right);
+        h.step();
+        assert!(!egui::Popup::is_any_open(&h.ctx), "{at}: a menu");
+        assert_eq!(chart_of(&h).bottom(), bottom, "{at}: resized");
+        drag_on(&mut h, at, at - egui::vec2(0.0, 40.0));
+        h.step();
+        assert_eq!(orders_of(&h), rested, "{at}: an order");
+    }
+    assert_eq!(
+        chart_of(&h).bottom(),
+        bottom - 40.0,
+        "the candles' edge resizes"
+    );
 }
 
 /// A drag over the candles pans them through history and, up and down, the

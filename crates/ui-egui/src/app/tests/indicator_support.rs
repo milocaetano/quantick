@@ -88,7 +88,9 @@ pub(super) fn pane_is_auto(app: &QuantickApp, slot: SlotId) -> bool {
     view_of(app, slot).scale.is_auto()
 }
 
-/// The flow pane's plot as the last drawn frame carved it.
+/// The flow pane's plot split with every visible sub-pane open to its own
+/// height and across the whole chart, even where the frame ends them at the
+/// candles or, with the tape alone, gives them no room.
 fn plot_of(app: &QuantickApp) -> crate::plot_area::PlotAreas {
     let pane = &app.active_tab().flow_pane;
     plot_split(

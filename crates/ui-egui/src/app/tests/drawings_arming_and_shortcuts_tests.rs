@@ -25,16 +25,7 @@ fn an_armed_tool_leaves_the_chart_navigable() {
     run_frame_with_events(
         &mut app,
         &ctx,
-        vec![
-            egui::Event::PointerMoved(over),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 120.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
+        crate::event_test_support::wheel_at(over, 120.0),
     );
     let (zoomed_lo, zoomed_hi) = pane_range(&app, flow);
     assert!(
@@ -56,16 +47,7 @@ fn an_armed_tool_leaves_the_chart_navigable() {
     run_frame_with_events(
         &mut app,
         &ctx,
-        vec![
-            egui::Event::PointerMoved(over_candles),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 120.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
+        crate::event_test_support::wheel_at(over_candles, 120.0),
     );
     assert!(
         app.active_tab().flow_pane.model.viewport.candle_width() > width,

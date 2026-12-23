@@ -306,17 +306,8 @@ fn permission_guidance_and_locked_endpoint_are_reachable_by_wheel() {
             let mut visible = [false; 6];
             for frame in 0..120 {
                 let events = if frame > 5 && frame % 6 == 0 {
-                    vec![
-                        // The panel opens centred (`crate::popup`).
-                        egui::Event::PointerMoved(egui::pos2(width / 2.0, 390.0)),
-                        egui::Event::MouseWheel {
-                            phase: egui::TouchPhase::Move,
-                            source: egui::MouseWheelSource::Unknown,
-                            unit: egui::MouseWheelUnit::Point,
-                            delta: egui::vec2(0.0, -120.0),
-                            modifiers: egui::Modifiers::NONE,
-                        },
-                    ]
+                    // The panel opens centred (`crate::popup`).
+                    crate::event_test_support::wheel_at(egui::pos2(width / 2.0, 390.0), -120.0)
                 } else {
                     vec![]
                 };
