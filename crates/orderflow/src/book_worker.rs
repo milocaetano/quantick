@@ -22,7 +22,8 @@ use rust_decimal::Decimal;
 
 use crate::HeatmapConfig;
 use crate::engine::{
-    BookEngine, BookPublished, PROJECTION_INTERVAL, ProjectionRequest, SettledAge, VisibleOrderflow,
+    BookEngine, BookPublished, PROJECTION_INTERVAL, ProjectionRequest, SettledAge, SideRequests,
+    VisibleOrderflow,
 };
 use crate::mailbox::recovered;
 
@@ -70,7 +71,9 @@ pub enum BookCommand {
     ResetSummaryCounters,
     /// Hold the native tape at a past instant, or `None` for live.
     TapeEnd(Option<i64>),
-    Project(ProjectionRequest),
+    /// One paint's layout for every side it shows, whole: the newest replaces
+    /// the one before, so a side left out is hidden.
+    Project(Box<SideRequests>),
     /// Test barrier: acknowledged only after every earlier command in the
     /// queue has been applied and its effects published.
     Flush(Sender<()>),
@@ -250,6 +253,34 @@ impl SettledCadence {
     }
 }
 
+/// Each side's own cadence: one side's rebuild never makes the other's
+/// history look recent.
+#[derive(Debug, Default)]
+pub struct SideCadences {
+    trail: SettledCadence,
+    tape: SettledCadence,
+}
+
+impl SideCadences {
+    /// Project every side `asked` shows, timed on `clock`. Answers whether
+    /// the engine's own frame, the leading request's, was built.
+    pub fn project(
+        &mut self,
+        engine: &mut BookEngine,
+        asked: &SideRequests,
+        clock: impl Fn() -> Instant,
+    ) -> bool {
+        if let Some(trail) = &asked.trail {
+            engine.on_trail(|engine| self.trail.project(engine, trail, clock(), &clock));
+        }
+        (asked.leading()).is_some_and(|request| {
+            self.tape
+                .project(engine, request, clock(), &clock)
+                .is_some()
+        })
+    }
+}
+
 fn run(
     mut engine: BookEngine,
     rx: &Receiver<BookCommand>,
@@ -260,7 +291,7 @@ fn run(
     let _lifecycle = progress.lifecycle(std::thread::panicking);
     // Kept across batches so the worker can re-project after data changes
     // without waiting for the UI to ask again.
-    let mut last_request: Option<ProjectionRequest> = None;
+    let mut last_request: Option<Box<SideRequests>> = None;
     let mut tape_epoch = 0;
     let mut through_ordinal = 0;
     let mut tape_receipt = None;
@@ -269,7 +300,7 @@ fn run(
     // inside [`PROJECT_GAP`] applies and publishes without projecting.
     let mut projected_at: Option<Instant> = None;
     let mut owed = false;
-    let mut cadence = SettledCadence::default();
+    let mut cadences = SideCadences::default();
 
     loop {
         // An owed frame must still be built though nothing else arrives.
@@ -300,7 +331,7 @@ fn run(
         progress.begin(batch.len());
         let mut coalescing = Coalescing::new(&progress);
         let mut flushes: Vec<Sender<()>> = Vec::new();
-        let mut incoming_request: Option<ProjectionRequest> = None;
+        let mut incoming_request: Option<Box<SideRequests>> = None;
         for command in batch {
             match command {
                 BookCommand::Depth {
@@ -367,11 +398,12 @@ fn run(
             }
         }
 
-        if let Some(request) = incoming_request {
+        last_request = incoming_request.or(last_request);
+        if let Some(request) = &last_request {
             // Noted outside the layer gate below: the published ladder keeps
             // following the view even when no heatmap layer wants frames.
-            engine.note_price_window(request.price_range);
-            last_request = Some(request);
+            // Every cycle, as a reset closes the sides without a new layout.
+            engine.open_sides(request);
         }
         // Rebuild against the newest known layout. The engine's own caches,
         // keyed by what they were built from, decide whether this is a real
@@ -390,8 +422,7 @@ fn run(
         }
         let projected = project
             && last_request.as_ref().is_some_and(|request| {
-                engine.any_layer_enabled()
-                    && cadence.project(&mut engine, request, now(), now).is_some()
+                engine.any_layer_enabled() && cadences.project(&mut engine, request, now)
             });
         if projected {
             engine.note_depth_projected(now());
@@ -410,9 +441,9 @@ fn run(
         while project
             && !flushes.is_empty()
             && engine.held_fold_pending()
-            && let Some(request) = &last_request
+            && let Some(request) = last_request.as_deref().and_then(SideRequests::leading)
         {
-            cadence.project(&mut engine, request, now(), now);
+            cadences.tape.project(&mut engine, request, now(), now);
         }
         owed |= engine.held_fold_pending();
         coalescing.publishing();
