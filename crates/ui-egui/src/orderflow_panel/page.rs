@@ -109,7 +109,9 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
             ui.horizontal(|ui| label(ui, row));
             let room = egui::vec2(ui.available_width(), PICTURE.y);
             let gap = ui.spacing().item_spacing.x;
-            let width = ((room.x + gap) / f32::from(*per_row) - gap).min(PICTURE.x);
+            let width = ((room.x + gap) / f32::from(*per_row) - gap)
+                .min(PICTURE.x)
+                .floor();
             ui.allocate_ui_with_layout(room, wrap, |ui| {
                 for it in pictures {
                     if picture(ui, it, samples, width) {

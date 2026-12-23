@@ -283,8 +283,8 @@ pub enum Act {
     ShowTrail(bool),
     /// The side wears the look named; `None` is the Trail's plain style.
     Look(LaneSide, Option<String>),
-    /// The L2 wears these colours, on the white ground or off it when the
-    /// theme has one: black and white is made for white, the rest for dark.
+    /// The L2 wears these colours; `Some(true)` also turns the white ground
+    /// on, `None` leaves it where it stands.
     Colours(HeatColours, Option<bool>),
     /// The live Tape averages its L2 over time, or shows every level.
     Smooth(bool),
