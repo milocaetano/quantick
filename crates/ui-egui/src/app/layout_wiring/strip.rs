@@ -3,13 +3,11 @@
 
 use super::LayoutAdapter;
 use crate::app::{GatewayPort as _, QuantickApp};
-use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::pane::PaneSide;
 use crate::scene_painter::EguiRect;
-use quantick_ui_model::layout_dialogs::{Effects, Intent};
-use quantick_ui_model::layout_ops::panes_on_count;
-use quantick_workspace::layout_document::{self, LayoutId};
-use smallvec::SmallVec;
+use quantick_ui_model::layout_dialogs::{Effects, Intent, StripAction};
+use quantick_ui_model::layout_ops::delete_prompt;
+use quantick_ui_model::layout_strip::{StripModel, dialog_requests};
 
 /// Draw one strip in every visible pane footer and apply their addressed
 /// actions after the shared catalogue borrow is released, the calls among
@@ -32,19 +30,10 @@ pub(in crate::app) fn draw_layout_delete_confirm(
     let Some(id) = app.chrome.dialogs.model_state.pending_delete() else {
         return;
     };
-    let Some(layout) = app.store.book().get(id) else {
-        let intent = Intent::RequestDelete {
-            layout: id,
-            exists: false,
-        };
-        app.chrome.dialogs.update(intent);
+    let Some(prompt) = delete_prompt(app, id) else {
+        app.chrome.dialogs.update(Intent::AnswerDelete(false));
         return;
     };
-    let name = layout.name.clone();
-    // Counted, not collected: the window repaints continuously and only
-    // the number is read.
-    let showing = panes_on_count(app, id);
-    let prompt = quantick_session::prompt::Prompt::layout_delete(&name, showing);
     let answer = (app.chrome.dialogs)
         .with_pass(
             quantick_ui_model::Slot::Overlay,
@@ -61,65 +50,27 @@ pub(in crate::app) fn draw_layout_delete_confirm(
     }
 }
 
-type AddressedStripAction = (u64, PaneSide, crate::layout_strip::StripAction);
-type PaneStripTarget = (u64, PaneSide, u64, eframe::egui::Rect, LayoutId);
-
 /// Compose the shared catalogue into each visible pane without making the
 /// root application implementation own the per-frame walk.
 fn pane_strip_actions(
     app: &mut LayoutAdapter<'_>,
     ui: &mut eframe::egui::Ui,
-) -> (Vec<AddressedStripAction>, Vec<Effects>) {
-    let targets: SmallVec<[PaneStripTarget; MAX_CANVAS_PANES]> = {
-        let (tab_id, reads) = (app.tabs.active_id(), app.reads());
-        let tab = &app.tabs[app.active];
-        tab.panes()
-            .filter_map(|(pane, side)| {
-                pane.frame
-                    .layout_strip
-                    .map(EguiRect::egui)
-                    .map(|rect| (tab_id, side, pane.id, rect, reads.pane_layout(tab_id, side)))
-            })
-            .collect()
-    };
-    let can_add = app.store.book().layouts().len() < layout_document::MAX_LAYOUTS;
-    let can_delete = app.store.book().layouts().len() > 1;
-    let (dialogs, store) = (&mut app.chrome.dialogs, &*app.store);
-    let layouts = store.book().layouts();
-    let mut addressed = Vec::new();
-    let mut requests = Vec::new();
-    for (tab, pane, pane_id, rect, active) in targets {
+) -> (Vec<(u64, PaneSide, StripAction)>, Vec<Effects>) {
+    let footers = app.tabs[app.active]
+        .panes()
+        .filter_map(|(pane, side)| Some((side, pane.id, pane.frame.layout_strip?)));
+    let strips = app.reads().strips(footers);
+    let (dialogs, book) = (&mut app.chrome.dialogs, app.store.book());
+    let (mut addressed, mut requests) = (Vec::new(), Vec::new());
+    for strip in strips {
         let actions = dialogs.with_updates(
-            |response| {
-                for effect in response.model_effects {
-                    if let quantick_ui_model::HostEffect::LayoutDialogs(effect) = effect
-                        && effect != Effects::None
-                    {
-                        requests.push(effect);
-                    }
-                }
-            },
+            |response| requests.extend(dialog_requests(response.model_effects)),
             |_, session| {
-                let rename = session
-                    .state()
-                    .rename()
-                    .filter(|rename| rename.tab == tab && rename.pane == pane)
-                    .map(|rename| (rename.layout, rename.draft.clone()));
-                crate::layout_strip::draw(
-                    ui,
-                    rect,
-                    pane_id,
-                    crate::layout_strip::StripModel {
-                        layouts,
-                        active,
-                        rename,
-                        can_add,
-                        can_delete,
-                    },
-                    session,
-                )
+                let model = StripModel::of(book, session.state(), &strip);
+                crate::layout_strip::draw(ui, strip.rect.egui(), strip.pane, model, session)
             },
         );
+        let (tab, pane) = strip.at;
         addressed.extend(actions.into_iter().map(|action| (tab, pane, action)));
     }
     (addressed, requests)

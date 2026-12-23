@@ -9,6 +9,7 @@
 
 use crate::flow_band::{FlowPaneLayout, flow_pane_layout_scaled};
 use crate::flow_geometry::FlowRect;
+use quantick_workspace::canvas_layout::strip_height;
 
 /// Width of the jump-to-live chip on the time strip, in pixels.
 pub const LIVE_CHIP_WIDTH_PX: f32 = 56.0;
@@ -51,7 +52,7 @@ pub fn split_pane_header(area: FlowRect, height: f32) -> PaneHeaderBands {
     }
 }
 
-/// Reserve a layout-tab strip `strip_height` tall inside the bottom of one
+/// Reserve a layout-tab strip [`strip_height`] tall inside the bottom of one
 /// visible pane.
 ///
 /// The footer is part of the pane rather than the canvas around it: two panes
@@ -59,8 +60,8 @@ pub fn split_pane_header(area: FlowRect, height: f32) -> PaneHeaderBands {
 /// focus does. Clamping makes a temporarily tiny band spend its available
 /// height on chrome instead of producing an inverted chart rectangle.
 #[must_use]
-pub fn split_pane_layout_strip(area: FlowRect, strip_height: f32) -> PaneBodyBands {
-    let split_y = (area.bottom - strip_height).max(area.top);
+pub fn split_pane_layout_strip(area: FlowRect) -> PaneBodyBands {
+    let split_y = (area.bottom - strip_height()).max(area.top);
     PaneBodyBands {
         body: FlowRect {
             bottom: split_y,

@@ -15,32 +15,10 @@ use quantick_appearance::chrome_widgets;
 
 use crate::scene_painter::{self, FontMeasure, boxed};
 use crate::theme;
-use quantick_workspace::layout_document::{ChartLayout, LayoutId, MAX_LAYOUT_NAME};
-
-/// Gap between tabs.
-const TAB_GAP_PX: f32 = 2.0;
-/// Width of the rename box: room for [`MAX_LAYOUT_NAME`] characters of body
-/// text, so the longest legal name is typed without scrolling.
-const RENAME_WIDTH_PX: f32 = 150.0;
-/// Size of the `+` glyph, a touch larger than the labels so it reads as a
-/// button rather than a tab called "+".
-const ADD_ICON_SIZE_PX: f32 = 12.0;
-/// Thin floating scrollbar fits below the footer labels without shrinking them.
-const SCROLLBAR_WIDTH_PX: f32 = 3.0;
-
-/// What the app hands the strip each frame.
-pub struct StripModel<'a> {
-    pub layouts: &'a [ChartLayout],
-    /// The layout this strip's own pane shows — the one it lights.
-    pub active: LayoutId,
-    /// The layout under rename and its draft when this pane owns the editor.
-    /// Other pane strips keep drawing the shared catalogue normally.
-    pub rename: Option<(LayoutId, String)>,
-    /// Whether another layout may be added.
-    pub can_add: bool,
-    /// Whether a layout may be deleted (never the last).
-    pub can_delete: bool,
-}
+use quantick_ui_model::layout_strip::{
+    ADD_ICON_SIZE_PX, RENAME_WIDTH_PX, SCROLLBAR_WIDTH_PX, StripModel, StripTab, TAB_GAP_PX,
+};
+use quantick_workspace::layout_document::{LayoutId, MAX_LAYOUT_NAME};
 
 pub use quantick_ui_model::layout_dialogs::StripAction;
 
@@ -61,7 +39,7 @@ pub fn draw(
     ui: &mut egui::Ui,
     rect: egui::Rect,
     salt: u64,
-    mut model: StripModel<'_>,
+    model: StripModel<'_>,
     session: &mut quantick_ui_model::UpdateSession<'_, quantick_ui_model::layout_dialogs::Model>,
 ) -> Vec<StripAction> {
     let palette = theme::get(ui.ctx());
@@ -92,19 +70,11 @@ pub fn draw(
         .show(&mut content, |ui| {
             ui.horizontal_centered(|ui| {
                 ui.spacing_mut().item_spacing.x = TAB_GAP_PX;
-                for layout in model.layouts {
-                    let renaming = model.rename.as_mut().filter(|(id, _)| *id == layout.id);
-                    if let Some((_, draft)) = renaming {
-                        draw_rename_box(ui, draft, session);
+                for tab in model.tabs() {
+                    if let Some(draft) = tab.draft {
+                        draw_rename_box(ui, draft.to_owned(), session);
                     } else {
-                        draw_tab(
-                            ui,
-                            layout,
-                            layout.id == model.active,
-                            reveal_active,
-                            model.can_delete,
-                            &mut actions,
-                        );
+                        draw_tab(ui, &tab, reveal_active, model.can_delete, &mut actions);
                     }
                 }
                 let add = ui.add_enabled(
@@ -131,12 +101,12 @@ pub fn draw(
 
 fn draw_tab(
     ui: &mut egui::Ui,
-    layout: &ChartLayout,
-    active: bool,
+    tab: &StripTab<'_>,
     reveal_active: bool,
     can_delete: bool,
     actions: &mut Vec<StripAction>,
 ) {
+    let (layout, active) = (tab.layout, tab.active);
     let palette = theme::get(ui.ctx());
     let width = chrome_widgets::layout_tab_width(&layout.name, &FontMeasure(ui.ctx(), &palette));
     let size = egui::vec2(width, ui.available_height());
@@ -150,11 +120,7 @@ fn draw_tab(
             chrome_widgets::layout_strip_tab(boxed(rect), &layout.name, active, response.hovered());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     }
-    if response.double_clicked() {
-        actions.push(StripAction::BeginRename(layout.id));
-    } else if response.clicked() && !active {
-        actions.push(StripAction::Switch(layout.id));
-    }
+    actions.extend(tab.click(response.clicked(), response.double_clicked()));
     crate::menus::context_menu(&response, |ui| {
         if ui.button("Rename").clicked() {
             actions.push(StripAction::BeginRename(layout.id));
@@ -172,10 +138,10 @@ fn draw_tab(
 
 fn draw_rename_box(
     ui: &mut egui::Ui,
-    draft: &mut String,
+    mut draft: String,
     session: &mut quantick_ui_model::UpdateSession<'_, quantick_ui_model::layout_dialogs::Model>,
 ) {
-    let edit = egui::TextEdit::singleline(draft)
+    let edit = egui::TextEdit::singleline(&mut draft)
         .desired_width(RENAME_WIDTH_PX)
         .char_limit(MAX_LAYOUT_NAME)
         .font(egui::TextStyle::Body)
@@ -192,13 +158,9 @@ fn draw_rename_box(
         !escape && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Enter));
     use quantick_ui_model::layout_dialogs::Intent;
     if response.changed() {
-        session.update(Intent::Edit(draft.clone()));
+        session.update(Intent::Edit(draft));
     }
-    if escape || enter || lost {
-        session.update(Intent::Finish {
-            escaped: escape,
-            enter,
-            lost_focus: lost,
-        });
+    if let Some(finish) = Intent::finish(escape, enter, lost) {
+        session.update(finish);
     }
 }

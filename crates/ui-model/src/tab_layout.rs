@@ -10,6 +10,7 @@
 use std::ops::{Deref, DerefMut};
 
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::geometry::PixelRect;
 use quantick_chart::indicator_registry::{IndicatorViewHost, TabSlot};
 use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
@@ -21,13 +22,16 @@ use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_workspace::arrangement::Arrangement;
+use quantick_workspace::canvas_layout::MAX_CANVAS_PANES;
 use quantick_workspace::layout_document::{LayoutBook, LayoutId};
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::WorkspaceId;
+use smallvec::SmallVec;
 
 use crate::indicator_layout::{self, IndicatorPanes, PaneAt, PaneRead, PaneReads};
 use crate::indicator_manager::ScriptLibraryHost;
 use crate::layout_ops::LayoutPaneRead;
+use crate::layout_strip::PaneStrip;
 
 /// The panes by address: the one listing and lookup every port over the
 /// tabs (indicators, drawings, layouts) lends.
@@ -110,6 +114,22 @@ impl<'a, S: TabShell + 'static> LayoutRead<'a, S> {
     }
     pub fn pane_layout(&self, tab: u64, side: PaneSide) -> LayoutId {
         indicator_layout::strip_layout(&Tabs(self.tabs), self.store, (tab, side))
+    }
+    /// The strips of the active tab's drawn panes, from each one's side, id and
+    /// reserved footer.
+    pub fn strips(
+        &self,
+        footers: impl Iterator<Item = (PaneSide, u64, PixelRect)>,
+    ) -> SmallVec<[PaneStrip; MAX_CANVAS_PANES]> {
+        let tab = self.tabs.active_id();
+        footers
+            .map(|(side, pane, rect)| PaneStrip {
+                at: (tab, side),
+                pane,
+                rect,
+                active: self.pane_layout(tab, side),
+            })
+            .collect()
     }
     fn focused(&self) -> PaneAt {
         let tab = &self.tabs[self.tabs.active_index()];

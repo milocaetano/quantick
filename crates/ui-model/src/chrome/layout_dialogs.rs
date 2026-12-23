@@ -66,6 +66,18 @@ pub enum Intent {
     Reload,
 }
 
+impl Intent {
+    /// The end of an inline rename, once a key or a lost focus asked for it.
+    #[must_use]
+    pub fn finish(escaped: bool, enter: bool, lost_focus: bool) -> Option<Self> {
+        (escaped || enter || lost_focus).then_some(Self::Finish {
+            escaped,
+            enter,
+            lost_focus,
+        })
+    }
+}
+
 #[derive(Debug, Default, PartialEq, Eq)]
 pub enum Effects {
     #[default]
