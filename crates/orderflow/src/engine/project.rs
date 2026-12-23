@@ -15,12 +15,16 @@ mod causes;
 mod slide;
 
 /// The settled half's caches: the half last built, dropped by any
-/// invalidation, and the sealed bars' heat it is assembled from, which
-/// outlives it because it is keyed by value ([`HeatBlocks`]).
+/// invalidation; the sealed bars' heat it is assembled from, which outlives
+/// it because it is keyed by value ([`HeatBlocks`]); and the price rows it
+/// was built over, which outlive it so that the grouping, measured on the
+/// span they were opened for, moves on a zoom and never on an invalidation
+/// in the middle of a drag.
 #[derive(Default)]
 pub(super) struct SettledCache {
     pub(super) half: Option<ProjectionCache>,
     pub(super) blocks: HeatBlocks,
+    pub(super) rows: Option<PriceRows>,
 }
 
 /// How long ago, by the caller's clock, the settled half was last built:
@@ -214,11 +218,8 @@ impl BookEngine {
         age: SettledAge,
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
-        let held_rows = self.settled_cache.half.as_ref().map(|cache| cache.rows);
-        // A shadow engine opens on the rows its original held.
-        #[cfg(test)]
-        let held_rows = held_rows.or(self.view.rows);
-        let rows = PriceRows::next(held_rows.as_ref(), request.price_range);
+        let rows = PriceRows::next(self.settled_cache.rows.as_ref(), request.price_range);
+        self.settled_cache.rows = Some(rows);
         let layout = request.layout(&rows);
         if !self.config.any_layer_enabled() {
             return None;

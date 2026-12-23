@@ -56,7 +56,7 @@ impl BookEngine {
         fresh.view.price_window = self.view.price_window;
         fresh.view.leaves_tape_marks = self.view.leaves_tape_marks;
         fresh.view.folds_whole = true;
-        fresh.view.rows = self.settled_cache.half.as_ref().map(|cache| cache.rows);
+        fresh.settled_cache.rows = self.settled_cache.rows;
         fresh.view.reads_beside =
             (self.view.held.as_ref()).is_some_and(|held| held.shown().reads_beside());
         if let Some(seal) = seal {
