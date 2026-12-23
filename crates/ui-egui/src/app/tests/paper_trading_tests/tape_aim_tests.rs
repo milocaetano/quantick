@@ -136,9 +136,8 @@ fn a_click_is_read_where_the_button_moved() {
         let far = h.state().active_tab().time_panes[0].frame.chart_area;
         let far = far.expect("a second chart").egui().center();
         let moved = |to| vec![egui::Event::PointerMoved(to)];
-        let [down, up, up_far] =
-            [(at, true), (at, false), (far, false)].map(|(p, d)| press_at(p, d));
-        let drag = vec![[down.clone(), up_far].concat()];
+        let [down, up] = [true, false].map(|down| press_at(at, down));
+        let back = vec![down.clone(), [moved(far), up.clone()].concat()];
         let click = vec![[down.clone(), up.clone(), moved(far)].concat()];
         let key_up = vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)];
         let late = vec![down.clone(), [up, key_up, moved(far)].concat()];
@@ -146,7 +145,7 @@ fn a_click_is_read_where_the_button_moved() {
         slow[0] = down;
         slow.extend([moved(near), vec![], press_at(near, false)]);
         for (what, frames, sent) in [
-            ("a drag in one frame", drag, None),
+            ("gone and back in the release's frame", back, None),
             ("a click in one frame", click, Some(at)),
             ("hand and key gone in the release's frame", late, Some(at)),
             ("held for a second, trembling", slow, Some(near)),

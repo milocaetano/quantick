@@ -272,10 +272,10 @@ fn the_pass_of_a_covered_pane_leaves_the_press_alone() {
     }
 }
 
-/// What the desk is told between two frames: a pan of that pane, Escape and a
-/// new timeline end the press; another pane's pan does not.
+/// What the desk is told between two frames: Escape and a new timeline end the
+/// press; a pan told late, from before the press, does not.
 #[test]
-fn a_pan_escape_and_a_new_timeline_end_the_press() {
+fn escape_and_a_new_timeline_end_the_press() {
     type Told = fn(&mut Desk);
     let rows: [(&str, Told, usize); 3] = [
         (
