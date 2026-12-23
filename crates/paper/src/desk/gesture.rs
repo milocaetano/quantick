@@ -6,7 +6,7 @@
 //! [`ChartFrame`] and a [`PriceAxis`] and gets back a [`ChartCommand`].
 
 use quantick_engine::Side;
-use quantick_trading::{Bracket, BracketTarget, EntryKind, OrderId};
+use quantick_trading::{Bracket, BracketTarget, EntryKind, OrderId, RejectReason};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -17,6 +17,7 @@ use super::geometry::{
 };
 use crate::PaperAccount;
 use crate::account::Leg;
+use crate::format::fmt_decimal;
 
 /// Which simulated line the pointer is dragging.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
@@ -201,6 +202,8 @@ pub enum ChartCommand {
         armed: ArmedPlacement,
         raw_price: f64,
     },
+    /// The click sends nothing, and the trader is told why.
+    Refuse(EntryRefusal),
     /// A click that never became a drag, on the position's line or a protective
     /// leg: flip every readout's leading figure between money and points.
     FlipPnl,
@@ -246,6 +249,9 @@ pub struct AimHold {
     pub tape: bool,
     pub hand: Point,
     pub price: f64,
+    /// The market as the last pass read it, behind the label on screen, and as
+    /// this one does.
+    pub marks: [Option<Decimal>; 2],
 }
 
 /// A press that may end as the click that sends an entry. The press alone
@@ -257,16 +263,80 @@ pub struct EntryPress {
     /// The last pass that saw it held ([`ClickPass::pass`]).
     pub pass: u64,
     pub at: Point,
+    /// What its click sends, whatever the market, the axis or a hand that
+    /// trembles do before the release.
     pub entry: PressedEntry,
+    /// The first thing that went against it: its click then sends nothing.
+    pub refusal: Option<EntryRefusal>,
 }
 
-/// Which entry a press went down on. Its price and the aim's kind are read
-/// at the release, as the label then says them.
+impl EntryPress {
+    /// What its click asks for.
+    pub(super) fn command(&self) -> Option<ChartCommand> {
+        if let Some(refusal) = self.refusal {
+            return Some(ChartCommand::Refuse(refusal));
+        }
+        let entry = self.entry;
+        let raw_price = entry.raw_price;
+        Some(match entry.armed {
+            Some(armed) => ChartCommand::PlaceArmed { armed, raw_price },
+            None => ChartCommand::PlaceResting {
+                side: entry.side,
+                kind: entry.kind?,
+                raw_price,
+            },
+        })
+    }
+}
+
+/// The entry a press went down on, as the label said it then.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PressedEntry {
+    /// The armed ticket; `None` for the held key's aim.
+    pub armed: Option<ArmedPlacement>,
+    pub side: Side,
+    /// `None` where nothing could rest at the press.
+    pub kind: Option<EntryKind>,
+    pub raw_price: f64,
+    /// `None` while the ticket has no size to send.
+    pub quantity: Option<Decimal>,
+}
+
+/// Why a finished click on an entry sends nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum PressedEntry {
-    /// The held key's aim, on this side.
-    Aim(Side),
-    Armed(ArmedPlacement),
+pub enum EntryRefusal {
+    /// The market stood on the price at the press.
+    AtMarket(Decimal),
+    /// The market reached the price before the release.
+    Reached(Decimal),
+    /// The armed entry could not rest at the pressed price.
+    CannotRest(RejectReason),
+    /// The size is no longer the one shown at the press.
+    SizeChanged,
+}
+
+impl std::fmt::Display for EntryRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::AtMarket(price) => write!(
+                f,
+                "nothing sent - the market is at {}, where no limit or stop can rest",
+                fmt_decimal(*price)
+            ),
+            Self::Reached(price) => write!(
+                f,
+                "nothing sent - the market reached {} during the click",
+                fmt_decimal(*price)
+            ),
+            Self::CannotRest(reason) => write!(f, "nothing sent - {reason}"),
+            Self::SizeChanged => {
+                write!(
+                    f,
+                    "nothing sent - the order's size changed during the click"
+                )
+            }
+        }
+    }
 }
 
 /// The chart gesture's per-frame state.

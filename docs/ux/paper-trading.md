@@ -256,8 +256,10 @@ cancel under the pointer is never eaten by an order.
 
 **The release sends it, never the press.** A press that travels more than a
 click (6 px) pans the chart and rests nothing, and so does one whose key,
-window focus, pane or symbol went away before the release. The order takes the
-price in the label at the release. The chart click armed by `BUY` or `SELL`
+window focus, pane or symbol went away before the release. The press
+fixes the side, the kind, the price and the size, and the release sends exactly
+those, whatever the axis or a trembling hand did. If the market reaches the
+price, or the size changes, nothing is sent and a message says why. The chart click armed by `BUY` or `SELL`
 follows the same rule: a drag leaves the ticket armed.
 
 **The aim is the last claimant on the canvas.** Its target is the whole

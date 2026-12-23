@@ -154,7 +154,7 @@ fn a_click_is_read_where_the_button_moved() {
             ("gone and back in the release's frame", back, None),
             ("a click in one frame", click, Some(at)),
             ("hand and key gone in the release's frame", late, Some(at)),
-            ("held for a second, trembling", slow, Some(near)),
+            ("held for a second, trembling", slow, Some(at)),
         ] {
             let mut h = split();
             let want = sent.map(|at| (side, pointer_price(h.state(), at)));

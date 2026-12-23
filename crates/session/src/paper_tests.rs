@@ -199,7 +199,14 @@ fn a_new_symbol_and_another_owner_of_the_hand_end_the_press() {
             pane: 0,
             pass: 0,
             at: quantick_paper::desk::Point::default(),
-            entry: PressedEntry::Aim(Side::Buy),
+            entry: PressedEntry {
+                armed: None,
+                side: Side::Buy,
+                kind: None,
+                raw_price: 100.0,
+                quantity: None,
+            },
+            refusal: None,
         });
         end(&mut paper);
         assert_eq!(paper.desk.gesture.entry_press, None);

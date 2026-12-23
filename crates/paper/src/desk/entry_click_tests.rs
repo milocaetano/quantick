@@ -67,10 +67,10 @@ impl Entry {
     }
 }
 
-const PRESS: [bool; 3] = [true, true, false];
-const HOLD: [bool; 3] = [false, true, false];
-const RELEASE: [bool; 3] = [false, false, true];
-const IDLE: [bool; 3] = [false; 3];
+pub(super) const PRESS: [bool; 3] = [true, true, false];
+pub(super) const HOLD: [bool; 3] = [false, true, false];
+pub(super) const RELEASE: [bool; 3] = [false, false, true];
+pub(super) const IDLE: [bool; 3] = [false; 3];
 
 fn below(y: f32) -> Point {
     Point::new(AT.x, AT.y + y)
@@ -89,17 +89,17 @@ fn sent(desk: &mut Desk, frames: impl IntoIterator<Item = ChartFrame>) -> Vec<Ch
 
 /// The rows that went wrong, all of them: one failing row hides no other.
 #[derive(Default)]
-struct Wrong(Vec<String>);
+pub(super) struct Wrong(Vec<String>);
 
 impl Wrong {
-    fn check<T: PartialEq + std::fmt::Debug>(&mut self, got: &T, want: &T, row: &str) {
+    pub(super) fn check<T: PartialEq + std::fmt::Debug>(&mut self, got: &T, want: &T, row: &str) {
         if got != want {
             self.0.push(format!("{row}: got {got:?}, want {want:?}"));
         }
     }
 
     #[track_caller]
-    fn none(self) {
+    pub(super) fn none(self) {
         assert!(self.0.is_empty(), "{:#?}", self.0);
     }
 }
@@ -124,9 +124,9 @@ fn only_the_release_of_a_click_sends_and_at_its_own_price() {
                 vec![entry.order(110.0)],
             ),
             (
-                "a hand that trembles sends the release's price",
-                vec![f(AT, PRESS), f(below(5.0), RELEASE)],
-                vec![entry.order(109.5)],
+                "a hand that trembles keeps the press's price",
+                vec![f(AT, PRESS), f(below(CLICK_TRAVEL_PX), RELEASE)],
+                vec![entry.order(110.0)],
             ),
             (
                 "drag",
