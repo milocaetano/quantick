@@ -66,11 +66,12 @@ key_env = "OPENAI_API_KEY"
 #                                     "<feed id>:<symbol>", so one venue's
 #                                     market never shares a look with another.
 #                   With a mode on, the asset may wear the tick-chart spheres
-#                   presets carry (on tick charts), a whole preset brings its
-#                   spheres along, and a recording of the symbol replayed in
-#                   another tab keeps this feed's mode, key and look. Without
-#                   one, a preset's spheres stay behind, and spheres an asset
-#                   already wears can still be switched off.
+#                   presets carry (on tick charts), and a recording of the
+#                   symbol replayed in another tab keeps this feed's mode, key
+#                   and look. Picking a whole preset never changes the
+#                   spheres: they come from the look the asset opens on, or
+#                   from the Trail's Bubble style row. Without a mode, spheres an
+#                   asset already wears can still be switched off.
 #   default_layout — optional: the canvas layout a tab on this feed opens
 #                   showing — "flow" (the default), "time" (a full-window
 #                   timeframe chart) or "time+flow" (the split). Startup-only:

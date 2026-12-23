@@ -1,0 +1,120 @@
+//! The small picture a bubble style is picked by: a few fixed prints drawn
+//! with the style's own settings by the chart's own bubble functions, so
+//! the picture is the look and never a drawing of it.
+
+use super::bubble::{BubbleColors, SPHERE_LIGHT_OFFSET, SphereShading, add_sector, bubble_colors};
+use super::heatmap::palette_of;
+use super::preview::{PreviewBubble, preview_bubble};
+use crate::flow_geometry::FlowRect;
+use quantick_appearance::scene::{Mesh, ScenePrim};
+use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token};
+use quantick_engine::Side;
+use quantick_orderflow::config::dressing::flow::ordinary_colors_with;
+use quantick_orderflow::config::painting::PIE_START_ANGLE;
+use quantick_orderflow::config::theme::OrderflowRenderStyle;
+use quantick_orderflow::{BubbleStyle, TickLook};
+
+/// The share of the picture's height the largest print's radius may take.
+const RADIUS_SHARE: f32 = 0.34;
+/// The sample prints: where in the picture (x, y as shares of it), the
+/// normalized size, and the buy share.
+const PRINTS: [(f32, f32, f32, f32); 4] = [
+    (0.16, 0.62, 0.30, 1.0),
+    (0.40, 0.50, 1.00, 0.7),
+    (0.66, 0.66, 0.55, 0.0),
+    (0.87, 0.34, 0.12, 1.0),
+];
+
+fn at(rect: FlowRect, x: f32, y: f32) -> [f32; 2] {
+    [
+        rect.left + (rect.right - rect.left) * x,
+        rect.top + (rect.bottom - rect.top) * y,
+    ]
+}
+
+/// `bubbles` with its radii scaled down until the largest fits `rect`.
+fn fitted(rect: FlowRect, bubbles: &BubbleStyle) -> BubbleStyle {
+    let room = (rect.bottom - rect.top) * RADIUS_SHARE;
+    let scale = (room / bubbles.max_radius.max(1.0)).min(1.0);
+    BubbleStyle {
+        min_radius: bubbles.min_radius * scale,
+        max_radius: bubbles.max_radius * scale,
+        ..bubbles.clone()
+    }
+}
+
+/// A Tape bubble style's picture inside `rect`.
+#[must_use]
+pub fn tape_sample(rect: FlowRect, bubbles: &BubbleStyle, colors: &BubbleColors) -> Vec<ScenePrim> {
+    let style = fitted(rect, bubbles);
+    let mut prims = Vec::new();
+    for (x, y, size, buy_share) in PRINTS {
+        let print = PreviewBubble {
+            center: at(rect, x, y),
+            size,
+            side: if buy_share >= 0.5 {
+                Side::Buy
+            } else {
+                Side::Sell
+            },
+            linked_reduction: false,
+            buy_share,
+        };
+        preview_bubble(&mut prims, print, &style, colors);
+    }
+    prims
+}
+
+/// A Trail bubble style's picture inside `rect`: `tick`'s spheres, or the
+/// theme's two-colour regions when the Trail wears none.
+#[must_use]
+pub fn trail_sample(
+    rect: FlowRect,
+    tick: Option<TickLook>,
+    canvas: [u8; 4],
+    resolved: &ResolvedTheme,
+) -> Vec<ScenePrim> {
+    let spheres = tick.map(|(tick, theme)| {
+        let mut style = OrderflowRenderStyle::default();
+        style.resolve_palette(theme, &resolved.orderflow);
+        let bubbles = tick.bubbles();
+        let colors = bubble_colors(&palette_of(&style), &bubbles);
+        (bubbles, [colors.buy, colors.sell])
+    });
+    let regions = || {
+        let sides = [Token::FlowBuy, Token::FlowSell].map(|token| resolved.color(token).to_array());
+        ordinary_colors_with(sides, canvas, 1.0).map(PremultipliedRgba::from_premultiplied)
+    };
+    let (sides, light) = match &spheres {
+        Some((_, sides)) => (*sides, SPHERE_LIGHT_OFFSET),
+        None => (regions(), 0.0),
+    };
+    let room = (rect.bottom - rect.top) * RADIUS_SHARE;
+    let mut mesh = Mesh::default();
+    for (x, y, size, buy_share) in PRINTS {
+        let radius = (room * size.sqrt()).max(2.0);
+        let mut angle = PIE_START_ANGLE;
+        for (side, share) in [(0, buy_share), (1, 1.0 - buy_share)] {
+            let sweep = share * std::f32::consts::TAU;
+            let shading = match &spheres {
+                Some((style, _)) => SphereShading::sphere(sides[side], style).faded(style.opacity),
+                None => SphereShading::flat(sides[side]),
+            };
+            add_sector(
+                &mut mesh,
+                at(rect, x, y),
+                radius,
+                angle,
+                sweep,
+                shading,
+                light,
+            );
+            angle += sweep;
+        }
+    }
+    vec![ScenePrim::Mesh(mesh)]
+}
+
+#[cfg(test)]
+#[path = "style_sample_tests.rs"]
+mod tests;
