@@ -190,9 +190,14 @@ impl WorkspaceFiles {
         self.book.sync_mut().arrive(tab, workspace, copy);
     }
 
-    /// After a restore, drop the private layouts no restored tab names.
+    /// After a restore, drop the private layouts no tab names: not a restored
+    /// one, nor one a bookmark or the wait for its market still holds.
     pub fn prune_after_restore(&mut self, restored: &[SavedTab], now: Instant) {
-        let named = restored.iter().flat_map(SavedTab::layout_ids);
+        let session = &self.session;
+        let bookmarked =
+            (session.bookmarks().iter()).flat_map(|entry| entry.tabs.iter().chain(&entry.parked));
+        let named = (restored.iter().chain(session.parked()).chain(bookmarked))
+            .flat_map(SavedTab::layout_ids);
         self.layouts.prune_private(named, now);
     }
 
