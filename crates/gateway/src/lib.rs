@@ -16,8 +16,6 @@
 //! that holds the seat and drains requests is `shell-runtime`'s
 //! `control_hosting::gateway::ControlAccess`.
 
-mod invariant;
-
 use std::collections::BTreeSet;
 use std::io;
 use std::net::TcpStream;

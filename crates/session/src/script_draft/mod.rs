@@ -107,8 +107,8 @@ pub fn check<D: Copy>(input: DraftInput<'_, D>) -> Result<Checked, Vec<Diagnosti
         })
         .collect();
     let mut plots: Vec<PlotStats> = (declared.plots.iter())
-        .map(|title| PlotStats {
-            title: title.clone(),
+        .map(|plot| PlotStats {
+            title: plot.title.clone(),
             drawn: 0,
             min: None,
             max: None,

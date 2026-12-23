@@ -1,7 +1,7 @@
 //! A menu command with a named call and that call leave the window the same:
 //! both reach the owner through the port the call's handler takes.
 use super::*;
-use quantick_control_wire::orderflow_settings::open_by_hand;
+use quantick_control_wire::orderflow_settings::open_section;
 
 use super::super::menu_bar::MenuCommand::Invoke;
 use super::super::menu_bar::{MenuCommand, MenuCommand::Strip, apply_menu_command_on};
@@ -58,7 +58,7 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
             |a| format!("{:?}", a.surfaces.settings_window.model_state.shown()),
         ),
         (
-            MenuCommand::Invoke(open_by_hand(test_app().0.runtime.tabs.active_id(), section)),
+            MenuCommand::Invoke(open_section(test_app().0.runtime.tabs.active_id(), section)),
             "orderflow.settings.open",
             json!({ "tab_id": null, "section": section }),
             |a| a.active_tab().tape().settings_panel.is_open().to_string(),

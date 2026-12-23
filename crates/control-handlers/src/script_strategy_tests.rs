@@ -6,9 +6,9 @@ use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, Ne
 use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
-/// A library folder holding the shipped scripts, `.js` and `.pine`; every
-/// library also lists the bundled scripts.
-const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../ui-egui/scripts");
+/// A library folder of Pine files; every library also lists the bundled
+/// JavaScript scripts.
+const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../pine/tests/corpus/ok");
 
 const TAB: u64 = 31;
 const FLOW: u64 = 5;
@@ -159,7 +159,7 @@ fn arm_list_and_disarm_a_script_strategy() {
     assert_eq!(listed["library"]["folder"], BUNDLED);
     let scripts = listed["library"]["scripts"].as_array().expect("names");
     assert!(
-        scripts.contains(&json!("renko_poc_flip.js")) && !scripts.contains(&json!("rsi.pine")),
+        scripts.contains(&json!("renko_poc_flip.js")) && !scripts.contains(&json!("switch.pine")),
         "only scripts that arm are listed: {scripts:?}"
     );
     let ids: Vec<_> = (listed["armed"].as_array().expect("armed").iter())
@@ -219,7 +219,7 @@ fn a_refused_arm_names_why_and_arms_nothing() {
     let missing = arm_renko(&mut window, &mut access, json!({"script": "absent.js"}))
         .expect_err("no such file");
     assert!(missing.message.contains("absent.js"), "{}", missing.message);
-    let pine = arm_renko(&mut window, &mut access, json!({"script": "rsi.pine"}))
+    let pine = arm_renko(&mut window, &mut access, json!({"script": "switch.pine"}))
         .expect_err("Pine arms nothing");
     assert!(
         pine.message

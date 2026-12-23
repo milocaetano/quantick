@@ -1,51 +1,5 @@
 use super::*;
 
-fn embedded(name: &str) -> &'static str {
-    EMBEDDED_SCRIPTS
-        .iter()
-        .find(|(n, _)| *n == name)
-        .unwrap_or_else(|| panic!("{name} is embedded"))
-        .1
-}
-
-/// The copilot ships twice: embedded here and as the pine crate's
-/// semantics fixture (`copilot_semantics.rs` proves the marker logic
-/// against the corpus copy). If the copies drift, the semantics test
-/// silently proves a script the app no longer embeds — so pin them.
-#[test]
-fn the_embedded_copilot_matches_its_semantics_fixture() {
-    assert_eq!(
-        embedded("copilot.pine"),
-        include_str!("../../pine/tests/corpus/ok/copilot.pine"),
-        "sync crates/pine/tests/corpus/ok/copilot.pine with crates/ui-egui/scripts/copilot.pine"
-    );
-}
-
-/// Same pin, same reason: `force_bar_semantics.rs` proves the three
-/// classifications against the corpus copy, and a drift would leave it
-/// proving a script nobody ships.
-#[test]
-fn the_embedded_force_bar_matches_its_semantics_fixture() {
-    assert_eq!(
-        embedded("force_bar.pine"),
-        include_str!("../../pine/tests/corpus/ok/force_bar.pine"),
-        "sync crates/pine/tests/corpus/ok/force_bar.pine with crates/ui-egui/scripts/force_bar.pine"
-    );
-}
-
-/// Same pin, same reason: `exhaustion_reversal_semantics.rs` proves the
-/// force-bar / give-back pairs against the corpus copy, and a drift would
-/// leave a suite of passing tests describing a script nobody ships.
-#[test]
-fn the_embedded_exhaustion_reversal_matches_its_semantics_fixture() {
-    assert_eq!(
-        embedded("exhaustion_reversal.pine"),
-        include_str!("../../pine/tests/corpus/ok/exhaustion_reversal.pine"),
-        "sync crates/pine/tests/corpus/ok/exhaustion_reversal.pine with \
-             crates/ui-egui/scripts/exhaustion_reversal.pine"
-    );
-}
-
 /// A private scratch folder that removes itself when the test ends.
 fn scratch(tag: &str) -> crate::scratch::ScratchDir {
     crate::scratch::ScratchDir::new(tag)
@@ -263,4 +217,45 @@ fn save_as_keeps_a_running_source_under_a_new_name_and_never_over_one() {
         std::fs::read_to_string(dir.join("edited.pine")).unwrap(),
         source
     );
+}
+
+/// A chart saved when the library was Pine names `ema.pine`; it loads the
+/// JavaScript twin. One naming a removed built-in loads as the error slot
+/// saying so, and a user file of either name never takes the old place.
+#[test]
+fn a_retired_built_in_name_loads_its_twin_or_says_it_was_removed() {
+    let dir = scratch("retired");
+    dir.write("wma.pine", "plot(close)\n");
+    dir.write("EMA.pine", "plot(close)\n");
+    let mut library = ScriptLibrary::scan_dir(&dir);
+    let twin = library.index_of("ema.js").expect("the twin ships");
+    assert_eq!(library.index_of("ema.pine"), Some(twin));
+    assert_eq!(library.load("ema.pine").index(), Some(twin));
+    assert_eq!(twin_name("EMA.pine"), "ema.js");
+    assert_eq!(twin_name("wma.pine"), "wma.pine", "removed: no twin");
+    assert_eq!(twin_name("mine.pine"), "mine.pine");
+    assert_eq!(
+        library.load("wma.pine"),
+        LoadedScript::Missing {
+            message: "wma.pine was a built-in indicator and has been removed from the library"
+                .into()
+        }
+    );
+    let names: Vec<&str> = library.entries().iter().map(|e| e.name.as_str()).collect();
+    assert!(
+        !names.contains(&"wma.pine") && !names.contains(&"EMA.pine"),
+        "a retired name stays reserved: {names:?}"
+    );
+    assert!(
+        library.save_as("zigzag.pine", "plot(close)\n").is_err(),
+        "reserved"
+    );
+    for (old, twin) in RETIRED_BUILTINS {
+        if let Some(twin) = twin {
+            assert!(
+                library.index_of(twin).is_some(),
+                "{old}: its twin {twin} ships"
+            );
+        }
+    }
 }

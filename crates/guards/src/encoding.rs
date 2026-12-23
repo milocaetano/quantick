@@ -42,7 +42,7 @@ use crate::walk::{self, Links, Missed};
 const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 
 /// Extensions worth scanning. `.pine` is here for the same reason `.rs` is,
-/// and arguably more: `crates/ui-egui/scripts/*.pine` hold the repo's densest
+/// and arguably more: `crates/pine/tests/fixtures/library/*.pine` hold the repo's densest
 /// non-ASCII prose — trader-facing headers full of `—`, plus input titles
 /// like `min body (×average)` that the settings dialog renders verbatim. A
 /// folder-wide rewrite mangles a script and its byte-identical corpus copy

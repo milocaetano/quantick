@@ -9,7 +9,7 @@ use quantick_chart::pane_header::layer_section;
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::tool_rail::ToolboxDock;
 use quantick_control_wire::command::Invoke;
-use quantick_control_wire::orderflow_settings::{open_by_hand, toggle_by_hand};
+use quantick_control_wire::orderflow_settings::{open_section, toggle_by_hand};
 use quantick_control_wire::window_menu::RowId;
 use quantick_control_wire::windows;
 use quantick_session::window_act::WindowAct;
@@ -33,7 +33,7 @@ pub const fn of_pane_ask(ask: PaneAsk, focused: bool) -> Option<WindowAct> {
 #[must_use]
 pub fn flow_settings_call(ask: PaneAsk, tab_id: u64, open: bool) -> Option<Invoke> {
     match ask {
-        PaneAsk::LayerTab(layer) => Some(open_by_hand(tab_id, layer_section(layer))),
+        PaneAsk::LayerTab(layer) => Some(open_section(tab_id, layer_section(layer))),
         PaneAsk::ToggleFlowSettings => Some(toggle_by_hand(tab_id, open)),
         _ => None,
     }

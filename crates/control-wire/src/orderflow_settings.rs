@@ -9,7 +9,6 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::command::CommandId;
-use crate::launch_calls::LaunchCall;
 use crate::readback::{EVERY_OPTIONAL_TEST, Readback, snapshot};
 
 /// The panel's state, read off the tab: no paint needed, unlike the scene's controls.
@@ -25,22 +24,13 @@ pub enum SettingsSection {
     Bubbles,
 }
 
-/// A launch's open of the panel on `section`, as the window menu opens it.
-#[must_use]
-pub fn launch_open(tab_id: u64, section: PanelSection) -> Option<LaunchCall> {
-    let input = SettingsOpenInput {
-        tab_id: WireU64::new(tab_id),
-        section: Some(section.into()),
-    };
-    Some((OPEN_CAPABILITY_ID, serde_json::to_value(input).ok()?))
-}
-
 /// `orderflow.settings.open` by name, with the input it decodes.
 pub const OPEN_COMMAND: CommandId<SettingsOpenInput> = CommandId::new(OPEN_CAPABILITY_ID);
 
-/// The window menu's open of the panel on `tab_id`, as the trader's hand.
+/// The open of `tab_id`'s panel on `section`, as the window menu and a launch
+/// send it.
 #[must_use]
-pub fn open_by_hand(tab_id: u64, section: PanelSection) -> crate::command::Invoke {
+pub fn open_section(tab_id: u64, section: PanelSection) -> crate::command::Invoke {
     let input = SettingsOpenInput {
         tab_id: WireU64::new(tab_id),
         section: Some(section.into()),

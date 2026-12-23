@@ -24,11 +24,11 @@
 //! attached to and out of every layout: they are an agent's overlay, removed
 //! by the agent, and were never part of what a trader keeps.
 
-use crate::invariant::Invariant;
 use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
 use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
+use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator as wire;
 use quantick_indicators::InputValue;
@@ -182,8 +182,20 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
         // A script the library lacks or cannot read still takes a slot, an
         // error slot saying so: the layout addresses its panes by entry
         // index, so a missing slot would land every later edit one entry off.
-        let loaded = self.library.load(name);
+        let library = self.library;
+        let loaded = library.load(name);
         let index = loaded.index();
+        // A retired built-in's name loads, and is saved again as, its twin.
+        let renamed;
+        let (name, kind) = match index.map(|index| &library.entries()[index].name) {
+            Some(resolved) if resolved != name => {
+                renamed = SavedKind::Script {
+                    name: resolved.clone(),
+                };
+                (resolved, &renamed)
+            }
+            _ => (name, kind),
+        };
         let file_info = index.and_then(|index| self.library.file_info(index));
         let added = match loaded {
             LoadedScript::Read { text, .. } => {
@@ -566,7 +578,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 IndicatorEdit::Hidden(owner)
             }
             wire::Prepared::Remove => IndicatorEdit::Remove(owner),
-            wire::Prepared::Add(_) => crate::invariant::broken("add dispatched above"),
+            wire::Prepared::Add(_) => quantick_control_wire::held::broken("add dispatched above"),
         };
         self.apply(edit);
         Ok(slot.0)
