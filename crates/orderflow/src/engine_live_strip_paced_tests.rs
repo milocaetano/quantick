@@ -90,8 +90,10 @@ fn the_strip_is_never_empty_on_a_feed_with_lulls() {
         }
         session.latest_ms += lull_ms;
     }
+    // Straight to the stream: the harness hides what a passing test prints.
+    let mut log = std::io::stderr();
     writeln!(
-        std::io::stderr(),
+        log,
         "STRIP frames={frames} empty_frames={empty} row_readings={readings} \
          differs_from_band_beside={apart} colour_changes={changes} \
          of_which_band_beside_held={alone} series(idle_ms:rows:mean_intensity)={series}"
