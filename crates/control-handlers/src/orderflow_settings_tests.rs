@@ -116,14 +116,14 @@ fn the_lights_name_their_tab_and_a_value_and_nothing_else() {
 #[test]
 fn the_result_reads_the_panel_and_the_assets_folds() {
     let mut folds = AssetFolds::default();
-    folds.set("BTCUSDT", PanelSection::L2, false);
+    folds.set("BTCUSDT", PanelSection::L2, true);
     let mut panel = OrderFlowPanel::default();
     panel.open_on(None);
     let tab = WireU64::new(1);
     let btc = read(tab, "BTCUSDT", (&panel, true), &folds, true);
-    assert!(btc.open && !btc.l2_open && btc.bubbles_open && btc.changed);
+    assert!(btc.open && btc.l2_open && !btc.bubbles_open && btc.changed);
     let other = read(tab, "ETHUSDT", (&panel, true), &folds, false);
-    assert!(other.l2_open, "a fold belongs to its asset");
+    assert!(!other.l2_open, "a fold belongs to its asset");
 }
 
 #[test]
@@ -162,9 +162,9 @@ fn an_unknown_section_keeps_nothing_and_a_tab_without_its_flow_pane_refuses() {
 fn close_and_a_fold_read_back_and_retry_safely() {
     let mut tab = Tab::showing_flow(true);
     call::<SettingsOpenInput>(&mut tab, &json!({"tab_id": "1"})).expect("opened");
-    let fold = json!({"tab_id": "1", "section": "bubbles", "open": false});
-    let folded = call::<SettingsSectionInput>(&mut tab, &fold).expect("folded");
-    assert_eq!(folded["bubbles_open"], false);
+    let fold = json!({"tab_id": "1", "section": "bubbles", "open": true});
+    let folded = call::<SettingsSectionInput>(&mut tab, &fold).expect("opened");
+    assert_eq!(folded["bubbles_open"], true);
     assert_eq!(folded["changed"], true);
     let repeat = call::<SettingsSectionInput>(&mut tab, &fold).expect("folded");
     assert_eq!(repeat["changed"], false);

@@ -82,6 +82,7 @@ pub(super) fn draw(ui: &mut egui::Ui, facts: &Facts, samples: &Samples<'_>, acts
     }
     ui.separator();
     ui.small(page.scope);
+    panel_chrome::caption(ui, flow_page::MORE);
 }
 
 /// The row's label, and why it waits when it does.

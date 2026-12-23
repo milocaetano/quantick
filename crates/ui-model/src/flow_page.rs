@@ -335,6 +335,9 @@ pub struct Block {
     pub rows: Vec<Row>,
 }
 
+/// The caption over the sections every other control stays in, folded until asked for.
+pub const MORE: &str = "More settings";
+
 /// The whole page: its blocks, and the line saying where changes are kept.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Page {
