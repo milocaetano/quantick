@@ -118,106 +118,32 @@ fn execution_decimals_are_exact_strings() {
     }
 }
 
+/// One, if the row names `field`.
+fn given(row: &str, field: &str) -> Option<Decimal> {
+    row.split(' ')
+        .any(|name| name == field)
+        .then_some(Decimal::ONE)
+}
+
 #[test]
 fn order_place_carries_exactly_the_prices_of_its_kind() {
     use OrderKind::{Limit, Market, Stop};
     use OrderRole::{Close, Entry, Target};
-    let one = Some(Decimal::ONE);
     let (market, limit) = (StopStyle::Market, StopStyle::Limit);
-    for (case, stops, kind, role, quantity, [price, stop_price, stop_limit], accepted) in [
-        ("market", limit, Market, Entry, 1, [None, None, None], true),
-        (
-            "market with a price",
-            limit,
-            Market,
-            Entry,
-            1,
-            [one, None, None],
-            false,
-        ),
-        ("limit", limit, Limit, Close, 1, [one, None, None], true),
-        (
-            "limit without a price",
-            limit,
-            Limit,
-            Entry,
-            1,
-            [None, None, None],
-            false,
-        ),
-        (
-            "stop-market",
-            market,
-            Stop,
-            Entry,
-            1,
-            [None, one, None],
-            true,
-        ),
-        (
-            "stop-market with a limit",
-            market,
-            Stop,
-            Entry,
-            1,
-            [None, one, one],
-            false,
-        ),
-        ("stop-limit", limit, Stop, Entry, 1, [None, one, one], true),
-        (
-            "stop-limit without its limit",
-            limit,
-            Stop,
-            Entry,
-            1,
-            [None, one, None],
-            false,
-        ),
-        (
-            "stop priced as a limit",
-            limit,
-            Stop,
-            Entry,
-            1,
-            [one, None, None],
-            false,
-        ),
-        (
-            "protective role",
-            limit,
-            Limit,
-            Target,
-            1,
-            [one, None, None],
-            false,
-        ),
-        (
-            "stop role",
-            limit,
-            Limit,
-            OrderRole::Stop,
-            1,
-            [one, None, None],
-            false,
-        ),
-        (
-            "zero quantity",
-            limit,
-            Market,
-            Entry,
-            0,
-            [None, None, None],
-            false,
-        ),
-        (
-            "negative quantity",
-            limit,
-            Market,
-            Entry,
-            -1,
-            [None, None, None],
-            false,
-        ),
+    for (stops, kind, role, quantity, prices, accepted) in [
+        (limit, Market, Entry, 1, "", true),
+        (limit, Market, Entry, 1, "price", false),
+        (limit, Limit, Close, 1, "price", true),
+        (limit, Limit, Entry, 1, "", false),
+        (market, Stop, Entry, 1, "stop", true),
+        (market, Stop, Entry, 1, "stop stop_limit", false),
+        (limit, Stop, Entry, 1, "stop stop_limit", true),
+        (limit, Stop, Entry, 1, "stop", false),
+        (limit, Stop, Entry, 1, "price", false),
+        (limit, Limit, Target, 1, "price", false),
+        (limit, Limit, OrderRole::Stop, 1, "price", false),
+        (limit, Market, Entry, 0, "", false),
+        (limit, Market, Entry, -1, "", false),
     ] {
         let order = OrderPlace {
             id: "a".to_string(),
@@ -226,102 +152,35 @@ fn order_place_carries_exactly_the_prices_of_its_kind() {
             kind,
             role,
             quantity: Decimal::from(quantity),
-            price,
-            stop_price,
-            stop_limit,
+            price: given(prices, "price"),
+            stop_price: given(prices, "stop"),
+            stop_limit: given(prices, "stop_limit"),
         };
         let verdict = order.validate(&declared(stops, true));
-        assert_eq!(verdict.is_ok(), accepted, "{case}: {verdict:?}");
+        assert_eq!(
+            verdict.is_ok(),
+            accepted,
+            "{stops:?} {order:?}: {verdict:?}"
+        );
     }
 }
 
 #[test]
 fn protect_place_pairs_each_id_with_its_prices() {
-    let one = Some(Decimal::ONE);
     let (market, limit) = (StopStyle::Market, StopStyle::Limit);
     let (s, t) = (Some("s"), Some("t"));
-    for (
-        case,
-        stops,
-        linked,
-        [stop_id, target_id],
-        [stop_price, stop_limit, target_price],
-        accepted,
-    ) in [
-        ("linked pair", limit, true, [s, t], [one, one, one], true),
-        (
-            "pair at an unlinked plugin",
-            limit,
-            false,
-            [s, t],
-            [one, one, one],
-            false,
-        ),
-        (
-            "stop alone",
-            market,
-            false,
-            [s, None],
-            [one, None, None],
-            true,
-        ),
-        (
-            "target alone",
-            limit,
-            false,
-            [None, t],
-            [None, None, one],
-            true,
-        ),
-        (
-            "no id",
-            limit,
-            true,
-            [None, None],
-            [None, None, None],
-            false,
-        ),
-        (
-            "blank id",
-            limit,
-            true,
-            [Some(" "), None],
-            [one, one, None],
-            false,
-        ),
-        ("one id twice", limit, true, [s, s], [one, one, one], false),
-        (
-            "stop without a price",
-            market,
-            true,
-            [s, None],
-            [None, None, None],
-            false,
-        ),
-        (
-            "stop-limit without its limit",
-            limit,
-            true,
-            [s, None],
-            [one, None, None],
-            false,
-        ),
-        (
-            "target with stop prices",
-            limit,
-            true,
-            [None, t],
-            [one, one, one],
-            false,
-        ),
-        (
-            "target without a price",
-            limit,
-            true,
-            [None, t],
-            [None, None, None],
-            false,
-        ),
+    for (stops, linked, stop_id, target_id, prices, accepted) in [
+        (limit, true, s, t, "stop stop_limit target", true),
+        (limit, false, s, t, "stop stop_limit target", false),
+        (limit, true, s, s, "stop stop_limit target", false),
+        (market, false, s, None, "stop", true),
+        (market, true, s, None, "", false),
+        (limit, true, s, None, "stop", false),
+        (limit, true, Some(" "), None, "stop stop_limit", false),
+        (limit, false, None, t, "target", true),
+        (limit, true, None, t, "stop stop_limit target", false),
+        (limit, true, None, t, "", false),
+        (limit, true, None, None, "", false),
     ] {
         let set = ProtectPlace {
             stop_id: stop_id.map(str::to_string),
@@ -329,11 +188,11 @@ fn protect_place_pairs_each_id_with_its_prices() {
             symbol: "X".to_string(),
             side: OrderSide::Sell,
             quantity: Decimal::ONE,
-            stop_price,
-            stop_limit,
-            target_price,
+            stop_price: given(prices, "stop"),
+            stop_limit: given(prices, "stop_limit"),
+            target_price: given(prices, "target"),
         };
         let verdict = set.validate(&declared(stops, linked));
-        assert_eq!(verdict.is_ok(), accepted, "{case}: {verdict:?}");
+        assert_eq!(verdict.is_ok(), accepted, "{stops:?} {set:?}: {verdict:?}");
     }
 }
