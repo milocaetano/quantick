@@ -392,6 +392,78 @@ fn a_lock_close_without_a_result_is_said_after_the_wait_and_a_jump_is_no_wait() 
     assert_eq!(script.borrow().flattens, 1, "it sends nothing");
 }
 
+/// A terminal that closes keeps the bridge's link up and lists nothing: that
+/// is no closed position, whether the failure was said before or not.
+#[test]
+fn a_terminal_that_logs_out_never_reads_as_a_closed_position() {
+    for said_before in [false, true] {
+        let dir = ScratchDir::new("account-lock-close-logged-out");
+        let (mut account, lock, script) = long_on_demo(&dir);
+        script.borrow_mut().loses_flattens = true;
+        account.on_trade(&print(3, 8900));
+        if said_before {
+            let _ = frame(&mut account, 0);
+            let open = frame(&mut account, 100).expect("still open");
+            assert_eq!(open.title, "DEMO: LOCKX is still open");
+        }
+        script.borrow_mut().logged_out = true;
+        let said: Vec<_> = (2..200)
+            .filter_map(|tick| frame(&mut account, tick * 100))
+            .map(|notice| notice.title)
+            .collect();
+        assert!(
+            !said.iter().any(|title| title.contains("closed")),
+            "{said:?}"
+        );
+        script.borrow_mut().logged_out = false;
+        let after: Vec<_> = (200..210)
+            .filter_map(|tick| frame(&mut account, tick * 100))
+            .map(|notice| notice.title)
+            .collect();
+        let expected: &[&str] = if said_before {
+            &[]
+        } else {
+            &["DEMO: LOCKX is still open"]
+        };
+        assert_eq!(after, expected, "the failure is said once");
+        assert!(lock.followed_close(Route::Demo).is_some());
+        assert_eq!(script.borrow().flattens, 1, "it sends nothing");
+    }
+}
+
+#[test]
+fn a_close_with_no_state_after_it_is_said_too() {
+    let dir = ScratchDir::new("account-lock-close-no-state");
+    let (mut account, _lock, script) = long_on_demo(&dir);
+    script.borrow_mut().loses_flattens = true;
+    script.borrow_mut().silent = true;
+    account.on_trade(&print(3, 8900));
+    let said: Vec<_> = (0..400)
+        .filter_map(|tick| frame(&mut account, tick * 100))
+        .collect();
+    let [unknown] = said.as_slice() else {
+        panic!("one popup: {said:?}");
+    };
+    assert_eq!(unknown.title, "DEMO: close of LOCKX not confirmed");
+}
+
+#[test]
+fn a_changed_broker_account_is_said_once_and_ends_the_following() {
+    let dir = ScratchDir::new("account-lock-close-account");
+    let (mut account, lock, script) = long_on_demo(&dir);
+    account.on_trade(&print(3, 8900));
+    let changed = VenueEvent::Notice(quantick_trading::VenueNotice::AccountChanged);
+    script.borrow_mut().said.push(changed);
+    let notice = frame(&mut account, 0).expect("said");
+    assert_eq!(notice.title, "DEMO: close of LOCKX no longer followed");
+    assert!(notice.message.contains("the broker account changed"));
+    assert_eq!(lock.followed_close(Route::Demo), None);
+    for now_ms in (100..30_000).step_by(100) {
+        assert_eq!(frame(&mut account, now_ms), None, "once");
+    }
+    assert_eq!(script.borrow().flattens, 1, "it sends nothing");
+}
+
 /// The refusal comes while the venue is at another symbol: the wait says that
 /// the result is unknown, and the check on the way back says the rest.
 #[test]

@@ -317,6 +317,7 @@ impl PaperAccount {
             held: false,
             for_route: Vec::new(),
         });
+        self.recount_lock_close();
         self.handle_events(events);
         let _ = self.told_lock();
     }

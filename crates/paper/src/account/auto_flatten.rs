@@ -64,16 +64,40 @@ impl PaperAccount {
             VenueEvent::Notice(notice @ VenueNotice::OutcomeUnknown { id: None }) => {
                 notice.to_string()
             }
-            // Another account's position says nothing about this close.
-            VenueEvent::Notice(VenueNotice::AccountChanged) => {
-                if let Some((lock, _)) = self.followed_close(route) {
-                    lock.follow_close(route, None);
-                }
-                return;
-            }
+            VenueEvent::Notice(VenueNotice::AccountChanged) => return self.leave_lock_close(),
             _ => return,
         };
         self.explain_lock_close(why, route);
+    }
+
+    /// The one broker venue is on another account, whose position says nothing
+    /// about this close: said once, and no longer followed.
+    fn leave_lock_close(&mut self) {
+        for route in [Route::Demo, Route::Real] {
+            let Some((lock, close)) = self.followed_close(route) else {
+                continue;
+            };
+            lock.follow_close(route, None);
+            let symbol = close.symbol;
+            self.say_lock_close(
+                format!("{}: close of {symbol} no longer followed", route.word()),
+                format!(
+                    "The lock's close of {symbol} is no longer followed: the broker account changed. Check that account in the terminal."
+                ),
+                false,
+            );
+        }
+    }
+
+    /// The venue counts its states from its own start: a count of the one
+    /// attached before says nothing.
+    pub(super) fn recount_lock_close(&self) {
+        for route in [Route::Demo, Route::Real] {
+            if let Some((lock, mut close)) = self.followed_close(route) {
+                close.quiet_at = None;
+                lock.follow_close(route, Some(close));
+            }
+        }
     }
 
     fn explain_lock_close(&self, why: String, route: Route) {
@@ -89,7 +113,9 @@ impl PaperAccount {
     /// Once a poll, after the broker's waiting lines were read: how the lock's
     /// close stands, at the told `now_ms`. With no close in flight, a state
     /// read after that shows it done or failed; with no result for
-    /// [`RESULT_WAIT_MS`], whatever symbol is watched, that is said. It only
+    /// [`RESULT_WAIT_MS`] (twice that while only the state is missing),
+    /// whatever symbol is watched, that is said. A terminal logged out reads
+    /// as holding nothing, so it decides nothing. It only
     /// reads the venue and speaks; nothing here sends.
     pub(super) fn check_lock_close(&mut self, now_ms: i64) {
         let Some(broker) = self.broker() else {
@@ -102,7 +128,9 @@ impl PaperAccount {
         };
         let quiet = close.symbol == self.symbol
             && broker.link_state() == LinkState::Up
+            && broker.account().is_some()
             && broker.closes_in_flight() == 0;
+        let wait_ms = RESULT_WAIT_MS * if quiet { 2 } else { 1 };
         let (reads, open) = (broker.state_reads(), broker.position().is_some());
         let read_since = quiet && close.quiet_at.is_some_and(|at| at != reads);
         close.quiet_at = if quiet {
@@ -136,7 +164,7 @@ impl PaperAccount {
                     false,
                 );
                 (close.on_its_way, close.said) = (false, true);
-            } else if !quiet && !close.overdue && close.waited_ms >= RESULT_WAIT_MS {
+            } else if !close.overdue && close.waited_ms >= wait_ms {
                 self.say_lock_close(
                     format!("{}: close of {symbol} not confirmed", route.word()),
                     format!(

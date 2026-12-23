@@ -40,11 +40,15 @@ pub struct Script {
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
     pub state_reads: u64,
+    /// The terminal is logged out, or gone: its states name no account and
+    /// list nothing, over a link that is up.
+    pub logged_out: bool,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 struct FakeBroker {
     sim: Simulator,
+    nothing: Book,
     facts: AccountFacts,
     script: Rc<RefCell<Script>>,
 }
@@ -116,6 +120,9 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
+        if self.script.borrow().logged_out {
+            return &self.nothing;
+        }
         self.sim.book()
     }
     fn working_orders(&self) -> &[Order] {
@@ -162,7 +169,9 @@ impl BrokerVenue for FakeBroker {
     }
     fn account(&self) -> Option<&AccountFacts> {
         // A terminal that has not said hello has not said which account.
-        (self.script.borrow().link != Some(LinkState::NeverConnected)).then_some(&self.facts)
+        let script = self.script.borrow();
+        let known = !script.logged_out && script.link != Some(LinkState::NeverConnected);
+        known.then_some(&self.facts)
     }
     fn link_state(&self) -> LinkState {
         self.script.borrow().link.unwrap_or(LinkState::Up)
@@ -206,6 +215,7 @@ pub fn broker(mode: TradeMode) -> (Box<dyn BrokerVenue>, Rc<RefCell<Script>>) {
     let script = Rc::new(RefCell::new(Script::default()));
     let venue = FakeBroker {
         sim: Simulator::new(),
+        nothing: Book::default(),
         facts: AccountFacts {
             login: 51_234_567,
             server: "XPMT5-PRD".to_owned(),
