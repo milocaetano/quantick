@@ -98,3 +98,30 @@ fn a_pulled_level_fades_out_and_a_new_one_fades_in() {
     assert_eq!(glide.0.borrow().rows.len(), 1);
     assert_eq!(shown(&glide, &[(OTHER, 200)]), Some(200));
 }
+
+/// A row whose side changes, as the spread moves over it, goes on from the
+/// colour on screen: one row, never thinner than it was.
+#[test]
+fn a_row_that_changes_side_never_thins() {
+    let glide = StripGlide::default();
+    frame(&glide, &[((false, 7), 200)]);
+    for pass in 0..4 {
+        let after = frame(&glide, &[((true, 7), 200)]);
+        assert_eq!(after.len(), 1, "pass {pass}");
+        assert_eq!(
+            glide.0.borrow().rows.len(),
+            1,
+            "pass {pass}: the old side is gone"
+        );
+        assert_eq!(after[&SPAN.0.to_bits()], 200, "pass {pass}");
+    }
+}
+
+/// A strip that was not painted for a while comes back as the book is.
+#[test]
+fn a_strip_painted_again_starts_from_the_book() {
+    let glide = StripGlide::default();
+    shown(&glide, &[(ROW, 200)]);
+    glide.rest();
+    assert_eq!(shown(&glide, &[(ROW, 60)]), Some(60));
+}

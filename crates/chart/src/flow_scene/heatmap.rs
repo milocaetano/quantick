@@ -159,6 +159,9 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
     });
     // A glide paints the strip's rows itself, after the bands.
     let glide = frame.strip.filter(|_| previews && style.depth_layer);
+    if let (None, Some(unpainted)) = (glide, frame.strip) {
+        unpainted.rest();
+    }
     let mut rows = vec![];
     for cell in frame.projection.heat_cells() {
         let cell = cell.as_ref();
@@ -174,7 +177,7 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
             && let Some((rgb, alpha)) =
                 heat_fill_parts(style, cell.side, cell.intensity, cell.alpha)
         {
-            let row = (matches!(cell.side, BookSide::Bid), cell.y0.to_bits());
+            let row = (matches!(cell.side, BookSide::Ask), cell.y0.to_bits());
             rows.push((row, ((cell.y0, cell.y1), rgba(rgb, alpha))));
         }
         if let Some(read_from) = read_from

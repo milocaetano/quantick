@@ -17,7 +17,8 @@ const STEP: f32 = 0.35;
 const ARRIVED: f32 = 0.5;
 const CLEAR: [f32; 4] = [0.0; 4];
 
-/// A row of the strip: its side, and where it stands among the rows read.
+/// A row of the strip: whether it is an ask, so that asks paint over bids
+/// as the bands do, and where it stands among the rows read.
 pub(super) type RowKey = (bool, u64);
 /// What the rows were read on: a glide never crosses a change of either.
 pub(super) type Scope = (EffectiveGrouping, Option<PriceWindow>);
@@ -44,6 +45,12 @@ struct Glide {
 pub struct StripGlide(RefCell<Glide>);
 
 impl StripGlide {
+    /// Forget the colours on screen: the strip was not painted this frame,
+    /// so the next one it is paints the book as it is.
+    pub(super) fn rest(&self) {
+        *self.0.borrow_mut() = Glide::default();
+    }
+
     /// This frame's rows: each of `targets` a step closer to its colour from
     /// the one it had, a row no longer among them fading out, a new one
     /// fading in. An update during a glide goes on from the colour on
@@ -61,15 +68,29 @@ impl StripGlide {
             glide.rows.clear();
             glide.scope = Some(scope);
         }
-        let mut wanted = BTreeMap::new();
-        for (key, (rows, colour)) in targets {
-            let target = colour.to_array().map(f32::from);
-            let shown = if snap { target } else { CLEAR };
-            glide.rows.entry(key).or_insert(Row { shown, rows }).rows = rows;
-            wanted.insert(key, target);
+        let wanted: BTreeMap<RowKey, ((f64, f64), [f32; 4])> = (targets.into_iter())
+            .map(|(key, (rows, colour))| (key, (rows, colour.to_array().map(f32::from))))
+            .collect();
+        for (&key, &(rows, target)) in &wanted {
+            if let Some(row) = glide.rows.get_mut(&key) {
+                row.rows = rows;
+                continue;
+            }
+            // A row that changed side goes on from the colour the other
+            // side left there, never down through the canvas.
+            let other = (!key.0, key.1);
+            let left = (!wanted.contains_key(&other))
+                .then(|| glide.rows.remove(&other))
+                .flatten();
+            let shown = match left {
+                _ if snap => target,
+                Some(left) => left.shown,
+                None => CLEAR,
+            };
+            glide.rows.insert(key, Row { shown, rows });
         }
         glide.rows.retain(|key, row| {
-            let target = wanted.get(key).copied().unwrap_or(CLEAR);
+            let target = wanted.get(key).map_or(CLEAR, |wanted| wanted.1);
             for (shown, target) in row.shown.iter_mut().zip(target) {
                 *shown += (target - *shown) * STEP;
             }
