@@ -257,6 +257,7 @@ impl<'a> FlowFrame<'a> {
         backing: Option<egui::Color32>,
     ) {
         if let Some(owner) = owner
+            && owner.flow_execution_replaces_history()
             && let Some(frame) = owner.flow_execution_handle()
             && let Some(geometry) = self.execution_geometry()
         {
@@ -264,10 +265,10 @@ impl<'a> FlowFrame<'a> {
                 self.painter,
                 self.history,
                 frame,
-                geometry.with_display_scale(owner.cached_config().bubbles.display_scale.candle),
+                geometry.with_display_scale(owner.flow_config().bubbles.display_scale.candle),
                 self.background,
                 backing,
-                owner.cached_config().tick_look(),
+                owner.flow_config().tick_look(),
             );
             drawing.paint(self.painter, false);
             owner.note_flow_paint(frame, drawing.viewport_frame.as_ref());
@@ -318,7 +319,7 @@ impl<'a> FlowFrame<'a> {
         let tick_regions = owner.and_then(|owner| {
             legend_tick_regions(
                 owner.flow_execution_replaces_history(),
-                owner.cached_config().volume_dots.tick_bubbles.is_some(),
+                owner.flow_config().volume_dots.tick_bubbles.is_some(),
                 self.regional.as_ref().map(|(_, drawing)| &drawing.plan),
             )
         });

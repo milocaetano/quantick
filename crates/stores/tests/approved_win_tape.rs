@@ -292,7 +292,6 @@ impl Worker {
                 }
                 Command::TapeEpoch(epoch) => {
                     self.tape_epoch = epoch;
-                    self.through_ordinal = 0;
                     self.tape_receipt = None;
                     self.last_request = None;
                     incoming = None;

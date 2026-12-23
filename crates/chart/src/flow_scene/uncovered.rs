@@ -19,10 +19,13 @@ use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, heat_fill
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::kept_screen::KeptScreen;
 use quantick_orderflow::projection::{
-    BEFORE_CAPTURE, BOOK_NOT_CURRENT, forward_book_preview, gap_label,
+    BEFORE_CAPTURE, BOOK_NOT_CURRENT, MarketTransform, forward_book_preview, gap_label,
 };
 
-use super::heatmap::{DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, palette_of, text_with_shadow};
+use super::heatmap::{
+    DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, fill_unread, palette_of, read_layout,
+    text_with_shadow,
+};
 use super::kept_bars::{hand_over, paint_bars};
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -207,6 +210,8 @@ pub fn uncovered_depth(
         && frame.projection.cells.iter().any(|cell| cell.current_book);
     let mut prims = vec![];
     let mut mesh = Quads::default();
+    let onto = MarketTransform::IDENTITY.onto_axis(&frame.projection, axis);
+    let rows = layout.with_transform(onto);
     for band in &bands {
         let rect = band.rect;
         match band.kind {
@@ -233,12 +238,18 @@ pub fn uncovered_depth(
                     else {
                         continue;
                     };
-                    let row = layout.carried_rect(rect, &cell, style.min_cell_height);
+                    let row = rows.carried_rect(rect, &cell, style.min_cell_height);
                     if row.is_positive() {
                         let fill = rgba(rgb, alpha);
                         mesh.gradient_rect(corners(row), fill, fill);
                     }
                 }
+                let on = read_layout(rows);
+                let booked = (frame.newest_book_cells()).map(|cell| {
+                    let row = on.carried_rect(rect, &cell, style.min_cell_height);
+                    (row, (cell.intensity, cell.alpha))
+                });
+                fill_unread(&mut mesh, rows, &style, booked);
             }
             Uncovered::NoBook(label) => {
                 prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));

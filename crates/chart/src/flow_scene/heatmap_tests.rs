@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::projection::GapMarks;
+use quantick_orderflow::projection::{GapMarks, MarketTransform, PriceWindow};
 use quantick_orderflow::{
     DisplayGrouping, EffectiveGrouping, GapPrimitive, HeatmapCell, HeatmapProjection,
     LiquidityEventPrimitive, LiquidityEvidence, LiveEdge, RestingSide,
@@ -145,20 +145,10 @@ fn a_gap_draws_the_marks_its_position_calls_for() {
 /// whether anything was painted in the lane, and whether the caption names
 /// the preview.
 fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, bool, bool) {
-    let chart = rect(0.0, 0.0, 1000.0, 100.0);
     let mut viewport = Viewport::new();
     viewport.pan_pixels(-160.0, 60);
-    let layout = ProjectedLayout::new(chart, &viewport, 60, 56, 5, 300.0);
+    let (scene, layout) = current_row_scene(&viewport, style, live, None);
     let strip = layout.current_book_preview_rect(0.2, 0.3);
-    assert!(strip.is_positive());
-    let mut projection = projection();
-    projection.cells = Arc::new(vec![cell([1.0, 1.0], [0.2, 0.3], true)]);
-    projection.current_book = Some(quantick_orderflow::projection::BookSource {
-        update_id: Some(1),
-        event_ms: 1_000,
-    });
-    let scene = heatmap_background(frame(&projection, layout, style, live), None)
-        .expect("a pane draws a layer");
     let rects = quad_rects(&scene);
     let xs = |predicate: &dyn Fn(f32) -> bool| {
         rects
@@ -170,6 +160,52 @@ fn paint_one_current_row(style: &OrderflowRenderStyle, live: bool) -> (bool, boo
     let claims_lane = xs(&|x| x > divider + 0.01);
     let caption = texts(&scene.prims).any(|text| text.contains("Current book preview"));
     (filled, claims_lane, caption)
+}
+
+/// The scene of that row, read on the prices 100 to 200 and painted on `axis`,
+/// or where it was read.
+fn current_row_scene<'a>(
+    viewport: &'a Viewport,
+    style: &OrderflowRenderStyle,
+    live: bool,
+    axis: Option<(f64, f64)>,
+) -> (SceneLayer, ProjectedLayout<'a>) {
+    let chart = rect(0.0, 0.0, 1000.0, 100.0);
+    let layout = ProjectedLayout::new(chart, viewport, 60, 56, 5, 300.0);
+    let strip = layout.current_book_preview_rect(0.2, 0.3);
+    assert!(strip.is_positive());
+    let mut projection = projection();
+    projection.cells = Arc::new(vec![cell([1.0, 1.0], [0.2, 0.3], true)]);
+    projection.current_book = Some(quantick_orderflow::projection::BookSource {
+        update_id: Some(1),
+        event_ms: 1_000,
+    });
+    projection.price_window = PriceWindow::new(Decimal::from(100), Decimal::from(200));
+    let layout = axis.map_or(layout, |axis| {
+        layout.with_transform(MarketTransform::IDENTITY.onto_axis(&projection, axis))
+    });
+    let scene = heatmap_background(frame(&projection, layout, style, live), None)
+        .expect("a pane draws a layer");
+    (scene, layout)
+}
+
+/// Opened or moved past the rows read, the preview's strip is shaded there as
+/// the bars and the lane are.
+#[test]
+fn the_strip_is_never_bare_past_the_rows_read() {
+    let mut style = OrderflowRenderStyle {
+        depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    style.live_lane.forward_book_preview = true;
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-160.0, 60);
+    for (axis, name) in [((100.0, 500.0), "opened"), ((400.0, 500.0), "moved")] {
+        let (scene, layout) = current_row_scene(&viewport, &style, true, Some(axis));
+        let strip = layout.current_book_preview_rect(0.0, 1.0);
+        let top = |rect: &[f32; 4]| rect[1] <= 0.0 && rect[2] >= layout.history_rect().right - 1.0;
+        assert!(quad_rects(&scene).iter().any(top), "{name}: {strip:?}");
+    }
 }
 
 #[test]

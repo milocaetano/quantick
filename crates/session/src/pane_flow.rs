@@ -35,6 +35,7 @@ use rust_decimal::Decimal;
 
 mod doors;
 mod frame;
+mod outgoing;
 mod panel;
 pub use panel::PanelEdit;
 #[cfg(any(test, feature = "test-support"))]
@@ -152,6 +153,10 @@ macro_rules! orderflow_pane {
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
             /// The tape's last dots, carried while a held tape moves.
             pub(crate) tape_motion: RefCell<quantick_orderflow::projection::MovingTape>,
+            /// The tape a change of look replaced, until the new one is there.
+            pub(crate) outgoing: Option<outgoing::Replaced>,
+            /// The style the tape was last painted in.
+            pub(crate) tape_style: RefCell<Option<quantick_orderflow::config::theme::OrderflowRenderStyle>>,
             /// This frame's bubbles as the depth pass placed them, kept for its
             /// bubble pass, under the address of the frame they were placed for.
             pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
@@ -214,6 +219,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_end_moves: 0,
             past_heat: Default::default(),
             tape_motion: Default::default(),
+            outgoing: None,
+            tape_style: Default::default(),
             placed: Default::default(),
             painted_axis: Default::default(),
             kept: Default::default(),
@@ -278,11 +285,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let held_past = self
             .tape_end
             .past_ms()
-            .and(self.published.past_tape.as_deref());
+            .and(self.last_past().map(|past| &**past));
         self.pane_tape.price_range(
             &self.config,
             held_past,
-            self.published.frame.as_deref(),
+            self.last_frame().map(|frame| &**frame),
             |now_ms, window_ms| {
                 self.tape_rebuilds
                     .borrow()
@@ -546,7 +553,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// FLOW's execution is running, so its opening-scale preference applies.
     #[must_use]
     pub fn flow_execution_active(&self) -> bool {
-        FlowSession::<FlowThread<T>>::active(&self.config)
+        FlowSession::<FlowThread<T>>::active(self.flow_config())
     }
 
     #[must_use]
@@ -846,21 +853,19 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
         };
+        if commit.restarts_tape {
+            self.restart_tape(&before);
+        } else if commit.regroups_tape {
+            self.tape_rebuilds
+                .get_mut()
+                .start_over(self.tape_dots.get_mut());
+        }
         // Carried dots stay through a change of the lane's window or the
         // heat's colours alone.
         let mut windowed = before.in_colours_of(&self.config);
         windowed.live_lane.window = self.config.live_lane.window;
         if windowed != self.config {
             self.tape_motion.get_mut().clear();
-        }
-        if commit.regroups_tape {
-            self.tape_rebuilds
-                .get_mut()
-                .start_over(self.tape_dots.get_mut());
-            self.published.past_tape = None;
-        }
-        if commit.restarts_tape {
-            self.reset_pending_tape();
         }
         self.capture_grouping.take(commit.grouping);
         self.worker.send(BookCommand::ApplyVisualConfig(Box::new(
@@ -935,18 +940,14 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.look.set_save_changes(on)
     }
 
-    /// Start the same-frame tape over: its prints, their dots and its held
-    /// end go, and the worker hears the new epoch.
+    /// Another source: the tape goes at once, its held end and the one it
+    /// replaces with it, and the worker hears the new epoch.
     pub fn reset_pending_tape(&mut self) {
-        self.tape_dots.get_mut().clear();
-        self.tape_rebuilds.get_mut().discard();
         *self.past_heat.get_mut() = Default::default();
-        self.tape_motion.get_mut().clear();
+        self.outgoing = None;
         self.set_tape_end(quantick_orderflow::tape_view::TapeEnd::Live);
         let epoch = self.pane_tape.reset();
-        self.published.frame = None;
-        self.published.past_tape = None;
-        self.worker.send(BookCommand::TapeEpoch(epoch));
+        self.forget_tape(epoch);
     }
 
     pub fn apply_named_preset_with(

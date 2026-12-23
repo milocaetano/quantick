@@ -19,6 +19,8 @@ harness = false
 
 [dev-dependencies]
 proptest = { workspace = true }
+# The library golden reads its bar fixture and case file with the dev-only helpers.
+quantick-indicators = { path = "../indicators", features = ["test-support"] }
 
 [lints]
 workspace = true

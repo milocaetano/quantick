@@ -2,15 +2,12 @@ use super::*;
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
 use quantick_chart::indicator_views::IndicatorViews;
 
-/// The M3 acceptance through the worker: the embedded zigzag script
+/// The M3 acceptance through the worker: the Pine zigzag script
 /// produces committed lines and HH/LH/HL/LL labels, published on the
 /// Objects event and surviving a rebuild.
 #[test]
 fn zigzag_objects_flow_to_the_views_and_survive_rebuild() {
-    let (_, text) = quantick_stores::script_library::EMBEDDED_SCRIPTS
-        .iter()
-        .find(|(name, _)| *name == "zigzag.pine")
-        .expect("zigzag is embedded");
+    let text = include_str!("../../../pine/tests/fixtures/library/zigzag.pine");
     let worker = spawn();
     let mut views = IndicatorViews::new();
     let slot = views.allocate_slot("test.indicator");

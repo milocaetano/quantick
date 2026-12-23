@@ -57,7 +57,7 @@ impl Script for Loaded {
             } else {
                 json!([])
             };
-            results.push(json!([[], alerts]));
+            results.push(json!([[], alerts, null]));
         }
         Ok(json!({"state": "{}", "results": results}))
     }

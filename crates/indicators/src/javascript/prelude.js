@@ -5,7 +5,7 @@
 
 const __WINDOW = 500;
 
-var open, high, low, close, volume, buyVolume, sellVolume, trades, time, poc;
+var open, high, low, close, volume, buyVolume, sellVolume, trades, time, poc, cvd;
 var state = {};
 var position = { side: "flat", quantity: "0", entry: null };
 var fills = [];
@@ -17,6 +17,13 @@ let __values = {};
 let __plots = [];
 let __row = [];
 let __alerts = [];
+let __paint = null;
+let __preview = false;
+// The recursive ta.* values carried from bar to bar, one slot per call in
+// call order; `__slotKinds` is what the declaring run called.
+let __slotKinds = [];
+let __slots = [];
+let __slotAt = 0;
 
 function __fail(message) {
   throw new TypeError(message);
@@ -37,10 +44,11 @@ function __clearSeries() {
   trades = __empty();
   time = __empty();
   poc = __empty();
+  cvd = __empty();
 }
 
 function __series() {
-  return [open, high, low, close, volume, buyVolume, sellVolume, trades, time, poc];
+  return [open, high, low, close, volume, buyVolume, sellVolume, trades, time, poc, cvd];
 }
 
 // Makes `row` the newest bar of every series; returns the values that fell
@@ -110,7 +118,9 @@ function __input(type, title, defval, options, valid, what) {
   if (__inputs.some((input) => input.title === title)) __fail(call + ": two inputs share this title");
   if (!valid(defval)) __fail(call + ": the default must be " + what);
   const numeric = type === "int" || type === "float";
-  const { min, max } = __options(call, options, numeric ? ["min", "max"] : []);
+  const allowed = type === "float" ? ["min", "max", "step"] : numeric ? ["min", "max"] : [];
+  const { min, max, step } = __options(call, options, allowed);
+  if (step !== undefined && !(valid(step) && step > 0)) __fail(call + ": step must be " + what + " above 0");
   for (const bound of [min, max]) {
     if (bound !== undefined && !valid(bound)) __fail(call + ": min and max must be " + what);
   }
@@ -118,8 +128,40 @@ function __input(type, title, defval, options, valid, what) {
     __fail(call + ": the default must lie between min and max");
   }
   const text = (value) => (value === undefined ? null : String(value));
-  __inputs.push({ type, title, default: numeric ? String(defval) : defval, min: text(min), max: text(max) });
+  __inputs.push({ type, title, default: numeric ? String(defval) : defval, min: text(min), max: text(max), step: text(step) });
   return defval;
+}
+
+const __SOURCES = ["open", "high", "low", "close", "hl2", "hlc3", "ohlc4", "hlcc4", "volume", "delta", "buy_volume", "sell_volume", "trade_count", "cvd"];
+
+// The series an `input.source` names; the computed ones are built per bar.
+function __source(name) {
+  const each = (f) => Array.from({ length: __WINDOW }, (_, back) => f(back));
+  switch (name) {
+    case "open": return open;
+    case "high": return high;
+    case "low": return low;
+    case "close": return close;
+    case "hl2": return each((b) => (high[b] + low[b]) / 2);
+    case "hlc3": return each((b) => (high[b] + low[b] + close[b]) / 3);
+    case "ohlc4": return each((b) => (open[b] + high[b] + low[b] + close[b]) / 4);
+    case "hlcc4": return each((b) => (high[b] + low[b] + close[b] + close[b]) / 4);
+    case "volume": return volume;
+    case "delta": return each((b) => buyVolume[b] - sellVolume[b]);
+    case "buy_volume": return buyVolume;
+    case "sell_volume": return sellVolume;
+    case "trade_count": return trades;
+    case "cvd": return cvd;
+  }
+  __fail('input.source: "' + name + '" is not a series; use one of ' + __SOURCES.join(", "));
+}
+
+// A colour as "#RRGGBBAA", upper case; "#RRGGBB" is opaque.
+function __color(call, value) {
+  if (typeof value !== "string" || !/^#([0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/.test(value)) {
+    __fail(call + ': a colour is a string "#RRGGBB" or "#RRGGBBAA"');
+  }
+  return (value.length === 7 ? value + "FF" : value).toUpperCase();
 }
 
 const input = Object.freeze({
@@ -128,18 +170,64 @@ const input = Object.freeze({
     __input("float", title, defval, options, (value) => typeof value === "number" && Number.isFinite(value), "a finite number"),
   bool: (title, defval, options) => __input("bool", title, defval, options, (value) => typeof value === "boolean", "true or false"),
   string: (title, defval, options) => __input("string", title, defval, options, (value) => typeof value === "string", "a string"),
+  source: (title, defval) =>
+    __source(__input("source", title, defval, undefined, (value) => __SOURCES.includes(value), "one of " + __SOURCES.join(", "))),
+  color: (title, defval) =>
+    __input("color", title, __color('input.color("' + title + '")', defval), undefined, (value) => typeof value === "string", "a colour"),
 });
 
-function plot(value, title) {
+const __STYLES = ["line", "histogram"];
+const __SHAPES = ["triangleup", "triangledown"];
+const __LOCATIONS = ["abovebar", "belowbar"];
+
+function plot(value, title, options) {
   if (typeof title !== "string" || title === "") __fail('plot(value, "Title"): the title must be a non-empty string');
   if (typeof value !== "number") __fail('plot(value, "' + title + '"): the value must be a number, or NaN to draw nothing');
+  __draw(value, title, () => {
+    const call = 'plot(value, "' + title + '")';
+    const { color, linewidth, style = "line" } = __options(call, options, ["color", "linewidth", "style"]);
+    if (linewidth !== undefined && !(typeof linewidth === "number" && linewidth > 0 && linewidth <= 10)) {
+      __fail(call + ": linewidth must be a number above 0, at most 10");
+    }
+    if (!__STYLES.includes(style)) __fail(call + ": style must be " + __STYLES.join(" or "));
+    return { title, color: color === undefined ? null : __color(call, color), linewidth: linewidth ?? null, style, marker: null };
+  });
+}
+
+// A marker above or below the bar wherever `condition` holds.
+function plotshape(condition, title, options) {
+  if (typeof title !== "string" || title === "") __fail('plotshape(condition, "Title"): the title must be a non-empty string');
+  if (typeof condition !== "boolean") __fail('plotshape(condition, "' + title + '"): the condition must be true or false');
+  __draw(condition ? 1 : NaN, title, () => {
+    const call = 'plotshape(condition, "' + title + '")';
+    const { style = "triangleup", location = "abovebar", color } = __options(call, options, ["style", "location", "color"]);
+    if (!__SHAPES.includes(style)) __fail(call + ": style must be " + __SHAPES.join(" or "));
+    if (!__LOCATIONS.includes(location)) __fail(call + ": location must be " + __LOCATIONS.join(" or "));
+    return { title, color: color === undefined ? null : __color(call, color), linewidth: null, style: "line", marker: { style, location } };
+  });
+}
+
+// Paints this bar's candle; NaN leaves the chart's own colours. The last
+// call of a bar wins.
+function barcolor(color) {
+  __first("barcolor()");
+  __paint = typeof color === "number" && Number.isNaN(color) ? null : __color("barcolor(color)", color);
+}
+
+const barstate = Object.freeze({
+  get isconfirmed() {
+    return !__preview;
+  },
+});
+
+function __draw(value, title, declare) {
   if (__declaring) {
     __first("plot()");
-    if (__plots.includes(title)) __fail('plot "' + title + '" is drawn twice on one bar');
-    __plots.push(title);
+    if (__plots.some((plot) => plot.title === title)) __fail('plot "' + title + '" is drawn twice on one bar');
+    __plots.push(declare());
     return;
   }
-  const at = __plots.indexOf(title);
+  const at = __plots.findIndex((plot) => plot.title === title);
   if (at < 0) {
     __fail('plot "' + title + '" was not drawn on the first run: call plot() on every bar, outside any if, with NaN to draw nothing');
   }
@@ -168,7 +256,51 @@ function __at(value, back) {
   __fail("ta.crossover(a, b) and ta.crossunder(a, b) take series or numbers");
 }
 
-// Pure helpers over the window: no hidden state, so each is safe inside an if.
+// The value of `source` on this bar: a number, or a series' newest value.
+function __now(name, source) {
+  if (typeof source === "number") return source;
+  if (Array.isArray(source)) return source[0];
+  __fail("ta." + name + ": the source must be a series such as close, or a number");
+}
+
+function __recursiveLength(name, length) {
+  if (!Number.isInteger(length) || length < 1) __fail("ta." + name + ": each length must be a whole number of at least 1");
+}
+
+// This call's carried numbers, `size` of them, NaN at first. The calls must
+// come in the order of the declaring run, each with the lengths it first had.
+function __slot(name, lengths, size) {
+  const at = __slotAt++;
+  if (__declaring) {
+    __slotKinds.push(name);
+    return new Array(size).fill(NaN);
+  }
+  if (__slotKinds[at] !== name) {
+    __fail("ta." + name + " was called in another order than on the first run: call ta.ema, ta.rsi, ta.atr and ta.macd on every bar, outside any if");
+  }
+  if (__slots[at] === undefined) __slots[at] = { lengths, values: new Array(size).fill(NaN) };
+  if (__slots[at].lengths !== lengths) __fail("ta." + name + ": the lengths cannot change between bars");
+  return __slots[at].values;
+}
+
+// Exponential smoothing at `slot[at..at + 3]` (value, seed sum, seed count):
+// seeded with the SMA of the first `length` numbers, as Pine; NaN gives NaN
+// and keeps the value.
+function __smooth(slot, at, x, length, alpha) {
+  if (Number.isNaN(x)) return NaN;
+  if (Number.isNaN(slot[at])) {
+    slot[at + 1] = (Number.isNaN(slot[at + 1]) ? 0 : slot[at + 1]) + x;
+    slot[at + 2] = (Number.isNaN(slot[at + 2]) ? 0 : slot[at + 2]) + 1;
+    if (slot[at + 2] === length) slot[at] = slot[at + 1] / length;
+    return slot[at];
+  }
+  slot[at] = alpha * x + (1 - alpha) * slot[at];
+  return slot[at];
+}
+
+// The pure helpers read only the window, so each is safe inside an if. The
+// recursive ones (ema, rsi, atr, macd) carry their value from the first bar,
+// as Pine does, so each must run on every bar.
 const ta = Object.freeze({
   sma(source, length) {
     __length("sma", source, length, __WINDOW);
@@ -176,19 +308,55 @@ const ta = Object.freeze({
     for (let back = length - 1; back >= 0; back--) sum += source[back];
     return sum / length;
   },
-  // Seeded with the SMA of the oldest `length` values of the newest run of
-  // numbers in the window, then smoothed toward the current bar.
+  // Population standard deviation of the last `length` values.
+  stdev(source, length) {
+    __length("stdev", source, length, __WINDOW);
+    const mean = ta.sma(source, length);
+    let sum = 0;
+    for (let back = 0; back < length; back++) sum += (source[back] - mean) * (source[back] - mean);
+    return Math.sqrt(sum / length);
+  },
   ema(source, length) {
-    __length("ema", source, length, __WINDOW);
-    let run = 0;
-    while (run < source.length && !Number.isNaN(source[run])) run++;
-    if (run < length) return NaN;
-    const alpha = 2 / (length + 1);
-    let value = 0;
-    for (let back = run - 1; back >= run - length; back--) value += source[back];
-    value /= length;
-    for (let back = run - length - 1; back >= 0; back--) value = alpha * source[back] + (1 - alpha) * value;
-    return value;
+    __recursiveLength("ema", length);
+    const x = __now("ema", source);
+    return __smooth(__slot("ema", String(length), 3), 0, x, length, 2 / (length + 1));
+  },
+  // Wilder-smoothed gains over losses of `source` from bar to bar.
+  rsi(source, length) {
+    __recursiveLength("rsi", length);
+    const x = __now("rsi", source);
+    const slot = __slot("rsi", String(length), 7);
+    if (Number.isNaN(x)) return NaN;
+    if (Number.isNaN(slot[0])) {
+      slot[0] = x;
+      return NaN;
+    }
+    const change = x - slot[0];
+    slot[0] = x;
+    const up = __smooth(slot, 1, Math.max(change, 0), length, 1 / length);
+    const down = __smooth(slot, 4, Math.max(-change, 0), length, 1 / length);
+    return 100 - 100 / (1 + up / down);
+  },
+  // Wilder-smoothed true range; the first bar's is its high minus its low.
+  atr(length) {
+    __recursiveLength("atr", length);
+    const slot = __slot("atr", String(length), 4);
+    const before = slot[0];
+    const range = Number.isNaN(before)
+      ? high[0] - low[0]
+      : Math.max(high[0] - low[0], Math.abs(high[0] - before), Math.abs(low[0] - before));
+    if (!Number.isNaN(close[0])) slot[0] = close[0];
+    return __smooth(slot, 1, range, length, 1 / length);
+  },
+  // [line, signal, histogram]: the fast EMA less the slow one, its EMA, and
+  // the difference.
+  macd(source, fast, slow, signal) {
+    for (const length of [fast, slow, signal]) __recursiveLength("macd", length);
+    const x = __now("macd", source);
+    const slot = __slot("macd", [fast, slow, signal].join(","), 9);
+    const line = __smooth(slot, 0, x, fast, 2 / (fast + 1)) - __smooth(slot, 3, x, slow, 2 / (slow + 1));
+    const average = __smooth(slot, 6, line, signal, 2 / (signal + 1));
+    return [line, average, line - average];
   },
   highest(source, length) {
     __length("highest", source, length, __WINDOW);
@@ -224,6 +392,8 @@ function __quantickDeclare() {
   __clearSeries();
   state = {};
   __declaring = true;
+  __slotKinds = [];
+  __slotAt = 0;
   try {
     __quantickBody();
   } finally {
@@ -234,14 +404,16 @@ function __quantickDeclare() {
 }
 
 // Commits `input.bars`, or previews the one bar without keeping it. The state
-// crosses as JSON text on every bar, so a batch, one bar per call and a fresh
-// load all give the same rows.
+// and the recursive ta.* slots cross as one JSON text on every bar, so a
+// batch, one bar per call and a fresh load all give the same rows, and a
+// preview keeps nothing. JSON writes NaN as null, so a slot reads it back.
 function __quantickRun(input) {
   if (input.window !== undefined) {
     __clearSeries();
     for (const row of input.window) __push(row);
   }
   __values = input.inputs;
+  __preview = input.preview;
   position = Object.freeze(input.position ?? { side: "flat", quantity: "0", entry: null });
   let pending = Object.freeze(input.fills ?? []);
   let text = input.state;
@@ -250,18 +422,26 @@ function __quantickRun(input) {
     const dropped = __push(row);
     fills = pending;
     pending = Object.freeze([]);
-    state = text === null ? {} : JSON.parse(text);
+    const [kept, slots] = text === null ? [{}, []] : JSON.parse(text);
+    state = kept;
+    __slots = slots.map(({ lengths, values }) => ({ lengths, values: values.map((value) => (value === null ? NaN : value)) }));
+    __slotAt = 0;
     __row = new Array(__plots.length);
     __alerts = [];
+    __paint = null;
     __quantickBody();
+    if (__slotAt !== __slotKinds.length) {
+      __fail("this bar called ta.ema, ta.rsi, ta.atr or ta.macd fewer times than the first run: call them on every bar, outside any if");
+    }
     if (input.preview) {
       __unpush(dropped);
     } else {
-      text = JSON.stringify(state);
-      if (text === undefined) __fail("state must stay JSON: an object, array, number, string or boolean");
+      const json = JSON.stringify(state);
+      if (json === undefined) __fail("state must stay JSON: an object, array, number, string or boolean");
+      text = "[" + json + "," + JSON.stringify(__slots) + "]";
     }
     const plots = Array.from(__row, (value) => (value === undefined ? "NaN" : String(value)));
-    results.push([plots, __alerts]);
+    results.push([plots, __alerts, __paint]);
   }
   return { state: text, results };
 }
