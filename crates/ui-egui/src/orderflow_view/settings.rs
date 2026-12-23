@@ -14,7 +14,6 @@ use quantick_shell_runtime::operator_home::operator_paths;
 
 use crate::panel_chrome;
 use quantick_stores::bubble_presets;
-use quantick_stores::ui_state::PanelSection;
 
 use super::OrderflowView;
 use quantick_chart::flow_words::status_appearance::status_token;
@@ -123,16 +122,6 @@ fn draw_asset_save(look: &mut quantick_stores::bubble_look::BubbleLook, ui: &mut
     }
 }
 impl OrderflowView {
-    /// A section header's state: the status line's first words, or the look.
-    pub(crate) fn panel_section_state(&self, section: PanelSection) -> String {
-        match section {
-            PanelSection::L2 => {
-                quantick_chart::pane_header::book_headline(&self.published().status)
-            }
-            PanelSection::Bubbles => self.look().look_name().to_owned(),
-        }
-    }
-
     /// The panel's L2 body: everything the depth map owns. Returns
     /// whether capture must restart because the base capture resolution
     /// changed.
