@@ -130,6 +130,7 @@ mod launch_phase_tests;
 mod layers_tests;
 mod layout_readability_tests;
 mod live_trade_tests;
+mod lock_after_outage_tests;
 mod market_switch_tests;
 mod market_windows_tests;
 mod menu_bar_tests;

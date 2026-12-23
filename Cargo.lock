@@ -4056,6 +4056,7 @@ dependencies = [
  "quantick-alerts",
  "quantick-appearance",
  "quantick-backpressure",
+ "quantick-broker-mt5",
  "quantick-chart",
  "quantick-chart-interaction",
  "quantick-control",

@@ -15,10 +15,13 @@
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
-use quantick_trading::{BrokerVenue, LinkState, OrderId, RejectReason, VenueRequest};
+use quantick_trading::{
+    BrokerVenue, LinkState, OrderId, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+};
 
 use super::PaperAccount;
-use crate::trading_lock::RouteAsset;
+use crate::route::Route;
+use crate::trading_lock::{FollowedClose, LockHandle, RouteAsset};
 
 /// What the lock's notice adds on a broker route.
 const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the position by hand";
@@ -27,7 +30,172 @@ const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the p
 const NOT_RESENT: &str =
     " - this close is not sent again: if the position is still open, close it by hand";
 
+/// How long the lock's close may stay without a result before the trader is
+/// told: longer than a silent link takes to be declared lost.
+pub(super) const RESULT_WAIT_MS: i64 = 10_000;
+
+/// The most one told time counts towards [`RESULT_WAIT_MS`]. After a stall
+/// the time jumps before the broker's lines are in; the jump is no wait.
+pub(super) const LONGEST_STEP_MS: i64 = 1_000;
+
+/// The trading lock's close did not go through: what the window keeps in
+/// front of the trader until it is dismissed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LockCloseNotice {
+    pub title: String,
+    pub message: String,
+    /// It only brings a notice up to date: nothing to show if the trader
+    /// dismissed that one.
+    pub update: bool,
+}
+
 impl PaperAccount {
+    /// Keep what `event` says about the lock's close on `route`. It decides
+    /// nothing: a refusal does not name its close, so
+    /// [`Self::check_lock_close`] judges by the position.
+    pub(super) fn note_lock_close(&mut self, event: &VenueEvent, route: Route) {
+        let why = match event {
+            VenueEvent::Rejected(
+                reason @ RejectReason::Venue {
+                    request: Some(VenueRequest::Close),
+                    ..
+                },
+            ) => reason.to_string(),
+            VenueEvent::Notice(notice @ VenueNotice::OutcomeUnknown { id: None }) => {
+                notice.to_string()
+            }
+            VenueEvent::Notice(VenueNotice::AccountChanged) => return self.leave_lock_close(),
+            _ => return,
+        };
+        self.explain_lock_close(why, route);
+    }
+
+    /// The one broker venue is on another account, whose position says nothing
+    /// about this close: said once, and no longer followed.
+    fn leave_lock_close(&mut self) {
+        for route in [Route::Demo, Route::Real] {
+            let Some((lock, close)) = self.followed_close(route) else {
+                continue;
+            };
+            lock.follow_close(route, None);
+            let symbol = close.symbol;
+            self.say_lock_close(
+                format!("{}: close of {symbol} no longer followed", route.word()),
+                format!(
+                    "The lock's close of {symbol} is no longer followed: the broker account changed. Check that account in the terminal."
+                ),
+                false,
+            );
+        }
+    }
+
+    /// The venue counts its states from its own start: a count of the one
+    /// attached before says nothing.
+    pub(super) fn recount_lock_close(&self) {
+        for route in [Route::Demo, Route::Real] {
+            if let Some((lock, mut close)) = self.followed_close(route) {
+                close.quiet_at = None;
+                lock.follow_close(route, Some(close));
+            }
+        }
+    }
+
+    fn explain_lock_close(&self, why: String, route: Route) {
+        if let Some((lock, mut close)) = self.followed_close(route)
+            && close.on_its_way
+            && close.symbol == self.symbol
+        {
+            close.why = Some(why);
+            lock.follow_close(route, Some(close));
+        }
+    }
+
+    /// Once a poll, after the broker's waiting lines were read: how the lock's
+    /// close stands, at the told `now_ms`. With no close in flight, a state
+    /// read after that shows it done or failed; with no result for
+    /// [`RESULT_WAIT_MS`] (twice that while only the state is missing),
+    /// whatever symbol is watched, that is said. A terminal logged out reads
+    /// as holding nothing, so it decides nothing. It only
+    /// reads the venue and speaks; nothing here sends.
+    pub(super) fn check_lock_close(&mut self, now_ms: i64) {
+        let Some(broker) = self.broker() else {
+            return;
+        };
+        let route =
+            (broker.account()).map_or(self.route_kind(), |of| Route::of_mode(of.trade_mode));
+        let Some((lock, mut close)) = self.followed_close(route) else {
+            return;
+        };
+        let quiet = close.symbol == self.symbol
+            && broker.link_state() == LinkState::Up
+            && broker.account().is_some()
+            && broker.closes_in_flight() == 0;
+        let wait_ms = RESULT_WAIT_MS * if quiet { 2 } else { 1 };
+        let (reads, open) = (broker.state_reads(), broker.position().is_some());
+        let read_since = quiet && close.quiet_at.is_some_and(|at| at != reads);
+        close.quiet_at = if quiet {
+            close.quiet_at.or(Some(reads))
+        } else {
+            None
+        };
+        let symbol = close.symbol.clone();
+        if read_since && !open {
+            lock.follow_close(route, None);
+            if close.said {
+                self.say_lock_close(
+                    format!("{}: {symbol} is closed", route.word()),
+                    format!("The broker reports no open position in {symbol}."),
+                    true,
+                );
+            }
+            return;
+        }
+        if close.on_its_way {
+            let step = close.told_ms.map_or(0, |told| now_ms.saturating_sub(told));
+            close.waited_ms += step.clamp(0, LONGEST_STEP_MS);
+            close.told_ms = Some(now_ms);
+            let why = (close.why.as_deref()).unwrap_or("the broker gave no reason");
+            if read_since {
+                self.say_lock_close(
+                    format!("{}: {symbol} is still open", route.word()),
+                    format!(
+                        "The trading lock tried to close {symbol} and it is still open: {why}. The lock does not try again: close it by hand in the terminal."
+                    ),
+                    false,
+                );
+                (close.on_its_way, close.said) = (false, true);
+            } else if !close.overdue && close.waited_ms >= wait_ms {
+                self.say_lock_close(
+                    format!("{}: close of {symbol} not confirmed", route.word()),
+                    format!(
+                        "The trading lock tried to close {symbol} and no result came yet. The position may still be open: check it in the terminal and close it by hand there if it is."
+                    ),
+                    false,
+                );
+                (close.overdue, close.said) = (true, true);
+            }
+        }
+        lock.follow_close(route, Some(close));
+    }
+
+    /// The lock's close on `route`, while it is followed.
+    fn followed_close(&self, route: Route) -> Option<(LockHandle, FollowedClose)> {
+        let lock = self.trading_lock().filter(|_| route.is_broker())?;
+        let close = lock.followed_close(route)?;
+        Some((lock.clone(), close))
+    }
+
+    /// The one notice slot: the newest replaces the one waiting, and an
+    /// update of one the window has not taken yet is shown in its place.
+    fn say_lock_close(&mut self, title: String, message: String, update: bool) {
+        let unseen = (self.outbox.lock_close.as_ref()).is_some_and(|waiting| !waiting.update);
+        self.outbox.lock_close = Some(LockCloseNotice {
+            title,
+            message,
+            update: update && !unseen,
+        });
+    }
+
     /// What the toast of a refusal adds: a close the broker refused, the
     /// lock's or the trader's, leaves the position to the trader.
     pub(super) fn refusal_leaves(&self, reason: &RejectReason) -> &'static str {
@@ -57,6 +225,7 @@ impl PaperAccount {
             route,
             asset: &asset,
         };
+        let held = route.is_broker() && self.position_summary().is_some();
         if let Some(sentence) = lock.check_flatten(at) {
             tracing::warn!(
                 target: "quantick::trading_lock",
@@ -72,6 +241,22 @@ impl PaperAccount {
                     ""
                 };
             self.set_toast(format!("{}: {sentence}{sent_once}", route.word()));
+            if held && lock.flatten_due(at).is_some() && self.cannot_write() {
+                let symbol = self.symbol.clone();
+                self.say_lock_close(
+                    format!("{}: {symbol} is open, nothing was sent", route.word()),
+                    format!(
+                        "The trading lock fired on {symbol}, but the broker link is down: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand."
+                    ),
+                    false,
+                );
+                let waits = FollowedClose {
+                    symbol,
+                    said: true,
+                    ..FollowedClose::default()
+                };
+                lock.follow_close(route, Some(waits));
+            }
         }
         let Some(fired) = lock.flatten_due(at) else {
             return;
@@ -83,6 +268,27 @@ impl PaperAccount {
             return;
         }
         self.flattened_for = Some(fired);
+        if held {
+            let symbol = self.symbol.clone();
+            let said = (lock.followed_close(route))
+                .is_some_and(|waits| waits.said && waits.symbol == symbol);
+            if said {
+                self.say_lock_close(
+                    format!("{}: the lock tried to close {symbol}", route.word()),
+                    format!(
+                        "The broker link is back and the trading lock tried to close {symbol}. The position is open until that close fills: check it in the terminal."
+                    ),
+                    true,
+                );
+            }
+            let sent = FollowedClose {
+                symbol,
+                on_its_way: true,
+                said,
+                ..FollowedClose::default()
+            };
+            lock.follow_close(route, Some(sent));
+        }
         // The venue's flatten cancels what is working; an entry still in
         // flight is cancelled first so it cannot open after the close.
         let mut entries: Vec<OrderId> = Vec::new();
@@ -91,7 +297,14 @@ impl PaperAccount {
             let events = self.venue_mut().cancel(id);
             self.handle_events(events);
         }
-        let _ = self.flatten();
+        // Refused before it left: no answer from the broker will follow.
+        let blocked = (self.flatten().into_iter()).find_map(|event| match event {
+            VenueEvent::Rejected(reason) => Some(reason.to_string()),
+            _ => None,
+        });
+        if let Some(why) = blocked {
+            self.explain_lock_close(why, route);
+        }
         tracing::warn!(
             target: "quantick::trading_lock",
             schema_version = 1_u8,
