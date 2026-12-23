@@ -118,14 +118,14 @@ impl Pane {
         panic!("the worker never published what the test waits for");
     }
 
-    /// The book's `n`th change, a second after the one before, applied.
-    /// `looked_at` renews the picture request first, as a painted pane does.
+    /// The book's `n`th change, a step of the told clock after the one
+    /// before, applied. `looked_at` asks for the picture with it and waits
+    /// for that frame, as a painted pane has it.
     fn change(&self, n: u64, looked_at: bool) -> BookPublished {
-        pass(980);
+        pass(STEP_MS);
         if looked_at {
             self.send(BookCommand::Project(request(0, at_ms(n))));
         }
-        pass(20);
         let size = if n % 2 == 0 { 5 } else { 9 };
         self.send(BookCommand::Depth {
             event: DepthEvent::Update {
@@ -136,10 +136,16 @@ impl Pane {
             },
             received_at_ms: at_ms(n),
         });
+        if looked_at {
+            let (ack, flushed) = std::sync::mpsc::channel();
+            self.send(BookCommand::Flush(ack));
+            flushed.recv().expect("the worker answers a flush");
+        }
         self.wait(|published| published.health.depth_updates == n)
     }
 
-    /// The pane shown at another place of the chart: its first picture there.
+    /// The pane shown at another place of the chart, by a request alone: its
+    /// first picture there.
     fn shown_at(&self, n: u64) -> BookPublished {
         pass(20);
         self.send(BookCommand::Project(request(7, at_ms(n))));
@@ -175,11 +181,14 @@ fn cells(published: &BookPublished) -> Vec<(u64, u64, Decimal, Decimal)> {
 
 /// When the book's `n`th change happened.
 fn at_ms(n: u64) -> i64 {
-    1_000 + 1_000 * i64::try_from(n).unwrap()
+    1_000 + i64::try_from(n * STEP_MS).unwrap()
 }
 
-/// An hour of a changing book, one change a second.
-const HOUR: u64 = 3_600;
+/// The told time between two changes of the book.
+const STEP_MS: u64 = 6_000;
+
+/// An hour of a changing book.
+const HOUR: u64 = 3_600_000 / STEP_MS;
 
 #[test]
 fn a_pane_nobody_looks_at_builds_no_picture_and_is_right_at_the_first_request_after() {

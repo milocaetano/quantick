@@ -224,7 +224,8 @@ const PROJECT_GAP: Duration = Duration::from_millis(16);
 /// How long a picture request stands for someone looking at the pane. A
 /// painted pane renews its request every frame; a hidden tab or a minimised
 /// window sends none, and its worker then stores the book and builds no
-/// picture, whatever the history holds. The next request builds at once.
+/// picture, whatever the history holds. The next request builds within a
+/// frame.
 const LOOKING_FOR: Duration = Duration::from_secs(1);
 
 /// How old the settled half is, told to the engine: new history reaches it
@@ -431,8 +432,10 @@ fn run(
             owed = false;
             projected_at = Some(now());
         }
-        // A flush is a caller waiting for its frame, so it counts as looking.
+        // A flush is a caller waiting for its frame, so it counts as looking;
+        // a held tape's fold, once begun, is finished: it is a few passes.
         let looking = !flushes.is_empty()
+            || engine.held_fold_pending()
             || asked_at.is_some_and(|at| now().saturating_duration_since(at) < LOOKING_FOR);
         let projected = project
             && looking
@@ -460,7 +463,7 @@ fn run(
         {
             cadences.tape.project(&mut engine, request, now(), now);
         }
-        owed |= looking && engine.held_fold_pending();
+        owed |= engine.held_fold_pending();
         coalescing.publishing();
         {
             let mut mailbox = recovered(shared);
