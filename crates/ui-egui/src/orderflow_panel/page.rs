@@ -42,10 +42,8 @@ fn paint(ui: &egui::Ui, samples: &Samples<'_>, style: (LaneSide, Option<&str>), 
         return;
     }
     let &(look, config, lights) = samples;
-    let palette = theme::surface(
-        ui.ctx(),
-        quantick_appearance::ChartSurface::pane(Some(lights)),
-    );
+    let surface = quantick_appearance::ChartSurface::pane(Some(lights));
+    let palette = theme::surface(ui.ctx(), surface);
     let (canvas, frame) = (palette.canvas(), flow_rect(rect));
     let style = (look, config, style.0, style.1);
     let prims = flow_page::sample(style, frame, canvas.to_array(), &palette.resolved);
