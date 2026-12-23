@@ -55,6 +55,7 @@ impl BookEngine {
                 self.trail = Some(Box::new(TrailState {
                     settled_cache: SettledCache {
                         half: self.settled_cache.half.clone(),
+                        rows: self.settled_cache.rows,
                         ..SettledCache::default()
                     },
                     last_frame: self.last_frame.clone(),

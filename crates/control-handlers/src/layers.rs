@@ -202,8 +202,11 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.live_strip.toggle",
         title: "Switch the live depth strip on or off",
-        reach: "pane header glyph, pane right-click layer menu",
-        keys: &[(Source::LayerToggle, "LiveStrip")],
+        reach: "pane right-click layer menu",
+        keys: &[(
+            Source::Authored,
+            "the strip is switched from the pane's layer menu and has no glyph on a header",
+        )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
@@ -223,10 +226,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.tape_only.toggle",
         title: "Give the tape its own canvas without candles",
-        reach: "pane right-click layer menu; Bubbles settings, Tape only (hide trail)",
+        reach: "pane right-click layer menu; Order flow settings, Show Trail (candles)",
         keys: &[(
             Source::Authored,
-            "the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries",
+            "the per-pane order-flow menu and the settings page's switch are not pane header LayerToggle entries",
         )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },

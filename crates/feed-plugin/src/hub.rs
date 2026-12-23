@@ -13,6 +13,7 @@
 //!   derived from the prints' `deal_count` ([`crate::deal_tally`]).
 //! - A late subscriber to a symbol already streaming hears the tape delivered so far
 //!   ([`crate::tape_cache`]).
+//! - A subscriber too slow for its prints is told the gap ([`crate::tape_out`]).
 //! - Clean plugin shutdown when the last active subscriber drops.
 
 use std::collections::BTreeMap;
@@ -43,6 +44,7 @@ use crate::supervisor::{
     PluginHello, SessionReader, SessionTransport, SessionWriter, SupervisedProcess,
 };
 use crate::tape_cache::TapeCache;
+use crate::tape_out::TapeOut;
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,7 +138,8 @@ pub const BOOK_EVENT_CHANNEL_CAPACITY: usize = 8_192;
 
 struct SubscriberState {
     symbol: String,
-    events_tx: mpsc::Sender<FeedEvent>,
+    /// The way into the tab's events, which marks prints that did not fit.
+    tape: TapeOut,
     book_tx: mpsc::Sender<DepthEvent>,
     notices_tx: mpsc::Sender<PluginNotice>,
     caps_tx: watch::Sender<FeedCapabilities>,
@@ -438,11 +441,16 @@ impl PluginSessionHub {
 
 impl HubActor {
     async fn run(mut self, mut control_rx: mpsc::Receiver<HubControl>) {
-        let mut book_resync = tokio::time::interval(Duration::from_millis(100));
-        book_resync.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
+        let mut catch_up = tokio::time::interval(Duration::from_millis(100));
+        catch_up.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
         loop {
             tokio::select! {
-                _ = book_resync.tick() => self.retry_book_images(),
+                _ = catch_up.tick() => {
+                    self.retry_book_images();
+                    for sub in self.subscribers.values_mut() {
+                        sub.tape.mark_gap();
+                    }
+                }
                 control = control_rx.recv() => {
                     match control {
                         Some(msg) => {
@@ -500,7 +508,7 @@ impl HubActor {
                     sub_id,
                     SubscriberState {
                         symbol: symbol.clone(),
-                        events_tx,
+                        tape: TapeOut::new(events_tx),
                         book_tx,
                         notices_tx,
                         caps_tx,
@@ -525,12 +533,10 @@ impl HubActor {
                         .await;
                 } else if let (Some(replay), Some(sub)) = (
                     self.tape_cache.replay(&symbol),
-                    self.subscribers.get(&sub_id),
+                    self.subscribers.get_mut(&sub_id),
                 ) {
                     for event in replay.events {
-                        if sub.events_tx.try_send(event).is_err() {
-                            warn!(symbol = %symbol, "late subscriber's channel full; its backfill replay was cut");
-                        }
+                        sub.tape.send(&symbol, event);
                     }
                     if replay.connected {
                         let _ = sub.notices_tx.try_send(PluginNotice::Connected);
@@ -663,7 +669,7 @@ impl HubActor {
                 {
                     self.pending_ohlcv.remove(&request_id);
                     if let Some(sub) = self.subscribers.get(&sub_id) {
-                        let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                        sub.tape.pass(FeedEvent::OhlcvHistory {
                             interval_ms,
                             bars: Vec::new(),
                             slice: OhlcvSlice::Last { complete: false },
@@ -690,9 +696,7 @@ impl HubActor {
                 {
                     self.pending_load_older.remove(&request_id);
                     if let Some(sub) = self.subscribers.get(&sub_id) {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::HistoryPrepended(Vec::new()));
+                        sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
                     }
                 }
             }
@@ -748,8 +752,12 @@ impl HubActor {
                 let gap = FeedGap { from_ms, to_ms };
                 self.tape_cache.gap(&symbol, gap);
                 let continuity = FeedContinuity::unrecorded(gap);
-                for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
-                    let _ = sub.events_tx.try_send(FeedEvent::Continuity(continuity));
+                for sub in self
+                    .subscribers
+                    .values_mut()
+                    .filter(|sub| sub.symbol == symbol)
+                {
+                    sub.tape.send(&symbol, FeedEvent::Continuity(continuity));
                 }
             }
             PluginToHostMsg::BookSnapshot {
@@ -850,7 +858,7 @@ impl HubActor {
                     } else {
                         OhlcvSlice::More
                     };
-                    let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                    sub.tape.pass(FeedEvent::OhlcvHistory {
                         interval_ms,
                         bars,
                         slice,
@@ -878,9 +886,7 @@ impl HubActor {
                         })
                         .collect();
                     if let Some(sub) = self.subscribers.get(&sub_id) {
-                        let _ = sub
-                            .events_tx
-                            .try_send(FeedEvent::HistoryPrepended(converted));
+                        sub.tape.pass(FeedEvent::HistoryPrepended(converted));
                     }
                 }
             }
@@ -929,9 +935,9 @@ impl HubActor {
                     time_ms: timestamp_ms,
                     session_deals: deals,
                 };
-                for sub in self.subscribers.values() {
+                for sub in self.subscribers.values_mut() {
                     if sub.symbol == symbol {
-                        let _ = sub.events_tx.try_send(FeedEvent::DealCounter(sample));
+                        sub.tape.send(&symbol, FeedEvent::DealCounter(sample));
                     }
                 }
             }
@@ -949,7 +955,7 @@ impl HubActor {
                     let decimals = tick.normalize().scale();
                     for sub in self.subscribers.values() {
                         if sub.symbol == symbol {
-                            let _ = sub.events_tx.try_send(FeedEvent::PriceDecimals(decimals));
+                            sub.tape.pass(FeedEvent::PriceDecimals(decimals));
                         }
                     }
                 }
@@ -965,9 +971,7 @@ impl HubActor {
                     );
                     for sub in self.subscribers.values() {
                         if sub.symbol == symbol {
-                            let _ = sub
-                                .events_tx
-                                .try_send(FeedEvent::DayReference(Some(reference)));
+                            sub.tape.pass(FeedEvent::DayReference(Some(reference)));
                         }
                     }
                 }
@@ -1021,7 +1025,7 @@ impl HubActor {
     fn handle_disconnect(&mut self, reason: &str) {
         for (_req_id, (sub_id, interval_ms)) in std::mem::take(&mut self.pending_ohlcv) {
             if let Some(sub) = self.subscribers.get(&sub_id) {
-                let _ = sub.events_tx.try_send(FeedEvent::OhlcvHistory {
+                sub.tape.pass(FeedEvent::OhlcvHistory {
                     interval_ms,
                     bars: Vec::new(),
                     slice: OhlcvSlice::Last { complete: false },
@@ -1030,9 +1034,7 @@ impl HubActor {
         }
         for (_req_id, sub_id) in std::mem::take(&mut self.pending_load_older) {
             if let Some(sub) = self.subscribers.get(&sub_id) {
-                let _ = sub
-                    .events_tx
-                    .try_send(FeedEvent::HistoryPrepended(Vec::new()));
+                sub.tape.pass(FeedEvent::HistoryPrepended(Vec::new()));
             }
         }
         let notice = PluginNotice::Reconnecting {
@@ -1070,16 +1072,16 @@ impl HubActor {
 
     /// Send `symbol`'s subscribers the reading, then the prints it stamps.
     fn deliver_prints(
-        &self,
+        &mut self,
         symbol: &str,
         reading: Option<DealSample>,
         prints: impl Fn() -> FeedEvent,
     ) {
-        for sub in self.subscribers.values().filter(|sub| sub.symbol == symbol) {
+        for sub in (self.subscribers.values_mut()).filter(|sub| sub.symbol == symbol) {
             if let Some(reading) = reading {
-                let _ = sub.events_tx.try_send(FeedEvent::DealCounter(reading));
+                sub.tape.send(symbol, FeedEvent::DealCounter(reading));
             }
-            let _ = sub.events_tx.try_send(prints());
+            sub.tape.send(symbol, prints());
         }
     }
 

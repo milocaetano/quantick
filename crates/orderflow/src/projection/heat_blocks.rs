@@ -1,7 +1,9 @@
 //! Closed bars' settled heat, swept once into blocks and reused.
 //!
 //! Contract: [`HeatBlocks::assemble`] returns the drafts, run quantities and
-//! reductions one sweep of the whole window returns. A bar sealed by the
+//! reductions one sweep of the whole window returns; under a native tape,
+//! of the bars alone, as the book outside them is drawn in no slot and its
+//! reductions are handed from the log ([`reductions`]). A bar sealed by the
 //! tape's own rule ([`super::seal_from_ms`], never before the book passed
 //! it) is swept once into a [`HeatBlock`] keyed by its span under a
 //! [`BlockEpoch`] compared by value; every later build sweeps only what no
@@ -34,6 +36,7 @@ use crate::timeline::{BarTimeline, SlotSpan};
 use crate::{HeatmapConfig, LiquidityHistory};
 
 mod marks;
+mod reductions;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
 pub(super) use tiles::ColourKey;
@@ -134,6 +137,8 @@ pub struct HeatBlockStats {
     /// tile it built. A drag over bars whose tiles stand places none.
     pub cells_placed: u64,
     pub tiles_built: u64,
+    /// Book runs the builds' sweeps read: what new history costs a build.
+    pub runs_swept: u64,
 }
 
 impl HeatBlockStats {
@@ -156,6 +161,7 @@ impl HeatBlockStats {
                 .saturating_sub(earlier.settled_prints_walked),
             cells_placed: self.cells_placed.saturating_sub(earlier.cells_placed),
             tiles_built: self.tiles_built.saturating_sub(earlier.tiles_built),
+            runs_swept: self.runs_swept.saturating_sub(earlier.runs_swept),
         }
     }
 }
@@ -172,6 +178,7 @@ pub struct HeatBlocks {
     blocks: BTreeMap<BarKey, Arc<HeatBlock>>,
     tiles: tiles::Tiles,
     marks: marks::MarkBlocks,
+    reductions: reductions::ReductionLog,
     stats: HeatBlockStats,
     /// Every build sweeps its whole window and draws no tile: the one sweep
     /// tests compare the blocks and tiles against.
@@ -185,6 +192,8 @@ struct Fresh {
     to_ms: i64,
     pieces: Vec<Piece>,
     events: Vec<LiquidityEvent>,
+    /// Book runs the sweep read.
+    runs_read: u64,
 }
 
 impl Fresh {
@@ -214,6 +223,7 @@ impl Fresh {
             to_ms: self.to_ms,
             pieces,
             events: Vec::new(),
+            runs_read: 0,
         }
     }
 }
@@ -312,16 +322,8 @@ impl HeatBlocks {
         let restarted = ask
             .history
             .book_eviction()
-            .map(|eviction| eviction.retained_from_ms);
-        let floor = [
-            ask.history.retention_start_ms(),
-            ask.history.runs_evicted_through_ms(),
-            restarted,
-        ]
-        .into_iter()
-        .flatten()
-        .max();
-        let restarted = restarted.unwrap_or(i64::MIN);
+            .map_or(i64::MIN, |eviction| eviction.retained_from_ms);
+        let floor = floor_ms(ask.history);
         if let Some(floor) = floor {
             self.blocks = self.blocks.split_off(&(floor.saturating_add(1), i64::MIN));
             self.tiles.keep_blocks(&self.blocks);
@@ -382,7 +384,20 @@ impl HeatBlocks {
         // the gaps between the groups read from blocks are swept.
         let mut served: Vec<(SlotSpan, Arc<HeatBlock>)> = Vec::new();
         let mut gaps: Vec<(i64, i64)> = Vec::new();
-        let mut swept_from = ask.start_ms;
+        // Under a native tape no slot draws the book outside the bars, and
+        // the reductions the live half is handed come from the log
+        // ([`reductions`]): only the bars are read, and the marks' context
+        // after them, so a build costs what the bars hold however long the
+        // tape is or far back the bars are.
+        let config = ask.history.config();
+        let (read_from, read_to) = match (slots.first(), slots.last()) {
+            (Some(first), Some(last)) if lane_form && config.native_tape() => (
+                first.start_ms.max(ask.start_ms),
+                (last.end_ms.saturating_add(marks::context_ms(config, false))).min(ask.end_ms),
+            ),
+            _ => (ask.start_ms, ask.end_ms),
+        };
+        let mut swept_from = read_from;
         for group in slots.chunk_by(|a, b| a.start_ms == b.start_ms) {
             let whole = (group.iter())
                 .filter(|slot| !shadowed(slot))
@@ -400,12 +415,14 @@ impl HeatBlocks {
             swept_from = span.end_ms;
             served.push((*span, block));
         }
-        if swept_from < ask.end_ms {
-            gaps.push((swept_from, ask.end_ms));
+        if swept_from < read_to {
+            gaps.push((swept_from, read_to));
         }
         let fresh: Vec<Fresh> = (gaps.into_iter())
             .map(|(from_ms, to_ms)| sweep(ask, from_ms, to_ms))
             .collect();
+        let runs_read: u64 = fresh.iter().map(|part| part.runs_read).sum();
+        self.stats.runs_swept = self.stats.runs_swept.saturating_add(runs_read);
         let swept_closed = slots
             .iter()
             .filter(|slot| Some(slot.index) != last_slot)
@@ -512,6 +529,20 @@ impl HeatBlocks {
     }
 }
 
+/// The instant at or before which the book is evicted, or soon will be:
+/// retention's start, the newest evicted run's end, and the cutoff a
+/// retention or a cap restarted every standing run at.
+fn floor_ms(history: &LiquidityHistory) -> Option<i64> {
+    [
+        history.retention_start_ms(),
+        history.runs_evicted_through_ms(),
+        (history.book_eviction()).map(|eviction| eviction.retained_from_ms),
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+}
+
 /// Drop the blocks at an open inside `slots`, short of the last slot's,
 /// whose span no slot has: another bar spec built them, and a block built
 /// at their open no longer replaces them. Returns whether any went.
@@ -556,8 +587,9 @@ fn joined_events(
 /// `from_ms`.
 fn sweep(ask: &HeatAsk<'_>, from_ms: i64, to_ms: i64) -> Fresh {
     let start_ms = from_ms.saturating_sub(1);
+    let mut runs_read = 0_u64;
     let grouped = sweep_grouped_runs(
-        ask.history.runs_intersecting(start_ms, to_ms),
+        (ask.history.runs_intersecting(start_ms, to_ms)).inspect(|_| runs_read += 1),
         ask.coverage.iter(),
         ask.grouping,
         GroupingWindow {
@@ -588,6 +620,7 @@ fn sweep(ask: &HeatAsk<'_>, from_ms: i64, to_ms: i64) -> Fresh {
         to_ms,
         pieces,
         events,
+        runs_read,
     }
 }
 

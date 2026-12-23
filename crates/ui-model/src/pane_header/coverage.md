@@ -29,9 +29,9 @@ to an owner crate; 7 were deleted because the owner test named proves the same c
 | `a_glyph_the_data_blocks_is_not_painted_and_returns_with_the_data` | Folded into `the_scene_names_what_the_header_paints`. Which data blocks which glyph: `chart::pane_header::what_the_data_blocks_is_left_out`. |
 | `a_press_on_a_capsule_never_reaches_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. |
 | `a_narrow_tape_keeps_its_capsule` | Kept as `a_narrow_tapes_header_spans_the_price_axis`. |
-| `a_sample_hides_with_its_target_and_its_slot_stays` | Deleted: `chart::pane_header::a_sample_follows_its_bubbles`. |
+| `a_sample_hides_with_its_target_and_its_slot_stays` | Deleted: `chart::pane_header::a_size_follows_its_bubbles`. |
 | `the_header_is_painted_in_all_three_views` | Folded into `the_side_switches_carry_the_header_through_every_view`. Which side each view keeps: `chart::flow_band::the_view_decides_the_sides`. |
-| `dragging_a_sample_moves_its_own_target_and_never_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. The scale: `chart::pane_header::dragging_a_sample_up_grows_it_within_the_range`. |
+| `dragging_a_sample_moves_its_own_target_and_never_the_chart` | Folded into `a_press_on_the_header_stays_in_the_header`. The scale: `chart::pane_header::dragging_a_bubbles_glyph_up_grows_them_within_the_range`. |
 | `the_window_projection_reads_the_same_frames_chart_reference` | Kept. |
 | `a_wheel_over_the_header_is_private_and_the_chart_below_it_still_zooms` | Folded into `a_press_on_the_header_stays_in_the_header`. |
 | `the_header_hovers_and_resizes_without_id_diagnostics_at_each_density` | Kept as `the_header_hovers_without_id_diagnostics_at_each_density`. |
@@ -53,7 +53,7 @@ to an owner crate; 7 were deleted because the owner test named proves the same c
 | `the_panel_key_opens_and_closes_it` | Folded into `the_gear_opens_the_panel_the_chart_shrinks_for`. |
 | `the_gears_right_click_offers_the_two_sections` | Folded into `the_gear_opens_the_panel_the_chart_shrinks_for`. |
 | `the_panel_is_operated_by_name_and_read_back_in_the_scene` | Folded into `the_panel_sections_fold_by_click_and_stand_in_the_scene` (a click on a section header folds it). The calls: `control-handlers` `orderflow_settings_tests::open_with_a_section_expands_it_requests_the_scroll_and_a_repeat_says_so`, `a_fold_names_its_section_and_its_value`, `an_unknown_section_keeps_nothing_and_a_tab_without_its_flow_pane_refuses` and `close_and_a_fold_read_back_and_retry_safely`. |
-| `a_fold_follows_the_asset_and_open_follows_the_tab` | Deleted: `workspace` `orderflow_panel_tests::both_sections_open_by_default_and_a_fold_belongs_to_its_asset`; open is a field of each tab's own panel. |
+| `a_fold_follows_the_asset_and_open_follows_the_tab` | Deleted: `workspace` `orderflow_panel_tests::both_sections_start_folded_and_an_open_one_belongs_to_its_asset`; open is a field of each tab's own panel. |
 | `a_tab_without_its_flow_pane_has_no_gear_and_refuses_the_call` | Folded into `the_gear_opens_the_panel_the_chart_shrinks_for` (no gear, the key opens nothing). The call's refusal: `control-handlers` `orderflow_settings_tests::an_unknown_section_keeps_nothing_and_a_tab_without_its_flow_pane_refuses`. |
 | `an_old_l2_or_bubbles_dock_tab_restores_to_the_panel` | Moved to `workspace` `arrangement_document_tests::an_old_l2_or_bubbles_dock_tab_opens_the_panel_on_its_section`; no dock tab: `dock_tests::an_old_l2_or_bubbles_tab_opens_no_dock_tab`. |
 | `a_restored_section_lands_on_top_at_any_frame_rate` | Deleted: `workspace` `orderflow_panel_tests::opening_on_a_section_expands_it_once_and_lands_it_over_a_bounded_run_of_frames` and `a_header_has_landed_on_the_viewports_top_or_just_under_it`; egui's scroll animation ending within that run at a fast frame rate is no longer pinned. |
@@ -88,7 +88,7 @@ to an owner crate; 7 were deleted because the owner test named proves the same c
 
 `every_pane_reads_its_own_bars_without_a_click`,
 `the_side_switches_set_the_view_and_the_last_lit_stays`, `the_scene_reads_the_side_switches`
-and `a_dragged_sample_sizes_its_bubbles_and_a_double_click_returns_to_one` are `ui-model`
+and `a_dragged_bubbles_glyph_sizes_its_bubbles_and_catches_on_one` are `ui-model`
 `pane_header` tests; `header_intents_preserve_behavior` pins the held segment's refusal there.
 Earlier merges left these owners: `orderflow::config::lane_fold_tests::the_last_lit_rule_sees_a_drag_closed_side`
 (`candles_closed_are_tape_only_and_the_last_lit_rule_sees_them`),
@@ -102,6 +102,6 @@ Earlier merges left these owners: `orderflow::config::lane_fold_tests::the_last_
 ## `flow_lights_tests`
 
 The lights' seven app tests stay in `ui-egui/src/app/tests/flow_lights_tests.rs`, on the
-same kittest fixture: the plate paint order, lit candles on plates, the bulb's place and
-click, Dark's refusal, the call's readback and retry, a layout hiding the flow pane, and a
+same kittest fixture: the plate paint order, lit candles on plates, the band without a
+lights key, Dark's refusal, the call's readback and retry, a layout hiding the flow pane, and a
 save and restart.

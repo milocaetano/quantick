@@ -127,6 +127,11 @@ pub trait BrokerVenue: TradingVenue {
     /// with no print to hand calls this once per frame.
     fn poll(&mut self) -> Vec<VenueEvent>;
 
+    /// The time, before prints or the broker's lines that waited are drained:
+    /// a request sent from here on expires by it, however long the caller was
+    /// away. Judges nothing; [`Self::tick`] does, after the drain.
+    fn clock(&mut self, _now_ms: i64) {}
+
     /// The time, in Unix milliseconds, handed in by a caller that owns a
     /// clock, once a frame: a venue whose link has a heartbeat declares a
     /// silent one lost here. The default has no heartbeat to miss.
@@ -152,6 +157,13 @@ pub trait BrokerVenue: TradingVenue {
 
     /// The broker's ticket for a working order, once it has one.
     fn order_ref(&self, id: OrderId) -> Option<u64>;
+
+    /// Closes sent and not done: unanswered, or accepted and not filled.
+    fn closes_in_flight(&self) -> usize;
+
+    /// How many states of the watched symbol the broker sent so far: another
+    /// number means that the position was read again.
+    fn state_reads(&self) -> u64;
 
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;
@@ -179,6 +191,20 @@ pub trait BrokerVenue: TradingVenue {
     }
 }
 
+/// Why a chart takes no orders when the venue only follows its feed.
+pub const FEED_CANNOT_ROUTE: &str = "this source does not route orders";
+
+/// The active chart, as a venue judges whether it takes orders from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChartRoute<'a> {
+    /// The chart's symbol; empty while no chart is open.
+    pub symbol: &'a str,
+    /// The chart's own feed can route orders.
+    pub feed_routes: bool,
+    /// The chart plays a recording.
+    pub replay: bool,
+}
+
 /// What builds the one broker venue the first time a route needs it, with
 /// whatever it needs running beside it (a bridge process, a socket).
 ///
@@ -186,6 +212,19 @@ pub trait BrokerVenue: TradingVenue {
 /// account that routes orders never learns which broker answers or what it
 /// takes to reach it. Ending the implementor ends what it started.
 pub trait BrokerConnector {
+    /// The venue's name, shown until its account says a better one.
+    fn label(&self) -> &'static str {
+        "broker"
+    }
+
+    /// Why the venue takes no orders from `chart`, in the sentence the trader
+    /// reads, or `None` when it does. Asked every frame, before a venue is
+    /// built too: it answers from what is known and starts nothing. By
+    /// default the chart's own feed decides.
+    fn route_block(&self, chart: ChartRoute<'_>) -> Option<&'static str> {
+        (!chart.feed_routes).then_some(FEED_CANNOT_ROUTE)
+    }
+
     /// A venue trading `symbol`, or `None` when it cannot be built now (the
     /// implementor says why in its log). Asked again the next time a route
     /// needs one.

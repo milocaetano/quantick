@@ -55,6 +55,8 @@ quantick-replay = { path = "../replay" }
 # The JavaScript engine behind the `ScriptRuntime` port.
 quantick-script-js = { path = "../script-js" }
 quantick-session = { path = "../session" }
+# The connection state a tab's chip shows.
+quantick-sources = { path = "../sources" }
 quantick-stores = { path = "../stores" }
 quantick-strategy = { path = "../strategy" }
 quantick-ui-model = { path = "../ui-model" }
@@ -83,8 +85,8 @@ quantick-platform = { path = "../platform", features = ["test-support"] }
 quantick-session = { path = "../session", features = ["test-support"] }
 # The journal header the report tests write their files with.
 quantick-sim = { path = "../sim" }
-# The feed events and connection state the alert host tests drain a tab through.
-quantick-sources = { path = "../sources" }
+# The broker double the drain test hands the time to.
+quantick-paper = { path = "../paper", features = ["test-support"] }
 # Scratch folders the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The exit reasons the Pine-to-JavaScript order parity test reads.

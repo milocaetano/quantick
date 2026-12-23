@@ -46,6 +46,7 @@ pub mod scripts;
 pub mod store_home;
 pub mod strategy_describe;
 pub mod strategy_desk;
+pub mod tab_chips;
 pub mod threads;
 pub mod window_capture;
 pub mod workspace_bundle;

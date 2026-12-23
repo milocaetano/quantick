@@ -8,6 +8,7 @@ mod constants;
 pub mod drawing_commands;
 pub mod drawing_model;
 pub mod frame_stats;
+pub mod frame_watch;
 pub mod input_probe;
 pub mod live_trade_plan;
 pub mod panel_placement;
