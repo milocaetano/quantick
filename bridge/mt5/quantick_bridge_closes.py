@@ -58,9 +58,10 @@ class SentClose:
     comment: str
     #: The position's `identifier`, by which history knows it.
     identifier: int
-    #: The account it was sent on; `None` when that could not be read.
+    #: The account it was sent on; `None` when that is not certain.
     login: int | None
-    sent_at: float
+    #: When it was sent, or last listed.
+    seen_at: float
     #: Since when every look found nothing; `None` after one that failed or
     #: found a trace.
     nothing_since: float | None = None
@@ -70,8 +71,8 @@ class SentClose:
     lost_at: float = 0.0
 
     def overdue(self) -> bool:
-        """Sent so long ago that its missing end needs a hand."""
-        return time.monotonic() - self.sent_at >= UNKNOWN_AFTER_S
+        """Out of sight so long that its missing end needs a hand."""
+        return time.monotonic() - self.seen_at >= UNKNOWN_AFTER_S
 
     def of(self, login: int | None) -> bool:
         """Whether it may be of the account `login`."""
@@ -95,8 +96,9 @@ def ask(terminal, lookup, **what):
 
 
 def login_of(terminal) -> int | None:
+    """0 is no account: a close must not be taken for another account's."""
     info = terminal.account_info()
-    return None if info is None else int(info.login)
+    return None if info is None else int(info.login) or None
 
 
 class OwnCloses:
@@ -108,7 +110,8 @@ class OwnCloses:
         self.lost: deque[SentClose] = deque(maxlen=REMEMBERED)
         self.looked_at = float("-inf")
 
-    def remember(self, terminal, trade: dict, order: int, identifier: int) -> None:
+    def remember(self, terminal, trade: dict, order: int, identifier: int, login: int | None) -> None:
+        """`login` is the one read before the send."""
         close = SentClose(
             trade["symbol"],
             trade["type"],
@@ -116,7 +119,7 @@ class OwnCloses:
             trade["volume"],
             trade["comment"],
             identifier,
-            login_of(terminal),
+            login if login == login_of(terminal) else None,
             time.monotonic(),
         )
         self.sent.append(close)
@@ -155,6 +158,8 @@ class OwnCloses:
             close.order = named[0]
             close.nothing_since = None
         rows = [o for o in rows if int(o.ticket) == close.order]
+        if rows:
+            close.seen_at = time.monotonic()
         history = [o for o in history if int(o.ticket) == close.order]
         deals = [d for d in deals if int(d.order) == close.order]
         left = close.volume - sum(float(d.volume) for d in deals)
@@ -207,4 +212,4 @@ class OwnCloses:
 
     def connected(self, terminal) -> bool:
         info = terminal.terminal_info()
-        return info is not None and bool(info.connected) and terminal.account_info() is not None
+        return info is not None and bool(info.connected) and login_of(terminal) is not None

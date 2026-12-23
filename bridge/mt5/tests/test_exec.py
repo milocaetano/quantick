@@ -535,6 +535,37 @@ def test_a_part_filled_close_without_an_end_asks_for_a_hand():
 
 
 @watched_test
+def test_a_close_that_leaves_the_list_only_waits_at_first():
+    w = Watch(answered(501))
+    w.broker.positions = [position(side=0, volume=1.0)]
+    w.broker.orders = [ns(ticket=501, symbol=SYMBOL, type=1, volume_current=1.0, volume_initial=1.0, magic=MAGIC, comment="w-1", price_open=0.0, sl=0.0, tp=0.0, time_setup_msc=1, state=1)]
+    w.look(60)
+    w.broker.orders = []
+    said = w.next_close()["error"]
+    check("no hand asked for", "is not done" in said, said)
+
+
+def test_a_login_that_is_not_certain_still_counts_the_close():
+    good, other, none = (ns(**{**vars(FakeBroker().account), "login": n}) for n in (1234567, 7654321, 0))
+    for during, second in ((other, good), (none, good), (good, none), (None, good), (good, None)):
+        for result in (answered(501), answered(0, 10012)):
+            broker = FakeBroker()
+            broker.positions = [position(side=0, volume=1.0)]
+            broker.result = result
+            s, send = session(broker), broker.order_send
+
+            def switching(request, send=send, broker=broker, during=during):
+                broker.account = during
+                return send(request)
+
+            broker.order_send = switching
+            s.answer(close("x-45", "1"))
+            broker.account = second
+            reply = s.answer(close("x-46", "1"))
+            check("one close went", len(broker.sent) == 1 and reply["retcode"] is None, (during, second, reply))
+
+
+@watched_test
 def test_a_close_sent_on_another_account_holds_nothing_back_here():
     w = Watch(answered(501))
     w.broker.account.login = 7654321

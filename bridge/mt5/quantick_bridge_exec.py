@@ -56,7 +56,7 @@ import time
 import uuid
 from collections import OrderedDict
 
-from quantick_bridge_closes import MAY_FILL, NEVER_SENT, OwnCloses
+from quantick_bridge_closes import MAY_FILL, NEVER_SENT, OwnCloses, login_of
 from quantick_bridge_core import (
     BridgeExit,
     _volume_text,
@@ -226,6 +226,7 @@ class ExecSession(TransportMixin):
         self.last_state_at = 0.0
         self.digits_by_symbol: dict[str, int] = {}
         self.close_identifier = 0
+        self.close_login: int | None = None
         # What the close being answered was sized on (`left_to_close`).
         self.close_facts: dict[str, str | None] = {}
 
@@ -374,7 +375,9 @@ class ExecSession(TransportMixin):
             reply["error"] = f"the close may still have been sent: {reply['error']}"
         elif reply["retcode"] not in MAY_FILL:
             return
-        self.cache.closes.remember(self.terminal, trade_request, reply.get("order", 0), self.close_identifier)
+        self.cache.closes.remember(
+            self.terminal, trade_request, reply.get("order", 0), self.close_identifier, self.close_login
+        )
 
     def long_side(self, kind: str, request: dict) -> bool | None:
         """Whether the protection belongs to a long (True), a short (False),
@@ -556,6 +559,7 @@ class ExecSession(TransportMixin):
         volume = min(need_number(request, "volume"), left)
         self.close_facts["sent_volume"] = _volume_text(volume)
         self.close_identifier = int(getattr(position, "identifier", 0) or ticket)
+        self.close_login = login_of(t)
         tick = t.symbol_info_tick(position.symbol)
         if tick is None:
             raise RequestError(f"no price for {position.symbol}: the terminal has no tick to close at")
