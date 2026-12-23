@@ -136,16 +136,24 @@ pub(super) fn draw_strategy_editor(
                         account.add_order_strategy(fresh);
                         editor.added(account.order_strategies().len());
                     }
-                    if let Some(index) = editor.editing
+                    if editor.asking_delete() {
+                        let question = "Delete this strategy?";
+                        if let Some(delete) =
+                            crate::widgets::confirm_row(ui, question, "Delete", "")
+                            && let Some(index) = editor.answer_delete(delete)
+                        {
+                            // The account keeps the selection on the strategy
+                            // it named, not on the slot that shifts under it.
+                            account.remove_order_strategy(index);
+                            editor.removed(index, account.order_strategies().len());
+                        }
+                    } else if editor.editing.is_some()
                         && ui
                             .small_button("Delete")
                             .on_hover_text("remove this strategy")
                             .clicked()
                     {
-                        // The account keeps the selection on the strategy
-                        // it named, not on the slot that shifts under it.
-                        account.remove_order_strategy(index);
-                        editor.removed(index, account.order_strategies().len());
+                        editor.ask_delete();
                     }
                 });
                 ui.separator();

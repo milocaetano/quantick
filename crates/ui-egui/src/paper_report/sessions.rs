@@ -7,6 +7,7 @@
 //! into a [`SessionPress`] — an edit leaves as the same [`JournalEdit`] the
 //! `session.journal.set` capability makes.
 
+use crate::widgets::{confirm_row, escape_pressed, hold_escape};
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::Token;
@@ -383,62 +384,24 @@ pub(super) fn draw_inline(
                     label,
                     trades,
                 } => {
-                    ui.label(
-                        egui::RichText::new(format!("Delete \"{label}\"? {trades} trade(s)"))
-                            .monospace()
-                            .small()
-                            .color(palette.warn()),
-                    );
-                    // Keep holds the focus: Enter is the safe answer.
-                    let keep = ui.small_button("Keep");
-                    if std::mem::take(focus) {
-                        keep.request_focus();
-                    }
-                    hold_escape(ui, &keep, false);
-                    let escape = escape_pressed(ui, &keep);
-                    if keep.clicked() || escape {
-                        press = Some(SessionPress::Cancel);
-                    }
-                    if ui
-                        .small_button(egui::RichText::new("Delete session").color(palette.warn()))
-                        .on_hover_text(
-                            "moves the file to .deleted in the trades folder - recoverable by hand",
-                        )
-                        .clicked()
-                    {
-                        press = Some(SessionPress::Apply(JournalEdit::Delete {
-                            session: session.clone(),
-                        }));
+                    *focus = false;
+                    let question = format!("Delete \"{label}\"? {trades} trade(s)");
+                    let hover =
+                        "moves the file to .deleted in the trades folder - recoverable by hand";
+                    match confirm_row(ui, &question, "Delete session", hover) {
+                        Some(true) => {
+                            press = Some(SessionPress::Apply(JournalEdit::Delete {
+                                session: session.clone(),
+                            }));
+                        }
+                        Some(false) => press = Some(SessionPress::Cancel),
+                        None => {}
                     }
                 }
             }
         },
     );
     press
-}
-
-/// Keep the keyboard on `held` through Esc. egui drops the focus on Esc
-/// before any panel draws, and the chart's Esc would then act on the same
-/// press; held, the inline row answers it alone. `arrows` keeps the arrow
-/// keys a text field's.
-fn hold_escape(ui: &egui::Ui, held: &egui::Response, arrows: bool) {
-    let filter = egui::EventFilter {
-        escape: true,
-        horizontal_arrows: arrows,
-        vertical_arrows: arrows,
-        tab: false,
-    };
-    ui.memory_mut(|memory| memory.set_focus_lock_filter(held.id, filter));
-}
-
-/// Esc, taken only while `held` has the keyboard; the focus goes with it.
-fn escape_pressed(ui: &egui::Ui, held: &egui::Response) -> bool {
-    let escape = held.has_focus()
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    if escape {
-        held.surrender_focus();
-    }
-    escape
 }
 
 /// The line that says the current session is there, only filtered out.

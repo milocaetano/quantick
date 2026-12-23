@@ -14,6 +14,7 @@ type Session<'a> = UpdateSession<'a, Model>;
 pub(crate) type StrategyPopupSurface = super::Adapter<Model, View>;
 const ARM_DIALOG_BODY_SCREEN_FRACTION: f32 = 0.45;
 const ARM_DIALOG_MIN_BODY_PT: f32 = 200.0;
+const DELETE_HOVER: &str = "remove it from the bank; the form keeps its values";
 pub(crate) struct View {
     pub bank: StrategyBank,
     initialized: bool,
@@ -156,6 +157,19 @@ fn preset_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
     });
 }
 fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
+    // The question takes the row's place: beside the name field it would run
+    // out of the dialog, and under it out of the scrolled body.
+    if popup(session).confirming_delete
+        && let Some(chosen) = &popup(session).preset_choice
+    {
+        let question = format!("Delete \"{chosen}\"?");
+        match crate::widgets::confirm_row(ui, &question, "Delete", DELETE_HOVER) {
+            Some(true) => session.update(Intent::DeletePreset),
+            Some(false) => session.update(Intent::AskDeletePreset(false)),
+            None => {}
+        }
+        return;
+    }
     ui.horizontal(|ui| {
         let mut name = popup(session).save_name.clone();
         if ui
@@ -178,10 +192,10 @@ fn bank_row(ui: &mut egui::Ui, session: &mut Session<'_>) {
         if popup(session).preset_choice.is_some()
             && ui
                 .button("Delete preset")
-                .on_hover_text("remove it from the bank; the form keeps its values")
+                .on_hover_text(DELETE_HOVER)
                 .clicked()
         {
-            session.update(Intent::DeletePreset);
+            session.update(Intent::AskDeletePreset(true));
         }
     });
 }

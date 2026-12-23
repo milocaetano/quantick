@@ -64,23 +64,16 @@ pub(super) fn draw_editor(
     ui.separator();
     ui.horizontal(|ui| {
         if draft.confirming_delete {
-            ui.label("Delete this alert? History is kept.");
-            let keep = ui.button("Keep alert");
-            if draft.focus_delete_cancel {
-                keep.request_focus();
-                draft.focus_delete_cancel = false;
-            }
-            if keep.clicked() {
-                draft.confirming_delete = false;
-            }
-            if ui.button("Confirm delete").clicked() {
-                actions.push(Intent::ConfirmDelete);
+            let question = "Delete this alert? History is kept.";
+            match crate::widgets::confirm_row(ui, question, "Delete", "") {
+                Some(true) => actions.push(Intent::ConfirmDelete),
+                Some(false) => draft.confirming_delete = false,
+                None => {}
             }
             return;
         }
         if draft.revision.is_some() && action(ui, icons::TRASH, "Delete").clicked() {
             draft.confirming_delete = true;
-            draft.focus_delete_cancel = true;
         }
         if ui.button("Cancel").clicked() {
             actions.push(Intent::Cancel);

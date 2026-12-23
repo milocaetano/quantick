@@ -175,3 +175,21 @@ pub(super) fn held(pointer: Point, down: bool, released: bool) -> ChartFrame {
         ..frame(pointer, false, false)
     }
 }
+
+/// Delete asks first: only a confirmed answer names the strategy to remove,
+/// and opening another one drops the question.
+#[test]
+fn a_strategy_delete_waits_for_its_answer() {
+    let mut editor = StrategyEditor::default();
+    editor.added(2);
+    editor.ask_delete();
+    assert!(editor.asking_delete());
+    assert_eq!(editor.answer_delete(false), None, "Keep removes nothing");
+    editor.ask_delete();
+    editor.editing = Some(0);
+    assert!(!editor.asking_delete());
+    assert_eq!(editor.answer_delete(true), None);
+    editor.ask_delete();
+    assert_eq!(editor.answer_delete(true), Some(0));
+    assert!(!editor.asking_delete());
+}

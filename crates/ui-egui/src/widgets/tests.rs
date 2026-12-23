@@ -324,3 +324,71 @@ fn a_wheel_event_reaches_the_travel_rule() {
     let _ = egui::Context::default().test_pass(input, |ctx| seen = ctx.input(raw_scroll_delta));
     assert_eq!(seen, egui::vec2(0.0, -40.0));
 }
+
+/// One pass of an inline confirm row, with `key` pressed on it: the answer,
+/// and where the deed's button stands.
+fn confirm_pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Option<bool>, egui::FullOutput) {
+    let input = egui::RawInput {
+        events,
+        ..Default::default()
+    };
+    let mut answer = None;
+    let output = ctx.test_pass(input, |ctx| {
+        egui::CentralPanel::default().show_in_root(ctx, |ui| {
+            answer = confirm_row(ui, "Delete it?", "Delete", "");
+        });
+    });
+    (answer, output)
+}
+
+fn key(key: egui::Key) -> egui::Event {
+    egui::Event::Key {
+        key,
+        physical_key: None,
+        pressed: true,
+        repeat: false,
+        modifiers: egui::Modifiers::NONE,
+    }
+}
+
+/// Wiring only: the row opens holding Keep, so neither Enter nor Esc deletes.
+#[test]
+fn the_confirm_row_keeps_on_enter_and_on_escape() {
+    for pressed in [egui::Key::Enter, egui::Key::Escape] {
+        let ctx = egui::Context::default();
+        let (opening, _) = confirm_pass(&ctx, Vec::new());
+        assert_eq!(opening, None);
+        let _ = confirm_pass(&ctx, Vec::new());
+        assert_eq!(
+            confirm_pass(&ctx, vec![key(pressed)]).0,
+            Some(false),
+            "{pressed:?}"
+        );
+    }
+}
+
+/// Only the deed's own button deletes.
+#[test]
+fn the_confirm_row_deletes_only_on_its_own_button() {
+    let ctx = egui::Context::default();
+    let _ = confirm_pass(&ctx, Vec::new());
+    let (_, output) = confirm_pass(&ctx, Vec::new());
+    let mut at = None;
+    for clipped in &output.shapes {
+        if let egui::Shape::Text(text) = &clipped.shape
+            && text.galley.text() == "Delete"
+        {
+            at = Some(text.visual_bounding_rect().center());
+        }
+    }
+    let pos = at.expect("the Delete button is painted");
+    let button = |pressed| egui::Event::PointerButton {
+        pos,
+        button: egui::PointerButton::Primary,
+        pressed,
+        modifiers: egui::Modifiers::NONE,
+    };
+    let (answer, _) = confirm_pass(&ctx, vec![egui::Event::PointerMoved(pos), button(true)]);
+    assert_eq!(answer, None);
+    assert_eq!(confirm_pass(&ctx, vec![button(false)]).0, Some(true));
+}

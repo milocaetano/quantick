@@ -29,6 +29,8 @@ pub struct State {
     pub target_label: String,
     pub candle_name: String,
     pub candle_refusal: Option<String>,
+    /// The saved look whose Delete waits for its answer.
+    pub deleting_candle: Option<String>,
     pub footprint_name: String,
     pub footprint_full: bool,
     pub candle_rows: Vec<String>,
@@ -118,6 +120,8 @@ pub enum Intent {
     ResetCandles(u64),
     EditStyle(ChartStyle, Option<CandlePreset>, u64),
     SaveCandle,
+    /// A saved look's Delete asks first; `None` keeps it.
+    AskDeleteCandle(Option<String>),
     DeleteCandle(String),
     CandleSaved {
         name: String,
@@ -185,6 +189,7 @@ impl crate::Model for Model {
                     state.session.close(candles);
                 }
                 state.candle_refusal = None;
+                state.deleting_candle = None;
                 state.project();
             }
             Intent::SelectTab(tab) => state.session.tab = tab,
@@ -257,7 +262,11 @@ impl crate::Model for Model {
                     });
                 }
             }
-            Intent::DeleteCandle(name) => effects.persistence.push(Persistence::DeleteCandle(name)),
+            Intent::AskDeleteCandle(name) => state.deleting_candle = name,
+            Intent::DeleteCandle(name) => {
+                state.deleting_candle = None;
+                effects.persistence.push(Persistence::DeleteCandle(name));
+            }
             Intent::CandleSaved { name, result } => {
                 state.candle_refusal = result.err().map(|error| error.to_string());
                 if state.candle_refusal.is_none() && state.candle_name == name {

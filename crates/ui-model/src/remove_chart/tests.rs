@@ -39,6 +39,16 @@ fn open(state: &mut State) {
 }
 
 #[test]
+fn enter_and_escape_both_keep_the_chart() {
+    let mut state = State::default();
+    open(&mut state);
+    let asked = question(state.prompt().unwrap());
+    assert_eq!(asked.buttons[asked.enter], "Cancel");
+    assert_eq!(asked.buttons[asked.escape], "Cancel");
+    assert_eq!(asked.buttons.len(), RemoveAnswer::ALL.len());
+}
+
+#[test]
 fn migration_preserves_state_and_effects() {
     let mut state = State::default();
     open(&mut state);

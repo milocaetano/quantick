@@ -53,12 +53,20 @@ pub(crate) fn draw(
             }
             crate::menus::context_menu(&label, |ui| {
                 if ui.button("Delete").clicked() {
-                    session.update(Intent::DeleteCandle(name.clone()));
+                    session.update(Intent::AskDeleteCandle(Some(name.clone())));
                     ui.close();
                 }
             });
         }
     });
+    if let Some(name) = session.state().deleting_candle.clone() {
+        let question = format!("Delete \"{name}\"?");
+        match crate::widgets::confirm_row(ui, &question, "Delete", "") {
+            Some(true) => session.update(Intent::DeleteCandle(name)),
+            Some(false) => session.update(Intent::AskDeleteCandle(None)),
+            None => {}
+        }
+    }
     let state = session.state();
     let current = state.matching_candle.as_deref().unwrap_or("Custom");
     ui.small(format!("current: {current}"));

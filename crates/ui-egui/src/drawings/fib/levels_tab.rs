@@ -135,14 +135,13 @@ impl CustomPresetRows<'_> {
             let trimmed = name.trim();
             let valid = !trimmed.is_empty() && trimmed.len() <= MAX_LEVEL_LABEL_LEN;
             if pending {
-                ui.label("Overwrite?");
-                if ui.small_button("Yes").clicked() {
-                    if let Some(value) = payload.export_preset() {
+                ui.end_row();
+                if let Some(overwrite) =
+                    crate::widgets::confirm_row(ui, "Overwrite?", "Overwrite", "")
+                {
+                    if overwrite && let Some(value) = payload.export_preset() {
                         host.save_custom_preset(tool_id, trimmed, value, true);
                     }
-                    ui.data_mut(|data| data.insert_temp(confirm_id, false));
-                }
-                if ui.small_button("No").clicked() {
                     ui.data_mut(|data| data.insert_temp(confirm_id, false));
                 }
             } else if ui

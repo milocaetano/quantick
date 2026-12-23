@@ -212,7 +212,7 @@ fn remove_cancel_and_escape_clear_pending_without_mutation() {
 }
 
 #[test]
-fn remove_clicked_answer_wins_over_simultaneous_escape() {
+fn remove_escape_wins_over_a_simultaneous_click() {
     let (mut app, ctx) = saved_tab("time+flow");
     let time = slot_of(&app, PaneKind::Time);
     press(&mut app, &ctx, &format!("pane_menu.{time}"));
@@ -240,7 +240,7 @@ fn remove_clicked_answer_wins_over_simultaneous_escape() {
         ],
     );
     frames(&mut app, &ctx, 2);
-    assert_eq!(mode(&app, time), Some(PaneMode::Minimized));
+    assert_eq!(mode(&app, time), Some(PaneMode::Docked), "as every modal");
     assert_eq!(pending(&mut app), None);
 }
 

@@ -60,9 +60,30 @@ pub struct StrategyEditor {
     pub dirty: bool,
     /// Which strategy the editor has open; `None` while the list is empty.
     pub editing: Option<usize>,
+    /// The strategy whose Delete waits for its answer.
+    pub deleting: Option<usize>,
 }
 
 impl StrategyEditor {
+    /// Delete was pressed on the open strategy: it asks first.
+    pub fn ask_delete(&mut self) {
+        self.deleting = self.editing;
+    }
+
+    /// Whether the open strategy's delete is waiting. Opening another one
+    /// drops the question, so it never comes back to a name unread.
+    pub fn asking_delete(&mut self) -> bool {
+        if self.deleting != self.editing {
+            self.deleting = None;
+        }
+        self.deleting.is_some()
+    }
+
+    /// The question's answer: the index to remove, only for a delete.
+    pub fn answer_delete(&mut self, delete: bool) -> Option<usize> {
+        self.deleting.take().filter(|_| delete)
+    }
+
     /// Open the editor on the strategy the ticket is armed with, else the
     /// first of `count`.
     pub fn open_on(&mut self, selected: Option<usize>, count: usize) {
@@ -80,6 +101,7 @@ impl StrategyEditor {
 
     /// A strategy was appended; the list now holds `count`.
     pub fn added(&mut self, count: usize) {
+        self.deleting = None;
         self.editing = count.checked_sub(1);
         self.dirty = true;
     }
@@ -98,6 +120,7 @@ impl StrategyEditor {
     /// is an edit to persist, once.
     pub fn close(&mut self) -> bool {
         self.open = false;
+        self.deleting = None;
         std::mem::take(&mut self.dirty)
     }
 }

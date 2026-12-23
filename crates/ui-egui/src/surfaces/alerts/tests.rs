@@ -132,10 +132,10 @@ mod confirmation {
         assert!(response.late().alerts.is_none());
         assert!(!draft(&surface).confirming_delete);
         assert!(click(&mut surface, &ctx, "Delete").late().alerts.is_none());
-        assert!(click(&mut surface, &ctx, "Keep alert").late().alerts.is_none());
+        assert!(click(&mut surface, &ctx, "Keep").late().alerts.is_none());
         assert!(!draft(&surface).confirming_delete);
         assert!(click(&mut surface, &ctx, "Delete").late().alerts.is_none());
-        let response = click(&mut surface, &ctx, "Confirm delete");
+        let response = click(&mut surface, &ctx, "Delete");
         let invokes = response.late().alert_invokes;
         let delete = AlertCommand::Delete {
             id: AlertId(7),
