@@ -564,11 +564,120 @@ pub struct SettledProjection {
     ///
     /// Handed over rather than matched: the prints that could account for them
     /// are the ones the live half rebuilds.
-    pub live_events: Vec<LiquidityEvent>,
+    pub live_events: HandedReductions,
     /// [`live_events`](Self::live_events) holds every reduction up to and
     /// including this instant; the live half sweeps the book after it itself,
     /// so a reduction never waits for this half's cadence.
     pub live_events_through_ms: Option<i64>,
+}
+
+/// Reductions a [`HandedReductions`] chunk holds at most.
+const HANDED_CHUNK: usize = 4_096;
+
+/// Reductions in time order, held in shared chunks: a half that keeps the
+/// ones it was handed before copies none of them.
+#[derive(Debug, Clone, Default)]
+pub struct HandedReductions {
+    /// None is empty.
+    chunks: Vec<Arc<Vec<LiquidityEvent>>>,
+}
+
+impl PartialEq for HandedReductions {
+    fn eq(&self, other: &Self) -> bool {
+        self.iter().eq(other.iter())
+    }
+}
+
+impl From<Vec<LiquidityEvent>> for HandedReductions {
+    fn from(events: Vec<LiquidityEvent>) -> Self {
+        let mut handed = Self::default();
+        handed.extend(events);
+        handed
+    }
+}
+
+impl HandedReductions {
+    pub fn iter(&self) -> impl Iterator<Item = &LiquidityEvent> {
+        self.chunks.iter().flat_map(|chunk| chunk.iter())
+    }
+
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.chunks.is_empty()
+    }
+
+    /// Chunks whose newest reduction `gone` accepts: they come first.
+    fn chunks_while(&self, gone: impl Fn(i64) -> bool) -> usize {
+        self.chunks
+            .partition_point(|chunk| chunk.last().is_none_or(|event| gone(event.timestamp_ms)))
+    }
+
+    /// The reductions at or after `from_ms`.
+    #[must_use]
+    pub(crate) fn from_ms(&self, from_ms: i64) -> Vec<LiquidityEvent> {
+        let first = self.chunks_while(|time_ms| time_ms < from_ms);
+        let mut events = Vec::new();
+        for chunk in &self.chunks[first..] {
+            let skip = chunk.partition_point(|event| event.timestamp_ms < from_ms);
+            events.extend_from_slice(&chunk[skip..]);
+        }
+        events
+    }
+
+    /// Add `events`, which follow every reduction held, in time order.
+    pub(crate) fn extend(&mut self, events: Vec<LiquidityEvent>) {
+        for event in events {
+            match self.chunks.last_mut() {
+                Some(last) if last.len() < HANDED_CHUNK => Arc::make_mut(last).push(event),
+                _ => self.chunks.push(Arc::new(vec![event])),
+            }
+        }
+    }
+
+    /// Forget the reductions at or before `after_ms`.
+    pub(crate) fn drop_through(&mut self, after_ms: i64) {
+        let gone = self.chunks_while(|time_ms| time_ms <= after_ms);
+        self.chunks.drain(..gone);
+        if let Some(first) = self.chunks.first_mut() {
+            let cut = first.partition_point(|event| event.timestamp_ms <= after_ms);
+            if cut > 0 {
+                Arc::make_mut(first).drain(..cut);
+            }
+        }
+    }
+
+    /// Add `events`, which precede every reduction held, in time order.
+    pub(crate) fn prepend(&mut self, events: Vec<LiquidityEvent>) {
+        let front = events
+            .chunks(HANDED_CHUNK)
+            .map(|chunk| Arc::new(chunk.to_vec()));
+        self.chunks.splice(0..0, front);
+    }
+
+    /// The reductions in `(after_ms, through_ms]`, sharing every chunk that
+    /// lies whole inside it.
+    #[must_use]
+    pub(crate) fn between(&self, after_ms: i64, through_ms: i64) -> Self {
+        let inside = |time_ms: i64| time_ms > after_ms && time_ms <= through_ms;
+        let first = self.chunks_while(|time_ms| time_ms <= after_ms);
+        let mut chunks = Vec::new();
+        for chunk in &self.chunks[first..] {
+            let from = chunk.partition_point(|event| event.timestamp_ms <= after_ms);
+            let to = chunk.partition_point(|event| event.timestamp_ms <= through_ms);
+            match (from, to) {
+                (0, to) if to == chunk.len() => chunks.push(Arc::clone(chunk)),
+                (from, to) if from < to => chunks.push(Arc::new(chunk[from..to].to_vec())),
+                _ => {}
+            }
+            if chunk
+                .last()
+                .is_some_and(|event| !inside(event.timestamp_ms))
+            {
+                break;
+            }
+        }
+        Self { chunks }
+    }
 }
 
 /// The marks of the part of the chart that is still moving.
@@ -621,7 +730,7 @@ impl SettledProjection {
             folded_aggressions: 0,
             dropped_liquidity_events: 0,
             live_from_ms: None,
-            live_events: Vec::new(),
+            live_events: HandedReductions::default(),
             live_events_through_ms: None,
         }
     }

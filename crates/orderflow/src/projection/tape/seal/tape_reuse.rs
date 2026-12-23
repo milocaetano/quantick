@@ -263,10 +263,7 @@ pub(in crate::projection) fn live_reductions(
     coverage: &[CoverageSegment],
     from_ms: i64,
 ) -> Vec<LiquidityEvent> {
-    let handed = settled
-        .live_events
-        .partition_point(|event| event.timestamp_ms < from_ms);
-    let mut events = settled.live_events[handed..].to_vec();
+    let mut events = settled.live_events.from_ms(from_ms);
     let (Some(through_ms), Some((_, end_ms)), true) = (
         settled.live_events_through_ms,
         timeline.timestamp_range(),
