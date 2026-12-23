@@ -8,7 +8,7 @@ fn fixture() -> State {
         Intent::Refresh {
             target: (9, 3),
             scripts: vec![ScriptEntry {
-                name: "ema.pine".into(),
+                name: "ema.js".into(),
                 origin: ScriptOrigin::Embedded(""),
             }],
             active: vec![ActiveEntry {
@@ -51,7 +51,7 @@ fn migration_preserves_state_and_effects() {
     let mut state = fixture();
     assert_eq!(
         Model::update(&mut state, Intent::ViewSource(0)),
-        vec![Effect::ViewSource("ema.pine".into())]
+        vec![Effect::ViewSource("ema.js".into())]
     );
     assert!(state.picker.target.is_none());
 }

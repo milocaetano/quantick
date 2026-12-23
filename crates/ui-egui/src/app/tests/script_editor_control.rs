@@ -31,7 +31,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
         &mut app,
         &mut denied,
         capability,
-        json!({"operation":{"action":"open","id":"ema.pine"}}),
+        json!({"operation":{"action":"open","id":"ema.js"}}),
     )
     .0;
     assert_eq!(error_code(&refusal), Some(codes::PERMISSION_DENIED));
@@ -69,8 +69,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     )
     .0;
     assert_eq!(error_code(&bad), Some(codes::INVALID_REQUEST));
-    let payload =
-        json!({"operation":{"action":"copy","id":"ema.pine","new_id":"control-copy.pine"}});
+    let payload = json!({"operation":{"action":"copy","id":"ema.js","new_id":"control-copy.js"}});
     let first = keyed_call(
         &mut app,
         &mut client,
@@ -96,12 +95,12 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
             .script_library
             .entries()
             .iter()
-            .filter(|entry| entry.name == "control-copy.pine")
+            .filter(|entry| entry.name == "control-copy.js")
             .count(),
         1
     );
-    assert!(sources.join("control-copy.pine").exists());
-    let add = json!({"operation":{"action":"add_to_chart","id":"control-copy.pine"}});
+    assert!(sources.join("control-copy.js").exists());
+    let add = json!({"operation":{"action":"add_to_chart","id":"control-copy.js"}});
     let first_add = keyed_call(
         &mut app,
         &mut client,
@@ -125,7 +124,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     settle_indicators(&mut app);
     assert_eq!(app.active_tab().focused_pane().indicators.all().len(), 1);
     crate::app::tests::script_editor_tests::validate_open_editor(&mut app, 1000);
-    let numeric = json!({"operation":{"action":"set_numeric_input","id":"control-copy.pine","name":"length","value":{"type":"int","value":4}}});
+    let numeric = json!({"operation":{"action":"set_numeric_input","id":"control-copy.js","name":"length","value":{"type":"int","value":4}}});
     let first_numeric = keyed_call(
         &mut app,
         &mut client,
@@ -160,7 +159,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
         ("length", json!({"type":"float","value":"4"})),
         ("missing", json!({"type":"int","value":4})),
     ] {
-        let refused = unkeyed_call(&mut app, &mut client, capability, json!({"operation":{"action":"set_numeric_input","id":"control-copy.pine","name":name,"value":value}})).0;
+        let refused = unkeyed_call(&mut app, &mut client, capability, json!({"operation":{"action":"set_numeric_input","id":"control-copy.js","name":name,"value":value}})).0;
         assert_eq!(error_code(&refused), Some(codes::INVALID_REQUEST));
     }
     let inspected = unkeyed_call(

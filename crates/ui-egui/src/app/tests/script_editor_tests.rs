@@ -59,6 +59,7 @@ fn compile_edit(app: &mut QuantickApp, source: &str, at: u64) {
     finish_validation(app, at + 351);
 }
 
+const BASE_PINE: &str = "indicator(\"EMA\", overlay=true)\nlength = input.int(9, \"Length\", minval=1)\nplot(ta.ema(close, length))\n";
 fn copy_fixture() -> (
     QuantickApp,
     crate::scratch::ScratchDir,
@@ -66,17 +67,19 @@ fn copy_fixture() -> (
 ) {
     let (mut app, commands) = app_with_history(40);
     let directory = crate::scratch::ScratchDir::new("source-editor");
+    // The library bundles no Pine script: copy one from the scripts folder.
+    std::fs::write(directory.join("base.pine"), BASE_PINE).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
     edit(
         &mut app,
         Action::Open {
-            id: "ema.pine".into(),
+            id: "base.pine".into(),
         },
     );
     edit(
         &mut app,
         Action::Copy {
-            id: "ema.pine".into(),
+            id: "base.pine".into(),
             new_id: "my-ema.pine".into(),
         },
     );
@@ -280,7 +283,7 @@ fn script_editor_manual_save_waits_for_validation() {
 fn script_library_end_to_end() {
     let (mut app, directory, _commands) = copy_fixture();
     let original =
-        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "ema.pine").unwrap();
+        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "base.pine").unwrap();
     compile_edit(
         &mut app,
         "indicator(\"My average\", overlay=true)\nlength = input.int(2)\nplot(close * length)\n",
@@ -320,7 +323,7 @@ fn script_library_end_to_end() {
     );
     assert_eq!(values(&reopened), output);
     assert_eq!(
-        ScriptLibraryPort::read(&reopened.runtime.indicators.script_library, "ema.pine").unwrap(),
+        ScriptLibraryPort::read(&reopened.runtime.indicators.script_library, "base.pine").unwrap(),
         original
     );
 }
@@ -774,13 +777,13 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         app.runtime.workspace.files.layouts(),
         vec![
             Action::Open {
-                id: "ema.pine".into(),
+                id: "base.pine".into(),
             },
             Action::ReplaceSource {
                 source: "plot(low)".into(),
             },
             Action::Copy {
-                id: "ema.pine".into(),
+                id: "base.pine".into(),
                 new_id: "batch.pine".into(),
             },
             Action::ReplaceSource {

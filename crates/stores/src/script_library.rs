@@ -12,7 +12,9 @@ use std::path::{Path, PathBuf};
 mod catalog;
 mod create_source;
 mod persistence;
-pub use catalog::{EMBEDDED_SCRIPTS, POPULAR_INDICATORS, ScriptMetadata, script_title};
+pub use catalog::{
+    EMBEDDED_SCRIPTS, POPULAR_INDICATORS, RETIRED_BUILTINS, ScriptMetadata, script_title,
+};
 pub const MAX_SOURCE_BYTES: usize = 256 * 1024;
 
 /// Default scripts folder, relative to the working directory.
@@ -171,10 +173,12 @@ impl ScriptLibrary {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.display().to_string());
-            // A same-named file never shadows a bundled script.
+            // A same-named file never shadows a bundled script, nor one the
+            // library once bundled.
             if entries
                 .iter()
                 .any(|entry| entry.name.eq_ignore_ascii_case(&name))
+                || retired(&name).is_some()
             {
                 continue;
             }
@@ -214,7 +218,10 @@ impl ScriptLibrary {
         })
     }
 
+    /// The entry named `name`; a retired built-in's name finds its
+    /// JavaScript twin.
     pub fn index_of(&self, name: &str) -> Option<usize> {
+        let name = retired(name).flatten().unwrap_or(name);
         self.entries.iter().position(|entry| entry.name == name)
     }
 
@@ -232,7 +239,11 @@ impl ScriptLibrary {
     pub fn load(&self, name: &str) -> LoadedScript {
         let loaded = self.index_of(name).and_then(|index| self.load_at(index));
         loaded.unwrap_or_else(|| LoadedScript::Missing {
-            message: format!("{name} is not in the script library"),
+            message: if retired(name) == Some(None) {
+                format!("{name} was a built-in indicator and has been removed from the library")
+            } else {
+                format!("{name} is not in the script library")
+            },
         })
     }
 
@@ -246,6 +257,15 @@ impl ScriptLibrary {
             },
         })
     }
+}
+
+/// `Some(twin)` for a name the library once bundled: `Some(new name)` when a
+/// JavaScript twin replaced it, `None` when it was removed.
+fn retired(name: &str) -> Option<Option<&'static str>> {
+    RETIRED_BUILTINS
+        .iter()
+        .find(|(old, _)| old.eq_ignore_ascii_case(name))
+        .map(|(_, twin)| *twin)
 }
 
 /// [`ScriptLibrary::load`]: each case carries the message its error slot

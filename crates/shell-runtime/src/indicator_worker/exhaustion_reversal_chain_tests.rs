@@ -76,8 +76,8 @@ fn the_embedded_exhaustion_reversal_marks_through_the_whole_chain() {
 
     let source = EMBEDDED_SCRIPTS
         .iter()
-        .find(|(name, _)| *name == "exhaustion_reversal.pine")
-        .expect("exhaustion_reversal.pine is embedded")
+        .find(|(name, _)| *name == "exhaustion_reversal.js")
+        .expect("exhaustion_reversal.js is embedded")
         .1;
 
     let worker = spawn();
@@ -86,7 +86,7 @@ fn the_embedded_exhaustion_reversal_marks_through_the_whole_chain() {
     worker.send(IndicatorCommand::Add {
         slot,
         source: IndicatorSource::Script {
-            name: "exhaustion_reversal.pine".to_owned(),
+            name: "exhaustion_reversal.js".to_owned(),
             text: source.to_owned(),
         },
     });
