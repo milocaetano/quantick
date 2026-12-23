@@ -15,12 +15,12 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::{BubbleStyle, TickLook};
 
 /// The share of the picture's height the largest print's radius may take.
-const RADIUS_SHARE: f32 = 0.4;
+const RADIUS_SHARE: f32 = 0.34;
 /// The sample prints: where in the picture (x, y as shares of it), the
 /// normalized size, and the buy share.
 const PRINTS: [(f32, f32, f32, f32); 4] = [
     (0.16, 0.62, 0.30, 1.0),
-    (0.40, 0.40, 1.00, 0.7),
+    (0.40, 0.50, 1.00, 0.7),
     (0.66, 0.66, 0.55, 0.0),
     (0.87, 0.34, 0.12, 1.0),
 ];

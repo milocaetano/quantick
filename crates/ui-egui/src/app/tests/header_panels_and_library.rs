@@ -145,7 +145,10 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
         click(&mut h, entry);
         h.run_steps(30);
         assert!(panel_open(h.state()), "{section:?}");
-        assert!(unfolded(h.state(), section), "{section:?} comes unfolded");
+        assert!(
+            !unfolded(h.state(), section),
+            "{section:?} lands on the page, its section as it was left"
+        );
         assert_eq!(
             layers(h.state()),
             before,
