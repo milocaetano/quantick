@@ -2,8 +2,8 @@
 //! rows grouped by the side they act on.
 //!
 //! Contract: the page is a table. [`page`] turns what the pane shows into
-//! blocks of rows; a press on a row is an [`Act`], and [`Act::call`] is the
-//! one named call it sends. A row keeps no setting of its own, so adding,
+//! blocks of rows; a press on a row is an [`Act`], and [`Act::calls`] the
+//! named calls it sends. A row keeps no setting of its own, so adding,
 //! moving or renaming one is an edit to [`page`] alone. No row, label or
 //! rule here names a market or a venue: what an asset is offered comes from
 //! what its feed and its looks declare.
@@ -44,6 +44,7 @@ const LAST_SIDE: &str = "the only side shown";
 const BUBBLES_OFF: &str = "bubbles are off";
 const MARKET_HOLDS_TAPE: &str = "the market holds the Tape away";
 const CUSTOM_SPHERES: &str = "Custom spheres";
+const APP_CONFIG_COLOURS: &str = "From the app config";
 const L2_OFF: &str = "L2 is off";
 const NO_WHITE_GROUND: &str = "this theme has no white ground";
 
@@ -442,6 +443,8 @@ pub enum Control {
     /// them is it.
     Pictures {
         pictures: Vec<Picture>,
+        /// How many share the row's width.
+        per_row: u8,
         current: Option<String>,
     },
 }
@@ -487,7 +490,8 @@ fn why_blocked(block: LayerBlock) -> &'static str {
     }
 }
 
-/// One side's rows: the same four on the Tape and on the Trail.
+/// One side's rows: the same four on the Tape and on the Trail, then the
+/// live Tape's smoothing.
 fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     let own = match side {
         LaneSide::Tape => &facts.tape,
@@ -528,6 +532,7 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     });
     let looks = Control::Pictures {
         pictures: pictures.collect(),
+        per_row: 3,
         current,
     };
     let mut style = row("Bubble style", looks, waits);
@@ -544,7 +549,8 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     // Only the live Tape averages; the Trail always shows every level.
     if side == LaneSide::Tape {
         let (on, turns) = (facts.heat.smooth, Turn::Smooth);
-        let off = hidden.or((!own.l2.on).then_some(L2_OFF));
+        let off = hidden.or(own.l2.blocked.map(why_blocked));
+        let off = off.or((!own.l2.on).then_some(L2_OFF));
         let mut smooth = row("Smooth live L2", Control::Switch { on, turns }, off);
         smooth.note = Some("Averages each level over time. Off shows every level as it stood.");
         rows.push(smooth);
@@ -560,19 +566,24 @@ fn colour_rows(heat: Heat) -> Vec<Row> {
         off,
         note: None,
     };
-    // Black and white is made for the white ground, the rest for the dark one.
+    // Black and white is the look for the white ground, so its pick turns
+    // the ground on; any other pick leaves the ground where it stands.
     let pictures = HeatColours::ALL.iter().map(|&colours| Picture {
         what: Pictured::Colours(colours),
         label: colours.label().to_owned(),
         worn: heat.colours == Some(colours),
         act: Act::Colours(
             colours,
-            (heat.lights.is_some()).then_some(colours == HeatColours::BlackAndWhite),
+            (heat.lights.is_some() && colours == HeatColours::BlackAndWhite).then_some(true),
         ),
     });
     let colours = Control::Pictures {
         pictures: pictures.collect(),
-        current: None,
+        per_row: 4,
+        current: heat
+            .colours
+            .is_none()
+            .then(|| APP_CONFIG_COLOURS.to_owned()),
     };
     let ground = Control::Switch {
         on: heat.lights.unwrap_or(false),

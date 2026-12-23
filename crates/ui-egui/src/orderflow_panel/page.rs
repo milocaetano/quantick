@@ -101,12 +101,18 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
                 }
             });
         }
-        Control::Pictures { pictures, current } => {
+        Control::Pictures {
+            pictures,
+            per_row,
+            current,
+        } => {
             ui.horizontal(|ui| label(ui, row));
             let room = egui::vec2(ui.available_width(), PICTURE.y);
+            let gap = ui.spacing().item_spacing.x;
+            let width = ((room.x + gap) / f32::from(*per_row) - gap).min(PICTURE.x);
             ui.allocate_ui_with_layout(room, wrap, |ui| {
                 for it in pictures {
-                    if picture(ui, it, samples) {
+                    if picture(ui, it, samples, width) {
                         acts.push(it.act.clone());
                     }
                 }
@@ -119,10 +125,10 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
 }
 
 /// One picture over its name, framed when worn; answers whether it was clicked.
-fn picture(ui: &mut egui::Ui, it: &Picture, samples: &Samples<'_>) -> bool {
-    let size = PICTURE + egui::vec2(0.0, 16.0);
+fn picture(ui: &mut egui::Ui, it: &Picture, samples: &Samples<'_>, width: f32) -> bool {
+    let size = egui::vec2(width, PICTURE.y + 16.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let frame = egui::Rect::from_min_size(rect.min, PICTURE);
+    let frame = egui::Rect::from_min_size(rect.min, egui::vec2(width, PICTURE.y));
     paint(ui, samples, it, frame);
     let visuals = ui.visuals();
     let stroke = if it.worn {

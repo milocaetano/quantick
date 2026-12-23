@@ -327,7 +327,7 @@ fn the_l2_colours_are_one_block_for_both_sides_and_smoothing_is_the_tapes() {
     for it in &offered {
         let white = it.what == Pictured::Colours(HeatColours::BlackAndWhite);
         assert!(
-            matches!(it.act, Act::Colours(_, Some(on)) if on == white),
+            matches!(it.act, Act::Colours(_, ground) if ground == white.then_some(true)),
             "{}",
             it.label
         );
@@ -350,7 +350,7 @@ fn a_theme_without_a_white_ground_greys_its_switch_and_a_pick_leaves_the_lights(
 }
 
 #[test]
-fn a_colour_pick_sets_the_colours_then_the_ground_they_are_made_for() {
+fn black_and_white_turns_the_white_ground_on_and_other_colours_leave_it() {
     let ids = |act: Act| -> Vec<&'static str> {
         let calls = act.calls(AT, LaneView::Beside);
         calls.iter().map(|call| call.id).collect()
@@ -359,16 +359,44 @@ fn a_colour_pick_sets_the_colours_then_the_ground_they_are_made_for() {
         "orderflow.heatmap.look.set",
         "orderflow.settings.lights.set",
     );
-    for (colours, on) in [
-        (HeatColours::BlackAndWhite, true),
-        (HeatColours::Bluish, false),
-    ] {
-        let calls = Act::Colours(colours, Some(on)).calls(AT, LaneView::Beside);
-        assert_eq!(ids(Act::Colours(colours, Some(on))), [look, lights]);
-        assert_eq!(calls[0].input["colours"], colours.name());
-        assert_eq!(calls[0].input["model"], json!(null), "the model is kept");
-        assert_eq!(calls[1].input["on"], on);
-    }
+    let white = Act::Colours(HeatColours::BlackAndWhite, Some(true));
+    let calls = white.clone().calls(AT, LaneView::Beside);
+    assert_eq!(ids(white), [look, lights]);
+    assert_eq!(calls[0].input["colours"], HeatColours::BlackAndWhite.name());
+    assert_eq!(calls[0].input["model"], json!(null), "the model is kept");
+    assert_eq!(calls[1].input["on"], true);
+    let other = Act::Colours(HeatColours::Bluish, None);
+    assert_eq!(ids(other), [look], "the ground stays where it was put");
     assert_eq!(ids(Act::Smooth(false)), [look]);
     assert_eq!(ids(Act::WhiteGround(true)), [lights]);
+}
+
+#[test]
+fn colours_the_app_config_defines_are_named_when_no_picture_is_them() {
+    let mut facts = facts(true, LaneView::Beside);
+    facts.heat.colours = None;
+    let page = page(&facts);
+    assert!(colour_pictures(&page).iter().all(|it| !it.worn));
+    let Control::Pictures { current, .. } = &find(&page, COLOURS, "Colours").control else {
+        panic!("pictures");
+    };
+    assert_eq!(current.as_deref(), Some(APP_CONFIG_COLOURS));
+}
+
+#[test]
+fn smoothing_waits_with_its_side_its_feed_and_its_l2() {
+    let smooth = |facts: &Facts| find(&page(facts), "TAPE", "Smooth live L2").off;
+    let mut shown = facts(true, LaneView::Beside);
+    assert_eq!(smooth(&shown), None);
+    shown.tape.l2.on = false;
+    assert_eq!(smooth(&shown), Some(L2_OFF));
+    shown.tape.l2.blocked = Some(blocks::NO_BOOK);
+    assert_eq!(smooth(&shown), Some(NOT_ON_THIS_FEED));
+    assert_eq!(
+        smooth(&facts(true, LaneView::CandlesOnly)),
+        Some(HIDDEN_SIDE)
+    );
+    let mut held = facts(true, LaneView::Beside);
+    (held.shown, held.held) = (LaneView::CandlesOnly, true);
+    assert_eq!(smooth(&held), Some(MARKET_HOLDS_TAPE));
 }

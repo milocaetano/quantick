@@ -31,7 +31,7 @@ fn choice<T: PartialEq, L: Into<egui::WidgetText>>(
         });
 }
 
-/// The palette of colours that read it, display grouping, brightness and quiet-liquidity gamma.
+/// The palette, display grouping, brightness and quiet-liquidity gamma.
 pub(super) struct LiquidityRangesSection<'a> {
     pub(super) config: &'a mut HeatmapConfig,
 }
@@ -40,15 +40,11 @@ impl LiquidityRangesSection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
         let config = self.config;
         panel_chrome::caption(ui, "liquidity ranges");
-        // Colours with a ramp of their own on both grounds never read the palette.
-        let profile = config.heat_profile;
-        if profile.ramp.is_none() || profile.lit_ramp.is_none() {
-            ui.horizontal(|ui| {
-                let (shown, themes) = (config.palette.label(), PaletteChoice::SELECTABLE);
-                let themes = themes.into_iter().map(|it| (it, it.label()));
-                choice(ui, "palette", shown, &mut config.palette, themes);
-            });
-        }
+        ui.horizontal(|ui| {
+            let (shown, themes) = (config.palette.label(), PaletteChoice::SELECTABLE);
+            let themes = themes.into_iter().map(|it| (it, it.label()));
+            choice(ui, "palette", shown, &mut config.palette, themes);
+        });
         ui.horizontal(|ui| {
             let (value, choices) = (&mut config.display_grouping, DisplayGrouping::choices());
             choice(ui, "display range", value.label(), value, choices);
