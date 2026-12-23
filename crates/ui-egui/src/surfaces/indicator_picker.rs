@@ -41,7 +41,9 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER").is_some_and(|v| v == "1") {
+        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER")
+            .is_some_and(|v| v == "1")
+        {
             Some(Intent::Open((env.active_tab, env.picker_pane_id)))
         } else {
             None
@@ -66,7 +68,13 @@ impl super::View<Model> for View {
         }
         let escape =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let mut intents = Vec::new();
+        let mut intents = keyboard_intents(ctx);
+        let moved = intents
+            .iter()
+            .any(|intent| matches!(intent, Intent::MoveSelection(_)));
+        for intent in intents.drain(..) {
+            session.update(intent);
+        }
         let mut open = true;
         let available = ctx.content_rect().size();
         let width = (available.x - 32.0).clamp(240.0, 760.0);
@@ -150,34 +158,10 @@ impl super::View<Model> for View {
                                 if session.state().picker.category == Category::Active {
                                     draw_active(ui, &session.state().active, &mut intents);
                                 } else {
-                                    for entry in &session.state().entries {
-                                        if let Choice::Script(index) = &entry.choice {
-                                            ui.horizontal(|ui| {
-                                                ui.label(&entry.name);
-                                                if ui.small_button("View source").clicked() {
-                                                    intents.push(Intent::ViewSource(*index));
-                                                }
-                                                if ui.small_button("Add to chart").clicked() {
-                                                    intents.push(Intent::SelectEntry(
-                                                        entry.choice.clone(),
-                                                    ));
-                                                }
-                                            });
-                                            continue;
-                                        }
-                                        if ui
-                                            .allocate_ui_with_layout(
-                                                egui::vec2(ui.available_width(), 32.0),
-                                                egui::Layout::left_to_right(egui::Align::Center)
-                                                    .with_main_align(egui::Align::Min)
-                                                    .with_main_justify(true),
-                                                |ui| ui.selectable_label(false, &entry.name),
-                                            )
-                                            .inner
-                                            .clicked()
-                                        {
-                                            intents.push(Intent::SelectEntry(entry.choice.clone()));
-                                        }
+                                    let state = session.state();
+                                    for (row, entry) in state.entries.iter().enumerate() {
+                                        let selected = row == state.selected;
+                                        draw_entry(ui, entry, selected, moved, &mut intents);
                                     }
                                 }
                             });
@@ -195,12 +179,82 @@ impl super::View<Model> for View {
         }
         // The chart paints after surfaces; it must never see this modal's keys.
         ctx.input_mut(|input| {
-            input.events.retain(|event| !crate::widgets::keyboard_event(event));
+            input
+                .events
+                .retain(|event| !crate::widgets::keyboard_event(event));
             input.keys_down.clear();
         });
         for intent in intents {
             session.update(intent);
         }
+    }
+}
+
+/// Enter adds the selected row, Ctrl+Enter opens its source, the arrows move
+/// the selection; the search field keeps every other key.
+fn keyboard_intents(ctx: &egui::Context) -> Vec<Intent> {
+    ctx.input_mut(|input| {
+        let mut intents = Vec::new();
+        for (key, step) in [(egui::Key::ArrowUp, -1), (egui::Key::ArrowDown, 1)] {
+            while input.consume_key(egui::Modifiers::NONE, key) {
+                intents.push(Intent::MoveSelection(step));
+            }
+        }
+        if input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter) {
+            intents.push(Intent::EditSelected);
+        } else if input.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
+            intents.push(Intent::AddSelected);
+        }
+        intents
+    })
+}
+
+/// One library row: a click adds it; a script row also shows a code icon,
+/// on hover or selection, that only opens its source.
+fn draw_entry(
+    ui: &mut egui::Ui,
+    entry: &quantick_stores::indicator_picker::Entry,
+    selected: bool,
+    scroll: bool,
+    intents: &mut Vec<Intent>,
+) {
+    let (rect, row) =
+        ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
+    let hovered = ui.rect_contains_pointer(rect);
+    let visuals = ui.style().interact_selectable(&row, selected);
+    if selected || hovered {
+        let fill = if selected {
+            ui.visuals().selection.bg_fill
+        } else {
+            visuals.weak_bg_fill
+        };
+        ui.painter().rect_filled(rect, visuals.corner_radius, fill);
+    }
+    ui.painter().text(
+        rect.left_center() + egui::vec2(8.0, 0.0),
+        egui::Align2::LEFT_CENTER,
+        &entry.name,
+        egui::TextStyle::Button.resolve(ui.style()),
+        visuals.text_color(),
+    );
+    if selected && scroll {
+        row.scroll_to_me(None);
+    }
+    if let Choice::Script(index) = entry.choice
+        && (selected || hovered)
+    {
+        let icon = egui::Rect::from_center_size(
+            rect.right_center() - egui::vec2(20.0, 0.0),
+            egui::vec2(28.0, 28.0),
+        );
+        let code = egui::Button::new(icons::BRACKETS_CURLY).frame_when_inactive(false);
+        if ui.put(icon, code).on_hover_text("Source code").clicked() {
+            intents.push(Intent::ViewSource(index));
+            return;
+        }
+    }
+    if row.clicked() {
+        intents.push(Intent::SelectEntry(entry.choice.clone()));
     }
 }
 
