@@ -24,6 +24,11 @@ pub fn to_f64(price: rust_decimal::Decimal) -> f64 {
     price.to_f64().unwrap_or(0.0)
 }
 
+/// The renderer's `lerp` across `[from, to]`.
+pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
+    (1.0 - t) * from + t * to
+}
+
 /// Vertical price → y-pixel mapping, auto-scaled to a price range.
 ///
 /// `hi` maps to `top` (screen y grows downward) and `lo` to `bottom`, unless the

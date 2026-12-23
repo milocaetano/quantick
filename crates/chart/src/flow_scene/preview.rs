@@ -17,6 +17,7 @@ use super::bubble::{
 };
 use super::{rgba, stroke};
 use crate::flow_geometry::FlowRect;
+use crate::geometry::lerp;
 use quantick_appearance::FontRole;
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextMeasure, TextRun};
@@ -56,10 +57,6 @@ fn ink(color: PremultipliedRgba) -> Ink {
 
 fn box_of(rect: FlowRect) -> [f32; 4] {
     [rect.left, rect.top, rect.right, rect.bottom]
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    (1.0 - t) * a + t * b
 }
 
 impl PreviewInput<'_> {
