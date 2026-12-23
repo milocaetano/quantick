@@ -564,10 +564,10 @@ impl AppRig {
         app.active_tab_mut().apply_spec_changes();
         app.active_tab_mut().apply_spec_changes();
         assert_eq!(app.active_tab().flow_pane.series.state.spec(), spec);
-        assert!(
-            app.active_tab_mut()
-                .tape_mut()
-                .edit_config(quantick_session::pane_flow::test_support::wear_prints),
+        let tape = app.active_tab().tape();
+        assert_eq!(
+            tape.look().look_name(),
+            "my prints",
             "print bubbles beside a lane"
         );
         // A bubble is labelled only past a radius, and this look sizes radii

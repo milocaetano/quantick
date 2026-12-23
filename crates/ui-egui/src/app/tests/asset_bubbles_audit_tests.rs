@@ -290,11 +290,8 @@ const EDITS: &[Edit] = &[
     Edit {
         name: "a preset picked",
         apply: |app, _| {
-            assert!(
-                app.active_tab_mut()
-                    .tape_mut()
-                    .apply_preset("Crypto default")
-            )
+            let tape = app.active_tab_mut().tape_mut();
+            assert!(tape.apply_preset("Crypto default"));
         },
         presets: Presets::Untouched,
         moves_win: true,

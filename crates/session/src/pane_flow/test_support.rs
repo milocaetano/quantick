@@ -36,6 +36,23 @@ pub fn wear_prints(config: &mut HeatmapConfig) {
     prints_look().apply_to(config);
 }
 
+/// Leave `symbols` saved on [`prints_look`] in the assets file at `path`, as an
+/// earlier session would. A file already there stays. Written past the store,
+/// so a test that refuses every store write still opens on it.
+pub fn file_prints_look(path: &std::path::Path, symbols: &[&str]) {
+    use quantick_stores::bubble_assets::{AssetBubbles, AssetBubblesFile, render};
+    if path.exists() {
+        return;
+    }
+    let mut file = AssetBubblesFile::default();
+    for symbol in symbols {
+        let settings = AssetBubbles::declared(&prints_look(), false);
+        file.assets.insert((*symbol).to_owned(), settings);
+    }
+    std::fs::create_dir_all(path.parent().expect("a folder")).expect("the test home");
+    std::fs::write(path, render(&file).expect("the assets render")).expect("the assets file");
+}
+
 /// A pane on `BTCUSDT`.
 #[must_use]
 pub fn pane() -> OrderflowPane<TestThreads> {

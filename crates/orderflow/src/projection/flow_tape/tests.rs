@@ -19,17 +19,12 @@ mod zoom_regions;
 /// the frame `project` builds.
 #[test]
 fn the_cached_projection_is_the_projection() {
-    for reference in [
-        FlowReference::VisibleRegionsAtLeast(900.into()),
-        FlowReference::VisibleRegionsAtLeast(900.into()),
+    for region in [
+        FlowRegionSpan::Time,
+        FlowRegionSpan::Candles(1),
+        FlowRegionSpan::Candles(8),
     ] {
-        for region in [
-            FlowRegionSpan::Time,
-            FlowRegionSpan::Candles(1),
-            FlowRegionSpan::Candles(8),
-        ] {
-            check_cached_projection(reference, region);
-        }
+        check_cached_projection(FlowReference::VisibleRegionsAtLeast(900.into()), region);
     }
 }
 
