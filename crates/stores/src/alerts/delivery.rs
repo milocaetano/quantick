@@ -19,12 +19,22 @@ pub enum Notice {
     Held(HeldNotice),
 }
 
-/// The popup of [`Notice::Held`]; an `update` only changes the one shown.
+/// The popup of [`Notice::Held`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HeldNotice {
     pub title: String,
     pub message: String,
-    pub update: bool,
+    pub kind: HeldKind,
+}
+
+/// The two held popups; each keeps its own place.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum HeldKind {
+    /// The trading lock's close; an `update` only changes the one shown.
+    LockClose { update: bool },
+    /// The positions the lock no longer watches, by key: dismissing it covers
+    /// those, and an empty list takes it away.
+    Unwatched { positions: Vec<String> },
 }
 
 /// One frame's script alarms, recorded for the journal, and its notices.

@@ -11,6 +11,7 @@ mod desk;
 mod scene;
 mod session;
 mod sheet;
+mod unwatched;
 
 #[cfg(test)]
 mod tests;
@@ -22,6 +23,7 @@ pub use sheet::{
     AccountRow, Dot, LEAVE_CHOICES, LEAVE_PROMPT, NOTICE_LEAD, RouteNotice, RouteTone, RowGesture,
     RowState, SIM_TITLE, Sheet, dock_title,
 };
+pub use unwatched::UnwatchedNotice;
 
 /// How long a REAL row is held before it arms, in milliseconds.
 pub const HOLD_TO_ARM_MS: i64 = 1_000;
@@ -211,6 +213,8 @@ impl Refusal {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Disarm {
     LinkLost,
+    /// The link is up and the terminal names no account.
+    LoggedOut,
     AccountChanged,
     AccountRefused(&'static str),
     /// The chart the route is armed on stopped routing: its own source changed.
@@ -224,6 +228,7 @@ impl Disarm {
     pub const fn sentence(self) -> &'static str {
         match self {
             Self::LinkLost => "no link with the broker - disarmed",
+            Self::LoggedOut => "the terminal is logged out - disarmed",
             Self::AccountChanged => "the terminal changed account - disarmed",
             Self::AccountRefused(sentence) => sentence,
             Self::SourceCannotRoute => "this source does not route orders - disarmed",
@@ -533,7 +538,12 @@ impl AccountRoute {
                     return RouteChange::None;
                 }
                 // The status counts from the moment the link was lost.
-                return self.disarm(Disarm::LinkLost, since);
+                let reason = if facts.link_up {
+                    Disarm::LoggedOut
+                } else {
+                    Disarm::LinkLost
+                };
+                return self.disarm(reason, since);
             }
             Err(_) => Disarm::AccountChanged,
         };

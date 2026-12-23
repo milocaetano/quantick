@@ -117,6 +117,8 @@ pub struct AccountResponse {
     /// The trading lock's close that did not go through, for a popup the
     /// trader dismisses. The newest replaces the one waiting.
     pub lock_close: Option<LockCloseNotice>,
+    /// The broker positions no lock watches now, when that changed.
+    pub unwatched: Option<crate::route::UnwatchedNotice>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -476,6 +478,15 @@ impl PaperAccount {
     /// The lock's close that did not go through, once.
     pub fn take_lock_close(&mut self) -> Option<LockCloseNotice> {
         self.outbox.lock_close.take()
+    }
+
+    pub(crate) fn say_unwatched(&mut self, notice: crate::route::UnwatchedNotice) {
+        self.outbox.unwatched = Some(notice);
+    }
+
+    /// The broker positions no lock watches now, once per change.
+    pub fn take_unwatched(&mut self) -> Option<crate::route::UnwatchedNotice> {
+        self.outbox.unwatched.take()
     }
 
     /// Whether a close was journaled since the last ask, clearing the flag.

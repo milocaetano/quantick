@@ -37,6 +37,10 @@ pub struct Script {
     pub flattens: u32,
     /// A flatten is counted and goes no further: the broker will refuse it.
     pub loses_flattens: bool,
+    /// The symbol whose states list the position; every one when unset.
+    pub position_on: Option<String>,
+    /// Orders, changes, cancels and closes the account sent.
+    pub writes: u32,
     /// Polls bring no state while set; otherwise each brings one.
     pub silent: bool,
     pub state_reads: u64,
@@ -49,6 +53,7 @@ pub struct Script {
 struct FakeBroker {
     sim: Simulator,
     nothing: Book,
+    symbol: String,
     facts: AccountFacts,
     script: Rc<RefCell<Script>>,
 }
@@ -67,23 +72,29 @@ impl FakeBroker {
 
 impl TradingVenue for FakeBroker {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        self.script.borrow_mut().writes += 1;
         self.sim.submit(intent)
     }
     fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
+        self.script.borrow_mut().writes += 1;
         self.sim.amend_price(id, price)
     }
     fn amend_bracket(&mut self, target: BracketTarget, bracket: Bracket) -> Vec<VenueEvent> {
+        self.script.borrow_mut().writes += 1;
         self.sim.amend_bracket(target, bracket)
     }
     fn cancel(&mut self, id: OrderId) -> Vec<VenueEvent> {
+        self.script.borrow_mut().writes += 1;
         self.sim.cancel(id)
     }
     fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
+        self.script.borrow_mut().writes += 1;
         self.sim.close(amount)
     }
     fn flatten(&mut self) -> Vec<VenueEvent> {
         let mut script = self.script.borrow_mut();
         script.flattens += 1;
+        script.writes += 1;
         if script.loses_flattens {
             return Vec::new();
         }
@@ -120,7 +131,9 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
-        if self.script.borrow().logged_out {
+        let script = self.script.borrow();
+        let elsewhere = (script.position_on.as_ref()).is_some_and(|on| *on != self.symbol);
+        if script.logged_out || elsewhere {
             return &self.nothing;
         }
         self.sim.book()
@@ -164,7 +177,8 @@ impl BrokerVenue for FakeBroker {
         script.ticked.push(now_ms);
         std::mem::take(&mut script.on_tick)
     }
-    fn set_symbol(&mut self, _symbol: &str) -> Vec<VenueEvent> {
+    fn set_symbol(&mut self, symbol: &str) -> Vec<VenueEvent> {
+        self.symbol = symbol.to_owned();
         Vec::new()
     }
     fn account(&self) -> Option<&AccountFacts> {
@@ -216,6 +230,7 @@ pub fn broker(mode: TradeMode) -> (Box<dyn BrokerVenue>, Rc<RefCell<Script>>) {
     let venue = FakeBroker {
         sim: Simulator::new(),
         nothing: Book::default(),
+        symbol: String::new(),
         facts: AccountFacts {
             login: 51_234_567,
             server: "XPMT5-PRD".to_owned(),

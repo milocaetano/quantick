@@ -77,6 +77,8 @@ pub struct BrokerDesk {
     pub sheet_open: bool,
     /// A disarm or refusal the trader has not been told about yet.
     toast: Option<String>,
+    /// The positions no lock sees any more.
+    unwatched: super::unwatched::Unwatched,
     /// The held row reported itself still pressed since the last frame.
     hold_seen: bool,
 }
@@ -167,6 +169,8 @@ impl BrokerDesk {
             let change = self.route.on_notice(&notice, now_ms);
             self.apply(port, change);
         }
+        // Before the venue moves: a close read just now is a known one.
+        self.watch(port);
         let facts = self.facts(port, source);
         let change = self.route.observe(&facts, now_ms);
         self.apply(port, change);
@@ -175,6 +179,13 @@ impl BrokerDesk {
             self.apply(port, change);
         }
         self.place(port);
+        self.watch(port);
+        let active = port.active_tab();
+        if let Some(account) = port.account_mut(active)
+            && let Some(notice) = self.unwatched.news()
+        {
+            account.say_unwatched(notice);
+        }
         if let Some((reason, _)) = self.route.last_disarm()
             && self.route.last_disarm() != before
         {
@@ -182,8 +193,17 @@ impl BrokerDesk {
         }
         let reconnecting = self.route.reconnecting_since().is_some();
         if self.route.route().is_broker() && reconnecting != was_reconnecting {
-            self.toast = Some(super::sheet::reconnect_toast(was, reconnecting));
+            self.toast = Some(super::sheet::reconnect_toast(
+                was,
+                reconnecting,
+                facts.link_up,
+            ));
         }
+    }
+
+    fn watch(&mut self, port: &dyn AccountsPort) {
+        let home = self.home.and_then(|home| port.account(home));
+        self.unwatched.observe(home, self.loose.is_some());
     }
 
     /// A named or clicked request for `route`.

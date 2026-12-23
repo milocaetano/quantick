@@ -18,7 +18,7 @@ use quantick_session::tab::Tab;
 use quantick_session::tab_core::TabCore;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::alerts::{
-    AlertRuntime, Cache, FrameDelivery, HeldNotice, Notice, Observation, Source,
+    AlertRuntime, Cache, FrameDelivery, HeldKind, HeldNotice, Notice, Observation, Source,
 };
 use quantick_ui_model::alerts::requests::{self, DrawingCopy, RequestHost, ShownPane};
 use quantick_ui_model::alerts::{Context, DrawingChoice};
@@ -64,7 +64,7 @@ impl Runtime {
     /// Frame delivery docking: the tabs' script alarms (indicators' and armed
     /// scripts') and strategy alarms go to the alert owner, which decides
     /// what sounds and shows. A trading lock's close that did not go through
-    /// joins them. The notices are the window's to show; the script alarms
+    /// and the positions no lock watches join them. The notices are the window's to show; the script alarms
     /// delivered this frame are answered for the journal.
     pub fn deliver<S: TabShell>(
         &mut self,
@@ -91,7 +91,19 @@ impl Runtime {
             Notice::Held(HeldNotice {
                 title: close.title,
                 message: close.message,
-                update: close.update,
+                kind: HeldKind::LockClose {
+                    update: close.update,
+                },
+            })
+        }));
+        let unwatched = (tabs.iter_mut()).filter_map(|tab| tab.paper.take_unwatched());
+        frame.notices.extend(unwatched.map(|left| {
+            Notice::Held(HeldNotice {
+                title: left.title,
+                message: left.message,
+                kind: HeldKind::Unwatched {
+                    positions: left.positions,
+                },
             })
         }));
         frame
