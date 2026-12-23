@@ -5,10 +5,12 @@ use crate::{
         DrawingKey, MARKET_SETTINGS_FILE, MarketKey, MarketSettings, PaneRole,
         pane_marks::shown_sets,
     },
+    pending_write::{PendingWrite, WriteAnswer},
 };
 use std::cell::Cell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
 /// Answers which asset a venue's symbol belongs to. Config, handed in.
@@ -33,6 +35,7 @@ pub struct MarketSettingsStore {
     counted: Cell<u64>,
     path: PathBuf,
     policy: LayoutCommitPolicy,
+    write: PendingWrite<MarketSettings>,
     asset: AssetResolver,
 }
 
@@ -49,6 +52,7 @@ impl MarketSettingsStore {
             counted: Cell::new(0),
             path,
             policy: LayoutCommitPolicy::new(blocked),
+            write: PendingWrite::default(),
             asset: Rc::new(|_, symbol| symbol.to_owned()),
         }
     }
@@ -259,6 +263,37 @@ impl MarketSettingsStore {
     /// debounce retries it a quiet second after `now`.
     pub fn note_write_failed(&mut self, now: Instant) {
         self.policy.mark_changed(now);
+    }
+
+    /// `written` is on its way to the disk, handed over at `now`. Until it
+    /// ends the file counts as holding what it held before.
+    pub fn begin_write(&mut self, written: Receiver<WriteAnswer<MarketSettings>>, now: Instant) {
+        self.write.begin(written, now);
+    }
+
+    /// Whether a write of this file is still under way.
+    #[must_use]
+    pub fn is_writing(&self) -> bool {
+        self.write.is_under_way()
+    }
+
+    /// Take in a write that ended: saved, or owed again from `now`.
+    pub fn poll_write(&mut self, now: Instant) {
+        match self.write.poll() {
+            Some(Some(written)) => self.note_saved(written),
+            Some(None) => self.note_write_failed(now),
+            None => {}
+        }
+    }
+
+    /// Wait for the write under way, if any: whoever writes or reads the file
+    /// next does it after this.
+    pub fn finish_write(&mut self) {
+        match self.write.finish() {
+            Some((Some(written), _)) => self.note_saved(written),
+            Some((None, since)) => self.policy.owe_since(since),
+            None => {}
+        }
     }
 
     /// Hold writes until Save (autosave off), or let them through.

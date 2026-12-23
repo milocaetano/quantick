@@ -57,6 +57,8 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
                 pane.layout.view = quantick_workspace::session::LayoutView::default();
             }
         }
+        // The files are read again: nothing may still be on its way to them.
+        self.store.finish_writes();
         let migrate_imported_indicators =
             imported.contains(&"indicators") && !imported.contains(&"layouts");
         let (mut book, blocked) = if migrate_imported_indicators {
