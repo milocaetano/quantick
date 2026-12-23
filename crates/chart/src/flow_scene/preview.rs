@@ -12,9 +12,7 @@
 //! and grid, the resting walls, the price path, the two reductions, the sample
 //! prints and the legend.
 
-use super::bubble::{
-    BubbleColors, BubbleMark, bubble, bubble_colors, bubble_radius, front_half_length, trail_rect,
-};
+use super::bubble::{BubbleColors, BubbleMark, bubble, bubble_colors, bubble_radius};
 use super::{rgba, stroke};
 use crate::flow_geometry::FlowRect;
 use crate::geometry::lerp;
@@ -225,7 +223,7 @@ fn depth_only_pull(prims: &mut Vec<ScenePrim>, input: &PreviewInput<'_>) {
 }
 
 /// Two prints at fixed normalized sizes, so every slider (radius range,
-/// opacity, rim, front, trail, side offset) shows its effect here.
+/// opacity, rim, side offset) shows its effect here.
 fn sample_prints(prims: &mut Vec<ScenePrim>, input: &PreviewInput<'_>) {
     let config = input.config;
     let bubbles = &input.style.bubbles;
@@ -251,7 +249,7 @@ fn sample_prints(prims: &mut Vec<ScenePrim>, input: &PreviewInput<'_>) {
         buy_share: 0.0,
     };
     for print in [large, small] {
-        preview_bubble(prims, print, input.chart.right, bubbles, &colors);
+        preview_bubble(prims, print, bubbles, &colors);
     }
 }
 
@@ -271,13 +269,12 @@ pub struct PreviewBubble {
 
 /// One preview print exactly the way the chart would draw it.
 ///
-/// Everything past the trail goes through [`bubble`], the same function the
+/// It goes through [`bubble`], the same function the
 /// live chart uses: a preview that renders its own approximation would send
 /// the user tuning sliders against a picture the chart never produces.
 pub fn preview_bubble(
     prims: &mut Vec<ScenePrim>,
     print: PreviewBubble,
-    right_edge: f32,
     bubbles: &quantick_orderflow::BubbleStyle,
     colors: &BubbleColors,
 ) {
@@ -291,23 +288,6 @@ pub fn preview_bubble(
     let lean = (finite_unit(buy_share) - 0.5) * 2.0;
     let center = [x, y + -lean * bubbles.side_offset];
     let radius = bubble_radius(size, bubbles.min_radius, bubbles.max_radius);
-    if linked_reduction && bubbles.trail_length > 0.0 {
-        // Consumption trail behind the bubble (drawn first so the fill sits on
-        // top). On the chart this is batched across every bubble; here there
-        // are two, so one mesh each costs nothing.
-        let mut quads = Quads::default();
-        quads.gradient_rect(
-            trail_rect(
-                center,
-                front_half_length(radius, bubbles),
-                bubbles.trail_length,
-                right_edge,
-            ),
-            colors.trail.gamma_multiply(bubbles.trail_opacity),
-            PremultipliedRgba::from_premultiplied([0; 4]),
-        );
-        prims.push(ScenePrim::Quads(quads));
-    }
     bubble(
         prims,
         BubbleMark {

@@ -15,7 +15,7 @@ fn appearance(app: &QuantickApp) -> BubblePreset {
 
 fn customize_crypto(app: &mut QuantickApp) -> BubblePreset {
     let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.apply_preset("dense tape"));
+    assert!(tape.edit_config(quantick_session::pane_flow::test_support::wear_prints));
     tape.set_live_lane_window(LaneWindow::Fixed { ms: 17_000 });
     appearance(app)
 }
@@ -65,7 +65,7 @@ fn a_declared_look_stays_with_its_market() {
     select_market(&mut app, "metatrader-b3", "WINV26");
     select_market(&mut app, "metatrader-b3", "WDO$N");
     let declared = appearance(&app);
-    assert_eq!(declared.name, "live lane pie");
+    assert_eq!(declared.name, "mini index regions");
     assert_ne!(declared, before);
     select_market(&mut app, "binance", "BTCUSDT");
     assert_eq!(

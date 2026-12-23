@@ -214,9 +214,6 @@ pub enum ScenePrim {
     /// A filled `[left, top, right, bottom]` rectangle, its corners rounded
     /// by the radius.
     Rect([f32; 4], f32, Ink),
-    /// A filled rectangle given as for [`ScenePrim::Rect`], its top corners
-    /// rounded by the first radius and its bottom ones by the second.
-    EndsRect([f32; 4], [f32; 2], Ink),
     /// The outline of a rectangle given as for [`ScenePrim::Rect`].
     RectStroke([f32; 4], f32, Stroke),
     /// A filled rectangle given as for [`ScenePrim::Rect`], each corner its
@@ -245,12 +242,6 @@ pub enum ScenePrim {
     /// A text run kept to one row of at most this many points, cut where it
     /// no longer fits.
     FittedText(TextRun, f32),
-    /// A rectangle given as for [`ScenePrim::Rect`], filled and outlined as
-    /// one shape: the fill's soft edge blends into the outline's ink.
-    OutlinedRect([f32; 4], f32, Ink, Stroke),
-    /// A rectangle filled as for [`ScenePrim::Rect`] with its own radius at
-    /// each corner: top-left, top-right, bottom-left, bottom-right.
-    CornerRect([f32; 4], [f32; 4], Ink),
     /// A rectangle filled as for [`ScenePrim::Rect`], its edge blurred over
     /// the last many points: a soft shadow.
     BlurredRect([f32; 4], f32, Ink, f32),
@@ -281,10 +272,8 @@ impl ScenePrim {
         let rgba = |color: &mut PremultipliedRgba| *color = color.gamma_multiply(opacity);
         match self {
             Self::Rect(.., fill)
-            | Self::EndsRect(.., fill)
             | Self::Circle(.., fill)
             | Self::Polygon(_, fill)
-            | Self::CornerRect(.., fill)
             | Self::BlurredRect(_, _, fill, _) => ink(fill),
             Self::RectStroke(.., line)
             | Self::Line(_, line)
@@ -295,9 +284,7 @@ impl ScenePrim {
                 ink(fill);
                 line.iter_mut().for_each(|line| ink(&mut line.ink));
             }
-            Self::OutlinedPolygon(_, fill, line)
-            | Self::OutlinedRect(.., fill, line)
-            | Self::OutlinedCircle(.., fill, line) => {
+            Self::OutlinedPolygon(_, fill, line) | Self::OutlinedCircle(.., fill, line) => {
                 ink(fill);
                 ink(&mut line.ink);
             }

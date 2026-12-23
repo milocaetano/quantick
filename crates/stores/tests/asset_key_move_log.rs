@@ -31,7 +31,7 @@ fn with_mode(mut config: AppConfig, symbol: &str, unit: &str) -> AppConfig {
     venue.symbols.push(symbol.to_owned());
     venue
         .symbol_bubble_presets
-        .insert(symbol.to_owned(), "dense tape".to_owned());
+        .insert(symbol.to_owned(), "mini index regions".to_owned());
     venue.symbol_asset_modes.insert(
         symbol.to_owned(),
         AssetMode {
@@ -62,8 +62,12 @@ impl std::io::Write for Capture {
 /// reopen, is the unit test `a_mode_added_after_the_first_migration_still_moves_its_look`.
 #[test]
 fn a_mode_added_after_the_first_migration_logs_its_move_and_a_settled_one_stays_silent() {
-    let declared =
-        AssetBubbles::declared(bubble_presets::embedded().get("3d spheres").unwrap(), false);
+    let declared = AssetBubbles::declared(
+        bubble_presets::embedded()
+            .get("mini index regions")
+            .unwrap(),
+        false,
+    );
     let mut btc = declared.clone();
     btc.look.bubbles.max_radius = 23.0;
     let mut eth = declared.clone();

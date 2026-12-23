@@ -7,6 +7,7 @@
 //! used and the parse error is returned for the caller to show and log.
 
 use crate::StoreError;
+use crate::removed_looks::{self, RETIRED_LOOK, SavedLook, is_removed_look};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -16,6 +17,8 @@ use quantick_orderflow::{
     BubbleStyle, HeatmapConfig, LiveLaneStyle, OldTapeFold,
     config::{DEFAULT_BUBBLE_CLUSTER_MS, DEFAULT_BUBBLE_DUST_MERGE_MS, DEFAULT_BUBBLE_REGION_MS},
 };
+
+pub(crate) mod keep;
 
 /// Tracked presets file, read and written relative to the working directory.
 pub const PRESETS_PATH: &str = "config/bubbles.toml";
@@ -48,11 +51,6 @@ pub fn save_operator(
 
 /// Built-in presets, compiled in so the app works with no external file.
 const EMBEDDED_DEFAULT: &str = include_str!("../../ui-egui/config/bubbles.toml");
-
-/// The look every asset once opened on, removed: its bubbles regrouped while a
-/// bar formed. A file still holding it loses it, and one naming it reads the
-/// active look; no look can be saved under the name.
-pub const RETIRED_LOOK: &str = "default";
 
 /// The built-in presets, parsed once.
 #[must_use]
@@ -279,8 +277,9 @@ impl BubblePresetFile {
         self.presets.iter().find(|preset| preset.name == name)
     }
 
-    /// The preset a pick or a config means by `name`: the active one for the
-    /// retired look's name, else [`Self::get`].
+    /// The preset a pick or a config means by `name`: the active one for
+    /// [`RETIRED_LOOK`], else [`Self::get`]. Every other removed name is
+    /// unknown here; only what was saved under one moves to a kept look.
     #[must_use]
     pub fn pick(&self, name: &str) -> Option<&BubblePreset> {
         self.get(if name == RETIRED_LOOK {
@@ -312,15 +311,15 @@ impl BubblePresetFile {
         self.presets.len() != before
     }
 
-    /// Drop nameless or duplicate presets and the retired look; clamp the
+    /// Drop nameless or duplicate presets and the removed looks; clamp the
     /// rest, never drop them.
     fn sanitize(&mut self) {
         let mut seen: Vec<String> = Vec::with_capacity(self.presets.len());
         self.presets.retain_mut(|preset| {
             preset.name = preset.name.trim().to_owned();
-            if preset.name == RETIRED_LOOK {
+            if is_removed_look(&preset.name) {
                 tracing::info!(target: "quantick::app", schema_version = 1_u8,
-                    event_code = "BUBBLE_PRESET_RETIRED", preset = RETIRED_LOOK,
+                    event_code = "BUBBLE_PRESET_RETIRED", preset = preset.name.as_str(),
                     action = "drop_preset",
                     "the presets file still holds a removed bubble look; it is not offered");
                 return false;
@@ -333,7 +332,7 @@ impl BubblePresetFile {
             true
         });
         let mut active = std::mem::take(&mut self.active).trim().to_owned();
-        if active == RETIRED_LOOK {
+        if is_removed_look(&active) {
             active = opening_look().name;
         }
         if self.get(&active).is_some() {
@@ -368,7 +367,37 @@ impl std::fmt::Display for PresetSource {
 pub fn parse(text: &str) -> Result<BubblePresetFile, StoreError> {
     let mut file: BubblePresetFile = toml::from_str(text).map_err(StoreError::parse)?;
     file.sanitize();
+    for (name, saved) in presets_asking_for_removed(text) {
+        if let Some(made) = file.presets.iter_mut().find(|preset| preset.name == name) {
+            keep::redraw_made_look(made, &saved);
+        }
+    }
     Ok(file)
+}
+
+/// Whether saving over the presets file `text` would drop something of it.
+fn holds_removed(text: &str) -> bool {
+    let document = text.parse::<toml::Table>().unwrap_or_default();
+    let active = document.get("active").and_then(toml::Value::as_str);
+    active.is_some_and(|name| is_removed_look(name.trim()))
+        || preset_tables(text).iter().any(removed_looks::holds_removed)
+}
+
+/// The tables of `text`'s presets.
+fn preset_tables(text: &str) -> Vec<toml::Value> {
+    let document = text.parse::<toml::Table>().unwrap_or_default();
+    let presets = document.get("presets").and_then(toml::Value::as_array);
+    presets.cloned().unwrap_or_default()
+}
+
+/// Each preset of `text` that asks for removed drawings, by name.
+fn presets_asking_for_removed(text: &str) -> Vec<(String, SavedLook)> {
+    let asking = preset_tables(text).into_iter().filter_map(|preset| {
+        let saved = SavedLook::of(&preset);
+        let name = preset.get("name")?.as_str()?.trim().to_owned();
+        (!saved.asks.is_empty()).then_some((name, saved))
+    });
+    asking.collect()
 }
 
 /// The built-in presets. Validated by a test, so this never fails in practice.
@@ -402,9 +431,9 @@ pub fn load_from(explicit: Option<PathBuf>) -> (BubblePresetFile, PresetSource, 
     }
 }
 
-/// Retired keys paired with their replacement. Serde ignores them so old
+/// Retired keys paired with what replaced them. Serde ignores them so old
 /// files load; they are reported at load so the change is not silent.
-const RETIRED_KEYS: [(&str, &str); 1] = [("show_consumption_front", "consumption_mark")];
+const RETIRED_KEYS: [(&str, &str); 1] = [("show_consumption_front", "crown")];
 
 /// Retired keys actually assigned by this text, as `(retired, replacement)`.
 /// A line scan that ignores `#` comments, since the shipped file names the
@@ -434,9 +463,8 @@ pub fn report_retired_keys(text: &str, path: &Path) {
             file = %path.display(),
             retired,
             replacement,
-            action = "using_replacement_default",
-            "a bubble preset still sets a retired key; the setting that replaced it \
-             is at its default"
+            action = "using_replacement",
+            "a bubble preset still sets a retired key; what replaced it is drawn"
         );
     }
 }
@@ -456,6 +484,10 @@ pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, StoreE
             .map_err(|error| StoreError::io(format!("{}", parent.display()), error))?;
     }
     let text = render(file)?;
+    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    if holds_removed(&old) {
+        removed_looks::back_up(&path, holds_removed)?;
+    }
     crate::atomic_write::atomic_write(&path, text)
         .map_err(|error| StoreError::io(format!("{}", path.display()), error))?;
     Ok(path)

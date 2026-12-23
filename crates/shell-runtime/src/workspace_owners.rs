@@ -30,7 +30,7 @@ use quantick_control_handlers::{TabDirectory, tab_index};
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
 use quantick_layers::LayerRegistry;
-use quantick_orderflow::ConfigDoor;
+use quantick_orderflow::{ConfigDoor, LaneSide};
 use quantick_session::tab::{CanvasCollapseRestore, LegendFold};
 use quantick_session::tab_shell::TabShell;
 use quantick_session::workspace_menu::{WorkspaceCommand, WorkspaceMenuState};
@@ -591,7 +591,9 @@ fn apply_recipe_switches<S: TabShell + 'static>(
             .map_err(|error| ModelError::host(error.to_string()))
     });
     for (pane, side) in tab.panes_with_sides_mut() {
-        let (pane, index) = (PaneMenuWrite::of(&mut **pane), side.index());
+        // The record reads the trail's view.
+        let write = PaneMenuWrite::of(&mut **pane, LaneSide::Trail);
+        let (pane, index) = (write, side.index());
         tab_record::put_pane_recipe(pane, recipe, index, registered.layers(), window);
     }
 }

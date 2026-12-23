@@ -24,6 +24,8 @@ impl RailPaint<'_, '_> {
             ctx.layer_id_at(position)
                 .is_none_or(|layer| layer.order == egui::Order::Background)
         });
+        let pressed_outside =
+            crate::popup::press_outside(ctx, |at| popup.is_some_and(|rect| rect.contains(at)));
         let input = ctx.input(|input| PopupInput {
             ctrl_alone: input.modifiers.command_only() && !typing,
             chord: input.events.iter().any(|event| match event {
@@ -32,11 +34,7 @@ impl RailPaint<'_, '_> {
                 _ => false,
             }) || crate::widgets::raw_scroll_delta(input) != egui::Vec2::ZERO
                 || input.zoom_delta() != 1.0,
-            pressed_outside: input.pointer.any_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_none_or(|position| popup.is_none_or(|rect| !rect.contains(position))),
+            pressed_outside,
             // egui forgets the press origin on the release frame, so that
             // frame reads where the button came up.
             held_inside: popup.is_some_and(|rect| {

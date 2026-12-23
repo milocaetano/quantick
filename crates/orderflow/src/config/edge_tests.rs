@@ -4,8 +4,6 @@ fn colors(flat_rims: Option<[u8; 2]>) -> BubbleColors<u8> {
     BubbleColors {
         buy: 1,
         sell: 2,
-        front: 0,
-        trail: 0,
         text: 0,
         crown_backing: 0,
         separator: 0,

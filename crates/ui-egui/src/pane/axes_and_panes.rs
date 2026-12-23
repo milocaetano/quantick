@@ -17,6 +17,7 @@ use quantick_ui_model::pane_menu::{price_axis_entries, time_axis_entries};
 use super::{ChartPane, PaneChrome};
 use quantick_chart_interaction::pane::Intent;
 use quantick_chart_interaction::pane_axis::{AxisGesture, IndicatorGesture, ScaleTarget};
+use quantick_orderflow::LaneSide;
 use quantick_session::pane_stack::TabPane as _;
 
 /// The divider along a pane's top edge, as a resize handle. The band it opens is the pane *below*
@@ -294,12 +295,14 @@ pub(super) fn handle_axis_gestures(
 
     // Right price gutter: the candles' own axis gesture. It spans their
     // height only — the bands below belong to the panes.
-    let gutter_view = pane.price_view_of(pane.axis_side());
+    let side = pane.axis_side();
+    let gutter_view = pane.price_view_of(side);
+    let tape = side == LaneSide::Tape;
     let (price_gutter, intent) = axis_zoom_gesture(
         ui,
         pane.interaction_id("price_nav"),
         areas.price_gutter,
-        ScaleTarget::Price,
+        ScaleTarget::Price { tape },
         auto,
         gutter_view.is_inverted(),
         gutter_view.drag_flip_span(auto, pane.frame.flip_span),
@@ -315,7 +318,7 @@ pub(super) fn handle_axis_gestures(
             chrome.capabilities,
             chrome.style,
             chrome.price_tag.on,
-            pane.price_view_of(pane.axis_side()),
+            pane.price_view_of(side),
             chrome.paper.lock_mark_menu(),
         );
         axis_menu(pane, ui, &entries, chrome);

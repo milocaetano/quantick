@@ -180,7 +180,7 @@ fn tick_spheres_keep_their_regions_through_axis_drift_and_regroup_on_zoom() {
             side: Side::Buy,
         });
     }
-    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+    let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let mut regions = |range: (f64, f64)| {
         for _ in 0..2 {
@@ -228,7 +228,7 @@ fn an_unrepresentable_reference_reads_the_named_fallback() {
         quantity: 20.into(),
         side: Side::Buy,
     });
-    let tick = quantick_orderflow::TickBubbleStyle::fixed(1e30);
+    let tick = quantick_orderflow::TickBubbleStyle::at_least(1e30);
     let mut session = FlowSession::<WorkerRunner>::default();
     for _ in 0..2 {
         project_styled_flow_executions(
@@ -249,7 +249,7 @@ fn an_unrepresentable_reference_reads_the_named_fallback() {
 }
 
 #[test]
-fn tick_reference_mode_changes_at_eof_without_changing_execution_regions() {
+fn a_tick_reference_changes_at_eof_without_changing_execution_regions() {
     let mut state = ChartState::new(BarSpec::Tick(50));
     for (id, time, price, quantity) in [(1, 1_000, 95, 4), (2, 2_000, 105, 1)] {
         state.ingest_live(&Trade {
@@ -260,7 +260,7 @@ fn tick_reference_mode_changes_at_eof_without_changing_execution_regions() {
             side: if id == 1 { Side::Buy } else { Side::Sell },
         });
     }
-    let mut tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+    let mut tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let mut frame = |tick| {
         for _ in 0..2 {
@@ -279,21 +279,22 @@ fn tick_reference_mode_changes_at_eof_without_changing_execution_regions() {
         }
         session.frame().unwrap().clone()
     };
-    let fixed = frame(tick);
-    tick.reference_mode = quantick_orderflow::TickReferenceMode::VisibleMax;
-    let visible = frame(tick);
-    assert!(visible.layout_revision > fixed.layout_revision);
+    let low = frame(tick);
+    assert_eq!(low.effective_reference, Some(4.into()));
+    tick.reference_quantity = 9.0;
+    let high = frame(tick);
+    assert!(high.layout_revision > low.layout_revision);
     assert_eq!(
-        visible.view.reference,
-        FlowReference::VisibleRegionsAtLeast(1.into())
+        high.view.reference,
+        FlowReference::VisibleRegionsAtLeast(9.into())
     );
-    assert_eq!(visible.effective_reference, Some(4.into()));
-    assert_eq!(visible.source_revision, fixed.source_revision);
-    for (fixed, visible) in fixed.dots.iter().zip(&visible.dots) {
-        let mut resized = fixed.clone();
-        resized.mark.size = visible.mark.size;
-        resized.radius = visible.radius;
-        assert_eq!(&resized, visible);
+    assert_eq!(high.effective_reference, Some(9.into()));
+    assert_eq!(high.source_revision, low.source_revision);
+    for (low, high) in low.dots.iter().zip(&high.dots) {
+        let mut resized = low.clone();
+        resized.mark.size = high.mark.size;
+        resized.radius = high.radius;
+        assert_eq!(&resized, high);
     }
 }
 
@@ -315,7 +316,7 @@ fn a_busy_tape_never_starves_the_seed_of_spheres() {
     };
     let mut state = ChartState::new(BarSpec::Tick(50));
     state.ingest_backfill(&(0..6_000).map(print).collect::<Vec<_>>());
-    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+    let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let show = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
         let total = state.bars().len() + usize::from(state.partial().is_some());
@@ -373,7 +374,7 @@ fn a_busy_seed_fill_is_bounded_and_the_live_edge_publishes_at_once() {
     };
     let mut state = ChartState::new(BarSpec::Tick(50));
     state.ingest_backfill(&(0..SEED).map(print).collect::<Vec<_>>());
-    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+    let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let show = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
         let total = state.bars().len() + usize::from(state.partial().is_some());
@@ -444,7 +445,7 @@ fn seed_and_live_candles_all_get_spheres() {
     };
     let mut state = ChartState::new(BarSpec::Tick(50));
     state.ingest_backfill(&(0..1_000).map(print).collect::<Vec<_>>());
-    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+    let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let show = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
         let total = state.bars().len() + usize::from(state.partial().is_some());
@@ -501,7 +502,7 @@ fn a_pan_keeps_every_tick_sphere_on_screen() {
             },
         });
     }
-    let tick = quantick_orderflow::TickBubbleStyle::fixed(4.0);
+    let tick = quantick_orderflow::TickBubbleStyle::at_least(4.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     let mut spheres = |slots: std::ops::Range<usize>| {
         let clip = (slots.start as f64, slots.end as f64);
@@ -614,7 +615,7 @@ fn bench_flow_frames_over_five_days() {
     let history: Vec<Trade> = (0..PRINTS).map(print).collect();
     state.ingest_backfill(&history);
     drop(history);
-    let tick = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+    let tick = quantick_orderflow::TickBubbleStyle::at_least(1.0);
     let mut session = FlowSession::<WorkerRunner>::default();
     // One painted frame: its total time and the worker's share of it.
     let frame = |state: &ChartState, session: &mut FlowSession<WorkerRunner>| {
@@ -665,72 +666,4 @@ fn bench_flow_frames_over_five_days() {
     summary("painting", &mut painting);
     summary("worker", &mut worker);
     assert!(session.frame().is_some_and(|frame| !frame.dots.is_empty()));
-}
-
-/// Peak spheres read every candle of a region, so the request admits whole
-/// regions: a pan by one candle, which cuts a region at the view's edge,
-/// keeps every mass whose centre stays on screen exactly as it was.
-#[test]
-fn a_pan_never_cuts_a_peak_region_at_the_edge() {
-    let mut state = ChartState::new(BarSpec::Tick(4));
-    for id in 0..160_u64 {
-        state.ingest_live(&Trade {
-            agg_id: id,
-            timestamp_ms: 1_000 * (id as i64 + 1),
-            price: (100 + id * 7 % 13).into(),
-            quantity: (1 + id % 5).into(),
-            side: if id.is_multiple_of(3) {
-                Side::Sell
-            } else {
-                Side::Buy
-            },
-        });
-    }
-    let tick = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: true,
-        peak_spheres: Some(true),
-        reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-        max_radius: 18.0,
-        ..quantick_orderflow::TickBubbleStyle::fixed(1.0)
-    };
-    let mut session = FlowSession::<WorkerRunner>::default();
-    let mut masses = |slots: std::ops::Range<usize>| {
-        let clip = (slots.start as f64, slots.end as f64);
-        // 12 px a candle holds regions of four candles.
-        let width = slots.len() as f32 * 12.0;
-        for _ in 0..2 {
-            project_styled_flow_executions(
-                true,
-                &state,
-                &mut session,
-                FlowChartView {
-                    slots: slots.clone(),
-                    pixels: (width, 300.0),
-                    range: (95.0, 120.0),
-                    clip,
-                    tick_bubbles: Some(tick),
-                },
-            );
-        }
-        let frame = session.frame().unwrap();
-        assert_eq!(frame.view.region, FlowRegionSpan::Peaks(4));
-        assert_eq!(frame.view.first_slot % 4, 0, "whole regions admitted");
-        let mut masses: Vec<(Vec<u64>, Decimal, Decimal)> = frame
-            .dots
-            .iter()
-            .filter(|dot| {
-                dot.candle_position >= Decimal::from(6) && dot.candle_position <= Decimal::from(24)
-            })
-            .map(|dot| {
-                let mut ids: Vec<u64> = dot.members.iter().map(|m| m.source_id).collect();
-                ids.sort_unstable();
-                (ids, dot.mark.quantity, dot.candle_position)
-            })
-            .collect();
-        masses.sort();
-        masses
-    };
-    let before = masses(5..25);
-    assert!(!before.is_empty());
-    assert_eq!(masses(6..26), before, "one candle right");
 }
