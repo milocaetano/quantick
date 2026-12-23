@@ -244,7 +244,7 @@ pub(super) fn draw(
         });
     quick.view.action_rects = action_rects;
     let kept = |at| !chart.contains(at) || rect.contains(at);
-    let dismiss = clicked.is_none() && crate::popup::press_outside(ctx, kept);
+    let dismiss = ctx.input(|i| i.pointer.primary_pressed()) && crate::popup::press_outside(ctx, kept);
     if dismiss {
         quick.dismiss();
     }
