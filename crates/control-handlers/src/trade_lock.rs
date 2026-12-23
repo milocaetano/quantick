@@ -45,7 +45,7 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
 use crate::lend::Lend;
 use crate::trade::{Paper, TRADE, TradeDesk, no_chart_open};
-use quantick_control_wire::command::CommandId;
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::trade_lock::{
     CHANGED_EVENT_KIND, LOCK_NOW_CAPABILITY_ID, LOCKED_EVENT_KIND, MARK_EVENT_KIND,
     MARK_READ_CAPABILITY_ID, MARK_SET_CAPABILITY_ID, READ_CAPABILITY_ID, RESTORE_CAPABILITY_ID,
@@ -235,8 +235,31 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for LockRestoreInput {
     }
 }
 
-/// The toolbar's Lock now: the active chart's route and asset.
-pub const LOCK_NOW_COMMAND: CommandId<LockNowInput> = CommandId::new(LOCK_NOW_CAPABILITY_ID);
+/// Lock now as the toolbar and the Discipline window press it: the active
+/// chart's route and asset.
+#[must_use]
+pub fn lock_now() -> Invoke {
+    Invoke::new(
+        CommandId::new(LOCK_NOW_CAPABILITY_ID),
+        &LockNowInput::default(),
+    )
+}
+
+/// The Discipline window's Save: the whole of `rules`.
+#[must_use]
+pub fn set_rules(rules: LockRules) -> Invoke {
+    let input = LockSetInput {
+        preset: None,
+        rules: Some(rules),
+    };
+    Invoke::new(CommandId::new(SET_CAPABILITY_ID), &input)
+}
+
+/// The unreadable rules banner's Restore last rules.
+#[must_use]
+pub fn restore() -> Invoke {
+    Invoke::new(CommandId::new(RESTORE_CAPABILITY_ID), &LockRestoreInput {})
+}
 
 /// Lock entries on a route and asset for the rest of the session date.
 #[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]

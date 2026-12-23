@@ -109,6 +109,7 @@ fn frame_at<'a>(
 ) -> ChartInput<'a> {
     ChartInput {
         pane: 0,
+        tape: false,
         chart,
         aim_area: chart,
         scale: Some(scale),
@@ -135,20 +136,8 @@ fn cmd_frame<'a>(
     pressed: bool,
 ) -> ChartInput<'a> {
     ChartInput {
-        pane: 0,
-        chart,
-        aim_area: chart,
-        scale: Some(scale),
-        pointer: Some(pointer),
-        primary_pressed: pressed,
-        primary_down: pressed,
-        primary_released: false,
         modifiers,
-        canvas_claimed: false,
-        on_chrome: false,
-        scroll_y: 0.0,
-        middle_pressed: false,
-        layer_visible: true,
+        ..frame_at(chart, scale, pointer, pressed, pressed, false)
     }
 }
 
@@ -300,7 +289,7 @@ fn layer_output(
             chart,
             chart.right(),
             chart.right(),
-            scale,
+            [scale; 2],
             None,
             pointer,
             pointer.is_some(),

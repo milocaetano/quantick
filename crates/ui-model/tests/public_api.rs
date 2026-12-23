@@ -248,7 +248,7 @@ impl Pane {
             on_tape: false,
             lane_reference_ms: None,
             drawings_key: None,
-            price_view: &self.price_view,
+            trades: self.price_view.trades(),
         };
         let read: PaneMenuRead<'_, Flow> = menu_read(
             pane,
