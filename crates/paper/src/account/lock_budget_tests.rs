@@ -182,6 +182,11 @@ fn a_broker_route_sends_exactly_one_flatten() {
     script.borrow_mut().link = None;
     let _ = account.poll_broker(0);
     assert_eq!(script.borrow().flattens, 1, "sent once the link is up");
+    let toast = account.take_toast().unwrap_or_default();
+    assert!(
+        toast.contains("if it refuses, close the position by hand"),
+        "{toast}"
+    );
     for now_ms in 0..3 {
         let _ = account.poll_broker(now_ms);
     }
@@ -197,6 +202,41 @@ fn a_broker_route_sends_exactly_one_flatten() {
     let report = lock.report();
     assert!(report.routes[1].auto_flattened.is_some(), "DEMO fired");
     assert!(report.routes[0].auto_flattened.is_none(), "SIM did not");
+}
+
+#[test]
+fn a_refused_close_says_it_is_not_sent_again() {
+    let dir = ScratchDir::new("account-lock-refused-close");
+    let (mut account, _lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    let refused = |request| {
+        VenueEvent::Rejected(RejectReason::Venue {
+            code: None,
+            message: quantick_trading::VenueText::new("expired"),
+            request: Some(request),
+        })
+    };
+    let said = |account: &mut PaperAccount, request| {
+        script.borrow_mut().said.push(refused(request));
+        let _ = account.poll_broker(0);
+        account.take_toast().unwrap_or_default()
+    };
+    let not_resent =
+        "this close is not sent again: if the position is still open, close it by hand";
+    let flat = said(&mut account, quantick_trading::VenueRequest::Close);
+    assert!(!flat.contains(not_resent), "nothing is held: {flat}");
+
+    account.seed(&print(1, 10_000));
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
+    account.on_trade(&print(2, 10_000));
+    let held = said(&mut account, quantick_trading::VenueRequest::Close);
+    assert_eq!(
+        held,
+        format!("DEMO: the broker bridge refused: expired - {not_resent}")
+    );
+    let stops = said(&mut account, quantick_trading::VenueRequest::Stops);
+    assert!(!stops.contains(not_resent), "not a close: {stops}");
 }
 
 #[test]

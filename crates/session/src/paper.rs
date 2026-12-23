@@ -312,6 +312,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         }
     }
 
+    /// The time, before a drain ([`PaperAccount::tell_broker_time`]).
+    pub fn tell_broker_time(&mut self, now_ms: i64) {
+        self.core_mut().tell_broker_time(now_ms);
+    }
+
     /// Seed the mark from a print without trading on it.
     pub fn seed(&mut self, trade: &Trade) {
         self.core_mut().seed(trade);
