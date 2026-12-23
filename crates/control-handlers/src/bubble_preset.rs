@@ -196,6 +196,9 @@ impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for Tick {
 /// opacity the panel's slider could set, and none without a preset.
 fn tick_tuning(input: &TickBubblesInput) -> Result<TickTuning, ControlError> {
     use quantick_orderflow::config::controls::OPACITY_RANGE;
+    if input.peak_spheres.is_some() {
+        return Err(crate::invalid("unknown field `peak_spheres`"));
+    }
     let opacity = input
         .opacity
         .as_ref()

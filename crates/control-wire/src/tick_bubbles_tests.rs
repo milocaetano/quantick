@@ -39,18 +39,13 @@ fn preset_is_required_and_nullable() {
     );
 }
 
-/// Peak spheres are gone: every value of the switch is refused by name, and
-/// the version 1 schema still publishes it.
+/// Peak spheres are gone, and the version 1 schema still publishes their
+/// switch: the call reads whole, for its handler to refuse by name.
 #[test]
-fn a_call_that_sends_peak_spheres_is_refused_by_name() {
-    for value in [json!(true), json!(false), json!(null), json!("yes")] {
-        let call = json!({"tab_id": "1", "pane_id": "2", "preset": "p", "peak_spheres": value});
-        let error = serde_json::from_value::<TickBubblesInput>(call).unwrap_err();
-        assert!(
-            error.to_string().contains("unknown field `peak_spheres`"),
-            "{error}"
-        );
-    }
+fn the_released_peak_spheres_switch_still_reads() {
+    let call = json!({"tab_id": "1", "pane_id": "2", "preset": "p", "peak_spheres": true});
+    let call = serde_json::from_value::<TickBubblesInput>(call).unwrap();
+    assert_eq!(call.peak_spheres, Some(true));
     let schema = quantick_control::schema::generated_schema::<TickBubblesInput>();
     assert_eq!(
         schema["properties"]["peak_spheres"]["type"],

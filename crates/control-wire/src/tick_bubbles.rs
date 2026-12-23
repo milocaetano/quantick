@@ -24,9 +24,9 @@ crate::define_capability! {
         pub preset: Option<String>,
         /// Divide the preset's zoom regions at the peaks of their volume profile
         /// (true) or not (false); omitted keeps the preset's own. Needs a preset.
-        // Peak spheres are gone and a call that sends this is refused. Version 1
-        // published the field, so its schema stays as released, word for word.
-        #[serde(default, deserialize_with = "refuse_peak_spheres", skip_serializing_if = "Option::is_none")]
+        // Peak spheres are gone and the handler refuses a call that sends
+        // this. Version 1 published it, so its schema stays as released.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
         pub peak_spheres: Option<bool>,
         /// Sphere fill opacity, a canonical decimal from 0.05 to 1; omitted keeps
         /// the preset's own. Needs a preset.
@@ -74,12 +74,6 @@ crate::define_capability! {
         .replays_stateful(),
     ],
     documents: [],
-}
-
-/// Refuse the removed switch as a name this call does not know.
-fn refuse_peak_spheres<'de, D: serde::Deserializer<'de>>(_: D) -> Result<Option<bool>, D::Error> {
-    let known = &["tab_id", "pane_id", "preset", "opacity"];
-    Err(serde::de::Error::unknown_field("peak_spheres", known))
 }
 
 /// A string or null that has to be present: `Option<String>` alone reads

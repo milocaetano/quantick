@@ -122,11 +122,20 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         json!({"opacity": "1.5"}),
         json!({"opacity": "0"}),
         json!({"opacity": 0.5}),
-        json!({"peak_spheres": true}),
     ] {
         let error = call_as_assistant::<Tick, _>(&mut btc, &tuned(refused.clone()));
         assert!(error.is_err(), "{refused}");
     }
+    // Peak spheres are gone: either value is refused by name, null is omitted.
+    for removed in [true, false] {
+        let call = tuned(json!({"peak_spheres": removed}));
+        let error = call_as_assistant::<Tick, _>(&mut btc, &call).unwrap_err();
+        let error = format!("{error:?}");
+        assert!(error.contains("unknown field `peak_spheres`"), "{error}");
+    }
+    assert_eq!(look(&btc).worn, None);
+    call_as_assistant::<Tick, _>(&mut btc, &tuned(json!({"peak_spheres": null}))).unwrap();
+    look_mut(&mut btc).worn = None;
     let mut strip = input(Value::Null);
     strip["opacity"] = json!("0.6");
     assert!(call_as_assistant::<Tick, _>(&mut btc, &strip).is_err());
