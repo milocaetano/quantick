@@ -399,14 +399,19 @@ impl TimeMap {
         fraction * self.scale + self.offset
     }
 
-    /// The span of a live lane's band that now starts before the opening.
+    /// The span of a live lane's band that now starts before the opening. A
+    /// current row that fills the lane runs on over the inset past NOW too.
     fn spilled(self, cell: &HeatmapCell, to_now: bool) -> Option<(f64, f64)> {
-        if self.clip.is_some() || cell.lead_span.is_some() || cell.current_book {
+        if self.clip.is_some() || cell.lead_span.is_some() || cell.x1 <= cell.x0 {
             return None;
         }
         let from = self.lane_fraction(cell.x0).filter(|from| *from < 0.0)?;
         let to = self.fraction(cell.x1 * self.regions - (self.regions - 1.0));
-        Some((from, if to_now { 1.0 } else { to }))
+        Some(match (cell.current_book, to_now) {
+            (true, _) => (from, f64::INFINITY),
+            (false, true) => (from, 1.0),
+            (false, false) => (from, to),
+        })
     }
 
     /// Whether a live lane's window now opens before the one placed.
