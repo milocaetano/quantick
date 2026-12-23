@@ -38,8 +38,9 @@ const NEW_DATA_STEP_BYTES: u64 = 44 * 1_024 * 1_024;
 /// shared chunk, about 5.4 MB the meter counts as an allocation where
 /// growing a list in place was a reallocation it does not count: 61.8 MB
 /// within retention and 63.5 MB past it. The held book is read on the price
-/// rows, four screens tall, not the axis alone: 64.6 MB within retention
-/// and 66.5 MB past it, under the budget (65 MiB, 68.2 MB) by about 2.5%.
+/// rows, not the axis alone: at three screens of them 64.6 MB within
+/// retention and 66.5 MB past it, and at four still under the budget (65 MiB,
+/// 68.2 MB).
 const NEW_DATA_BOOK_STEP_BYTES: u64 = 65 * 1_024 * 1_024;
 
 #[test]
