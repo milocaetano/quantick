@@ -1,7 +1,8 @@
 //! A bar-spec change settles over two frames and re-cuts the series, keeping
 //! the marks and the trader's place on the market clock.
 
-use super::test_support::{tab, tab_with_history};
+use super::test_support::{Silent, tab, tab_with_history};
+use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::state::BarSpec;
 use quantick_drawings::{ChartPoint, DrawingTool};
@@ -315,4 +316,131 @@ fn a_background_tab_clears_the_rebuild_after_a_restored_layout_lands() {
     tab.apply_pending_layout(0, &config, &style, &mut ids);
     assert_eq!(tab.time_panes.len(), 2);
     assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
+}
+
+/// More prints than a frame recuts in place, the cut held back at first.
+fn tab_with_a_long_tape() -> super::test_support::TestTab {
+    let mut tab = tab_with_history(HISTORY_WORKER_TRADES as u64 + 10_000);
+    tab.flow_pane.hold_history_publication(true);
+    tab
+}
+
+/// Frames until the flow pane shows `spec`.
+fn frames_until_shown(tab: &mut super::test_support::TestTab, spec: BarSpec) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while tab.flow_pane.series.state.spec() != &spec {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the bars never landed"
+        );
+        std::thread::yield_now();
+        tab.apply_spec_changes();
+    }
+}
+
+#[test]
+fn a_long_tape_keeps_its_bars_until_the_new_ones_land() {
+    let mut tab = tab_with_a_long_tape();
+    let shown = tab.flow_pane.series.state.bars().len();
+    tab.flow_pane.spec.retain(BarSpec::Tick(100));
+    for _ in 0..50 {
+        tab.apply_spec_changes();
+        assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
+        assert_eq!(tab.flow_pane.series.state.bars().len(), shown, "no blank");
+        assert!(
+            tab.loading.is_active(LoadingTask::BarRebuild),
+            "and says so"
+        );
+    }
+    tab.flow_pane.hold_history_publication(false);
+    frames_until_shown(&mut tab, BarSpec::Tick(100));
+    assert_eq!(tab.flow_pane.series.state.bars().len(), shown / 100);
+    assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
+}
+
+#[test]
+fn a_switch_taken_back_before_it_lands_changes_nothing() {
+    let mut tab = tab_with_a_long_tape();
+    assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(100)).unwrap());
+    assert!(tab.flow_pane.recut_pending().is_some());
+    tab.flow_pane.spec.retain(BarSpec::Tick(1));
+    tab.apply_spec_changes();
+    assert!(tab.flow_pane.recut_pending().is_none());
+    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
+    assert!(!tab.loading.is_active(LoadingTask::BarRebuild));
+}
+
+/// The new bars land late: under a hand they wait, and afterwards the price
+/// zoom and the market time at the right edge are what the trader left.
+#[test]
+fn late_bars_move_neither_the_price_zoom_nor_the_view_under_a_hand() {
+    use quantick_orderflow::LaneSide;
+    let mut tab = tab_with_a_long_tape();
+    let slots = tab.flow_pane.slots();
+    let view = &mut tab.flow_pane.model.viewport;
+    view.pan_pixels(20_000.0 * view.px_per_bar(), slots);
+    let zoom = Some((90.0, 110.0));
+    tab.flow_pane
+        .price_view_mut(LaneSide::Trail)
+        .set_manual_range(90.0, 110.0);
+    let (edge, width) = (
+        tab.flow_pane.right_edge_time(),
+        tab.flow_pane.model.viewport.px_per_bar(),
+    );
+    assert!(edge.is_some(), "the view is in the past");
+
+    tab.flow_pane.hand.held = true;
+    tab.flow_pane.hold_history_publication(false);
+    assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(10)).unwrap());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+    while !tab.flow_pane.prepare_history() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the bars never landed"
+        );
+        std::thread::yield_now();
+    }
+    for _ in 0..10 {
+        tab.apply_spec_changes();
+        assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
+        assert_eq!(tab.flow_pane.right_edge_time(), edge);
+    }
+    tab.flow_pane.hand.held = false;
+    tab.apply_spec_changes();
+    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(10));
+    let (was, now) = (edge.unwrap(), tab.flow_pane.right_edge_time().unwrap());
+    let late = tab.flow_pane.series.state.bars().iter();
+    let bar = late.rev().find(|bar| bar.open_time <= was).unwrap();
+    assert_eq!(now, bar.open_time, "the new bar holding the old edge");
+    assert_eq!(tab.flow_pane.model.viewport.px_per_bar(), width);
+    let shown = tab.flow_pane.price_view_of(LaneSide::Trail).manual_range();
+    assert_eq!(shown, zoom);
+}
+
+/// The click disarms: a strategy never trades the old bars while the new are cut.
+#[test]
+fn strategies_disarm_when_the_switch_is_asked_for() {
+    use quantick_strategy::presets::StoredPreset;
+    let mut tab = tab_with_a_long_tape();
+    let rectangle = DrawingTool::by_id("rectangle").expect("registered tool");
+    let drawings = &mut tab.flow_pane.drawings;
+    drawings.place(rectangle, ChartPoint::at_time(0.0, 90.0, None));
+    let ahead = HISTORY_WORKER_TRADES as f32 + 20_000.0;
+    drawings.place(rectangle, ChartPoint::at_time(ahead, 110.0, None));
+    let drawing = drawings.items()[0].id;
+    let mut form = StoredPreset::starting_point(quantick_engine::Side::Buy);
+    form.window = 3;
+    form.min_range = "0".to_owned();
+    let side = quantick_chart_interaction::pane::PaneSide::Flow;
+    tab.arm_strategy_instance(&mut Silent, side, drawing, &form, "test".to_owned())
+        .expect("the form compiles and the drawing exists");
+    let pane = tab.flow_pane.id;
+    let armed = |tab: &super::test_support::TestTab| {
+        let anchors = tab.core.market.strategies.anchors(pane).expect("anchored");
+        anchors.instances[0].watching()
+    };
+    assert!(armed(&tab));
+    assert!(tab.set_pane_bar_spec(0, BarSpec::Tick(100)).unwrap());
+    assert_eq!(tab.flow_pane.series.state.spec(), &BarSpec::Tick(1));
+    assert!(!armed(&tab), "at the click, not when the bars land");
 }
