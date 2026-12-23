@@ -55,6 +55,10 @@ pub struct Reply {
     pub order: u64,
     #[serde(default)]
     pub deal: u64,
+    /// On a `close`: the volume the bridge sent, which is less than asked
+    /// when other closes were working in the terminal.
+    #[serde(default)]
+    pub sent_volume: Option<String>,
     /// The answer to a `replay_only` resend the bridge never answered
     /// before: it did not execute it, and will not.
     #[serde(default)]

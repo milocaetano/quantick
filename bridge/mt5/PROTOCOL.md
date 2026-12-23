@@ -695,13 +695,22 @@ Stops and targets are always the terminal's native SL/TP. A `close` for a
 position that is not open is refused by the bridge without calling
 `order_send`: on a netting account that deal would open a new position.
 
-Before sending a `close`, the bridge reads the terminal's working orders and
-takes the volume of every market order on that symbol and closing side, whoever
-sent it, off what is open. Only the remainder is sent; with none left the
-`close` is refused. The reply then carries `"working_closes"`, the volume taken
-off, or `null` when the orders could not be read and nothing was taken off: an
-exit never waits on that read. An order on its way to the terminal, not listed
-yet, is not seen.
+Before sending a `close`, the bridge reads the terminal's working orders, then
+the position, and takes the unfilled volume of every market order on that
+symbol and closing side off what is open, whoever sent it. A market order that
+reverses the position counts whole: on a netting account it closes first. Only
+the remainder is sent. With none left it reads both once more, since an order
+may have filled in between, and refuses the `close` if they still leave
+nothing.
+
+The reply to a sent `close` carries `"sent_volume"`, which quantick books
+instead of what it asked for. `"working_closes"` is the volume taken off, or
+`null` when the orders could not be read and nothing was taken off: an exit
+never waits on that read.
+
+This is not a guarantee. A close is not seen while the terminal does not list
+it yet, nor when it lands after these reads; nor is a fill, while the terminal
+still shows the old position. The kill switch's own closes are not sized so.
 
 **Every price is put on the tick grid before `order_send`.** Each positive
 `price`, `sl` and `tp` of the built request is moved to the nearest multiple

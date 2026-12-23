@@ -246,7 +246,9 @@ impl BrokerCore {
             }
             Pending::Close { volume } if ok => {
                 if reply.order != 0 {
-                    self.closing.insert(reply.order, volume);
+                    let sent = reply.sent_volume.as_deref().and_then(wire::decimal);
+                    let closing = sent.map_or(volume, |sent| sent.min(volume));
+                    self.closing.insert(reply.order, closing);
                     self.close_tickets.insert(reply.order);
                 }
             }

@@ -251,6 +251,7 @@ def test_a_close_sends_only_what_no_working_close_already_takes_off():
     reply = s.answer(close("x-11"))
     check("the remainder is sent", broker.sent[-1]["volume"] == 2.0, broker.sent)
     check("the answer says what was taken off", reply["working_closes"] == "1" and reply["retcode"] == 10009, reply)
+    check("and what was sent", reply["sent_volume"] == "2", reply)
     s.answer(close("x-12", "1"))
     check("a smaller close goes whole", broker.sent[-1]["volume"] == 1.0, broker.sent)
 
@@ -271,7 +272,7 @@ def test_a_second_close_after_an_accepted_unfilled_one_cannot_reverse_the_positi
         check("sent again once that order is gone", len(broker.sent) == 2, broker.sent)
 
 
-def test_a_close_filling_between_the_reads_never_makes_the_next_one_too_large():
+def test_a_close_that_fills_between_the_reads_does_not_hold_the_next_one_back():
     broker = FakeBroker()
     broker.positions = [position(side=0, volume=2.0)]
     broker.orders = [working(501, 1, 1.0)]
@@ -283,8 +284,39 @@ def test_a_close_filling_between_the_reads_never_makes_the_next_one_too_large():
         return found
 
     broker.orders_get = orders_then_fill
-    session(broker).answer(close("x-30", "2"))
-    check("nothing over what is open", all(sent["volume"] <= 1.0 for sent in broker.sent), broker.sent)
+    reply = session(broker).answer(close("x-30", "2"))
+    check("what is open goes, once", [sent["volume"] for sent in broker.sent] == [1.0], broker.sent)
+    check("the answer says how much went", reply.get("sent_volume") == "1", reply)
+
+
+def test_a_second_read_that_fails_does_not_free_a_close_seen_working():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=1.0)]
+    reads = [[working(501, 1, 1.0)], None]
+    broker.orders_get = lambda **_asked: reads.pop(0)
+    reply = session(broker).answer(close("x-31", "1"))
+    check("nothing was sent", broker.sent == [], broker.sent)
+    check("the refusal names the order seen", "501" in reply["error"], reply)
+
+
+def test_a_close_refused_before_it_left_claims_no_sent_volume():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=2.0)]
+    broker.tick = None
+    reply = session(broker).answer(close("x-33", "2"))
+    check("refused, nothing sent", reply["retcode"] is None and broker.sent == [], reply)
+    check("and no volume claimed", "sent_volume" not in reply, reply)
+
+
+def test_a_reply_never_carries_the_facts_of_an_earlier_close():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=2.0)]
+    broker.orders = [working(501, 1, 1.0)]
+    s = session(broker)
+    s.answer(close("x-32", "2"))
+    for request in (submit("market", volume="0"), {"type": "shout", "id": "z-9"}):
+        reply = s.answer(request)
+        check(f"{request['type']} says nothing of it", not {"working_closes", "sent_volume"} & set(reply), reply)
 
 
 def test_a_close_goes_when_the_working_orders_cannot_be_read():

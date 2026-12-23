@@ -143,6 +143,27 @@ fn a_filled_close_leaves_the_rest_closable() {
 /// takes one contract off and the rest keeps working at the exchange. What
 /// still works is still closing, and the order's later deals are still the
 /// close's, never an entry's.
+/// The bridge found another close working and sent less than asked: once that
+/// much filled, nothing of this close holds the next one back.
+#[test]
+fn a_close_the_bridge_sent_smaller_is_booked_at_what_it_sent() {
+    let (mut venue, bridge) = holding(3);
+    venue.close(CloseAmount::All);
+    let sent = closes(&bridge.take_sent());
+    let mut answer = reply(
+        sent[0]["id"].as_str().unwrap(),
+        10009,
+        "Request executed",
+        900,
+    );
+    answer["sent_volume"] = "2".into();
+    bridge.push(&answer);
+    venue.poll();
+    assert!(venue.close(CloseAmount::All).is_empty());
+    let next = closes(&bridge.take_sent());
+    assert_eq!(next[0]["volume"], "1", "2 of 3 are closing: {next:?}");
+}
+
 #[test]
 fn a_partly_filled_close_keeps_its_remainder_closing_until_it_fills() {
     let (mut venue, bridge) = holding(3);

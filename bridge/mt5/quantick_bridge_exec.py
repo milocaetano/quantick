@@ -85,6 +85,9 @@ REPLY_CACHE_SIZE = 4096
 #: Longest request id accepted. quantick's ids are a session tag and a counter.
 MAX_REQUEST_ID_CHARS = 64
 
+#: `TRADE_RETCODE_PLACED`: the order was accepted and has not filled.
+RETCODE_PLACED = 10008
+
 #: MetaTrader truncates an order comment past this many characters.
 MAX_COMMENT_CHARS = 31
 
@@ -217,7 +220,7 @@ class ExecSession(TransportMixin):
         self.last_state_body: str | None = None
         self.last_state_at = 0.0
         self.digits_by_symbol: dict[str, int] = {}
-        # What the close being answered found still working (`left_to_close`).
+        # What the close being answered was sized on (`left_to_close`).
         self.close_facts: dict[str, str | None] = {}
 
     # -- framing -----------------------------------------------------------
@@ -264,6 +267,7 @@ class ExecSession(TransportMixin):
             remembered["cached"] = True
             log("EXEC_REQUEST_REPEATED", id=request_id, action="answer_from_memory")
             return remembered
+        self.close_facts = {}
         if request.get("replay_only") is True:
             # Quantick asks again about a request whose answer it lost. This
             # process never answered it, so it never executed it: executing it
@@ -284,8 +288,8 @@ class ExecSession(TransportMixin):
             reply = self.execute(request)
         except RequestError as error:
             reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error)}
-            if request.get("type") == "close":
-                reply.update(self.close_facts)
+            self.close_facts.pop("sent_volume", None)
+            reply.update(self.close_facts)
             if str(error).startswith(HALTED):
                 reply["code"] = HALTED
         reply["cached"] = False
@@ -342,7 +346,6 @@ class ExecSession(TransportMixin):
                 f"the terminal has no symbol information for {symbol or 'the watched symbol'}: "
                 "refusing rather than guessing its price digits"
             )
-        self.close_facts = {}
         trade_request = getattr(self, f"build_{kind}")(request)
         long = self.long_side(kind, request)
         self.snap_to_tick(trade_request, symbol, long)
@@ -412,6 +415,16 @@ class ExecSession(TransportMixin):
             # Followed until it works or history says how it ended: an order
             # dropped between two pushes would otherwise never be reported.
             self.sent_orders.add(int(result.order))
+        if int(result.retcode) == RETCODE_PLACED:
+            # Accepted and not filled: whether the terminal lists it by now is
+            # what the next close is sized on.
+            listed = self.terminal.orders_get(symbol=trade_request.get("symbol") or self.symbol)
+            log(
+                "EXEC_ORDER_PLACED",
+                id=request_id,
+                order=int(result.order),
+                listed=None if listed is None else [[int(o.ticket), int(o.type)] for o in listed],
+            )
         return {
             "type": "reply",
             "id": request_id,
@@ -496,22 +509,22 @@ class ExecSession(TransportMixin):
     def build_close(self, request: dict) -> dict:
         t = self.terminal
         ticket = need_int(request, "position")
-        # Read before the position: a close filling between the two reads then
-        # counts twice and this one is too small, never too large.
-        orders = t.orders_get()
-        found = t.positions_get(ticket=ticket)
-        if not found:
-            # On a netting account a "closing" deal for a position that is gone
-            # opens a fresh one the other way. Refused here, never sent.
-            raise RequestError(f"position {ticket} is not open: nothing to close")
-        position = found[0]
-        buy_type = const(t, "POSITION_TYPE_BUY", 0)
-        closing_buy = int(position.type) != buy_type
-        closing_type = const(t, "ORDER_TYPE_BUY", 0) if closing_buy else const(t, "ORDER_TYPE_SELL", 1)
-        volume = min(
-            need_number(request, "volume"),
-            self.left_to_close(orders, position, closing_type),
-        )
+        position, closing_buy, closing_type, working = self.read_close(ticket)
+        left = self.left_to_close(position, working)
+        if left <= 0.0:
+            # A close that filled between the two reads counts twice. Read once
+            # more: what still works then is what holds this one back.
+            before = working
+            position, closing_buy, closing_type, working = self.read_close(ticket)
+            working = before if working is None else working
+            left = self.left_to_close(position, working)
+        if left <= 0.0:
+            tickets = ", ".join(str(int(o.ticket)) for o in working)
+            raise RequestError(
+                f"order {tickets} already closes this position and is still working: nothing left to close"
+            )
+        volume = min(need_number(request, "volume"), left)
+        self.close_facts["sent_volume"] = _volume_text(volume)
         tick = t.symbol_info_tick(position.symbol)
         if tick is None:
             raise RequestError(f"no price for {position.symbol}: the terminal has no tick to close at")
@@ -528,26 +541,39 @@ class ExecSession(TransportMixin):
             "type_filling": const(t, "ORDER_FILLING_RETURN", 2),
         }
 
-    def left_to_close(self, orders, position, closing_type: int) -> float:
-        """What of `position` no market order still working in the terminal
-        takes off, whoever sent it: two closes for the whole of it would open
-        the other way. Orders that could not be read hold no exit back. The
-        reply says which it was."""
+    def read_close(self, ticket: int):
+        """The position `ticket`, whether a buy closes it, that order type, and
+        the market orders of that type working on its symbol, whoever sent
+        them; `None` when the orders could not be read. The orders are read
+        first: one that fills between the reads is then counted twice, not
+        missed."""
+        t = self.terminal
+        orders = t.orders_get()
+        found = t.positions_get(ticket=ticket)
+        if not found:
+            # On a netting account a "closing" deal for a position that is gone
+            # opens a fresh one the other way. Refused here, never sent.
+            raise RequestError(f"position {ticket} is not open: nothing to close")
+        position = found[0]
+        closing_buy = int(position.type) != const(t, "POSITION_TYPE_BUY", 0)
+        closing_type = const(t, "ORDER_TYPE_BUY", 0) if closing_buy else const(t, "ORDER_TYPE_SELL", 1)
         if orders is None:
-            self.close_facts = {"working_closes": None}
-            return float(position.volume)
+            return position, closing_buy, closing_type, None
         working = [o for o in orders if o.symbol == position.symbol and int(o.type) == closing_type]
-        if not working:
+        return position, closing_buy, closing_type, working
+
+    def left_to_close(self, position, working) -> float:
+        """What of `position` the `working` orders do not take off: two closes
+        for the whole of it would open the other way. Orders that could not be
+        read hold no exit back. `close_facts` says which it was."""
+        self.close_facts = {}
+        if working is None:
+            self.close_facts["working_closes"] = None
             return float(position.volume)
         taken = sum(float(o.volume_current) for o in working)
-        self.close_facts = {"working_closes": _volume_text(taken)}
-        left = round(float(position.volume) - taken, 8)
-        if left <= 0.0:
-            tickets = ", ".join(str(int(o.ticket)) for o in working)
-            raise RequestError(
-                f"order {tickets} already closes this position and is still working: nothing left to close"
-            )
-        return left
+        if working:
+            self.close_facts["working_closes"] = _volume_text(taken)
+        return round(float(position.volume) - taken, 8)
 
     # -- state -------------------------------------------------------------
 
