@@ -40,6 +40,10 @@ impl ShowInRoot for egui::Panel {
 pub(crate) trait TestPass {
     fn test_pass(&self, input: egui::RawInput, run: impl FnMut(&egui::Context))
     -> egui::FullOutput;
+
+    /// A pass whose only content is a central panel.
+    fn panel_pass(&self, input: egui::RawInput, add: impl FnMut(&mut egui::Ui))
+    -> egui::FullOutput;
 }
 
 impl TestPass for egui::Context {
@@ -52,6 +56,22 @@ impl TestPass for egui::Context {
         output.textures_delta.clear();
         output
     }
+
+    fn panel_pass(
+        &self,
+        input: egui::RawInput,
+        mut add: impl FnMut(&mut egui::Ui),
+    ) -> egui::FullOutput {
+        self.test_pass(input, |ctx| {
+            egui::CentralPanel::default().show_in_root(ctx, &mut add);
+        })
+    }
+}
+
+/// The rect the panels shown before left over.
+pub(crate) fn rest_of(ctx: &egui::Context) -> egui::Rect {
+    let rest = egui::CentralPanel::default().frame(egui::Frame::NONE);
+    rest.show_in_root(ctx, |ui| ui.max_rect()).inner
 }
 
 /// A view target on the pass's root `Ui`, where 0.29's panels sat on the `Context`.
