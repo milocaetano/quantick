@@ -221,6 +221,12 @@ const BOOK_CYCLE_BUDGET: usize = 256;
 /// shows them follows when the gap has passed, even if nothing else arrives.
 const PROJECT_GAP: Duration = Duration::from_millis(16);
 
+/// How long a picture request stands for someone looking at the pane. A
+/// painted pane renews its request every frame; a hidden tab or a minimised
+/// window sends none, and its worker then stores the book and builds no
+/// picture, whatever the history holds. The next request builds at once.
+const LOOKING_FOR: Duration = Duration::from_secs(1);
+
 /// How old the settled half is, told to the engine: new history reaches it
 /// once [`PROJECTION_INTERVAL`] has passed since it was last built, so a
 /// burst of book and trade events is coalesced into one rebuild; a drag
@@ -290,7 +296,8 @@ fn run(
 ) {
     let _lifecycle = progress.lifecycle(std::thread::panicking);
     // Kept across batches so the worker can re-project after data changes
-    // without waiting for the UI to ask again.
+    // without waiting for the UI to ask again, while someone is looking
+    // ([`LOOKING_FOR`]).
     let mut last_request: Option<Box<SideRequests>> = None;
     let mut tape_epoch = 0;
     let mut through_ordinal = 0;
@@ -300,6 +307,7 @@ fn run(
     // inside [`PROJECT_GAP`] applies and publishes without projecting.
     let mut projected_at: Option<Instant> = None;
     let mut owed = false;
+    let mut asked_at: Option<Instant> = None;
     let mut cadences = SideCadences::default();
 
     loop {
@@ -398,6 +406,9 @@ fn run(
             }
         }
 
+        if incoming_request.is_some() {
+            asked_at = Some(now());
+        }
         last_request = incoming_request.or(last_request);
         if let Some(request) = &last_request {
             // Noted outside the layer gate below: the published ladder keeps
@@ -420,7 +431,11 @@ fn run(
             owed = false;
             projected_at = Some(now());
         }
+        // A flush is a caller waiting for its frame, so it counts as looking.
+        let looking = !flushes.is_empty()
+            || asked_at.is_some_and(|at| now().saturating_duration_since(at) < LOOKING_FOR);
         let projected = project
+            && looking
             && last_request.as_ref().is_some_and(|request| {
                 engine.any_layer_enabled() && cadences.project(&mut engine, request, now)
             });
@@ -445,7 +460,7 @@ fn run(
         {
             cadences.tape.project(&mut engine, request, now(), now);
         }
-        owed |= engine.held_fold_pending();
+        owed |= looking && engine.held_fold_pending();
         coalescing.publishing();
         {
             let mut mailbox = recovered(shared);
@@ -466,6 +481,9 @@ mod commit_tests;
 
 #[cfg(test)]
 mod fold_tests;
+
+#[cfg(test)]
+mod unwatched_tests;
 
 #[cfg(test)]
 mod held_fold_tests;
