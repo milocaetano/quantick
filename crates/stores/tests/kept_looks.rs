@@ -106,15 +106,10 @@ fn parse_bars(text: &str) -> quantick_chart::state::BarConfiguration {
         .expect("the bars parse")
 }
 
-/// The shipped look `name`. The merged regions of "mini index regions" are
-/// drawn whole here, never divided at each region's peaks.
+/// The shipped look `name`.
 fn look(name: &str) -> BubblePreset {
-    let shipped = include_str!("../../ui-egui/config/bubbles.toml");
-    let whole: Vec<&str> = (shipped.lines())
-        .filter(|line| !line.trim_start().starts_with("peak_spheres"))
-        .collect();
-    let file = bubble_presets::parse(&whole.join("\n")).expect("the shipped looks parse");
-    file.get(name).expect("a shipped look").clone()
+    let shipped = bubble_presets::embedded();
+    shipped.get(name).expect("a shipped look").clone()
 }
 
 /// A pane's settings in `look`, its executions drawn and its book off.

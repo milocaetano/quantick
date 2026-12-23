@@ -127,6 +127,41 @@ fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowPane<T
     view
 }
 
+/// A call naming a look that was removed is refused as any unknown name is:
+/// the pane keeps its picture and nothing is filed. "default" still wears the
+/// active look.
+#[test]
+fn a_removed_looks_name_is_refused_and_nothing_changes() {
+    for market in [("binance", "BTCUSDT"), ("metatrader-b3", "WINV26")] {
+        let store = AssetBubblesStore::default().shared();
+        let mut view = bound_to(&store, market);
+        let key = view.look.asset().unwrap().key().to_owned();
+        let (config, look) = (view.config.clone(), view.look.look_name().to_owned());
+        let unknown = view.apply_named_preset("no such look").unwrap_err();
+        for name in [
+            "Binance BTC Spot spheres",
+            "Binance BTC perpetual spheres",
+            "mini index sweeps",
+            "dense tape",
+            "dense tape btc",
+            "3d spheres",
+            "consumption focus",
+            "live lane pie",
+        ] {
+            let refused = view.apply_named_preset(name);
+            assert_eq!(refused.as_ref(), Err(&unknown), "{name} on {market:?}");
+            assert!(!view.apply_preset(name), "{name} on {market:?}");
+            view.sync_asset(false);
+            assert_eq!(view.config, config, "{name} on {market:?}");
+            assert_eq!(view.look.look_name(), look, "{name} on {market:?}");
+            assert!(store.borrow().get(&key).is_none(), "{name} on {market:?}");
+        }
+        view.apply_named_preset("default").unwrap();
+        let active = view.look.presets().active.clone();
+        assert_eq!(view.look.look_name(), active, "{market:?}");
+    }
+}
+
 /// Review round 2, finding 1: presets reloaded in one tab reach every tab.
 /// Another view on the same untuned asset wears the new look and compares
 /// its next edit against it, so that edit does not pin the old look.

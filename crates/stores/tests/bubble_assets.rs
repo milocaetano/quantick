@@ -827,7 +827,7 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
         ("binance:ETHUSDT", CRYPTO_PRESET, true),
         ("binance-futures:BTCUSDT.p", CRYPTO_PRESET, true),
         ("cakeusdt", CRYPTO_PRESET, true),
-        ("hyperliquid:BTC", CRYPTO_PRESET, false),
+        ("hyperliquid:BTC", CRYPTO_PRESET, true),
     ];
     for (key, old) in &before.assets {
         let new = after.get(key).unwrap();
@@ -856,6 +856,10 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
             )
         };
         assert_eq!(mine(new), mine(old), "{key}");
+        assert_eq!(new.look.palette, old.look.palette, "{key}");
+        let mut lane = old.look.live_lane.clone();
+        lane.native_tape = true;
+        assert_eq!(new.look.live_lane, lane, "{key}");
         if !old.look.bubbles.display_scale.is_identity() {
             assert_eq!(
                 new.look.bubbles.display_scale, old.look.bubbles.display_scale,

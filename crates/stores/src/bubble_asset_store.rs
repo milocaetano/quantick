@@ -18,7 +18,7 @@ use std::rc::Rc;
 use quantick_orderflow::{HeatmapConfig, LaneWindow};
 
 use crate::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
-use crate::bubble_presets::{BubblePreset, BubblePresetFile};
+use crate::bubble_presets::{BubblePreset, BubblePresetFile, shipped};
 use crate::config::{AppConfig, BubbleAsset};
 use crate::removed_looks;
 
@@ -99,8 +99,8 @@ impl AssetBubblesStore {
                 from = legacy.as_str(), look = look.is_some(), save_changes_off = saving_off,
                 action = "copy_settings_to_the_mode_key",
                 "a config asset mode moved the asset's bubble settings to a new key; copied once per move");
-            if let Some(asks) = self.removed.asks.get(&legacy).cloned() {
-                self.removed.asks.insert(key.clone(), asks);
+            if let Some(saved) = self.removed.looks.get(&legacy).cloned() {
+                self.removed.looks.insert(key.clone(), saved);
             }
             if let Some(settings) = look {
                 self.file.assets.insert(key.clone(), settings);
@@ -119,8 +119,8 @@ impl AssetBubblesStore {
     /// the name nor the ask outlives the move.
     fn replace_removed_looks(&mut self, config: &AppConfig) {
         for (key, settings) in &mut self.file.assets {
-            let asks = self.removed.asks.remove(key).unwrap_or_default();
-            let look = replacement::replacement(config, key, &settings.look, &asks);
+            let saved = self.removed.looks.remove(key).unwrap_or_default();
+            let look = replacement::replacement(config, key, &settings.look, &saved);
             let Some(look) = look else {
                 continue;
             };
@@ -478,7 +478,7 @@ impl AssetBinding {
         if let Some(name) = asset
             .preset
             .as_deref()
-            .filter(|name| presets.pick(name).is_none())
+            .filter(|name| presets.pick(name).is_none() && shipped().get(name).is_none())
         {
             tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "FEED_BUBBLE_PRESET_UNKNOWN", symbol, preset = name,
@@ -546,7 +546,7 @@ impl AssetBinding {
     /// where that name may have been saved over; otherwise `presets` decides.
     #[must_use]
     pub fn factory_look(&self, presets: &BubblePresetFile) -> BubblePreset {
-        let shipped = crate::bubble_presets::shipped();
+        let shipped = shipped();
         let name = self.asset.preset.as_deref();
         let source = if name.is_some_and(|name| shipped.get(name).is_some()) {
             shipped
@@ -819,13 +819,15 @@ fn baseline(
     (AssetSource::Stored, settings)
 }
 
-/// The look `asset` opens on, and where it comes from.
+/// The look `asset` opens on, and where it comes from. A presets file from
+/// before a shipped look was added lacks it: a config naming it gets it as shipped.
 fn declared(
     asset: &BubbleAsset,
     presets: &BubblePresetFile,
     candle_default: bool,
 ) -> (AssetSource, AssetBubbles) {
-    let (source, preset) = match asset.preset.as_deref().and_then(|name| presets.get(name)) {
+    let named = |name| presets.get(name).or_else(|| shipped().get(name));
+    let (source, preset) = match asset.preset.as_deref().and_then(named) {
         Some(preset) => (AssetSource::Declared, preset.clone()),
         None => (
             AssetSource::Default,

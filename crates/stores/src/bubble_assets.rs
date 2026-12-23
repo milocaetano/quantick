@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 use quantick_orderflow::{HeatColours, HeatmapConfig, LaneFold};
 
 use crate::bubble_presets::BubblePreset;
-use crate::removed_looks;
+use crate::removed_looks::{self, SavedLook};
 use crate::versioned_store::{self, Opened};
 
 pub const ASSETS_FILE: &str = "bubble-assets.toml";
@@ -240,8 +240,8 @@ pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
 /// What a store file holds that this build leaves out.
 #[derive(Debug, Default)]
 pub(crate) struct Removed {
-    /// Each asset's settings that nothing draws any more.
-    pub asks: BTreeMap<String, Vec<&'static str>>,
+    /// What each asset's saved look says beside its values.
+    pub looks: BTreeMap<String, SavedLook>,
     /// A save over the file would drop something of it.
     pub drops: bool,
 }
@@ -256,10 +256,7 @@ impl Removed {
                 continue;
             };
             removed.drops |= removed_looks::holds_removed(look);
-            let asks = removed_looks::removed_settings(look);
-            if !asks.is_empty() {
-                removed.asks.insert(key.clone(), asks);
-            }
+            removed.looks.insert(key.clone(), SavedLook::of(look));
         }
         removed
     }

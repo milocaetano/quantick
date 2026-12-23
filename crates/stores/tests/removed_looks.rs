@@ -9,9 +9,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use quantick_orderflow::{HeatModel, HeatmapConfig, LaneWindow, TickBubbleStyle};
+use quantick_orderflow::config::theme::PaletteChoice;
+use quantick_orderflow::{HeatModel, HeatmapConfig, LaneWindow, LiveLaneStyle, TickBubbleStyle};
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore};
-use quantick_stores::bubble_assets::{self, AssetBubbles, AssetBubblesFile};
+use quantick_stores::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
 use quantick_stores::bubble_look::BubbleLook;
 use quantick_stores::bubble_presets::{self, BubblePreset, PresetSource};
 use quantick_stores::config::{AppConfig, ConfigSource, EMBEDDED_DEFAULT, parse_config_source};
@@ -89,16 +90,21 @@ fn shipped(name: &str) -> BubblePreset {
     bubble_presets::embedded().get(name).unwrap().clone()
 }
 
+/// The saved lane, but for the processing each kept look asks for itself.
+fn lane(settings: &AssetBubbles) -> LiveLaneStyle {
+    LiveLaneStyle {
+        native_tape: true,
+        ..settings.look.live_lane.clone()
+    }
+}
+
 /// What of `settings` is the trader's whatever the look.
 fn own(settings: &AssetBubbles) -> impl PartialEq + std::fmt::Debug {
-    let (look, lane) = (&settings.look, &settings.look.live_lane);
+    let look = &settings.look;
     (
         (settings.bubbles, settings.candle_aggression),
         (settings.flow_ignore_opening, settings.fold_market_closed),
-        (lane.window, lane.width_share, lane.tape_only),
-        (lane.enabled, lane.show_depth, lane.show_aggressions),
-        (lane.show_marks, lane.bbo_lines),
-        (lane.depth_time_averaging, settings.heat_colours),
+        (lane(settings), look.palette, settings.heat_colours),
         (look.bubbles.buy_color, look.bubbles.sell_color),
         look.bubbles.label_color,
         look.volume_dot_ignore_opening_burst_in_scale,
@@ -118,8 +124,17 @@ fn spheres(style: Option<TickBubbleStyle>) -> Option<(f64, f32, f32, f32, bool)>
     })
 }
 
+/// The Trail an asset moved from `old` to `kept` wears: its own, else the kept
+/// look's where the shipped config switches the asset's mode on, as a fresh
+/// one opens. A file never says whether an absent Trail was picked.
+fn trail(key: &str, old: &BubblePreset, kept: &BubblePreset) -> Option<TickBubbleStyle> {
+    let moded = !["hyperliquid:GONE", "WDO$N", "XAUUSD", "VALE3", "US500"].contains(&key);
+    old.tick_bubbles
+        .or_else(|| kept.tick_bubbles.filter(|_| moded))
+}
+
 /// Every removed name moves to the look of its venue, and only the look
-/// changes: the trader's settings and tick sphere choice, set or absent, stay.
+/// changes: the trader's settings stay, his own tick spheres with them.
 #[test]
 fn each_removed_look_gives_way_to_its_venues_and_keeps_what_is_the_traders() {
     let dir = scratch::ScratchDir::new("removed-looks");
@@ -153,20 +168,15 @@ fn each_removed_look_gives_way_to_its_venues_and_keeps_what_is_the_traders() {
         assert_eq!(old.look.name, from, "{key}");
         assert_eq!(new.look.name, to, "{key}");
         assert_eq!(own(new), own(old), "{key}");
-        assert_eq!(
-            spheres(new.look.tick_bubbles),
-            spheres(old.look.tick_bubbles),
-            "{key}"
-        );
         let kept = shipped(to);
-        // The trader's own bubble size, or the kept look's where none was set.
-        let sized = &old.look.bubbles.display_scale;
-        let scale = if sized.is_identity() {
-            &kept.bubbles.display_scale
+        assert_eq!(new.look.tick_bubbles, trail(key, &old.look, &kept), "{key}");
+        // The trader's own bubble size, or the kept look's where none was saved.
+        let scale = if key == "BTCUSDT" {
+            old.look.bubbles.display_scale
         } else {
-            sized
+            kept.bubbles.display_scale
         };
-        assert_eq!(&new.look.bubbles.display_scale, scale, "{key}");
+        assert_eq!(new.look.bubbles.display_scale, scale, "{key}");
         assert_eq!(new.look.cluster_ms, kept.cluster_ms, "{key}");
         assert_eq!(new.look.overlap_merge, kept.overlap_merge, "{key}");
         assert!(new.look.live_lane.native_tape, "{key}");
@@ -192,16 +202,15 @@ fn each_removed_look_gives_way_to_its_venues_and_keeps_what_is_the_traders() {
     let full = |key: &str| after.get(key).unwrap().look.volume_dot_full_quantity;
     assert_eq!(full("binance-futures:BTCUSDT.p"), 10.0);
     assert_eq!(full("BTCUSDT"), 1.0);
-    // Both choices were in the file.
-    assert!(after.get("WIN*").unwrap().look.tick_bubbles.is_some());
-    assert!(
-        after
-            .get("binance:ETHUSDT")
-            .unwrap()
-            .look
-            .tick_bubbles
-            .is_none()
+    // An asset that had no spheres of its own wears the kept look's.
+    let worn = |key: &str| after.get(key).unwrap().look.tick_bubbles;
+    assert!(worn("hyperliquid:BTC").is_some());
+    assert_eq!(
+        worn("hyperliquid:BTC"),
+        shipped(CRYPTO).tick_bubbles,
+        "a dense tape asset"
     );
+    assert_eq!(worn("WDO$N"), None, "no asset mode, no spheres");
 }
 
 /// An asset moved off a removed look still keeps its Trail, window, width and
@@ -256,6 +265,89 @@ fn a_look_pick_after_the_move_changes_only_the_look() {
     }
 }
 
+/// A saved bubble size stays as saved, 1.0 included, and only an asset with
+/// none takes the kept look's: on a removed look and on one the trader made.
+#[test]
+fn a_saved_bubble_size_stays_and_only_a_missing_one_is_the_kept_looks() {
+    let kept = shipped(CRYPTO).bubbles.display_scale;
+    assert!(!kept.is_identity(), "or absent and 1.0 would read alike");
+    for (key, header) in [
+        ("BTCUSDT", "[assets.\"BTCUSDT\".look.bubbles]\n"),
+        (
+            "hyperliquid:SOL",
+            "[assets.\"hyperliquid:SOL\".look.bubbles]\n",
+        ),
+    ] {
+        for (saved, size) in [
+            ("{ tape = 1.0, candle = 0.25 }", (1.0, 0.25)),
+            ("{ tape = 1.0, candle = 1.0 }", (1.0, 1.0)),
+            // A side left out of a saved size reads as 1.0, as it always did.
+            ("{ candle = 0.25 }", (1.0, 0.25)),
+            ("{ tape = 1.0 }", (1.0, 1.0)),
+            ("", (kept.tape, kept.candle)),
+        ] {
+            let none = SAVED.replace("display_scale = { tape = 1.9, candle = 0.8 }\n", "");
+            let line = format!("{header}display_scale = {saved}\n");
+            let text = if saved.is_empty() {
+                none
+            } else {
+                none.replacen(header, &line, 1)
+            };
+            let dir = scratch::ScratchDir::new("saved-size");
+            let path = dir.path().join("bubble-assets.toml");
+            std::fs::write(&path, text).unwrap();
+            let (written, after, _) = launch(&path);
+            assert_eq!(written, Some(true));
+            let look = &after.get(key).unwrap().look;
+            assert_eq!(look.name, CRYPTO);
+            let new = look.bubbles.display_scale;
+            assert_eq!((new.tape, new.candle), size, "{key}: '{saved}'");
+        }
+    }
+}
+
+/// The palette and the Tape's window and view stay exactly as saved, whichever
+/// of its two forms the palette was saved in.
+#[test]
+fn a_saved_palette_window_and_tape_view_stay() {
+    let snapshot =
+        PaletteChoice::Snapshot(quantick_appearance::ResolvedTheme::bundled_dark().orderflow);
+    let historical = PaletteChoice::legacy();
+    for name in REMOVED {
+        for palette in [historical, snapshot] {
+            let mut file = bubble_assets::parse(SAVED).unwrap();
+            let look = &mut file.assets.get_mut("BTCUSDT").unwrap().look;
+            look.name = name.to_owned();
+            look.palette = palette;
+            look.live_lane.window = LaneWindow::Fixed { ms: 300_000 };
+            look.live_lane.tape_only = true;
+            let text = bubble_assets::render(&file).unwrap();
+            assert!(text.contains("window_ms = 300000") && text.contains("tape_only = true"));
+            let form = if palette == historical {
+                "value = \"bookmap\""
+            } else {
+                "source = \"snapshot\""
+            };
+            assert!(text.contains(form), "{text}");
+            let dir = scratch::ScratchDir::new("saved-palette");
+            let path = dir.path().join("bubble-assets.toml");
+            std::fs::write(&path, text).unwrap();
+            let (_, after, _) = launch(&path);
+            let look = &after.get("BTCUSDT").unwrap().look;
+            assert_eq!(look.name, CRYPTO);
+            assert_eq!(look.palette, palette, "{name}");
+            // And through the next launch, colours and all.
+            let again = AssetBubblesStore::load(path.clone());
+            let read = again.get("BTCUSDT").unwrap().look.palette;
+            assert_eq!(read, palette, "{name}");
+            let theme = quantick_appearance::ResolvedTheme::bundled_dark().orderflow;
+            assert_eq!(read.resolve(&theme), palette.resolve(&theme), "{name}");
+            assert_eq!(look.live_lane.window, LaneWindow::Fixed { ms: 300_000 });
+            assert!(look.live_lane.tape_only, "{name}");
+        }
+    }
+}
+
 /// Peak spheres load as off, with no line about them.
 #[test]
 fn saved_peak_spheres_load_as_off_in_silence() {
@@ -307,13 +399,18 @@ fn a_made_look_stays_unless_it_asks_for_a_removed_drawing() {
                 (bubbles.min_radius, bubbles.max_radius),
                 (bubbles.label_min_radius, bubbles.front_color),
                 (look.live_lane.radius_scale, look.palette),
-                bubbles.display_scale,
             )
         };
         assert_eq!(sizes(&new.look), sizes(&old.look), "{key}");
+        // None was saved, so the size is the kept look's.
         assert_eq!(
-            spheres(new.look.tick_bubbles),
-            spheres(old.look.tick_bubbles),
+            new.look.bubbles.display_scale,
+            shipped(to).bubbles.display_scale,
+            "{key}"
+        );
+        assert_eq!(
+            new.look.tick_bubbles,
+            trail(key, &old.look, &shipped(to)),
             "{key}"
         );
         let line = lines
@@ -462,5 +559,103 @@ fn a_feed_config_naming_a_removed_look_opens_on_its_venues() {
             lines.contains("FEED_BUBBLE_PRESET_REPLACED") && lines.contains(name),
             "{lines}"
         );
+    }
+}
+
+/// A feed config moved off a removed look names the kept one, which a presets
+/// file from before that look lacks: the asset opens on the shipped look of
+/// that name, never on whatever the file opens on.
+#[test]
+fn a_moved_config_opens_on_the_shipped_look_a_presets_file_lacks() {
+    let text = EMBEDDED_DEFAULT.replace(
+        &format!("\"BTCUSDT\" = \"{CRYPTO}\""),
+        "\"BTCUSDT\" = \"Binance BTC Spot spheres\"",
+    );
+    let mut presets = bubble_presets::embedded();
+    assert!(presets.remove(CRYPTO));
+    assert_eq!(presets.active, REGIONS);
+    let ((binding, settings), lines) = logged(|| {
+        let store = AssetBubblesStore::default().shared();
+        let market = ("binance", "BTCUSDT");
+        AssetBinding::bind(store, &config(&text), market, &presets, false)
+    });
+    assert_eq!(settings.look.name, CRYPTO);
+    assert_eq!(settings.look.bubbles, shipped(CRYPTO).bubbles);
+    assert_eq!(binding.source(), AssetSource::Declared);
+    assert_eq!(binding.factory_look(&presets), settings.look);
+    assert!(!lines.contains("FEED_BUBBLE_PRESET_UNKNOWN"), "{lines}");
+}
+
+/// A pick by a removed name finds nothing, as any unknown name; "default"
+/// still reads the active look.
+#[test]
+fn a_removed_name_picks_nothing() {
+    let presets = bubble_presets::embedded();
+    for name in &REMOVED[1..] {
+        assert_eq!(presets.pick(name), None, "{name}");
+    }
+    assert_eq!(presets.pick("default"), presets.get(&presets.active));
+}
+
+/// A presets file whose only removed thing is the name it opens on is copied
+/// aside too: a save writes another name there.
+#[test]
+fn a_presets_file_that_only_opens_on_a_removed_look_is_copied_too() {
+    for name in REMOVED {
+        let dir = scratch::ScratchDir::new("removed-active");
+        let path = dir.path().join("bubbles.toml");
+        let text = format!("active = \"{name}\"\n\n[[presets]]\nname = \"mine\"\n");
+        std::fs::write(&path, &text).unwrap();
+        logged(|| {
+            let (read, ..) = bubble_presets::load_from(Some(path.clone()));
+            bubble_presets::save_to(path.clone(), &read).unwrap();
+        });
+        assert!(!std::fs::read_to_string(&path).unwrap().contains(name));
+        assert_eq!(std::fs::read_to_string(backup_of(&path)).unwrap(), text);
+    }
+}
+
+/// The looks a feeds file names that the shipped presets file lacks.
+fn unknown_looks(feeds: &str) -> Vec<String> {
+    let presets = bubble_presets::embedded();
+    let document: toml::Table = feeds.parse().unwrap();
+    let mut unknown = Vec::new();
+    for feed in document["feeds"].as_array().unwrap() {
+        let whole = feed.get("bubble_preset").into_iter();
+        let each = feed.get("symbol_bubble_presets");
+        let each = each.and_then(toml::Value::as_table).into_iter().flatten();
+        for name in whole.chain(each.map(|(_, name)| name)) {
+            let name = name.as_str().unwrap();
+            if presets.get(name).is_none() {
+                unknown.push(name.to_owned());
+            }
+        }
+    }
+    unknown
+}
+
+/// Every look the shipped feeds name is one the shipped presets hold, read
+/// from the text: loading moves a removed name to a kept one. The mini dollar
+/// and the Tickmill symbols open on theirs with nothing to warn about.
+#[test]
+fn every_look_the_shipped_feeds_name_is_shipped() {
+    assert_eq!(unknown_looks(EMBEDDED_DEFAULT), Vec::<String>::new());
+    let old = format!("bubble_preset = \"{REGIONS}\"");
+    let old = EMBEDDED_DEFAULT.replace(&old, "bubble_preset = \"live lane pie\"");
+    assert_eq!(unknown_looks(&old), ["live lane pie"; 2], "or it sees none");
+    for (feed, symbol) in [
+        ("metatrader-b3", "WDO$N"),
+        ("metatrader-b3", "WDOX26"),
+        ("metatrader-tickmill", "XAUUSD"),
+        ("metatrader-tickmill", "US500"),
+    ] {
+        let ((binding, settings), lines) = logged(|| {
+            let store = AssetBubblesStore::default().shared();
+            let (config, presets) = (config(EMBEDDED_DEFAULT), bubble_presets::embedded());
+            AssetBinding::bind(store, &config, (feed, symbol), &presets, false)
+        });
+        assert_eq!(settings.look.name, REGIONS, "{symbol}");
+        assert_eq!(binding.source(), AssetSource::Declared, "{symbol}");
+        assert!(!lines.contains("FEED_BUBBLE_PRESET"), "{lines}");
     }
 }

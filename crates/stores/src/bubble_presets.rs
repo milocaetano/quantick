@@ -7,7 +7,7 @@
 //! used and the parse error is returned for the caller to show and log.
 
 use crate::StoreError;
-use crate::removed_looks::{self, is_removed_look};
+use crate::removed_looks::{self, RETIRED_LOOK, SavedLook, is_removed_look};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
@@ -277,11 +277,12 @@ impl BubblePresetFile {
         self.presets.iter().find(|preset| preset.name == name)
     }
 
-    /// The preset a pick or a config means by `name`: the active one for the
-    /// removed look's name, else [`Self::get`].
+    /// The preset a pick or a config means by `name`: the active one for
+    /// [`RETIRED_LOOK`], else [`Self::get`]. Every other removed name is
+    /// unknown here; only what was saved under one moves to a kept look.
     #[must_use]
     pub fn pick(&self, name: &str) -> Option<&BubblePreset> {
-        self.get(if is_removed_look(name) {
+        self.get(if name == RETIRED_LOOK {
             &self.active
         } else {
             name
@@ -366,12 +367,20 @@ impl std::fmt::Display for PresetSource {
 pub fn parse(text: &str) -> Result<BubblePresetFile, StoreError> {
     let mut file: BubblePresetFile = toml::from_str(text).map_err(StoreError::parse)?;
     file.sanitize();
-    for (name, asks) in presets_asking_for_removed(text) {
+    for (name, saved) in presets_asking_for_removed(text) {
         if let Some(made) = file.presets.iter_mut().find(|preset| preset.name == name) {
-            keep::redraw_made_look(made, &asks);
+            keep::redraw_made_look(made, &saved);
         }
     }
     Ok(file)
+}
+
+/// Whether saving over the presets file `text` would drop something of it.
+fn holds_removed(text: &str) -> bool {
+    let document = text.parse::<toml::Table>().unwrap_or_default();
+    let active = document.get("active").and_then(toml::Value::as_str);
+    active.is_some_and(|name| is_removed_look(name.trim()))
+        || preset_tables(text).iter().any(removed_looks::holds_removed)
 }
 
 /// The tables of `text`'s presets.
@@ -382,11 +391,11 @@ fn preset_tables(text: &str) -> Vec<toml::Value> {
 }
 
 /// Each preset of `text` that asks for removed drawings, by name.
-fn presets_asking_for_removed(text: &str) -> Vec<(String, Vec<&'static str>)> {
+fn presets_asking_for_removed(text: &str) -> Vec<(String, SavedLook)> {
     let asking = preset_tables(text).into_iter().filter_map(|preset| {
-        let asks = removed_looks::removed_settings(&preset);
+        let saved = SavedLook::of(&preset);
         let name = preset.get("name")?.as_str()?.trim().to_owned();
-        (!asks.is_empty()).then_some((name, asks))
+        (!saved.asks.is_empty()).then_some((name, saved))
     });
     asking.collect()
 }
@@ -476,7 +485,7 @@ pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, StoreE
     }
     let text = render(file)?;
     let old = std::fs::read_to_string(&path).unwrap_or_default();
-    if preset_tables(&old).iter().any(removed_looks::holds_removed) {
+    if holds_removed(&old) {
         removed_looks::back_up(&path)?;
     }
     crate::atomic_write::atomic_write(&path, text)
