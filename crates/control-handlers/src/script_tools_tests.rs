@@ -188,13 +188,19 @@ fn a_check_lists_the_syntax_error_on_its_line_before_the_run_s_own_errors() {
         .filter_map(Value::as_str)
         .collect();
     assert!(errors[0].starts_with("JS_CHECK line 3: "), "{errors:?}");
-    assert!(errors.last().expect("two").starts_with("JS_ONLY: "), "{errors:?}");
+    assert!(
+        errors.last().expect("two").starts_with("JS_ONLY: "),
+        "{errors:?}"
+    );
 }
 
 #[test]
 fn a_check_warns_of_a_misspelt_name_without_calling_it_an_error() {
     let answer = checked("plot(ta.emma(close, 9), \"x\");");
-    assert_eq!(answer["diagnostics"][0]["message"], "unknown name `ta.emma`");
+    assert_eq!(
+        answer["diagnostics"][0]["message"],
+        "unknown name `ta.emma`"
+    );
     assert_eq!(answer["diagnostics"][0]["severity"], "warning");
     let errors = answer["errors"].as_array().expect("errors");
     assert_eq!(errors.len(), 1, "only the run's: {errors:?}");
