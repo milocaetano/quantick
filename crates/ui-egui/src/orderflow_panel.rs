@@ -40,7 +40,8 @@ pub(crate) fn draw(
     folds: &mut AssetFolds,
     (style, capabilities): (&crate::style::ChartStyle, FeedCapabilities),
 ) -> egui::Rect {
-    let facts = page::facts(&tab.flow_pane, style, capabilities);
+    let lit_theme = crate::theme::get(ui.ctx()).resolved.has_lit_flow();
+    let facts = page::facts(&tab.flow_pane, style, capabilities, lit_theme);
     let mut acts = Vec::new();
     let to_page = std::mem::take(&mut tab.ui.flow_page_asked);
     let symbol = tab.core.symbol.as_str();

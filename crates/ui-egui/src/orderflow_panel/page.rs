@@ -4,11 +4,9 @@
 
 use eframe::egui;
 use quantick_chart::pane_header::LayerToggle;
-use quantick_orderflow::{
-    HeatmapConfig, LaneSide, MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE,
-};
+use quantick_orderflow::{HeatmapConfig, MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE};
 use quantick_stores::bubble_look::BubbleLook;
-use quantick_ui_model::flow_page::{self, Act, Control, Facts, Layer, Look, Reading, Row};
+use quantick_ui_model::flow_page::{self, Act, Control, Facts, Layer, Picture, Reading, Row};
 
 use crate::pane::ChartPane;
 use crate::scene_painter::{self, flow_rect};
@@ -22,6 +20,7 @@ pub(super) fn facts(
     pane: &ChartPane,
     style: &crate::style::ChartStyle,
     capabilities: quantick_stores::config::FeedCapabilities,
+    lit_theme: bool,
 ) -> Option<Facts> {
     let view = pane.orderflow.as_ref()?;
     let header = pane.flow_header_state()?;
@@ -43,7 +42,8 @@ pub(super) fn facts(
             (layer(LayerToggle::Bubbles), layer(LayerToggle::Heatmap)),
         ],
         look: view.look(),
-        tick: view.cached_config().volume_dots.tick_bubbles,
+        config: view.cached_config(),
+        lights: lit_theme.then(|| view.settings_panel.lights_on()),
     }))
 }
 
@@ -51,19 +51,17 @@ pub(super) fn facts(
 /// whether the pane's lights are on.
 pub(super) type Samples<'a> = (&'a BubbleLook, &'a HeatmapConfig, bool);
 
-/// `side`'s style `name` drawn inside `rect` by the chart's own painters.
-fn paint(ui: &egui::Ui, samples: &Samples<'_>, style: (LaneSide, Option<&str>), rect: egui::Rect) {
+/// `picture` drawn inside `rect` by the chart's own painters.
+fn paint(ui: &egui::Ui, samples: &Samples<'_>, picture: &Picture, rect: egui::Rect) {
     if !ui.is_rect_visible(rect) {
         return;
     }
     let &(look, config, lights) = samples;
-    let palette = theme::surface(
-        ui.ctx(),
-        quantick_appearance::ChartSurface::pane(Some(lights)),
-    );
+    let lit = picture.what.lit(lights);
+    let palette = theme::surface(ui.ctx(), quantick_appearance::ChartSurface::pane(Some(lit)));
     let (canvas, frame) = (palette.canvas(), flow_rect(rect));
-    let style = (look, config, style.0, style.1);
-    let prims = flow_page::sample(style, frame, canvas.to_array(), &palette.resolved);
+    let looks = (look, config);
+    let prims = (picture.what).prims(looks, frame, canvas.to_array(), &palette.resolved);
     let Some(prims) = prims else { return };
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 3.0, canvas);
@@ -118,17 +116,13 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
                 }
             });
         }
-        Control::Looks {
-            side,
-            looks,
-            current,
-        } => {
+        Control::Pictures { pictures, current } => {
             ui.horizontal(|ui| label(ui, row));
             let room = egui::vec2(ui.available_width(), PICTURE.y);
             ui.allocate_ui_with_layout(room, wrap, |ui| {
-                for look in looks {
-                    if picture(ui, *side, look, samples) {
-                        acts.push(Act::Look(*side, look.name.clone()));
+                for it in pictures {
+                    if picture(ui, it, samples) {
+                        acts.push(it.act.clone());
                     }
                 }
             });
@@ -139,25 +133,24 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
     }
 }
 
-/// One style's picture over its name; answers whether it was clicked.
-fn picture(ui: &mut egui::Ui, side: LaneSide, look: &Look, samples: &Samples<'_>) -> bool {
+/// One picture over its name, framed when worn; answers whether it was clicked.
+fn picture(ui: &mut egui::Ui, it: &Picture, samples: &Samples<'_>) -> bool {
     let size = PICTURE + egui::vec2(0.0, 16.0);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let frame = egui::Rect::from_min_size(rect.min, PICTURE);
-    let name = look.label();
-    paint(ui, samples, (side, look.name.as_deref()), frame);
+    paint(ui, samples, it, frame);
     let visuals = ui.visuals();
-    let stroke = if look.worn {
+    let stroke = if it.worn {
         visuals.selection.stroke
     } else {
         visuals.widgets.noninteractive.bg_stroke
     };
     (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Inside);
-    let words = egui::Label::new(egui::RichText::new(name).small());
+    let words = egui::Label::new(egui::RichText::new(&it.label).small());
     // A child of its own: the name must not move the row the pictures wrap in.
     let below = egui::UiBuilder::new().max_rect(rect.with_min_y(frame.bottom()));
     ui.new_child(below).add(words.truncate().selectable(false));
-    response.on_hover_text(name).clicked()
+    response.on_hover_text(&it.label).clicked()
 }
 
 /// An on/off switch showing `on`; answers whether it was pressed.

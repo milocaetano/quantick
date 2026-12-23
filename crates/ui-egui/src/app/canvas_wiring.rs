@@ -183,7 +183,7 @@ pub(super) fn settle_pane_asks(app: &mut impl GatewayPort) -> Vec<Invoke> {
     let view = tab.tape().cached_config().live_lane.view();
     tab.ui.flow_page_asked |= (asks.iter()).any(|(.., ask)| matches!(ask, PaneAsk::LayerTab(_)));
     let pressed = std::mem::take(&mut tab.ui.flow_page_acts);
-    invokes.extend(pressed.into_iter().filter_map(|act| act.call(flow, view)));
+    invokes.extend(pressed.into_iter().flat_map(|act| act.calls(flow, view)));
     for pane in tab.panes_mut() {
         invokes.extend(hand::layer_calls((tab_id, pane.id), &mut pane.menu_layers));
     }
