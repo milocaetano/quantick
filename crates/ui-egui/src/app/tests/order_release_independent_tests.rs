@@ -6,7 +6,7 @@
 use super::*;
 use quantick_control_handlers::home_tab::show_home;
 use quantick_engine::Side;
-use quantick_paper::desk::ArmedPlacement;
+use quantick_paper::desk::{ArmedPlacement, CmdEntryKind};
 use quantick_trading::EntryKind;
 
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
@@ -206,6 +206,38 @@ impl Rig {
         match self.entry.side() {
             Side::Buy => EntryKind::Stop,
             Side::Sell => EntryKind::Limit,
+        }
+    }
+    fn offsets(&mut self, stop: &str, target: &str) {
+        let ticket = &mut self.h.state_mut().active_tab_mut().paper.desk.ticket;
+        ticket.stop_offset_text = stop.to_owned();
+        ticket.profit_offset_text = target.to_owned();
+    }
+    /// The one order, its stop and target `stop` and `target` from its price.
+    fn bracketed(&self, pressed: f64, stop: i64, target: i64, what: &str) {
+        self.one_at(pressed, what);
+        let order = &self.h.state().active_tab().paper.working_orders()[0];
+        let price = order.price.unwrap();
+        let away = match self.entry.side() {
+            Side::Buy => Decimal::ONE,
+            Side::Sell => -Decimal::ONE,
+        };
+        let stop = price - away * Decimal::from(stop);
+        let target = price + away * Decimal::from(target);
+        let wanted = quantick_trading::Bracket::whole(Some(stop), Some(target));
+        assert_eq!(order.bracket, wanted, "{:?} {what}", self.entry);
+    }
+    fn ask_kind(&mut self, kind: CmdEntryKind) {
+        let paper = &mut self.h.state_mut().active_tab_mut().paper;
+        let mut settings = paper.cmd_trading();
+        settings.kind = kind;
+        paper.set_cmd_trading(settings);
+    }
+    /// The kind settings that allow, and do not allow, the kind pressed.
+    fn kinds(&self) -> [CmdEntryKind; 2] {
+        match self.kind() {
+            EntryKind::Stop => [CmdEntryKind::Stop, CmdEntryKind::Limit],
+            _ => [CmdEntryKind::Limit, CmdEntryKind::Stop],
         }
     }
     fn none(&self, what: &str) {
@@ -462,38 +494,55 @@ fn a_market_that_reached_the_price_under_the_press_sends_nothing_and_says_so() {
 }
 
 #[test]
-fn a_market_that_crossed_and_returned_between_two_frames_sends_nothing() {
+fn a_crossing_no_frame_saw_still_sends_the_pressed_order() {
+    // The accepted limit: the market is back on the pressed side, so the order
+    // is the one the label shows and it can rest.
     each(|entry| {
         let mut rig = Rig::new(entry);
+        let pressed = rig.axis_at(rig.at);
         rig.down();
         rig.wait(2);
         rig.prints(1_000, 1, 104);
         rig.prints(1_001, 1, 100);
         rig.wait(1);
         rig.up();
-        rig.none("both prints inside one frame");
+        rig.one_at(pressed, "both prints inside one frame");
     });
 }
 
 #[test]
-fn a_kind_changed_under_the_press_changes_no_order() {
-    use quantick_paper::desk::cmd::CmdEntryKind;
+fn a_kind_the_setting_no_longer_allows_sends_nothing_and_says_so() {
     for entry in [ShiftBuy, AltSell] {
-        // The settings the ticket and a shared change write, by name.
+        for back in [false, true] {
+            let mut rig = Rig::new(entry);
+            let [_, other] = rig.kinds();
+            rig.down();
+            rig.ask_kind(other);
+            rig.wait(2);
+            if back {
+                rig.ask_kind(CmdEntryKind::Auto);
+                rig.wait(2);
+            }
+            rig.up();
+            rig.refused("", &format!("the other kind asked for, back {back}"));
+        }
+        // Changed in the release's own frame.
         let mut rig = Rig::new(entry);
+        let [_, other] = rig.kinds();
+        rig.down();
+        rig.wait(2);
+        rig.ask_kind(other);
+        rig.up();
+        rig.refused("", "the other kind asked for with the release");
+        // A setting that still allows the pressed kind changes nothing.
+        let mut rig = Rig::new(entry);
+        let [same, _] = rig.kinds();
         let pressed = rig.axis_at(rig.at);
         rig.down();
-        let other = match rig.kind() {
-            EntryKind::Stop => CmdEntryKind::Limit,
-            _ => CmdEntryKind::Stop,
-        };
-        let paper = &mut rig.h.state_mut().active_tab_mut().paper;
-        let mut settings = paper.cmd_trading();
-        settings.kind = other;
-        paper.set_cmd_trading(settings);
+        rig.ask_kind(same);
         rig.wait(2);
         rig.up();
-        rig.one_at(pressed, "the other kind asked for under the press");
+        rig.one_at(pressed, "the pressed kind asked for");
     }
     for entry in [ArmedBuy, ArmedSell] {
         // Another armed kind is another ticket: neither goes.
@@ -512,28 +561,157 @@ fn a_kind_changed_under_the_press_changes_no_order() {
 }
 
 #[test]
-fn the_label_stays_while_the_press_can_still_send() {
-    use quantick_paper::desk::cmd::CmdEntryKind;
+fn a_stop_or_target_changed_under_a_key_press_goes_as_last_shown_or_not_at_all() {
     for entry in [ShiftBuy, AltSell] {
-        let mut rig = Rig::new(entry);
-        rig.down();
-        let paper = &mut rig.h.state_mut().active_tab_mut().paper;
-        let mut settings = paper.cmd_trading();
-        settings.kind = match entry {
-            ShiftBuy => CmdEntryKind::Limit,
-            _ => CmdEntryKind::Stop,
-        };
-        paper.set_cmd_trading(settings);
-        rig.wait(2);
-        let label = rig.label();
-        rig.up();
-        let sent = rig.orders().len();
-        assert_eq!(
-            label.is_some(),
-            sent == 1,
-            "{entry:?} label {label:?}, {sent} sent"
-        );
+        for (what, stop, target) in [("stop", 2, 2), ("target", 1, 3), ("both", 2, 3)] {
+            let texts = (stop.to_string(), target.to_string());
+            // Seen in a held frame: the label and the order carry the new ones.
+            let mut rig = Rig::new(entry);
+            rig.offsets("1", "2");
+            rig.wait(2);
+            let pressed = rig.axis_at(rig.at);
+            rig.down();
+            rig.offsets(&texts.0, &texts.1);
+            rig.wait(1);
+            let label = rig.h.state().active_tab().paper.desk.gesture.cmd_preview;
+            let label = label.expect("the label stays").bracket;
+            rig.up();
+            rig.bracketed(pressed, stop, target, what);
+            let order = &rig.h.state().active_tab().paper.working_orders()[0];
+            assert_eq!(order.bracket, label, "{entry:?} {what}: label and order");
+
+            // In the release's own frame no label showed it.
+            let mut rig = Rig::new(entry);
+            rig.offsets("1", "2");
+            rig.wait(2);
+            rig.down();
+            rig.wait(1);
+            rig.offsets(&texts.0, &texts.1);
+            rig.up();
+            rig.refused("", &format!("{what} changed with the release"));
+        }
     }
+}
+
+#[test]
+fn a_stop_or_target_changed_under_an_armed_press_sends_nothing() {
+    for entry in [ArmedBuy, ArmedSell] {
+        for (what, stop, target) in [("stop", "2", "2"), ("target", "1", "3")] {
+            for held in [0, 2] {
+                let mut rig = Rig::new(entry);
+                rig.offsets("1", "2");
+                rig.wait(2);
+                rig.down();
+                rig.wait(1);
+                rig.offsets(stop, target);
+                rig.wait(held);
+                rig.up();
+                rig.none(&format!("{what} changed, {held} frames held"));
+            }
+            let mut rig = Rig::new(entry);
+            rig.offsets("1", "2");
+            rig.wait(2);
+            rig.down();
+            rig.offsets(stop, target);
+            rig.wait(1);
+            rig.offsets("1", "2");
+            rig.wait(1);
+            rig.up();
+            rig.none(&format!("{what} changed and back"));
+        }
+    }
+}
+
+#[test]
+fn a_click_in_one_frame_sends_only_what_the_last_label_showed() {
+    let click = |at| {
+        vec![
+            moved(at),
+            pointer_button(at, true),
+            pointer_button(at, false),
+        ]
+    };
+    each(|entry| {
+        // The label showed exactly this order; an armed ticket needs no label.
+        let mut rig = Rig::new(entry);
+        rig.offsets("1", "2");
+        rig.wait(2);
+        let (at, pressed) = (rig.at, rig.axis_at(rig.at));
+        rig.go(click(at));
+        rig.wait(3);
+        rig.bracketed(pressed, 1, 2, "shown before the click");
+        if entry.armed() {
+            // Clicked where the pointer had not been: still the armed ticket's.
+            let mut rig = Rig::new(entry);
+            rig.at.y = price_y(rig.h.state(), PaneSide::Flow, 103.0);
+            let (at, pressed) = (rig.at, rig.axis_at(rig.at));
+            rig.go(click(at));
+            rig.wait(3);
+            rig.one_at(pressed, "armed, at a new place");
+            return;
+        }
+        let mut rig = Rig::new(entry);
+        let at = egui::pos2(rig.at.x, price_y(rig.h.state(), PaneSide::Flow, 103.0));
+        rig.go(click(at));
+        rig.wait(3);
+        rig.refused("", "at a price no label showed");
+
+        let mut rig = Rig::new(entry);
+        rig.keys = NONE;
+        rig.wait(2);
+        rig.keys = entry.keys();
+        let at = rig.at;
+        rig.go(click(at));
+        rig.wait(3);
+        rig.none("the key came with the click");
+
+        type Change = fn(&mut Rig);
+        let changes: [(&str, Change); 5] = [
+            ("size", |rig| {
+                let tab = rig.h.state_mut().active_tab_mut();
+                tab.paper.desk.ticket.qty_text = "7".to_owned();
+            }),
+            ("stop", |rig| rig.offsets("2", "2")),
+            ("target", |rig| rig.offsets("1", "3")),
+            ("kind", |rig| {
+                let [_, other] = rig.kinds();
+                rig.ask_kind(other);
+            }),
+            // The same price is now below the market: the kind turns.
+            ("market", |rig| rig.prints(1_000, 1, 104)),
+        ];
+        for (what, change) in changes {
+            let mut rig = Rig::new(entry);
+            rig.offsets("1", "2");
+            rig.wait(2);
+            change(&mut rig);
+            let at = rig.at;
+            rig.go(click(at));
+            rig.wait(3);
+            rig.none(&format!("{what} changed with the click"));
+        }
+    });
+}
+
+#[test]
+fn a_quick_click_over_two_frames_always_goes_through() {
+    each(|entry| {
+        for key_too in [false, true] {
+            // The pointer, and maybe the key, arrive with the press.
+            let mut rig = Rig::new(entry);
+            if key_too {
+                rig.keys = NONE;
+                rig.wait(2);
+                rig.keys = entry.keys();
+            }
+            rig.at.y = price_y(rig.h.state(), PaneSide::Flow, 103.0);
+            let (at, pressed) = (rig.at, rig.axis_at(rig.at));
+            rig.go(vec![moved(at), pointer_button(at, true)]);
+            rig.go(vec![pointer_button(at, false)]);
+            rig.wait(3);
+            rig.one_at(pressed, &format!("two frames, key with it {key_too}"));
+        }
+    });
 }
 
 #[test]
