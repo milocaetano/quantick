@@ -1,28 +1,36 @@
 //! The forming bar's heat, added up as the book arrives.
 //!
 //! Contract: under a tape a bar draws sums over its time ([`SlotHeat`]), so
-//! the newest bar keeps the sums and reductions of its time before the seal
-//! and a build reads only the book from there on, whatever the bar's age.
-//! What it draws equals one read of the whole bar. Its rows reach a window
-//! past the ones asked for on each side, so a small price move carries on.
-//! Another history epoch, grouping or reductions switch, a price window
-//! outside those rows, book evicted before it was read, or a bar whose end
-//! moved back reads the bar whole, counted with its cause
-//! ([`HeatBlockStats::open_bar_reads`]). Heat once drawn stays: book evicted
-//! after it was read keeps its part of the sums, so a capped bar equals the
-//! uncapped one from [`Growing::from_ms`] on. A bar is kept here until its
-//! block is sealed, and while the view is elsewhere if it is the newest.
-//! Without a tape a bar draws its runs one by one and is read whole.
+//! the newest bar keeps the sums and reductions of the book a little behind
+//! the newest and a build reads only from there on, whatever the bar's age
+//! and however quiet the tape. What it draws equals one read of the whole
+//! bar. Its rows reach a window past the ones asked for on each side, so a
+//! small price move carries on. Another history epoch, grouping or
+//! reductions switch, a price window outside those rows, book evicted before
+//! it was read, or a bar whose end moved back reads the bar whole; so does,
+//! at every build, a newest bar that shares its open. Each is counted with
+//! its cause ([`HeatBlockStats::open_bar_reads`]).
+//!
+//! Book evicted from this bar after it was read keeps its part of the sums,
+//! so a capped bar equals the uncapped one from [`Growing::from_ms`] on. Its
+//! block, once closed, keeps them until its last book is evicted or the
+//! price rows move. A bar the eviction reaches only after it closed is still
+//! read again from what is left ([`super::floor_ms`]).
+//!
+//! A bar is kept here until its block is sealed, and while the view is
+//! elsewhere if it is the newest. Without a tape a bar draws its runs one by
+//! one and is read whole.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use rust_decimal::Decimal;
 
-use super::{HeatAsk, HeatBlockStats, SlotHeat, sweep};
+use super::{BarKey, HeatAsk, HeatBlock, HeatBlockStats, SlotHeat, slot_summary, sweep};
 use crate::grouping::EffectiveGrouping;
 use crate::history::RestingSide;
 use crate::interaction::LiquidityEvent;
+use crate::projection::heat_cells::DraftCell;
 use crate::projection::model::PriceWindow;
 use crate::timeline::SlotSpan;
 
@@ -76,6 +84,9 @@ impl Growing {
     }
 }
 
+/// A bar adding up and the slot that draws it.
+pub(super) type Grown<'a> = (SlotSpan, &'a Growing);
+
 /// The bars still adding up, by open.
 #[derive(Debug, Default)]
 pub(super) struct GrowingBars {
@@ -86,21 +97,24 @@ pub(super) struct GrowingBars {
 }
 
 impl GrowingBars {
-    pub(super) fn get(&self, open_ms: i64) -> Option<&Growing> {
-        self.bars.get(&open_ms)
+    /// The bars of `slots` adding up, in slot order.
+    pub(super) fn within(&self, slots: &[SlotSpan]) -> Vec<Grown<'_>> {
+        (slots.iter())
+            .filter_map(|slot| Some((*slot, self.bars.get(&slot.start_ms)?)))
+            .collect()
     }
 
     pub(super) fn remove(&mut self, open_ms: i64) {
         self.bars.remove(&open_ms);
     }
 
-    /// Read what the seal has passed of the newest of `slots` and of those
-    /// already adding up, but for the bars a block serves.
+    /// Read what arrived of the newest of `slots` and of those already
+    /// adding up, but for the bars a block serves.
     pub(super) fn advance(
         &mut self,
         ask: &HeatAsk<'_>,
         slots: &[SlotSpan],
-        (sealed, floor): (Option<i64>, Option<i64>),
+        floor: Option<i64>,
         served: impl Fn(&SlotSpan) -> bool,
         stats: &mut HeatBlockStats,
     ) {
@@ -125,6 +139,12 @@ impl GrowingBars {
         self.bars.retain(|open_ms, _| {
             Some(*open_ms) == newest || slots.iter().any(|slot| slot.start_ms == *open_ms)
         });
+        // As far behind the book as the seal at its nearest, so the print
+        // that opens the next bar seldom falls before what was read.
+        let reach = (ask.history.config().liquidity_correlation_ms.max(0)).saturating_mul(2);
+        let settled_ms = (ask.history.latest_book_ms()).map_or(i64::MIN, |book| {
+            book.saturating_sub(reach).saturating_sub(1)
+        });
         for (at, slot) in slots.iter().enumerate() {
             let last = at + 1 == slots.len();
             let open_ms = slot.start_ms;
@@ -134,17 +154,21 @@ impl GrowingBars {
                 .is_some_and(|next| next.start_ms == open_ms)
                 || at > 0 && slots[at - 1].start_ms == open_ms;
             let gone = !last && floor.is_some_and(|floor| floor >= slot.end_ms);
+            if shares && last {
+                stats.read_open_bar("shared_open");
+            }
             if shares || gone || served(slot) {
                 self.bars.remove(&open_ms);
                 continue;
             }
-            let to_ms = sealed.map_or(i64::MIN, |sealed| sealed.min(slot.end_ms));
+            let to_ms = settled_ms.min(slot.end_ms);
             if let Some(bar) = self.bars.get(&open_ms) {
                 let lost = if slot.end_ms < bar.cut_ms {
                     Some("bar")
                 } else if ask.prices.low < bar.prices.low || ask.prices.high > bar.prices.high {
                     Some("prices")
-                } else if to_ms > bar.cut_ms && floor.is_some_and(|floor| floor >= bar.cut_ms) {
+                } else if bar.cut_ms < slot.end_ms && floor.is_some_and(|floor| floor >= bar.cut_ms)
+                {
                     Some("evicted")
                 } else {
                     None
@@ -200,4 +224,33 @@ pub(super) fn without(gaps: Vec<(i64, i64)>, cuts: &[(i64, i64)]) -> Vec<(i64, i
         }
     }
     left
+}
+
+/// The blocks of the bars of `grown` that `closed` passes and are read to
+/// their end, and where the heat of the first bar `stored` refuses begins:
+/// one whose first book is evicted.
+pub(super) fn closed_blocks(
+    ask: &HeatAsk<'_>,
+    grown: &[Grown<'_>],
+    summary: &[(usize, DraftCell)],
+    closed: impl Fn(&SlotSpan) -> bool,
+    stored: impl Fn(&SlotSpan) -> bool,
+) -> (Vec<(BarKey, HeatBlock)>, Option<i64>) {
+    let mut held_from_ms: Option<i64> = None;
+    let mut blocks = Vec::new();
+    for (slot, bar) in grown {
+        let held = (!stored(slot)).then_some(bar.from_ms);
+        held_from_ms = held_from_ms.or(held);
+        if closed(slot) && bar.cut_ms == slot.end_ms {
+            let block = HeatBlock {
+                end_ms: slot.end_ms,
+                summary: slot_summary(summary, slot.index),
+                pieces: Vec::new(),
+                events: bar.events_before(ask, i64::MAX),
+                held_from_ms: held,
+            };
+            blocks.push(((slot.start_ms, slot.end_ms), block));
+        }
+    }
+    (blocks, held_from_ms)
 }

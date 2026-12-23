@@ -339,13 +339,68 @@ fn what_cannot_be_added_up_is_read_whole_and_named() {
     let ask = book.newest();
     assert_eq!(book.work(&ask).open_bar_cause, Some("prices"));
     visual.display_grouping = DisplayGrouping::Multiple(7);
-    book.session.engine.apply_visual_config(visual);
+    book.session.engine.apply_visual_config(visual.clone());
     let ask = book.newest();
     assert_eq!(book.work(&ask).open_bar_cause, Some("grouping"));
     book.reconnect();
     book.advance(3_000, 200);
     let ask = book.newest();
     assert_eq!(book.work(&ask).open_bar_cause, Some("history"));
+    visual.show_aligned_depletion = false;
+    visual.show_unattributed_reductions = false;
+    book.session.engine.apply_visual_config(visual);
+    let ask = book.newest();
+    assert_eq!(book.work(&ask).open_bar_cause, Some("reductions"));
+}
+
+/// Prints stop and the book goes on: the sums follow the book, not the tape.
+#[test]
+fn a_quiet_tape_costs_a_build_no_more_as_it_lasts() {
+    for printed_ms in [0, 60_000] {
+        let mut book = Book::new(24 * HOUR_MS, 23, config(false, 15_000));
+        book.advance(printed_ms, 500);
+        let mut costs = Vec::new();
+        for minutes in [10, 60] {
+            let to_ms = START_MS + printed_ms + minutes * 60_000;
+            while book.session.latest_ms < to_ms {
+                book.change(1_000);
+            }
+            let ask = book.newest();
+            book.build(&ask);
+            for _ in 0..10 {
+                book.change(100);
+            }
+            let ask = book.newest();
+            let work = book.work(&ask);
+            assert_eq!(work.open_bar_reads, 0, "{minutes} min: {work:?}");
+            costs.push(work.runs_swept);
+        }
+        assert!(
+            costs[0] > 0 && costs[1] <= costs[0] * 2,
+            "runs read after 10 and 60 quiet minutes: {costs:?}"
+        );
+    }
+}
+
+/// Two newest bars at one open are read as one, whole, at every build.
+#[test]
+fn a_newest_bar_sharing_its_open_is_read_whole_and_named() {
+    let mut book = Book::new(HOUR_MS, 29, config(false, 15_000));
+    book.advance(30_000, 200);
+    let ask = book.newest();
+    book.build(&ask);
+    let twin = book.session.bars[0].clone();
+    book.session.bars.push(twin);
+    for step in 0..3 {
+        book.change(200);
+        let ask = book.newest();
+        let before = book.stats();
+        let (added, whole) =
+            settled_against(&mut book.session, &ask, &mut HeatBlocks::whole_open_bar());
+        assert_eq!(added, whole, "step {step}");
+        let work = book.stats().since(before);
+        assert_eq!(work.open_bar_cause, Some("shared_open"), "step {step}");
+    }
 }
 
 /// The same book under a cap of `max_history_runs` and without one.
@@ -393,6 +448,53 @@ fn an_eviction_inside_the_open_bar_keeps_its_heat() {
     assert_eq!(capped.stats().open_bar_cause, Some("prices"));
     assert_ne!(last_bar(&kept), last_bar(&free.build(&ask)), "read again");
     assert!(marks_eviction(&kept), "the bar says its start is gone");
+}
+
+/// Book evicted while no build read it is a hole: the bar is read again and
+/// marked, never drawn as if it were whole.
+#[test]
+fn book_evicted_between_builds_is_marked() {
+    let (mut capped, _) = capped_and_free(HOUR_MS, 31, 60);
+    capped.advance(4_000, 250);
+    let ask = capped.newest();
+    capped.build(&ask);
+    let read_ms = capped.session.latest_ms;
+    for _ in 0..120 {
+        capped.change(250);
+    }
+    assert!(retained_from_ms(&capped) > read_ms, "the cap passed it");
+    let ask = capped.newest();
+    let before = capped.stats();
+    let kept = capped.build(&ask);
+    let work = capped.stats().since(before);
+    assert_eq!(work.open_bar_cause, Some("evicted"));
+    assert!(marks_eviction(&kept), "the bar says its start is gone");
+}
+
+/// Retention starting inside the bar takes nothing off it either, also when
+/// the view left it and came back.
+#[test]
+fn a_retention_inside_the_open_bar_keeps_its_heat() {
+    let retained = HeatmapConfig {
+        retention_ms: 60_000,
+        ..config(false, 15_000)
+    };
+    let mut kept = Book::new(5 * 60_000, 37, retained);
+    let mut free = Book::new(5 * 60_000, 37, config(false, 15_000));
+    for step in 0..130 {
+        for book in [&mut free, &mut kept] {
+            book.advance(5_000, 500);
+        }
+        let bars = kept.session.bars.len();
+        if bars > 1 && step % 10 == 0 {
+            let away = kept.ask((0, 1), MID, 100);
+            kept.build(&away);
+        }
+        let ask = kept.ask((bars - 1, bars), MID, 100);
+        let (whole, drawn) = (free.build(&ask), kept.build(&ask));
+        assert_eq!(last_bar(&drawn), last_bar(&whole), "step {step}");
+    }
+    assert!(kept.session.bars.len() > 2, "through bar closes");
 }
 
 #[test]

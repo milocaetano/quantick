@@ -471,17 +471,14 @@ impl HeatBlocks {
             self.growing.advance(
                 ask,
                 &slots,
-                (sealed, floor),
+                floor,
                 |slot| kept(blocks, slot).is_some(),
                 &mut self.stats,
             );
         } else if !lane_form && swept_from < read_to {
             self.stats.read_open_bar("no_tape");
         }
-        let grown: Vec<(SlotSpan, &growing::Growing)> = (slots.iter())
-            .filter(|_| grows)
-            .filter_map(|slot| Some((*slot, self.growing.get(slot.start_ms)?)))
-            .collect();
+        let grown = self.growing.within(if grows { &slots } else { &[] });
         let read: Vec<(i64, i64)> = (grown.iter())
             .map(|(slot, bar)| (slot.start_ms, bar.cut_ms))
             .collect();
@@ -536,22 +533,8 @@ impl HeatBlocks {
         let grown_events: Vec<(i64, Vec<LiquidityEvent>)> = (grown.iter())
             .map(|(slot, bar)| (slot.start_ms, bar.events_before(ask, drawn_before_ms)))
             .collect();
-        let mut held_from_ms: Option<i64> = None;
-        let mut grown_blocks: Vec<(BarKey, HeatBlock)> = Vec::new();
-        for (slot, bar) in &grown {
-            let held = (!stored(slot)).then_some(bar.from_ms);
-            held_from_ms = held_from_ms.or(held);
-            if closed(slot) && bar.cut_ms == slot.end_ms {
-                let block = HeatBlock {
-                    end_ms: slot.end_ms,
-                    summary: slot_summary(&fresh_summary, slot.index),
-                    pieces: Vec::new(),
-                    events: bar.events_before(ask, i64::MAX),
-                    held_from_ms: held,
-                };
-                grown_blocks.push(((slot.start_ms, slot.end_ms), block));
-            }
-        }
+        let (grown_blocks, held_from_ms) =
+            growing::closed_blocks(ask, &grown, &fresh_summary, closed, stored);
         for (key, block) in grown_blocks {
             self.growing.remove(key.0);
             self.tiles.forget(key);
@@ -825,7 +808,7 @@ impl SlotHeat {
 fn fresh_lane_heat(
     ask: &HeatAsk<'_>,
     fresh: &[Fresh],
-    (grown, restarted): (&[(SlotSpan, &growing::Growing)], i64),
+    (grown, restarted): (&[growing::Grown<'_>], i64),
     rows: &mut PriceRows,
 ) -> Vec<(usize, DraftCell)> {
     let timeline = ask.timeline;
