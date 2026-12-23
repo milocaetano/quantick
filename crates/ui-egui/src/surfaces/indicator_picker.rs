@@ -3,7 +3,7 @@ use super::{SurfaceEnv, SurfaceResponse, ViewContext};
 use crate::theme;
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_stores::indicator_picker::{Category, Choice};
+use quantick_stores::indicator_picker::{Category, Choice, Entry};
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::indicator_picker::{
     ActiveAction, ActiveEntry, Effect, Intent, Model, State, Status,
@@ -160,7 +160,7 @@ impl super::View<Model> for View {
                                     let state = session.state();
                                     for (row, entry) in state.entries.iter().enumerate() {
                                         let selected = row == state.selected;
-                                        draw_entry(ui, entry, selected, moved, &mut intents);
+                                        intents.extend(draw_entry(ui, entry, selected, moved));
                                     }
                                 }
                             });
@@ -210,13 +210,7 @@ fn keyboard_intents(ctx: &egui::Context) -> Vec<Intent> {
 
 /// One library row: a click adds it; a script row also shows a code icon,
 /// on hover or selection, that only opens its source.
-fn draw_entry(
-    ui: &mut egui::Ui,
-    entry: &quantick_stores::indicator_picker::Entry,
-    selected: bool,
-    scroll: bool,
-    intents: &mut Vec<Intent>,
-) {
+fn draw_entry(ui: &mut egui::Ui, entry: &Entry, selected: bool, scroll: bool) -> Option<Intent> {
     let (rect, row) =
         ui.allocate_exact_size(egui::vec2(ui.available_width(), 32.0), egui::Sense::click());
     let hovered = ui.rect_contains_pointer(rect);
@@ -241,13 +235,11 @@ fn draw_entry(
         let icon = rect.with_min_x(rect.max.x - 40.0).shrink(2.0);
         let code = egui::Button::new(icons::BRACKETS_CURLY).frame_when_inactive(false);
         if ui.put(icon, code).on_hover_text("Source code").clicked() {
-            intents.push(Intent::ViewSource(index));
-            return;
+            return Some(Intent::ViewSource(index));
         }
     }
-    if row.clicked() {
-        intents.push(Intent::SelectEntry(entry.choice.clone()));
-    }
+    row.clicked()
+        .then(|| Intent::SelectEntry(entry.choice.clone()))
 }
 
 fn draw_active(ui: &mut egui::Ui, entries: &[ActiveEntry], intents: &mut Vec<Intent>) {
