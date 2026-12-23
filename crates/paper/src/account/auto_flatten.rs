@@ -168,7 +168,7 @@ impl PaperAccount {
                 self.say_lock_close(
                     format!("{}: close of {symbol} not confirmed", route.word()),
                     format!(
-                        "The trading lock sent its close of {symbol} and no result came yet. The position may still be open: check it in the terminal and close it by hand there if it is."
+                        "The trading lock tried to close {symbol} and no result came yet. The position may still be open: check it in the terminal and close it by hand there if it is."
                     ),
                     false,
                 );
@@ -246,7 +246,7 @@ impl PaperAccount {
                 self.say_lock_close(
                     format!("{}: {symbol} is open, nothing was sent", route.word()),
                     format!(
-                        "The trading lock fired on {symbol}, but the broker link is down: nothing was sent. The lock tries the close once, today, only when the link is back and {symbol} is on screen with this broker account selected. Close by hand in the terminal if you cannot wait."
+                        "The trading lock fired on {symbol}, but the broker link is down: nothing was sent. The lock tries the close once, today, when the link is back. Do not count on it while another chart is on screen or another account is selected. Close by hand in the terminal if you cannot wait."
                     ),
                     false,
                 );
@@ -274,9 +274,9 @@ impl PaperAccount {
                 .is_some_and(|waits| waits.said && waits.symbol == symbol);
             if said {
                 self.say_lock_close(
-                    format!("{}: the lock sent its close of {symbol}", route.word()),
+                    format!("{}: the lock tried to close {symbol}", route.word()),
                     format!(
-                        "The broker link is back and the trading lock sent its close of {symbol}. The position is open until it fills: check it in the terminal."
+                        "The broker link is back and the trading lock tried to close {symbol}. The position is open until that close fills: check it in the terminal."
                     ),
                     true,
                 );

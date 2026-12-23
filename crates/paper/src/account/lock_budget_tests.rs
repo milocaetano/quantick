@@ -182,7 +182,7 @@ fn a_broker_route_sends_exactly_one_flatten() {
     account.on_trade(&print(4, 8900));
     assert_eq!(script.borrow().flattens, 0, "-1100 waits for the link");
     let waits = account.take_lock_close().expect("said while it waits");
-    for part in ["nothing was sent", "today", "LOCKX is on screen"] {
+    for part in ["nothing was sent", "today", "another chart is on screen"] {
         assert!(waits.message.contains(part), "{waits:?}");
     }
     account.on_trade(&print(4, 8900));
@@ -191,7 +191,7 @@ fn a_broker_route_sends_exactly_one_flatten() {
     let _ = account.poll_broker(0);
     assert_eq!(script.borrow().flattens, 1, "sent once the link is up");
     let sent = account.take_lock_close().expect("the popup is updated");
-    assert_eq!(sent.title, "DEMO: the lock sent its close of LOCKX");
+    assert_eq!(sent.title, "DEMO: the lock tried to close LOCKX");
     assert!(!waits.update && sent.update, "one popup, its text changed");
     let toast = account.take_toast().unwrap_or_default();
     assert!(
