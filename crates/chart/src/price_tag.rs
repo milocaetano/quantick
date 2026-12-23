@@ -44,15 +44,21 @@ pub const SECOND_LINE_PX: f32 = AXIS_LABEL_FONT_PX - SECOND_LINE_SMALLER_PT;
 pub const SECOND_LINE_MIN_PX: f32 = 5.0;
 
 /// How long a price text one gutter is cut for. It grows when a longer one is
-/// on the axis and starts over only with another series or other decimals, so
-/// neither a trade nor a zoom ever takes width back.
+/// on the axis and starts over only with another market or other decimals, so
+/// neither a trade, a zoom nor a rebuild of the same market takes width back.
 #[derive(Debug, Clone, Copy, Default)]
 pub(crate) struct GutterFit {
     /// The longest text held, in glyphs; `None` until the axis shows a price.
     glyphs: Option<usize>,
     /// The decimals `glyphs` was read in.
     decimals: u32,
-    /// Another series came: its prices are read afresh.
+    /// The longest text of the tags whose prices are not the axis's own.
+    tags: usize,
+    /// The market `glyphs` belongs to, as its host names it.
+    market: Option<u64>,
+    /// The series started over since the host last named the market.
+    rebuilt: bool,
+    /// Another market came: its prices are read afresh.
     stale: bool,
     /// The width the host last drew the gutter at.
     drawn: Option<f32>,
@@ -76,7 +82,7 @@ impl GutterFit {
     /// candles are laid out, so an opening chart never jumps on its second frame.
     pub(crate) fn open(&mut self, price: f64, decimals: u32) {
         if self.glyphs.is_none() {
-            self.glyphs = Some(price_text(price, decimals).len());
+            self.glyphs = Some(price_text(price, decimals).len().max(self.tags));
             self.decimals = decimals;
         }
     }
@@ -86,7 +92,7 @@ impl GutterFit {
     /// `busy` on the pane, whose plot would change size under the hand.
     pub(crate) fn show(&mut self, prices: [f64; 3], decimals: u32, busy: bool) {
         let longest = prices.map(|price| price_text(price, decimals).len());
-        let longest = longest.into_iter().max();
+        let longest = longest.into_iter().chain([self.tags]).max();
         let afresh = self.stale || self.decimals != decimals;
         let next = longest.max(self.glyphs.filter(|_| !afresh));
         let moves = next != self.glyphs;
@@ -96,9 +102,25 @@ impl GutterFit {
         }
     }
 
-    /// Another series' prices come next; the width stands until they do.
-    pub(crate) fn forget(&mut self) {
-        self.stale = true;
+    /// Hold room for tags `glyphs` long, from the next prices read.
+    pub(crate) fn hold_tags(&mut self, glyphs: usize) {
+        self.tags = glyphs;
+    }
+
+    /// The series starts over, on this market or on the one named next.
+    pub(crate) fn rebuild(&mut self) {
+        self.rebuilt = true;
+    }
+
+    /// Name the market shown. Another one counts once the series started over:
+    /// until then the old market's prices are still on the axis. The width
+    /// stands until the new prices come.
+    pub(crate) fn on_market(&mut self, market: u64) {
+        let rebuilt = std::mem::take(&mut self.rebuilt);
+        if self.market.is_none() || (rebuilt && self.market != Some(market)) {
+            self.stale = self.market.is_some();
+            self.market = Some(market);
+        }
     }
 
     /// Take the width the host drew this gutter at.

@@ -542,6 +542,7 @@ fn a_gutter_grows_once_and_only_another_market_or_type_takes_width_back() {
     let below = (999_900.0, 999_998.0);
     let above = (999_950.0, 1_000_050.0);
     let mut gutter = Gutter::of(0, light_axes());
+    gutter.view.set_market("WIN");
     let six = gutter.settled("999995", below);
     // The frame the longer price first shows on asks for the next at once.
     assert_eq!(gutter.frame("1000005", above), six);
@@ -563,7 +564,15 @@ fn a_gutter_grows_once_and_only_another_market_or_type_takes_width_back() {
     gutter.metrics.price_size *= 2.0;
     assert!(gutter.width() > seven, "the font refits what is held");
     gutter.metrics = light;
+    // A replay seek or a reload: the series starts over on the same symbol.
     gutter.view.forget_framing();
+    gutter.view.set_market("WIN");
+    assert_eq!(gutter.settled("999995", below), seven, "the same market");
+    // Another symbol named while the old prices still show changes nothing.
+    gutter.view.set_market("WDO");
+    assert_eq!(gutter.settled("999995", below), seven, "not rebuilt yet");
+    gutter.view.forget_framing();
+    gutter.view.set_market("WDO");
     assert_eq!(gutter.width(), seven, "until the new prices come");
     assert_eq!(gutter.settled("169800", (169_000.0, 170_500.0)), six);
     gutter.view.set_decimals(2);
@@ -584,4 +593,28 @@ fn a_gutter_waits_for_the_hand_to_leave_the_pane() {
     }
     gutter.busy = false;
     assert!(gutter.settled("1000005", (999_950.0, 1_000_050.0)) > six);
+}
+
+/// An average entry of 167612.5 on a symbol written in whole points.
+#[test]
+fn a_gutter_holds_the_tags_longer_than_its_own_prices() {
+    let near = (169_000.0, 170_500.0);
+    let mut gutter = Gutter::of(0, light_axes());
+    let six = gutter.settled("169800", near);
+    gutter.busy = true;
+    gutter.view.hold_tags("167612.5".len());
+    assert_eq!(gutter.settled("169800", near), six, "under the hand");
+    gutter.busy = false;
+    let eight = gutter.settled("169800", near);
+    let text = 8.0 * 0.6 * gutter.metrics.price_size + 9.0;
+    assert!((eight - text).abs() < 1e-3, "{eight}");
+    gutter.view.hold_tags(0);
+    assert_eq!(gutter.settled("169800", near), eight, "the position closed");
+
+    let mut opening = Gutter::of(0, light_axes());
+    opening.view.hold_tags("167612.5".len());
+    opening
+        .view
+        .open_gutter(Some(&Bar::opened_by(&print("169800"))));
+    assert_eq!(opening.width(), eight, "from the first frame");
 }

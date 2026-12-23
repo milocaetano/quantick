@@ -19,6 +19,7 @@ use quantick_chart_interaction::pane_axis::ScaleAction;
 use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
+use std::hash::{Hash as _, Hasher as _};
 
 /// What a pane's frame tells its price view about the live edge.
 #[derive(Debug, Clone, Copy, Default)]
@@ -265,6 +266,19 @@ impl PriceView {
         self.decimals = decimals;
     }
 
+    /// Name the symbol this axis shows: only another one refits its gutter.
+    pub fn set_market(&mut self, symbol: &str) {
+        let mut market = std::hash::DefaultHasher::new();
+        symbol.hash(&mut market);
+        self.gutter.on_market(market.finish());
+    }
+
+    /// Hold the gutter wide enough for tags `glyphs` long: a position's average
+    /// or an order's level may carry more decimals than the axis writes.
+    pub fn hold_tags(&mut self, glyphs: usize) {
+        self.gutter.hold_tags(glyphs);
+    }
+
     /// `metrics` with this axis's own gutter in it: as wide as the longest
     /// price it has had to show, or as the theme fixes it. `over_panes` says
     /// indicator panes write their values in the same column.
@@ -357,7 +371,7 @@ impl PriceView {
     pub fn forget_framing(&mut self) {
         self.reset();
         self.flip_parked = false;
-        self.gutter.forget();
+        self.gutter.rebuild();
     }
 
     /// Execute one axis or pane-body scale gesture resolved by `pane_axis`.

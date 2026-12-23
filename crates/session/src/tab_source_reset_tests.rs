@@ -403,3 +403,90 @@ fn the_seen_decimals_last_as_long_as_the_market() {
         assert_eq!(tab.link.quote.tape_decimals, kept, "{row}");
     }
 }
+
+/// The frame's settling step, which tells the price axes what they show.
+fn settle_axes(tab: &mut TestTab) {
+    let style = ChartStyle::default();
+    tab.apply_pending_layout(0, &test_config(), &style, &mut PaneIdAllocator::new());
+}
+
+/// The flow pane's gutter after a frame whose newest bar closed at `price`.
+fn gutter_after(tab: &mut TestTab, price: i64) -> f32 {
+    settle_axes(tab);
+    let bar = quantick_engine::Bar {
+        close: Decimal::from(price),
+        ..venue_candle(0, 0)
+    };
+    let near = (price as f64 - 1.0, price as f64 + 1.0);
+    let view = &mut tab.flow_pane.price_view;
+    view.reset();
+    view.follow(Some(&bar), near, Default::default());
+    view.axis_metrics(Default::default(), false).gutter
+}
+
+/// A gutter fitted to a market keeps its width while the same one is rebuilt;
+/// another symbol's prices fit it afresh.
+#[test]
+fn a_fitted_gutter_lasts_as_long_as_the_symbol() {
+    type Rebuild = fn(&mut TestTab);
+    let rows: [(&str, Rebuild, bool); 3] = [
+        (
+            "a replay seek",
+            |tab| {
+                tab.port.events.push_back(FeedEvent::Reset);
+                tab.drain_feed(0);
+            },
+            true,
+        ),
+        (
+            "a reload",
+            |tab| {
+                let mut spawn = |_, _: &str, _: &MetaTraderSettings, _| FakePort::default();
+                assert!(tab.reload_feed_with_spawn(&test_config(), &mut spawn));
+            },
+            true,
+        ),
+        (
+            "another symbol",
+            |tab| {
+                tab.core.symbol = "ETHUSDT".to_owned();
+                tab.reset_market_state(false);
+            },
+            false,
+        ),
+    ];
+    for (row, rebuild, kept) in rows {
+        let mut tab = tab();
+        let wide = gutter_after(&mut tab, 10_000_000);
+        rebuild(&mut tab);
+        let after = gutter_after(&mut tab, 100_000);
+        assert_eq!(after == wide, kept, "{row}: {wide} -> {after}");
+    }
+}
+
+/// Two fills half a tick apart average between them, one decimal past what a
+/// symbol in whole points writes: the gutter is cut for that chip.
+#[test]
+fn a_gutter_holds_the_average_price_of_the_position() {
+    use quantick_engine::Side;
+    let mut tab = tab();
+    let bare = gutter_after(&mut tab, 167_615);
+    let print = |id, price| {
+        let mut print = trade(id);
+        print.price = Decimal::from(price);
+        print
+    };
+    tab.paper.seed(&print(1, 167_610));
+    tab.paper.desk.ticket.qty_text = "1".to_owned();
+    for (id, price) in [(2, 167_610), (3, 167_615)] {
+        tab.paper.market(Side::Buy);
+        tab.paper.on_trade(&print(id, price));
+    }
+    let position = tab.paper.account().venue().position().cloned();
+    let average = position.expect("both filled").avg_price;
+    assert_eq!(average, Decimal::new(1_676_125, 1));
+    let glyphs = "167612.5".len();
+    let fitted = quantick_appearance::AxisMetrics::default().price_gutter(glyphs);
+    let held = gutter_after(&mut tab, 167_615);
+    assert!(held > bare && held == fitted, "{bare} -> {held}");
+}

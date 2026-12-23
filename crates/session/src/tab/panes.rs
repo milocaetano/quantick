@@ -6,7 +6,7 @@
 use quantick_drawings::{DrawingEffect, DrawingId, DrawingIntent, DrawingTool, Drawings};
 use quantick_engine::DealSample;
 use quantick_workspace::arrangement::Arrangement;
-use std::borrow::BorrowMut;
+use std::borrow::{Borrow as _, BorrowMut};
 
 use super::{CanvasCollapseRestore, LegendFold, Tab};
 use crate::pane_core::PaneCore;
@@ -21,7 +21,10 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
+use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneSide;
+use quantick_paper::PaperAccount;
+use quantick_paper::format::fmt_decimal;
 use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -622,14 +625,43 @@ impl<S: TabShell> Tab<S> {
         );
     }
 
-    /// Tell every pane's price axes the decimals the tab's quote is written
-    /// in, both sides of a split pane: one tab shows one symbol.
-    fn sync_price_decimals(&mut self, config: &AppConfig) {
+    /// The longest price the position, the orders and the day lock's marks
+    /// write in a price gutter, in characters. Counted on screen or off, so a
+    /// scroll to one never moves the plot.
+    fn longest_paper_price(&self) -> usize {
+        let account: &PaperAccount = self.paper.account().borrow();
+        let position = account.venue().position();
+        let mut levels = vec![position.map(|position| position.avg_price)];
+        levels.extend(account.working_orders().iter().map(|order| order.price));
+        let owners = account.bracket_owners();
+        for (.., bracket, _) in owners.filter_map(|owner| account.bracket_owner(owner)) {
+            for part in bracket.parts() {
+                levels.extend([part.stop_loss, part.take_profit]);
+            }
+        }
+        let break_even = account.lock_mark().break_even;
+        for side in self.paper.lock_marks().into_iter().flat_map(|m| m.sides) {
+            levels.extend([side.lock, side.break_even.filter(|_| break_even)]);
+        }
+        let texts = levels.into_iter().flatten().map(fmt_decimal);
+        texts.map(|text| text.len()).max().unwrap_or_default()
+    }
+
+    /// Tell every pane's price axes the symbol they show, the decimals the
+    /// tab's quote is written in and the room its paper prices need, both
+    /// sides of a split pane: one tab shows one symbol.
+    fn sync_price_axes(&mut self, config: &AppConfig) {
         let feed = config.feed(&self.core.feed_id);
         let decimals = market_decimals(feed, &self.core.symbol, &self.link.quote);
+        let symbol = self.core.symbol.clone();
+        let paper = self.longest_paper_price();
         for pane in self.panes_mut() {
+            let shown = pane.layers.requested(ChartLayer::PaperTrading);
             for side in [LaneSide::Trail, LaneSide::Tape] {
-                pane.price_view_mut(side).set_decimals(decimals);
+                let view = pane.price_view_mut(side);
+                view.set_market(&symbol);
+                view.set_decimals(decimals);
+                view.hold_tags(if shown { paper } else { 0 });
             }
         }
     }
@@ -661,7 +693,7 @@ impl<S: TabShell> Tab<S> {
         };
         let Some(mut pane) = pane else {
             self.sync_bar_rebuild();
-            self.sync_price_decimals(config);
+            self.sync_price_axes(config);
             return;
         };
         pane.seed_from(
@@ -708,7 +740,7 @@ impl<S: TabShell> Tab<S> {
         if reseed.is_none() {
             self.run_session(Some(config), crate::Act::PaneAdded { tab_id });
         }
-        self.sync_price_decimals(config);
+        self.sync_price_axes(config);
     }
 
     /// The layout each pane opens on, from a saved workspace: the flow pane's
