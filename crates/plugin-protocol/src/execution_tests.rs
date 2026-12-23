@@ -196,3 +196,52 @@ fn protect_place_pairs_each_id_with_its_prices() {
         assert_eq!(verdict.is_ok(), accepted, "{stops:?} {set:?}: {verdict:?}");
     }
 }
+
+#[test]
+fn the_smaller_rules_are_checked_by_type() {
+    let core = |message: Value| {
+        HostToPluginMsg::deserialize(message)
+            .expect("a core message")
+            .validate(&declared(StopStyle::Limit, true))
+            .is_ok()
+    };
+    let amend = json!({"type": "order_amend", "request": 1, "id": "a"});
+    assert!(!core(amend.clone()), "an amend without a price");
+    for field in ["price", "stop_price", "stop_limit"] {
+        let mut one = amend.clone();
+        one[field] = json!("1");
+        assert!(core(one), "an amend of {field} alone");
+    }
+
+    for (own, id, accepted) in [
+        (true, Some("a"), true),
+        (true, None, false),
+        (false, None, true),
+    ] {
+        let report = OrderReport::deserialize(json!({
+            "id": id, "own": own, "symbol": "X", "side": "buy", "kind": "market",
+            "status": "filled", "quantity": "1", "filled": "1",
+        }))
+        .expect("a report");
+        assert_eq!(report.validate().is_ok(), accepted, "own {own}, id {id:?}");
+    }
+
+    for (version, accepted) in [(0, false), (PLUGIN_EXECUTION_VERSION_V1, true), (2, false)] {
+        let mut execution = declared(StopStyle::Limit, true);
+        execution.version = version;
+        assert_eq!(execution.validate().is_ok(), accepted, "version {version}");
+    }
+}
+
+#[test]
+fn an_execution_the_core_cannot_read_refuses_the_whole_hello() {
+    let hello = |stops: &str| {
+        PluginToHostMsg::deserialize(json!({
+            "type": "hello", "protocol": 1, "plugin_id": "a", "version": "1", "secret": "s",
+            "execution": {"version": 1, "venue": "V", "stops": stops, "linked_exits": true,
+                "flatten_cancels": "own"},
+        }))
+    };
+    assert!(hello("limit").is_ok());
+    assert!(hello("trailing").is_err());
+}

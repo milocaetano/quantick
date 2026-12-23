@@ -140,7 +140,8 @@ The protocol version stays `1`. In this section, the core is the Quantick host.
   `"execution"` in the manifest's `capabilities`. Without either, the plugin never
   receives or sends an execution message. `order_routing` keeps its market-data
   meaning and grants nothing here.
-- An `execution` the core cannot read refuses the whole `hello`.
+- An `execution` the core cannot read refuses the whole `hello`. The core also
+  refuses a session whose `execution.version` it does not support.
 - `stops` says what a triggered stop becomes at the venue: a market or a limit order.
 - `flatten_cancels: "all"` says the venue's flatten also cancels orders the core
   did not send, so the core can tell the trader.
@@ -149,7 +150,9 @@ The protocol version stays `1`. In this section, the core is the Quantick host.
   execution plugin sends strings.
 
 An execution session is started by the core's connector with the usual arguments
-and secret.
+and secret. A session is one connection. `request` numbers are unique and
+increasing within it, and a new session may start again at 1. The plugin sends
+`exec_link` after its `hello`, and again when the link changes.
 
 ### Core → Plugin
 
@@ -158,7 +161,7 @@ and secret.
 | `exec_watch` | `symbol: String` | Execution symbol to report on. |
 | `order_place` | `id: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role: OrderRole`, `quantity: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Create one order. `role` is `"entry"` or `"close"` only. `kind` decides the prices, and no other is sent: `"market"` none; `"limit"` `price`; `"stop"` `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`. |
 | `protect_place` | `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A plugin with `linked_exits: false` refuses the two-id form. |
-| `order_amend` | `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity: a new size is a cancel, its confirmation, then a new order. |
+| `order_amend` | `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. A new size is a cancel, its confirmation, then a new order. |
 | `order_cancel` | `request: u64`, `id: String` | Cancel an order. |
 | `flatten` | `request: u64`, `symbol: String` | Cancel own working orders on `symbol` and close the account's whole net position on it. Carried out at most once per `request`. |
 | `exec_snapshot_request` | `request: u64`, `symbol: String` | Ask for an `exec_snapshot`. |
@@ -170,10 +173,10 @@ and secret.
 | `exec_account` | `login: u64`, `server: String`, `company: String`, `trade_mode: TradeMode`, `margin_mode: MarginMode`, `balance?: Decimal`, `currency: String` | The broker account. |
 | `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
 | `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
-| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. |
+| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The order a flatten creates to close the position is reported `own: false`, `role: "close"`. |
 | `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. |
 | `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the message that carried `request`. |
-| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing. |
+| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order of the trading day the plugin received from the core, final ones included, and every foreign order still working. After a plugin restart, an order it refused without sending to the broker may be missing. |
 | `quote_reference` | as above | The existing message, carrying the watched symbol's last price. |
 
 ### Execution Enumerations
@@ -216,9 +219,17 @@ and secret.
 - It sends each `id` once and never again, and treats an unanswered `id` as unknown.
 - It never trusts `exec_status` to block an exit.
 - It never sends a stop and a target as two sets.
-- It repeats a `flatten` only after an `exec_snapshot` with `complete: true`,
-  requested after the previous flatten, shows the position still open and nothing
-  closing it.
+- While a flatten is pending, it reads a move of the position towards zero as the
+  flatten's result.
+- It repeats a `flatten`, under a new `request`, only after an `exec_snapshot`
+  with `complete: true`, requested after the previous flatten, shows the position
+  still open and nothing closing it.
+
+### Conformance
+
+`crates/plugin-conformance` checks these rules against a running plugin, one
+scenario per rule. A plugin's own tests implement its `Broker` trait over a fake
+broker and run every scenario; `fake-exec-plugin` in that crate passes them all.
 
 ### Examples
 

@@ -3847,6 +3847,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-plugin-conformance"
+version = "0.1.0"
+dependencies = [
+ "quantick-plugin-protocol",
+ "quantick-test-support",
+ "serde_json",
+]
+
+[[package]]
 name = "quantick-plugin-protocol"
 version = "0.1.0"
 dependencies = [

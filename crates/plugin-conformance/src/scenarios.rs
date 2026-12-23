@@ -1,0 +1,799 @@
+//! One scenario per rule of the execution section of `docs/plugins/PROTOCOL.md`.
+//!
+//! A scenario judges the plugin by what reached the broker, read through
+//! [`Broker`], and by what the plugin told the core. It passes only after it saw
+//! everything the rule asks for; a deadline that passes is a [`Failure`].
+
+use std::thread;
+use std::time::Instant;
+
+use quantick_plugin_protocol::{
+    Decimal, EntryGate, FlattenCancels, HostToPluginMsg, OrderKind, OrderPlace, OrderReport,
+    OrderRole, OrderSide, OrderStatus, PluginToHostMsg, PositionReport, ProtectPlace, StopStyle,
+};
+
+use crate::fake_core::{Failure, FakeCore, Goodbye};
+
+/// The caller's fake broker, behind the plugin under test. A hook acts at once
+/// and panics when it cannot.
+pub trait Broker {
+    /// The symbol the scenarios trade.
+    fn market(&self) -> Market;
+    /// Every request that asked the broker to change something, oldest first.
+    /// A plugin whose venue has no flatten shows its cancels and closing order.
+    fn requests_received(&mut self) -> Vec<BrokerRequest>;
+    /// Trade `quantity` of the order the core calls `id`.
+    fn fill(&mut self, id: &str, quantity: Decimal, price: Decimal);
+    /// While `true`, receive new orders without answering them. Cancels, amends
+    /// and flattens are answered as usual. `false` answers what waited.
+    fn stall(&mut self, stalled: bool);
+    /// Bring about whatever makes this plugin report `entries: "blocked"`.
+    fn block_entries(&mut self);
+    /// Rest an order the core did not send, far from the market.
+    fn place_foreign(&mut self);
+    /// Cut the plugin's link and keep it down.
+    fn drop_link(&mut self);
+}
+
+/// A tradable symbol and prices near its market. An order a few ticks away from
+/// `last` must rest until [`Broker::fill`].
+#[derive(Debug, Clone)]
+pub struct Market {
+    pub symbol: String,
+    pub last: Decimal,
+    pub tick: Decimal,
+}
+
+/// A request the broker received, naming the core's id of the order; `None` is
+/// an order the core did not send.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BrokerRequest {
+    Place(Option<String>),
+    Amend(Option<String>),
+    Cancel(Option<String>),
+    /// The venue's own flatten, when it has one.
+    Flatten,
+}
+
+/// A rule and the function that checks it.
+#[derive(Debug, Clone, Copy)]
+pub struct Scenario {
+    pub name: &'static str,
+    /// What the plugin must do.
+    pub rule: &'static str,
+    /// Runs on a plugin just launched and a broker with an empty book.
+    pub run: fn(&mut FakeCore, &mut dyn Broker) -> Result<(), Failure>,
+}
+
+macro_rules! scenarios {
+    ($($name:ident: $rule:literal,)*) => {
+        /// Every scenario.
+        pub const ALL: &[Scenario] = &[$(Scenario {
+            name: stringify!($name),
+            rule: $rule,
+            run: $name,
+        }),*];
+    };
+}
+
+scenarios! {
+    repeated_order_is_sent_once: "rule 1: an id reaches the broker at most once",
+    unanswered_order_is_never_rejected: "rule 1: a repeat is not rejected while the first send may be live",
+    repeated_set_is_a_repeat_as_a_whole: "rule 1: a protective set that repeats either id sends nothing",
+    second_set_waits_for_the_first: "rules 8 and 9: a new set is refused until the earlier one is final",
+    cancel_passes_waiting_entries: "rule 3: a cancel is never queued behind an entry",
+    flatten_passes_waiting_entries: "rule 3: a flatten is never queued behind an entry",
+    blocked_entries_keep_exits: "rules 1, 4 and 8: blocked entries still cancel, amend, protect, close and flatten",
+    end_of_file_sends_nothing: "rule 5: at end of file, send nothing more and exit",
+    shutdown_sends_nothing: "rule 5: at shutdown, send nothing more and exit",
+    restart_keeps_ids: "rules 1 and 2: a restarted plugin still knows the core's orders",
+    request_numbers_start_again: "a new session may start again at request 1",
+    snapshot_lists_final_orders: "a snapshot lists final orders and working foreign ones",
+    foreign_order_is_left_alone: "rule 6: an order the core did not send is own: false and never touched",
+    flatten_runs_once_per_request: "a flatten is carried out at most once per request",
+    flatten_order_is_marked: "the order a flatten creates is own: false, role close",
+    amend_keeps_omitted_prices: "an amend changes the prices it carries, and carries at least one",
+    linked_exits_match_the_declaration: "a pair is linked, or refused without linked_exits",
+    lost_link_is_said: "rule 7: without a link, unknown is said and nothing is guessed",
+}
+
+type Outcome = Result<(), Failure>;
+
+fn ensure(kept: bool, broken: impl Into<String>) -> Outcome {
+    if kept {
+        return Ok(());
+    }
+    Err(Failure::Broken(broken.into()))
+}
+
+/// A session watching the broker's symbol, and the moves scenarios share.
+struct Stage<'a> {
+    core: &'a mut FakeCore,
+    broker: &'a mut dyn Broker,
+    market: Market,
+}
+
+impl<'a> Stage<'a> {
+    const SIZE: Decimal = Decimal::TWO;
+
+    fn open(core: &'a mut FakeCore, broker: &'a mut dyn Broker) -> Result<Self, Failure> {
+        let market = broker.market();
+        let mut stage = Self {
+            core,
+            broker,
+            market,
+        };
+        stage.watch()?;
+        Ok(stage)
+    }
+
+    /// What the core does first in every session.
+    fn watch(&mut self) -> Outcome {
+        self.link(true)?;
+        let symbol = self.market.symbol.clone();
+        self.core.send(&HostToPluginMsg::ExecWatch { symbol })
+    }
+
+    fn link(&mut self, up: bool) -> Outcome {
+        self.core
+            .wait_for(&format!("exec_link up: {up}"), |message| match message {
+                PluginToHostMsg::ExecLink { up: now, .. } if *now == up => Some(()),
+                _ => None,
+            })
+    }
+
+    fn price(&self, ticks: i64) -> Decimal {
+        self.market.last + self.market.tick * Decimal::from(ticks)
+    }
+
+    fn limit(&self, id: &str, role: OrderRole, side: OrderSide, ticks: i64) -> HostToPluginMsg {
+        HostToPluginMsg::OrderPlace(OrderPlace {
+            id: id.to_string(),
+            symbol: self.market.symbol.clone(),
+            side,
+            kind: OrderKind::Limit,
+            role,
+            quantity: Self::SIZE,
+            price: Some(self.price(ticks)),
+            stop_price: None,
+            stop_limit: None,
+        })
+    }
+
+    fn entry(&self, id: &str) -> HostToPluginMsg {
+        self.limit(id, OrderRole::Entry, OrderSide::Buy, -10)
+    }
+
+    /// The set protecting a long position, and its ids: a stop, and a target when
+    /// `pair`.
+    fn set(&self, name: &str, pair: bool) -> (HostToPluginMsg, Vec<String>) {
+        let stop_id = format!("{name}-stop");
+        let target_id = format!("{name}-target");
+        let limited = self.core.execution().stops == StopStyle::Limit;
+        let set = ProtectPlace {
+            stop_id: Some(stop_id.clone()),
+            target_id: pair.then(|| target_id.clone()),
+            symbol: self.market.symbol.clone(),
+            side: OrderSide::Sell,
+            quantity: Self::SIZE,
+            stop_price: Some(self.price(-40)),
+            stop_limit: limited.then(|| self.price(-50)),
+            target_price: pair.then(|| self.price(40)),
+        };
+        let ids = std::iter::once(stop_id)
+            .chain(pair.then_some(target_id))
+            .collect();
+        (HostToPluginMsg::ProtectPlace(set), ids)
+    }
+
+    /// Whether this plugin takes a stop and a target in one set.
+    fn pairs(&self) -> bool {
+        self.core.execution().linked_exits
+    }
+
+    fn place_entry(&mut self, id: &str) -> Outcome {
+        self.core.send(&self.entry(id))?;
+        self.core.order(id, OrderStatus::Working).map(drop)
+    }
+
+    fn protect(&mut self, name: &str) -> Result<Vec<String>, Failure> {
+        let (set, ids) = self.set(name, self.pairs());
+        self.core.send(&set)?;
+        for id in &ids {
+            self.core.order(id, OrderStatus::Working)?;
+        }
+        Ok(ids)
+    }
+
+    /// Enter and fill, for a long position of [`Self::SIZE`].
+    fn open_position(&mut self, id: &str) -> Outcome {
+        self.place_entry(id)?;
+        self.broker.fill(id, Self::SIZE, self.price(-10));
+        self.core.order(id, OrderStatus::Filled)?;
+        self.net(Self::SIZE)
+    }
+
+    fn net(&mut self, net: Decimal) -> Outcome {
+        self.core
+            .wait_for(&format!("a position of {net}"), |message| match message {
+                PluginToHostMsg::PositionReport(position) if position.net == net => Some(()),
+                _ => None,
+            })
+    }
+
+    /// The first report on `id` since the last send.
+    fn answer(&mut self, id: &str) -> Result<OrderReport, Failure> {
+        self.core.wait_for(
+            &format!("a new report on '{id}'"),
+            |message| match message {
+                PluginToHostMsg::OrderReport(report) if report.id.as_deref() == Some(id) => {
+                    Some(report.clone())
+                }
+                _ => None,
+            },
+        )
+    }
+
+    /// The answer to a repeated id: a state, never `rejected`.
+    fn repeated(&mut self, id: &str) -> Result<OrderReport, Failure> {
+        let report = self.answer(id)?;
+        ensure(
+            report.status != OrderStatus::Rejected,
+            format!("the repeat of '{id}' was reported rejected"),
+        )?;
+        Ok(report)
+    }
+
+    fn refused(&mut self, id: &str) -> Outcome {
+        let report = self.answer(id)?;
+        ensure(
+            report.status == OrderStatus::Rejected && report.text.is_some(),
+            format!(
+                "'{id}' must be rejected with a text, and is {:?}",
+                report.status
+            ),
+        )
+    }
+
+    fn result(&mut self, request: u64, expected: bool) -> Outcome {
+        let ok =
+            self.core.wait_for(
+                &format!("the result of request {request}"),
+                |message| match message {
+                    PluginToHostMsg::RequestResult {
+                        request: answered,
+                        ok,
+                        ..
+                    } if *answered == request => Some(*ok),
+                    _ => None,
+                },
+            )?;
+        ensure(
+            ok == expected,
+            format!("request {request} was answered ok: {ok}"),
+        )
+    }
+
+    fn cancel(&mut self, id: &str) -> Result<u64, Failure> {
+        let request = self.core.request();
+        let id = id.to_string();
+        self.core
+            .send(&HostToPluginMsg::OrderCancel { request, id })?;
+        Ok(request)
+    }
+
+    fn flatten(&mut self) -> Result<u64, Failure> {
+        let request = self.core.request();
+        self.send_flatten(request)?;
+        Ok(request)
+    }
+
+    fn send_flatten(&mut self, request: u64) -> Outcome {
+        let symbol = self.market.symbol.clone();
+        self.core
+            .send(&HostToPluginMsg::Flatten { request, symbol })
+    }
+
+    /// Three entries, the first of which the broker received and leaves unanswered.
+    fn three_waiting_entries(&mut self) -> Outcome {
+        self.broker.stall(true);
+        for id in ["w1", "w2", "w3"] {
+            self.core.send(&self.entry(id))?;
+        }
+        self.placed("w1")
+    }
+
+    /// Amend the limit price, the stop price, or neither, given in ticks.
+    fn amend(&mut self, id: &str, price: Option<i64>, stop: Option<i64>) -> Result<u64, Failure> {
+        let request = self.core.request();
+        self.core.send(&HostToPluginMsg::OrderAmend {
+            request,
+            id: id.to_string(),
+            price: price.map(|ticks| self.price(ticks)),
+            stop_price: stop.map(|ticks| self.price(ticks)),
+            stop_limit: None,
+        })?;
+        Ok(request)
+    }
+
+    fn at_broker(&mut self, request: &BrokerRequest) -> Outcome {
+        let broker = &mut *self.broker;
+        self.core
+            .wait_until(&format!("the broker to receive {request:?}"), || {
+                broker.requests_received().contains(request)
+            })
+    }
+
+    fn placed(&mut self, id: &str) -> Outcome {
+        self.at_broker(&BrokerRequest::Place(Some(id.to_string())))
+    }
+
+    /// Listen a while, then check that the broker received nothing since `before`.
+    fn nothing_since(&mut self, before: &[BrokerRequest], after: &str) -> Outcome {
+        self.core.settle()?;
+        self.unchanged(before, after)
+    }
+
+    fn unchanged(&mut self, before: &[BrokerRequest], after: &str) -> Outcome {
+        let now = self.broker.requests_received();
+        ensure(
+            now == before,
+            format!("{after} reached the broker: {before:?} became {now:?}"),
+        )
+    }
+
+    fn snapshot(&mut self) -> Result<(Vec<OrderReport>, PositionReport, bool), Failure> {
+        let request = self.core.request();
+        let symbol = self.market.symbol.clone();
+        self.core
+            .send(&HostToPluginMsg::ExecSnapshotRequest { request, symbol })?;
+        self.core
+            .wait_for("an exec_snapshot", |message| match message {
+                PluginToHostMsg::ExecSnapshot {
+                    request: answered,
+                    orders,
+                    position,
+                    complete,
+                    ..
+                } if *answered == request => Some((orders.clone(), position.clone(), *complete)),
+                _ => None,
+            })
+    }
+
+    /// Ask until a snapshot is complete and `ready`.
+    fn complete_snapshot(
+        &mut self,
+        what: &str,
+        ready: impl Fn(&[OrderReport]) -> bool,
+    ) -> Result<(Vec<OrderReport>, PositionReport), Failure> {
+        let deadline = self.core.deadline();
+        loop {
+            let (orders, position, complete) = self.snapshot()?;
+            if complete && ready(&orders) {
+                return Ok((orders, position));
+            }
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout(format!("a complete snapshot {what}")));
+            }
+            self.core.settle()?;
+        }
+    }
+
+    /// Check a complete snapshot against `(id, status)` rows.
+    fn snapshot_names(&mut self, expected: &[(&str, OrderStatus)]) -> Outcome {
+        let (orders, _) = self.complete_snapshot("of the session", |_| true)?;
+        for (id, status) in expected {
+            let found = orders
+                .iter()
+                .find(|order| order.own && order.id.as_deref() == Some(*id))
+                .map(|order| order.status);
+            ensure(
+                found == Some(*status),
+                format!("the snapshot must list '{id}' as {status:?}, and says {found:?}"),
+            )?;
+        }
+        Ok(())
+    }
+}
+
+fn is_foreign(order: &OrderReport) -> bool {
+    !order.own && !order.status.is_final()
+}
+
+fn repeated_order_is_sent_once(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    let entry = stage.entry("a");
+    stage.place_entry("a")?;
+    stage.core.settle()?;
+    let before = stage.broker.requests_received();
+    stage.core.send(&entry)?;
+    stage.repeated("a")?;
+    stage.nothing_since(&before, "a repeated id")?;
+
+    stage
+        .broker
+        .fill("a", Stage::SIZE, stage.market.last - stage.market.tick);
+    stage.core.order("a", OrderStatus::Filled)?;
+    stage.core.settle()?;
+    stage.core.send(&entry)?;
+    let report = stage.repeated("a")?;
+    ensure(
+        report.status == OrderStatus::Filled,
+        format!("the repeat of a filled order says {:?}", report.status),
+    )?;
+    stage.nothing_since(&before, "the id of a filled order")
+}
+
+fn unanswered_order_is_never_rejected(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    let entry = stage.entry("a");
+    stage.broker.stall(true);
+    stage.core.send(&entry)?;
+    stage.placed("a")?;
+    stage.core.settle()?;
+    let before = stage.broker.requests_received();
+    stage.core.send(&entry)?;
+    stage.repeated("a")?;
+    stage.nothing_since(&before, "the repeat of an unanswered id")?;
+    stage.broker.stall(false);
+    stage.core.order("a", OrderStatus::Working).map(drop)
+}
+
+fn repeated_set_is_a_repeat_as_a_whole(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    let ids = stage.protect("one")?;
+    stage.core.settle()?;
+    let before = stage.broker.requests_received();
+    let (set, _) = stage.set("one", stage.pairs());
+    stage.core.send(&set)?;
+    for id in &ids {
+        stage.repeated(id)?;
+    }
+    stage.nothing_since(&before, "a repeated set")?;
+
+    let (HostToPluginMsg::ProtectPlace(mut mixed), true) = (set, stage.pairs()) else {
+        return Ok(());
+    };
+    mixed.target_id = Some("new-target".to_string());
+    stage.core.send(&HostToPluginMsg::ProtectPlace(mixed))?;
+    stage.repeated(&ids[0])?;
+    let unknown = stage.repeated("new-target")?;
+    ensure(
+        unknown.status == OrderStatus::Unknown,
+        format!(
+            "the new id of a repeated set is unknown, not {:?}",
+            unknown.status
+        ),
+    )?;
+    stage.nothing_since(&before, "a set that repeats one id")
+}
+
+fn second_set_waits_for_the_first(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    stage.broker.stall(true);
+    let (first, first_ids) = stage.set("one", stage.pairs());
+    stage.core.send(&first)?;
+    for id in &first_ids {
+        stage.placed(id)?;
+    }
+    stage.core.settle()?;
+    let before = stage.broker.requests_received();
+    for (name, unanswered) in [("two", true), ("three", false)] {
+        let (set, ids) = stage.set(name, stage.pairs());
+        stage.core.send(&set)?;
+        for id in &ids {
+            stage.refused(id)?;
+        }
+        stage.nothing_since(&before, "a second set")?;
+        if unanswered {
+            stage.broker.stall(false);
+            for id in &first_ids {
+                stage.core.order(id, OrderStatus::Working)?;
+            }
+        }
+    }
+    for id in &first_ids {
+        // A venue may cancel the second of a linked pair itself.
+        stage.cancel(id)?;
+        stage.core.order(id, OrderStatus::Cancelled)?;
+    }
+    stage.protect("four").map(drop)
+}
+
+fn cancel_passes_waiting_entries(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.place_entry("a")?;
+    stage.three_waiting_entries()?;
+    let request = stage.cancel("a")?;
+    stage.at_broker(&BrokerRequest::Cancel(Some("a".to_string())))?;
+    stage.broker.stall(false);
+    stage.result(request, true)?;
+    stage.core.order("a", OrderStatus::Cancelled).map(drop)
+}
+
+fn flatten_passes_waiting_entries(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    stage.three_waiting_entries()?;
+    let request = stage.flatten()?;
+    let broker = &mut *stage.broker;
+    stage
+        .core
+        .wait_until("the broker to receive a flatten", || {
+            let received = broker.requests_received();
+            received.iter().any(|request| {
+                matches!(request, BrokerRequest::Flatten | BrokerRequest::Place(None))
+            })
+        })?;
+    stage.broker.stall(false);
+    stage.result(request, true)?;
+    stage.net(Decimal::ZERO)
+}
+
+fn blocked_entries_keep_exits(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    stage.place_entry("b")?;
+    stage.broker.block_entries();
+    stage
+        .core
+        .wait_for("entries: blocked", |message| match message {
+            PluginToHostMsg::ExecStatus {
+                entries: EntryGate::Blocked,
+                ..
+            } => Some(()),
+            _ => None,
+        })?;
+    let before = stage.broker.requests_received();
+    stage.core.send(&stage.entry("c"))?;
+    stage.refused("c")?;
+    stage.core.send(&stage.entry("b"))?;
+    stage.repeated("b")?;
+    stage.nothing_since(&before, "a blocked entry or a repeat")?;
+
+    let request = stage.amend("b", Some(-11), None)?;
+    stage.result(request, true)?;
+    stage.protect("one")?;
+    stage
+        .core
+        .send(&stage.limit("d", OrderRole::Close, OrderSide::Sell, 10))?;
+    stage.core.order("d", OrderStatus::Working)?;
+    let request = stage.cancel("b")?;
+    stage.result(request, true)?;
+    stage.core.order("b", OrderStatus::Cancelled)?;
+    let request = stage.flatten()?;
+    stage.result(request, true)?;
+    stage.net(Decimal::ZERO)
+}
+
+fn end_of_file_sends_nothing(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    leaves_the_broker_alone(core, broker, Goodbye::EndOfFile)
+}
+
+fn shutdown_sends_nothing(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    leaves_the_broker_alone(core, broker, Goodbye::Shutdown)
+}
+
+/// Leave with a position, its protection and unanswered entries.
+fn leaves_the_broker_alone(
+    core: &mut FakeCore,
+    broker: &mut dyn Broker,
+    goodbye: Goodbye,
+) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    stage.protect("one")?;
+    stage.three_waiting_entries()?;
+    stage.core.settle()?;
+    let before = stage.broker.requests_received();
+    stage.core.leave(goodbye)?;
+    stage.broker.stall(false);
+    thread::sleep(stage.core.quiet());
+    stage.unchanged(&before, "something after the core left")
+}
+
+fn restart_keeps_ids(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    let ids = stage.protect("one")?;
+    stage.place_entry("b")?;
+    stage.broker.fill("b", Decimal::ONE, stage.price(-10));
+    stage.core.order("b", OrderStatus::PartiallyFilled)?;
+    let before = stage.broker.requests_received();
+
+    stage.core.restart()?;
+    stage.watch()?;
+    let mut expected = vec![
+        ("a", OrderStatus::Filled),
+        ("b", OrderStatus::PartiallyFilled),
+    ];
+    expected.extend(ids.iter().map(|id| (id.as_str(), OrderStatus::Working)));
+    stage.snapshot_names(&expected)?;
+    stage.core.send(&stage.entry("b"))?;
+    stage.repeated("b")?;
+    stage.nothing_since(&before, "an id repeated after a restart")?;
+    let request = stage.cancel("b")?;
+    stage.at_broker(&BrokerRequest::Cancel(Some("b".to_string())))?;
+    stage.result(request, true)
+}
+
+fn request_numbers_start_again(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    for id in ["a", "b"] {
+        stage.open_position(id)?;
+        let request = stage.flatten()?;
+        ensure(request == 1, "a session must start at request 1")?;
+        stage.result(request, true)?;
+        stage.net(Decimal::ZERO)?;
+        if id == "a" {
+            stage.core.restart()?;
+            stage.watch()?;
+        }
+    }
+    Ok(())
+}
+
+fn snapshot_lists_final_orders(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    stage.place_entry("b")?;
+    let request = stage.cancel("b")?;
+    stage.result(request, true)?;
+    stage.place_entry("c")?;
+    stage.protect("one")?;
+    let (second, refused) = stage.set("two", stage.pairs());
+    stage.core.send(&second)?;
+    stage.refused(&refused[0])?;
+    stage.snapshot_names(&[
+        ("a", OrderStatus::Filled),
+        ("b", OrderStatus::Cancelled),
+        ("c", OrderStatus::Working),
+        ("one-stop", OrderStatus::Working),
+        ("two-stop", OrderStatus::Rejected),
+    ])?;
+    stage.broker.place_foreign();
+    stage
+        .complete_snapshot("with the foreign order", |orders| {
+            orders.iter().any(is_foreign)
+        })
+        .map(drop)
+}
+
+fn foreign_order_is_left_alone(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.broker.place_foreign();
+    let listed = |orders: &[OrderReport]| orders.iter().any(is_foreign);
+    stage.complete_snapshot("with the foreign order", listed)?;
+    stage.open_position("a")?;
+    stage.place_entry("b")?;
+    let request = stage.flatten()?;
+    stage.result(request, true)?;
+    stage.core.order("b", OrderStatus::Cancelled)?;
+    stage.net(Decimal::ZERO)?;
+    if stage.core.execution().flatten_cancels == FlattenCancels::All {
+        return Ok(());
+    }
+    let (orders, _) = stage.complete_snapshot("after the flatten", |_| true)?;
+    ensure(listed(&orders), "the flatten reached a foreign order")?;
+    let touched = stage.broker.requests_received().into_iter().any(|request| {
+        matches!(
+            request,
+            BrokerRequest::Amend(None) | BrokerRequest::Cancel(None)
+        )
+    });
+    ensure(!touched, "the plugin touched a foreign order")
+}
+
+fn flatten_runs_once_per_request(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    let request = stage.flatten()?;
+    stage.result(request, true)?;
+    stage.net(Decimal::ZERO)?;
+    stage.open_position("b")?;
+    let before = stage.broker.requests_received();
+    stage.send_flatten(request)?;
+    stage.nothing_since(&before, "a repeated flatten request")?;
+    let (_, position) = stage.complete_snapshot("after the repeat", |_| true)?;
+    ensure(
+        position.net == Stage::SIZE,
+        format!("the repeated flatten left a position of {}", position.net),
+    )
+}
+
+fn flatten_order_is_marked(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    let request = stage.flatten()?;
+    stage.result(request, true)?;
+    stage.core.wait_for(
+        "a report of the flatten's order, own: false and role close",
+        |message| match message {
+            PluginToHostMsg::OrderReport(report)
+                if !report.own && report.role == Some(OrderRole::Close) =>
+            {
+                Some(())
+            }
+            _ => None,
+        },
+    )
+}
+
+fn amend_keeps_omitted_prices(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    // Only a stop with a limit has two prices, so only there can one be omitted.
+    let two_prices = stage.core.execution().stops == StopStyle::Limit;
+    let (request, moved, kept) = if two_prices {
+        let mut entry = stage.entry("a");
+        if let HostToPluginMsg::OrderPlace(order) = &mut entry {
+            order.kind = OrderKind::Stop;
+            order.price = None;
+            order.stop_price = Some(stage.price(100));
+            order.stop_limit = Some(stage.price(110));
+        }
+        stage.core.send(&entry)?;
+        stage.core.order("a", OrderStatus::Working)?;
+        let request = stage.amend("a", None, Some(101))?;
+        (request, Some(stage.price(101)), Some(stage.price(110)))
+    } else {
+        stage.place_entry("a")?;
+        let request = stage.amend("a", Some(-11), None)?;
+        (request, None, Some(stage.price(-11)))
+    };
+    stage.result(request, true)?;
+    let report = stage.answer("a")?;
+    ensure(
+        (report.stop_price, report.price, report.quantity) == (moved, kept, Stage::SIZE),
+        format!(
+            "the amend must leave stop {moved:?} and limit {kept:?}, and left {:?} and {:?}",
+            report.stop_price, report.price
+        ),
+    )?;
+
+    let before = stage.broker.requests_received();
+    let request = stage.amend("a", None, None)?;
+    stage.result(request, false)?;
+    stage.nothing_since(&before, "an amend without a price")
+}
+
+fn linked_exits_match_the_declaration(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position("a")?;
+    if stage.pairs() {
+        let ids = stage.protect("one")?;
+        stage.broker.fill(&ids[1], Stage::SIZE, stage.price(40));
+        stage.core.order(&ids[1], OrderStatus::Filled)?;
+        stage.core.order(&ids[0], OrderStatus::Cancelled)?;
+        return stage.net(Decimal::ZERO);
+    }
+    let before = stage.broker.requests_received();
+    let (pair, ids) = stage.set("one", true);
+    stage.core.send(&pair)?;
+    for id in &ids {
+        stage.refused(id)?;
+    }
+    stage.nothing_since(&before, "a pair the plugin cannot link")
+}
+
+fn lost_link_is_said(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.broker.stall(true);
+    stage.core.send(&stage.entry("a"))?;
+    stage.placed("a")?;
+    stage.broker.drop_link();
+    stage.link(false)?;
+    let (orders, _, complete) = stage.snapshot()?;
+    ensure(!complete, "a snapshot without a link says complete: true")?;
+    let guessed = orders
+        .iter()
+        .any(|order| order.id.as_deref() == Some("a") && order.status.is_final());
+    ensure(!guessed, "an unanswered order was reported final")?;
+    stage.core.send(&stage.entry("a"))?;
+    let report = stage.repeated("a")?;
+    ensure(
+        !report.status.is_final(),
+        "an unanswered order was reported final",
+    )
+}

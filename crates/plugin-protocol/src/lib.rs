@@ -7,7 +7,8 @@
 
 use std::fmt;
 
-use rust_decimal::Decimal;
+/// The number type of the wire, so a plugin needs no second dependency for it.
+pub use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 pub mod execution;
@@ -381,6 +382,31 @@ pub enum HostToPluginMsg {
         request: u64,
         symbol: String,
     },
+}
+
+impl HostToPluginMsg {
+    /// Check an order message against its rules at a plugin that declared
+    /// `execution`. Every other message passes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first rule the message breaks.
+    pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        match self {
+            Self::OrderPlace(order) => order.validate(execution),
+            Self::ProtectPlace(set) => set.validate(execution),
+            Self::OrderAmend {
+                id,
+                price: None,
+                stop_price: None,
+                stop_limit: None,
+                ..
+            } => Err(ProtocolError::new(format!(
+                "order_amend '{id}' carries no price"
+            ))),
+            _ => Ok(()),
+        }
+    }
 }
 
 /// Messages sent from the provider plugin to the Quantick host (NDJSON).
