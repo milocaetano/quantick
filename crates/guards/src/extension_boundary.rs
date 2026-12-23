@@ -58,10 +58,7 @@ pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
         let rust = |path: &str| path.ends_with(".rs");
         let listing = walk::files(root, source, Links::Refuse, &walk::outside_tests, &rust);
         if let Some(missed) = listing.missed.first() {
-            return Err(GuardError::located(
-                &missed.path,
-                format!("unreadable source directory: {}", missed.reason),
-            ));
+            return Err(GuardError::located(&missed.path, &missed.reason));
         }
         paths.extend(listing.files);
     }

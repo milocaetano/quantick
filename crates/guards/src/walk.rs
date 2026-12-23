@@ -82,7 +82,8 @@ pub(crate) fn files(
     keep: &dyn Fn(&str) -> bool,
 ) -> Listing {
     let mut listing = Listing::default();
-    let read = |dir: &str| read_folder(&root.join(dir), links);
+    let wanted = |path: &str| enter(path) || keep(path);
+    let read = |dir: &str| read_folder(root, dir, links, &wanted);
     descend(&read, dir, links, enter, keep, &mut listing);
     listing.files.sort();
     listing
@@ -91,12 +92,19 @@ pub(crate) fn files(
 /// The folders directly inside `dir`, sorted; its files are left out.
 pub(crate) fn folders(root: &Path, dir: &str) -> (Vec<String>, Vec<Missed>) {
     let mut missed = Vec::new();
-    let read = |dir: &str| read_folder(&root.join(dir), Links::Follow);
+    let read = |dir: &str| read_folder(root, dir, Links::Follow, &|_| true);
     let folders = level(&read, dir, Links::Follow, &mut missed)
         .into_iter()
         .filter_map(|(path, folder)| folder.then_some(path))
         .collect();
     (folders, missed)
+}
+
+/// Whether nothing is at `relative`: a deleted file holds nothing to check. A
+/// dangling link is still there, and still unread.
+pub(crate) fn absent(root: &Path, relative: &str) -> bool {
+    fs::symlink_metadata(root.join(relative))
+        .is_err_and(|error| error.kind() == io::ErrorKind::NotFound)
 }
 
 /// Every folder but build output, which is no one's writing.
@@ -123,11 +131,13 @@ enum Kind {
 /// One folder's entries, or why it has none; an entry fails on its own.
 type Entries = io::Result<Vec<io::Result<(OsString, Kind)>>>;
 
-fn read_folder(path: &Path, links: Links) -> Entries {
+/// A link under a name nobody `wanted` stays a link: where it leads is not asked.
+fn read_folder(root: &Path, dir: &str, links: Links, wanted: &dyn Fn(&str) -> bool) -> Entries {
     let kind = |entry: &fs::DirEntry| {
         let mut kind = entry.file_type()?;
         if kind.is_symlink() {
-            if links != Links::Follow {
+            let path = format!("{dir}/{}", entry.file_name().display());
+            if links != Links::Follow || !wanted(&path) {
                 return Ok(Kind::Link);
             }
             kind = fs::metadata(entry.path())?.file_type();
@@ -138,7 +148,7 @@ fn read_folder(path: &Path, links: Links) -> Entries {
             Kind::File
         })
     };
-    Ok(fs::read_dir(path)?
+    Ok(fs::read_dir(root.join(dir))?
         .map(|entry| {
             let entry = entry?;
             let named = |error: io::Error| {

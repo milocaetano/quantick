@@ -192,7 +192,7 @@ pub fn check(root: &Path) -> Vec<Finding> {
 /// The same check for one file. A path outside the scanned directories, or
 /// with an extension the guard does not read, reports nothing.
 pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
-    if !in_scope(relative) {
+    if !in_scope(relative) || walk::absent(root, relative) {
         return Vec::new();
     }
     inspect(root, relative)
