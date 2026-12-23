@@ -53,7 +53,7 @@ pub struct RenderContext<'a> {
     pub tape_overlay: Option<&'a Arc<TapeOverlay>>,
     /// The frame's verdict on its current book (`VisibleOrderflow::current_book_live`).
     pub current_book_live: bool,
-    /// The pane's clock while its tape follows the market
+    /// The market's clock while the pane's tape follows it
     /// ([`FlowFrame::now_ms`](super::heatmap::FlowFrame::now_ms)).
     pub now_ms: Option<i64>,
     /// The bubbles this frame already placed ([`super::pane::painted_bubbles`]):
@@ -110,7 +110,7 @@ impl<'a> RenderContext<'a> {
         self
     }
 
-    /// The pane's clock, which the book's age is read against.
+    /// The market's clock, which the book's age is read against.
     #[must_use]
     pub fn with_clock(mut self, now_ms: Option<i64>) -> Self {
         self.now_ms = now_ms;

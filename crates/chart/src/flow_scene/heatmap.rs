@@ -50,8 +50,9 @@ pub struct FlowFrame<'a> {
     pub style: &'a OrderflowRenderStyle,
     /// The frame's verdict on its current book.
     pub current_book_live: bool,
-    /// The pane's clock while its tape follows the market, which the book's
-    /// age is read against; `None` says nothing of its age.
+    /// The market's clock while the pane's tape follows it, never held with
+    /// the tape's window, which the book's age is read against; `None` says
+    /// nothing of its age.
     pub now_ms: Option<i64>,
 }
 
@@ -83,7 +84,7 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
         .then(|| quantick_orderflow::projection::depth_caption(&frame.projection.cells, previewed))
         .flatten();
     // A book kept on screen through a long silence says how old it is.
-    let aged = (previewed || style.lane_depth_layer)
+    let aged = previewed
         .then(|| book_age_caption(frame.projection.current_book, frame.now_ms))
         .flatten();
     let said = match (caption, aged) {
