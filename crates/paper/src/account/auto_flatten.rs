@@ -246,7 +246,7 @@ impl PaperAccount {
                 self.say_lock_close(
                     format!("{}: {symbol} is open, nothing was sent", route.word()),
                     format!(
-                        "The trading lock fired on {symbol}, but the broker link is down: nothing was sent. The lock tries the close once, today, when the link is back. Do not count on it while another chart is on screen or another account is selected. Close by hand in the terminal if you cannot wait."
+                        "The trading lock fired on {symbol}, but the broker link is down: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand."
                     ),
                     false,
                 );
