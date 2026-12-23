@@ -144,8 +144,9 @@ The protocol version stays `1`. In this section, the core is the Quantick host.
 - `stops` says what a triggered stop becomes at the venue: a market or a limit order.
 - `flatten_cancels: "all"` says the venue's flatten also cancels orders the core
   did not send, so the core can tell the trader.
-- In every message of this section a `Decimal` is a JSON string, never a number:
-  a number may pass through a float.
+- In the messages this section adds, a `Decimal` is a JSON string, never a number:
+  a number may pass through a float. The older `quote_reference` accepts both; an
+  execution plugin sends strings.
 
 An execution session is started by the core's connector with the usual arguments
 and secret.
@@ -189,8 +190,10 @@ and secret.
 
 1. An `id` is sent to the broker at most once. For a repeated `id` the plugin sends
    nothing to the broker and reports that order's current state again, or
-   `status: "unknown"` if it does not know it. It never answers `"rejected"`
-   because of the repeat: the first send may be live at the broker.
+   `status: "unknown"` if it does not know it. This check comes before every other
+   rule, 8 and 9 included: a repeat is reported `"rejected"` only when that is
+   already the order's known final state, because the first send may be live at the
+   broker. A `protect_place` that repeats either id is a repeat as a whole.
 2. The broker-side id is derived from `id` and back without stored state, so
    reports name `id` after a plugin restart.
 3. `order_cancel` and `flatten` are never queued behind `order_place`.
@@ -205,8 +208,8 @@ and secret.
 8. A refused `order_place` or `protect_place` is answered with an `order_report`
    of `status: "rejected"` and a `text`, one for each `id` it carried. They carry
    no `request`, so no `request_result` follows.
-9. A second `protect_place` on a symbol is refused while an order of the first
-   still works.
+9. A `protect_place` with new ids is refused while any order of the symbol's
+   earlier set is not known to be final; `"unknown"` is not final.
 
 ### What the Core Does
 
