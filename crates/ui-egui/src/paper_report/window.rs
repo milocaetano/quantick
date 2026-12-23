@@ -337,14 +337,9 @@ impl Paint<'_, '_> {
         let today = today(tz);
         let popover = self.popover(ui, button.rect, today);
         let toggles = [Some(button.rect), chip.map(|chip| chip.rect)];
-        let outside = ui.input(|input| {
-            input.pointer.any_pressed()
-                && input.pointer.interact_pos().is_some_and(|pos| {
-                    !popover.rect.contains(pos)
-                        && !toggles.iter().flatten().any(|r| r.contains(pos))
-                })
-        });
-        if outside {
+        let inside =
+            |at| popover.rect.contains(at) || toggles.iter().flatten().any(|r| r.contains(at));
+        if crate::popup::dismissed(ui.ctx(), popover.layer_id, inside) {
             self.update(Intent::DatesOpen(false));
         }
     }

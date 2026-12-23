@@ -43,6 +43,7 @@ pub mod paths;
 pub mod plugins;
 #[cfg(test)]
 mod plugins_tests;
+mod removed_looks;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod scratch;

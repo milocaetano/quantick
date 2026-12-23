@@ -40,8 +40,8 @@ pub struct RuleRow {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RulesForm {
     draft: LockRules,
-    /// Lock now was pressed: the window sends `TradeCommand::LockNow` to
-    /// the active chart, then clears it.
+    /// Lock now was pressed: the window runs `trade.lock.lock_now` as the
+    /// trader's hand, then clears it.
     pub lock_now: bool,
     /// Each of [`RULE_FIELDS`]' numbers as typed, by key.
     texts: BTreeMap<&'static str, String>,

@@ -36,6 +36,7 @@ impl ChartInput<'_> {
     fn frame(&self) -> ChartFrame {
         ChartFrame {
             pane: self.pane,
+            tape: self.tape,
             chart: bounds(self.chart),
             aim_area: bounds(self.aim_area),
             pointer: self.pointer.map(point),

@@ -315,36 +315,3 @@ fn a_locked_real_route_refuses_entries_by_rule_and_takes_the_exit() {
         assert_eq!(outcome.refusal, None, "{reducing:?} is never the lock's");
     }
 }
-
-/// The trader's Lock now is a command like any trade: it locks the tab's
-/// route and asset, an entry then comes back typed as the lock's, an exit
-/// goes; before any date it is refused aloud.
-#[test]
-fn lock_now_locks_the_tabs_asset_and_the_exit_still_goes() {
-    use quantick_engine::civil::CivilDate;
-    use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRule, LockRules};
-
-    let lock = LockHandle::new(quantick_paper::trading_lock::TradingLock::new(
-        LockRules::default(),
-        None,
-    ));
-    let mut paper = sim();
-    exposed(&mut paper);
-    paper.account.set_trading_lock(lock.clone());
-    paper.account.set_lock_asset("WIN");
-    let early = paper.execute(TradeCommand::LockNow);
-    assert!(
-        matches!(early.refusal, Some(TradeRefusal::Ticket(_))),
-        "no date yet"
-    );
-    lock.tell(0, CivilDate::from_ymd(2026, 12, 3), ClockTime::hm(9, 0));
-    assert_eq!(paper.execute(TradeCommand::LockNow).refusal, None);
-    let buy = TradeCommand::Place {
-        intent: Box::new(OrderIntent::market(Side::Buy, Decimal::ONE)),
-    };
-    let Some(TradeRefusal::Locked(refusal)) = paper.execute(buy).refusal else {
-        panic!("the lock refuses the entry");
-    };
-    assert_eq!(refusal.rule, LockRule::Manual);
-    assert_eq!(paper.execute(TradeCommand::Close).refusal, None);
-}

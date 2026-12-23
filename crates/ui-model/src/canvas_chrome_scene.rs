@@ -57,8 +57,8 @@ pub fn fold_handle(handle: RailHandle, on_flow: bool) -> Vec<ScenePrim> {
     let within = [at.x, at.y, at.right(), at.bottom()];
     let edge = Token::FoldHandleEdge;
     let mut prims = vec![
-        ScenePrim::CornerRect(around, handle.corners.map(rim), edge.into()),
-        ScenePrim::CornerRect(within, handle.corners, fill.into()),
+        ScenePrim::Plate(around, handle.corners.map(rim), edge.into(), None),
+        ScenePrim::Plate(within, handle.corners, fill.into(), None),
     ];
     if let Some(count) = handle.count {
         prims.push(ScenePrim::FixedText(FixedRun {

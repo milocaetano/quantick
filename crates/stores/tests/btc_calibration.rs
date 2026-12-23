@@ -69,10 +69,9 @@ fn config(native: bool, reference: f64) -> HeatmapConfig {
         show_aggressions: true,
         ..HeatmapConfig::default()
     };
-    bubble_presets::embedded()
-        .get("3d spheres")
-        .unwrap()
-        .apply_to(&mut config);
+    config.bubble_cluster_ms = 200;
+    config.bubbles.max_radius = 16.0;
+    config.bubbles.side_offset = 3.5;
     config.live_lane.enabled = true;
     config.live_lane.show_aggressions = true;
     if native {

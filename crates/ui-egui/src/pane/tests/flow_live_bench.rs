@@ -44,8 +44,9 @@ const HISTORY: egui::Rect = egui::Rect {
     min: egui::pos2(40.0, 120.0),
     max: egui::pos2(970.0, 1300.0),
 };
-/// The "Binance BTC Spot spheres" look.
-const TICK: quantick_orderflow::TickBubbleStyle = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+/// The "Crypto default" look.
+const TICK: quantick_orderflow::TickBubbleStyle =
+    quantick_orderflow::TickBubbleStyle::at_least(1.0);
 const WARMUP_FRAMES: usize = 240;
 const MEASURED_FRAMES: usize = 900;
 

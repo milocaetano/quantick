@@ -18,9 +18,7 @@ fn memory_view() -> (OrderflowView, Hold) {
     view.config.bubbles.min_radius = 2.0;
     view.config.bubbles.max_radius = 15.0;
     view.config.bubbles.detail_min_radius = 32.0;
-    view.config.bubbles.hollow_small_buys = false;
     view.config.bubbles.halo_strength = 0.0;
-    view.config.bubbles.trail_length = 0.0;
     view.config.bubbles.show_quantity_labels = false;
     view.config.bubbles.show_trade_count = false;
     view.commit_config_changes(before);
