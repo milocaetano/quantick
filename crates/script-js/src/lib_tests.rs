@@ -236,3 +236,69 @@ fn a_fault_names_the_lines_of_the_loaded_source_its_stack_ran_through() {
     assert!(matches!(fault, ScriptFault::Syntax { .. }), "{fault:?}");
     assert_eq!(fault.lines(), [2], "the line a syntax error stopped at");
 }
+
+/// A promise the engine cannot make ends the process: a script that asks for
+/// one loads, or answers a fault, and nothing that waits on it ever runs.
+#[test]
+fn async_work_neither_ends_the_process_nor_runs() {
+    for source in [
+        "import('x');",
+        "function f() { return import('x'); } f();",
+        "async function f() {} f();",
+        "(async () => { await 1; })();",
+        "async function* g() { yield 1; } g().next();",
+        "eval(\"import('x')\"); Function(\"return import('y')\")();",
+    ] {
+        let mut script = load(&format!("{source}\nfunction ok() {{ return 1; }}"));
+        assert_eq!(
+            script.call("ok", &Value::Null, LIMITS.fuel),
+            Ok(json!(1)),
+            "{source}"
+        );
+    }
+    let source = "let ran = false;
+                  const then = () => { ran = true; };
+                  function start() {
+                    import('x').then(then, then);
+                    (async () => { await 1; ran = true; })();
+                    async function* g() {} g().next().then(then);
+                    return typeof Promise;
+                  }
+                  function seen() { return ran; }";
+    let mut script = load(source);
+    for _ in 0..3 {
+        assert_eq!(
+            script.call("start", &Value::Null, LIMITS.fuel),
+            Ok(json!("undefined"))
+        );
+    }
+    assert_eq!(
+        script.call("seen", &Value::Null, LIMITS.fuel),
+        Ok(json!(false))
+    );
+}
+
+/// The limits hold inside async code, and an engine full of unrun jobs is
+/// still dropped cleanly.
+#[test]
+fn async_code_is_bounded_like_any_other() {
+    let load = |source| QuickJs.load(source, LIMITS).err();
+    for source in [
+        "(async () => { while (true) {} })();",
+        "while (true) { (async () => { while (true) {} })(); }",
+    ] {
+        assert!(
+            matches!(load(source), Some(ScriptFault::OutOfFuel)),
+            "{source}"
+        );
+    }
+    for source in [
+        "while (true) { (async () => { await 1; })(); }",
+        "while (true) { import('x'); }",
+    ] {
+        assert!(
+            matches!(load(source), Some(ScriptFault::OutOfMemory)),
+            "{source}"
+        );
+    }
+}

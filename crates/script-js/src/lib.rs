@@ -4,10 +4,12 @@
 //!
 //! - Each loaded script gets its own engine runtime, so its memory cap and its
 //!   fuel are its own.
-//! - The context is built without `Date`, `Performance`, `WeakRef` and
-//!   `Promise`, and `Math.random` and `queueMicrotask` are deleted before the source runs. QuickJS
-//!   itself has no timers and no I/O; those live in its libc layer, which is
-//!   not linked.
+//! - The context is built without `Date`, `Performance` and `WeakRef`, and
+//!   `Math.random`, `queueMicrotask` and `Promise` are deleted before the
+//!   source runs. The promise type itself stays: without it an `async`
+//!   function or an `import()` ends the whole process. No promise job is ever
+//!   run, so what waits on a promise never happens. QuickJS itself has no
+//!   timers and no I/O; those live in its libc layer, which is not linked.
 //! - Fuel is counted in the engine's interrupt polls. QuickJS polls once every
 //!   ten thousand branches and calls, so one unit is a fixed slice of work,
 //!   the same on every run. Spent fuel raises an exception the script cannot
@@ -37,7 +39,9 @@ use std::rc::Rc;
 
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use rquickjs::allocator::{Allocator, RustAllocator};
-use rquickjs::context::intrinsic::{Eval, Json, MapSet, RegExp, RegExpCompiler, TypedArrays};
+use rquickjs::context::intrinsic::{
+    Eval, Json, MapSet, Promise, RegExp, RegExpCompiler, TypedArrays,
+};
 use rquickjs::{Context, Ctx, Function, Runtime, Value};
 
 /// The QuickJS-NG engine.
@@ -46,7 +50,8 @@ pub struct QuickJs;
 
 /// Globals the base objects carry that would let a script read something other
 /// than its input. Deleted before the source runs.
-const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrotask;";
+const REMOVED_GLOBALS: &str =
+    "delete Math.random; delete globalThis.queueMicrotask; delete globalThis.Promise;";
 
 /// The message QuickJS throws when an allocation passes the memory limit.
 const OUT_OF_MEMORY: &str = "out of memory";
@@ -81,9 +86,16 @@ impl QuickJs {
         runtime.set_memory_limit(limits.memory_bytes);
         let polls = fuel.clone();
         runtime.set_interrupt_handler(Some(Box::new(move || polls.burn())));
-        let context =
-            Context::custom::<(Eval, RegExpCompiler, RegExp, Json, MapSet, TypedArrays)>(&runtime)
-                .map_err(|_| ScriptFault::OutOfMemory)?;
+        let context = Context::custom::<(
+            Eval,
+            RegExpCompiler,
+            RegExp,
+            Json,
+            MapSet,
+            TypedArrays,
+            Promise,
+        )>(&runtime)
+        .map_err(|_| ScriptFault::OutOfMemory)?;
         fuel.refill(limits.fuel);
         context.with(|ctx| {
             ctx.eval::<(), _>(REMOVED_GLOBALS)
