@@ -44,3 +44,15 @@ fn a_tape_only_live_frame_keeps_moving_without_new_events_and_resets_on_source_c
     pane.reset_for_symbol("WINV26");
     assert_eq!(pane.lane_now_ms(), None);
 }
+
+/// A kept book's age is read against the market's clock, never the tape
+/// window's end: it runs on with no print and no book update, beside a tape
+/// and beside an ordinary lane alike.
+#[test]
+fn a_kept_books_age_is_read_against_the_market_clock() {
+    for mut pane in [pane_on("WINV26"), print_pane_on("BTCUSDT")] {
+        pane.set_live_clock_at(Some(1_000), 10_000);
+        pane.set_live_clock_at(Some(1_000), 70_000);
+        assert_eq!(pane.kept_flow(None).now_ms, Some(61_000));
+    }
+}
