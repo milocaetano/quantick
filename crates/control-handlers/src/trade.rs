@@ -48,7 +48,6 @@ use quantick_control::{
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
 };
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
-use quantick_control_host::admission::known_error;
 use quantick_control_host::authority::{Posture, Spec, TRADE_EFFECT_ID, TRANSIENT};
 use quantick_engine::civil::TzOffset;
 use quantick_operability::{Mapping, Source, UiBehaviour};
@@ -144,7 +143,7 @@ pub use quantick_trading::{ActionEntryKind, ActionSide};
 /// point of answering rather than indexing is that the control plane must
 /// not be the thing that discovers otherwise by taking a live session down.
 pub fn no_chart_open() -> ControlError {
-    known_error(
+    ControlError::known(
         codes::CAPABILITY_UNAVAILABLE,
         "this window has no chart open",
         true,
@@ -537,7 +536,7 @@ fn run(
 /// details name the reading, as the `health` scope's `trade_gate` does.
 fn paused_error(gate: &quantick_sources::sync::Desync) -> ControlError {
     let code = quantick_control::error::codes::CAPABILITY_UNAVAILABLE;
-    let mut error = quantick_control_host::admission::known_error(code, gate.sentence(), true);
+    let mut error = ControlError::known(code, gate.sentence(), true);
     error.context.details = Some(json!({
         "trade_gate": gate.reading.word(),
         "link": gate.link.word(),
@@ -884,7 +883,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for SetRiskInput {
         let actor = crate::trade_account::actor_of(cx.actor);
         ticket(host, Some(SharedChange::RiskSettings), |desk| {
             (desk.account_mut().apply_risk_edit(edit, actor)).map_err(|refusal| {
-                known_error(codes::PERMISSION_DENIED, refusal.to_string(), false)
+                ControlError::known(codes::PERMISSION_DENIED, refusal.to_string(), false)
             })
         })
     }

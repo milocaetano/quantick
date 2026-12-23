@@ -34,7 +34,10 @@ fn book_and_prints() -> FeedCapabilities {
 
 #[test]
 fn a_layer_is_blocked_only_by_a_capability_the_feed_lacks() {
-    let pane = flow_pane();
+    let mut pane = flow_pane();
+    // Dots on the candles also wait for a price grid; print bubbles do not.
+    let flow = pane.orderflow.as_mut().expect("a flow pane");
+    assert!(flow.apply_preset("dense tape", false));
     let rows = [
         (
             "heatmap without a book",

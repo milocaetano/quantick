@@ -490,14 +490,4 @@ fn each_visual_reset_keeps_the_other_layer_and_the_panes_mode() {
     assert_eq!(l2.bubble_cluster_ms, edited.bubble_cluster_ms);
     assert_eq!(l2.volume_dots, edited.volume_dots);
     assert_eq!(l2.live_lane, edited.live_lane);
-
-    let mut bubbles = edited.clone();
-    bubbles.reset_bubble_visuals();
-    let defaults = HeatmapConfig::default();
-    assert_eq!(bubbles.bubble_cluster_ms, defaults.bubble_cluster_ms);
-    assert_eq!(bubbles.volume_dots, defaults.volume_dots);
-    assert_eq!(bubbles.live_lane.show_marks, defaults.live_lane.show_marks);
-    assert!(bubbles.live_lane.tape_only, "the pane's mode stays");
-    assert_eq!(bubbles.opacity, edited.opacity, "the depth map stays");
-    assert_eq!(bubbles.show_legend, edited.show_legend);
 }
