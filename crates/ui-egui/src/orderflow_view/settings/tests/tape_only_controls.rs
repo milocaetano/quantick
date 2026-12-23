@@ -52,6 +52,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
             );
             tab.tape_mut().bind_asset(binding, &settings);
             tab.tape_mut().settings_panel.remember_width(320.0);
+            let style = crate::style::ChartStyle::default();
             let mut folds = quantick_stores::ui_state::AssetFolds::default();
             folds.set("WINV26", quantick_stores::ui_state::PanelSection::L2, true);
             assert!(crate::orderflow_panel::flow_pane_shown(&tab));
@@ -59,7 +60,7 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                 .open_on(Some(quantick_stores::ui_state::PanelSection::Bubbles));
             let mut reached = false;
             for frame in 0..30 {
-                let output = ctx.test_pass(
+                let output = ctx.panel_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -68,11 +69,10 @@ fn bubble_persistence_is_reachable_in_the_real_panel_after_the_l2_section() {
                         time: Some(f64::from(frame) / 60.0),
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                            let chart = ui.max_rect();
-                            crate::orderflow_panel::draw(&mut tab, ui, chart, &mut folds);
-                        });
+                    |ui| {
+                        let chart = ui.max_rect();
+                        let page = (&style, quantick_stores::config::FeedCapabilities::none());
+                        crate::orderflow_panel::draw(&mut tab, ui, chart, &mut folds, page);
                     },
                 );
                 for clipped in output.shapes {
@@ -196,7 +196,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 false,
             );
             view.bind_asset(binding, &settings);
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -204,11 +204,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                     )),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui))
-                    });
-                },
+                |ui| _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui)),
             );
             let text = output
                 .shapes
@@ -330,7 +326,6 @@ fn native_tape_settings_hide_inactive_controls_and_explain_the_active_scale() {
         assert!(!has(&text, inactive), "inactive tape control: {inactive}");
     }
     for meaningful in [
-        "Tape only (hide trail)",
         "auto: on",
         "Ignore opening burst in scale",
         "window",

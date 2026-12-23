@@ -1,6 +1,6 @@
 use super::*;
 use crate::event_test_support::key_press_with;
-use crate::panel_test_support::{ShowInRoot as _, TestPass as _};
+use crate::panel_test_support::TestPass as _;
 
 /// egui 0.38 reports a lost focus on two passes. The ratio field resets its
 /// buffer to the old ratio on the first, so reading the second as a commit
@@ -15,14 +15,12 @@ fn a_committed_ratio_is_not_reverted_on_the_pass_after() {
             events,
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                LevelList {
-                    payload: &mut *payload,
-                    earlier_edit: false,
-                }
-                .show(ui);
-            });
+        let _ = ctx.panel_pass(input, |ui| {
+            LevelList {
+                payload: &mut *payload,
+                earlier_edit: false,
+            }
+            .show(ui);
         });
     };
     pass(&mut payload, Vec::new());

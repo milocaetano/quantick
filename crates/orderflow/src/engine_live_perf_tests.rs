@@ -27,6 +27,8 @@ mod reduction_hold_tests;
 mod settled_blocks_tests;
 #[path = "engine_settled_idle_tests.rs"]
 mod settled_idle_tests;
+#[path = "engine_settled_lead_tests.rs"]
+mod settled_lead_tests;
 #[path = "engine_settled_tiles_tests.rs"]
 mod settled_tiles_tests;
 #[path = "engine_sides_tests.rs"]

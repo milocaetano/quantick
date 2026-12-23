@@ -1,6 +1,5 @@
 use super::*;
 use crate::event_test_support::{key_press, pointer_button};
-use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 
 #[test]
@@ -27,7 +26,7 @@ fn trade_actions_keep_readable_labels() {
                     }
                 });
                 let mut press = None;
-                let output = ctx.test_pass(
+                let output = ctx.panel_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -42,10 +41,8 @@ fn trade_actions_keep_readable_labels() {
                         },
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                            press = entry_pair(ui, &ticket, ready);
-                        });
+                    |ui| {
+                        press = entry_pair(ui, &ticket, ready);
                     },
                 );
                 assert_eq!(press, None, "painting or hovering never submits an order");
@@ -106,7 +103,7 @@ fn trade_actions_keep_readable_labels() {
             }
             let mut clicked = None;
             for pressed in [true, false] {
-                let _ = ctx.test_pass(
+                let _ = ctx.panel_pass(
                     egui::RawInput {
                         screen_rect: Some(egui::Rect::from_min_size(
                             egui::Pos2::ZERO,
@@ -118,10 +115,8 @@ fn trade_actions_keep_readable_labels() {
                         ],
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                            clicked = entry_pair(ui, &ticket, ready);
-                        });
+                    |ui| {
+                        clicked = entry_pair(ui, &ticket, ready);
                     },
                 );
             }

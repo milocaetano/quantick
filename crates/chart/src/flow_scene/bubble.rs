@@ -1,8 +1,8 @@
 //! One bubble as a scene: its halo, rim, sphere shading, consumption crown
 //! and fold ring.
 //!
-//! [`bubble`] is the one door both the live chart and the settings preview
-//! draw through, which is what keeps the preview honest. Every crown
+//! [`bubble`] is the one door both the live chart and a style picture
+//! draw through, which is what keeps the picture honest. Every crown
 //! calculation is shared with the headless order-flow configuration.
 
 use quantick_appearance::color::PremultipliedRgba;
@@ -307,8 +307,8 @@ impl Look {
 /// Draw one bubble: halo, fill, rim and — when the print ate resting
 /// liquidity — the consumption crown.
 ///
-/// The live chart and the settings preview both draw through here, so the
-/// preview cannot drift into showing something the chart does not draw.
+/// The live chart and a style picture both draw through here, so the
+/// picture cannot drift into showing something the chart does not draw.
 pub fn bubble(
     prims: &mut Vec<ScenePrim>,
     mark: BubbleMark,

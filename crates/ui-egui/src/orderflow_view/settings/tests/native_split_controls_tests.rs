@@ -1,5 +1,5 @@
 //! Beside the candles, the native tape's settings keep the divider's width
-//! and offer the native switch next to tape only.
+//! and offer the native switch.
 
 use super::*;
 use crate::event_test_support::pointer_button;
@@ -48,7 +48,6 @@ fn native_split_settings_keep_the_width_and_the_native_controls() {
     }
     for meaningful in [
         NATIVE_TAPE,
-        "Tape only (hide trail)",
         "Ignore opening burst in scale",
         "width",
         "window",

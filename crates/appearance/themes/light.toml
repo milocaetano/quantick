@@ -43,8 +43,7 @@ flow_key_lit_dot = "#3AF0B2"
 flow_key_unlit_dot = "#6B7482"
 flow_key_unlit_ink = "#9AA3B0"
 flow_gear_ink = "#C9CFD8"
-# The bulb beside the gear while the flow pane's lights are on: a cool white,
-# never the gold family; at rest it wears the gear's ink.
+# No longer painted; here so a theme derived from this file is complete.
 flow_bulb_lit = "#EAF4FF"
 trade_selection_halo = "#24588740"
 candle_preview_background = "#FFFCF7"
@@ -403,7 +402,7 @@ buy = ["#0A2D2B", "#0D3B38", "#11554E", "#0D6A5F", "#009880", "#29D9AE"]
 sell = ["#510E16", "#6A111A", "#951520", "#BD1217", "#FE3800", "#FDAF89"]
 ink = ["#96A0AF", "#96A0AF", "#D2DAE2", "#D2DAE2", "#0E121A", "#0E121A"]
 
-# The flow pane with its lights on, picked by the bulb beside the gear: a white
+# The flow pane with its lights on, picked by White ground in its settings: a white
 # plot with liquidity darker as size grows. Whatever it leaves out is this theme's paper,
 # never the island's [bookmap] overrides: drawings, VWAP and plot inks included.
 [lit_flow]

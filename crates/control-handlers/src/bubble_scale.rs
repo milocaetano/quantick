@@ -161,10 +161,10 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.bubbles.size.set",
     title: "Adjust Tape and tick-chart bubble size independently",
-    reach: "drag a sample bubble on the flow pane's header; double-click it for 1x",
+    reach: "drag a side's Bubbles glyph on the flow pane's header up or down, it catches on 1x; Order flow settings, Bubble size",
     keys: &[(
         Source::Authored,
-        "independent sample bubbles appear while their bubble display is active",
+        "each side's Bubbles glyph takes the drag while its bubbles may be sized",
     )],
     mapping: Mapping::Capabilities(&["orderflow.bubbles.size.set"]),
 }];

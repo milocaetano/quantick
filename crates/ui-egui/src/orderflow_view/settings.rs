@@ -14,7 +14,6 @@ use quantick_shell_runtime::operator_home::operator_paths;
 
 use crate::panel_chrome;
 use quantick_stores::bubble_presets;
-use quantick_stores::ui_state::PanelSection;
 
 use super::OrderflowView;
 use quantick_chart::flow_words::status_appearance::status_token;
@@ -22,7 +21,6 @@ use quantick_session::pane_flow::PanelEdit;
 
 mod bubble_sections;
 mod l2_sections;
-mod preview;
 #[cfg(test)]
 #[path = "settings/tests/tape_only_controls.rs"]
 mod tape_only_controls;
@@ -35,36 +33,15 @@ use l2_sections::{
     BookHealthSection, LiquidityRangesSection, LiquidityResponseSection, ScaleHistorySection,
     VisualLayersSection,
 };
-use preview::draw_preview;
 
-/// Picker, save and reload for the named bubble looks.
+/// Save and reload for the named bubble looks; the page above picks one.
 ///
 /// Every change is kept for the asset on screen; saving names the look
 /// as a preset any asset can pick, never over a look other assets open on.
 fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
-    // The picker reads the looks while applying one mutates them, so it
-    // hands back the picked name.
-    let mut chosen = None;
     let asking = egui::Id::unique("bubble_preset_delete");
     ui.horizontal(|ui| {
-        ui.label("preset");
-        let selected = if panel.look.look_name().is_empty() {
-            "— custom —"
-        } else {
-            panel.look.look_name()
-        };
-        egui::ComboBox::from_id_salt("bubble_preset")
-            .selected_text(selected)
-            .show_ui(ui, |ui| {
-                for preset in panel.look.offered_looks() {
-                    if ui
-                        .selectable_label(panel.look.look_name() == preset.name, &preset.name)
-                        .clicked()
-                    {
-                        chosen = Some(preset.name.clone());
-                    }
-                }
-            });
+        ui.label(format!("preset · {}", panel.look.look_name()));
         if ui
             .small_button(icons::ARROW_CLOCKWISE)
             .on_hover_text(
@@ -103,10 +80,6 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
     if crate::widgets::asked_delete(ui, asking, &draft) {
         panel.look.delete_preset(save_presets);
     }
-    if let Some(name) = chosen {
-        let theme = crate::theme::get(ui.ctx());
-        (panel.look).apply_preset_with(&name, panel.config, &theme.resolved.orderflow);
-    }
     ui.small(format!("presets · {}", panel.look.source()));
     draw_asset_save(panel.look, ui);
 }
@@ -117,29 +90,12 @@ fn draw_asset_save(look: &mut quantick_stores::bubble_look::BubbleLook, ui: &mut
         let mut save = asset.saves_changes();
         if ui
             .checkbox(&mut save, "Save changes for this asset")
-            .on_hover_text(format!(
-                "On: a change here is saved for {key} alone and shown in every tab on {key}. \
-                     Off: a change stays on this tab for this session only — not saved, not shown \
-                     in other tabs; another market and back, or a restart, brings back what is \
-                     saved. Back on, what this tab shows is saved for {key} — unless another tab \
-                     or an import changed what is saved meanwhile: then this tab shows that.",
-                key = asset.key()
-            ))
+            .on_hover_text(asset.save_switch_words())
             .changed()
         {
             save_switched = Some(save);
         }
-        let saved = asset
-            .unsaved()
-            .map_or_else(String::new, |why| format!(" — not saved: {why}"));
-        crate::theme::supporting_label(
-            ui,
-            format!(
-                "settings kept for asset {} only ({}){saved}",
-                asset.key(),
-                asset.source().as_str()
-            ),
-        );
+        crate::theme::supporting_label(ui, asset.kept_words());
     }
     if let Some(on) = save_switched {
         look.set_save_changes(on);
@@ -149,16 +105,6 @@ fn draw_asset_save(look: &mut quantick_stores::bubble_look::BubbleLook, ui: &mut
     }
 }
 impl OrderflowView {
-    /// A section header's state: the status line's first words, or the look.
-    pub(crate) fn panel_section_state(&self, section: PanelSection) -> String {
-        match section {
-            PanelSection::L2 => {
-                quantick_chart::pane_header::book_headline(&self.published().status)
-            }
-            PanelSection::Bubbles => self.look().look_name().to_owned(),
-        }
-    }
-
     /// The panel's L2 body: everything the depth map owns. Returns
     /// whether capture must restart because the base capture resolution
     /// changed.
@@ -168,45 +114,42 @@ impl OrderflowView {
     pub fn draw_l2_tab(&mut self, ui: &mut egui::Ui) -> bool {
         let palette = crate::theme::get(ui.ctx());
         self.edit_panel(|panel| {
-        ui.label(
-            egui::RichText::new(panel.published.status.label())
-                .small()
-                .color(*palette.get(status_token(&panel.published.status))),
-        );
-        ui.small("Brightness is resting liquidity. Green/red bubbles are confirmed trades.");
-        ui.small(
+            ui.label(
+                egui::RichText::new(panel.published.status.label())
+                    .small()
+                    .color(*palette.get(status_token(&panel.published.status))),
+            );
+            ui.small("Brightness is resting liquidity. Green/red bubbles are confirmed trades.");
+            ui.small(
             "A bite means a compatible L2 reduction; a violet tail is an unattributed withdrawal.",
         );
-        draw_preview(ui, &*panel.config, panel.lights_on).on_hover_text(
-                    "Deterministic preview: persistent wall, aligned depletion, full withdrawal and clustered trades.",
-                );
 
-        LiquidityRangesSection {
-            config: &mut *panel.config,
-        }
-        .show(ui);
-        VisualLayersSection {
-            config: &mut *panel.config,
-        }
-        .show(ui);
-        LiquidityResponseSection {
-            config: &mut *panel.config,
-        }
-        .show(ui);
-        ScaleHistorySection {
-            config: &mut *panel.config,
-            capture_grouping_draft: panel.capture_grouping.draft_mut(),
-        }
-        .show(ui);
-        panel_chrome::block_footer(ui, |ui| {
-            BookHealthSection {
-                published: panel.published,
+            LiquidityRangesSection {
+                config: &mut *panel.config,
             }
             .show(ui);
-            if ui.button("reset L2 visuals").clicked() {
-                panel.reset_l2_visuals();
+            VisualLayersSection {
+                config: &mut *panel.config,
             }
-        });
+            .show(ui);
+            LiquidityResponseSection {
+                config: &mut *panel.config,
+            }
+            .show(ui);
+            ScaleHistorySection {
+                config: &mut *panel.config,
+                capture_grouping_draft: panel.capture_grouping.draft_mut(),
+            }
+            .show(ui);
+            panel_chrome::block_footer(ui, |ui| {
+                BookHealthSection {
+                    published: panel.published,
+                }
+                .show(ui);
+                if ui.button("reset L2 visuals").clicked() {
+                    panel.reset_l2_visuals();
+                }
+            });
         })
     }
 
@@ -220,20 +163,11 @@ impl OrderflowView {
                     "Confirmed executions from the trade stream. Colour is the aggressor side; area is quantity.",
                 );
         ui.small("This layer is independent: it keeps drawing with L2 capture off.");
-        draw_preview(ui, &*panel.config, panel.lights_on).on_hover_text(
-                    "Deterministic preview: every control below shows its effect here, without waiting for a trade.",
-                );
         panel_chrome::caption(ui, "preset");
         let rule = TickSpherePane::new(tick_chart, panel.look.asset_mode().is_some());
         draw_bubble_presets(panel, ui);
         draw_tick_bubbles(panel, ui, rule);
         panel_chrome::caption(ui, "clustering");
-
-        ui.checkbox(&mut panel.config.show_aggressions, "show aggression bubbles")
-            .on_hover_text(
-                "records and projects confirmed trades; does not start or stop L2 depth capture. \
-                         The chart layer switch (Ctrl+B), one of this asset's bubble settings",
-            );
         ui.add_enabled_ui(panel.config.show_aggressions, |ui| {
             draw_bubble_controls(panel, ui);
         });
@@ -284,11 +218,7 @@ fn draw_bubble_controls(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
         lane: &mut config.live_lane,
     }
     .show(ui);
-    let native_tape = config.native_tape() && config.volume_dots.enabled;
-    let fixed_tape_size = native_tape
-        && config.live_lane.stable_size
-        && !config.volume_dots.auto_full
-        && config.bubbles.size_reference == quantick_orderflow::BubbleSizeReference::Fixed;
+    let (native_tape, fixed_tape_size) = config.native_dots();
     let bubbles = &mut config.bubbles;
     SizePlacementSection {
         bubbles: &mut *bubbles,
@@ -310,45 +240,19 @@ fn draw_bubble_controls(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
     }
 }
 
-/// A chart-only preset picker, beside the whole-look preset controls.
+/// The tuning of the Trail spheres the page above picked.
 fn draw_tick_bubbles(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, rule: TickSpherePane) {
     let current = panel.config.volume_dots.tick_bubbles;
-    let Some(choices) = rule.offered(panel.look.tick_presets(), current.is_some()) else {
+    let worn = panel.look.tick_preset_worn(current);
+    let Some(tune) = rule.tuning(worn.as_deref(), current.is_some()) else {
         return;
     };
-    let selected = panel.look.tick_preset_worn(current);
-    let label = selected.as_deref().unwrap_or(if current.is_some() {
-        "Custom spheres"
-    } else {
-        "Regional FLOW"
-    });
-    egui::ComboBox::from_id_salt("tick_sphere_preset")
-        .selected_text(label)
-        .show_ui(ui, |ui| {
-            if ui
-                .selectable_label(current.is_none(), "Regional FLOW")
-                .clicked()
-            {
-                panel.wear_tick(None);
-            }
-            for name in &choices {
-                if ui
-                    .selectable_label(selected.as_ref() == Some(name), name)
-                    .clicked()
-                {
-                    panel.wear_tick(Some(name));
-                }
-            }
-        });
-    let tune = rule.tune(selected.as_deref());
     if let Some(style) = &mut panel.config.volume_dots.tick_bubbles {
         ui.add_enabled_ui(tune.is_ok(), |ui| {
             let range = quantick_orderflow::config::controls::OPACITY_RANGE;
             ui.add(egui::Slider::new(&mut style.opacity, range).text("sphere opacity"));
         });
-        if let Err(refusal) = tune {
-            ui.small(refusal.reason());
-        }
+        _ = tune.map_err(|refusal| ui.small(refusal.reason()));
     }
     ui.small(panel.look.tick_hint());
 }

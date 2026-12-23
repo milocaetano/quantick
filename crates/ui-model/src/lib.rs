@@ -12,6 +12,7 @@ pub mod confirm;
 pub mod discipline;
 pub mod dismiss;
 pub mod error;
+pub mod flow_page;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
 pub mod harness;
