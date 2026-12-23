@@ -551,6 +551,7 @@ pub const CONVERTED: &[Converted] = &[
     Converted {
         family: "hand's one entry",
         files: &[
+            "crates/ui-egui/src/app/chrome/discipline_window.rs",
             "crates/ui-egui/src/app/chrome/toolbar.rs",
             "crates/ui-egui/src/app/control_host/app_adapter.rs",
             "crates/ui-egui/src/app/demo_hooks.rs",

@@ -105,6 +105,37 @@ fn the_look_is_set_clamped_read_back_and_refused_without_a_view() {
     );
 }
 
+/// The colours and the model are set apart, kept when left out, dropped by
+/// `config`, and the snapshot reads both back.
+#[test]
+fn the_colours_and_the_model_are_set_kept_and_dropped() {
+    let mut pane = FlowPane::with(FakeDoor::default());
+    let opened = read_back(&mut pane);
+    assert_eq!(opened.colours.as_deref(), Some("bluish"));
+    assert_eq!(opened.colours_choice.as_deref(), Some("config"));
+    assert_eq!(opened.model, Some(HeatModelChoice::Detailed));
+
+    let set = call(&mut pane, json!({"colours": "colourful"})).unwrap();
+    assert_eq!(
+        (&set["colours"], &set["model"], &set["changed"]),
+        (&json!("colourful"), &json!("detailed"), &json!(true))
+    );
+    let set = call(&mut pane, json!({"model": "smoothed"})).unwrap();
+    assert_eq!(
+        (&set["colours"], &set["model"]),
+        (&json!("colourful"), &json!("smoothed"))
+    );
+    let kept = read_back(&mut pane);
+    assert_eq!(kept.colours_choice.as_deref(), Some("colourful"));
+    assert_eq!(kept.model, Some(HeatModelChoice::Smoothed));
+
+    let dropped = call(&mut pane, json!({"colours": "config"})).unwrap();
+    assert_eq!(dropped["colours"], "config");
+    assert_eq!(pane.door_mut().config.heat_colours, None);
+    let refused = call(&mut pane, json!({"colours": "infrared"})).unwrap_err();
+    assert!(format!("{refused:?}").contains("bluish"), "{refused:?}");
+}
+
 #[test]
 fn the_readback_scope_is_the_heatmap_scope() {
     assert_eq!(

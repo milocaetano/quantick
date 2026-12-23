@@ -1,8 +1,7 @@
 //! Portable order-flow render choices and theme colour arithmetic.
 
 pub use super::palette::PaletteChoice;
-use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle};
-use crate::HeatRamp as _;
+use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle, finite_clamp};
 pub use crate::constants::{HEAT_LEVELS, PRESENCE_INTENSITY};
 use quantick_orderbook::BookSide;
 
@@ -92,10 +91,9 @@ pub struct OrderflowRenderStyle {
     /// Follows the chart canvas so the deterministic preview sits on the same
     /// ground as the live chart.
     pub canvas_background: [u8; 4],
-    /// The asset's heat profile when it paints its own ramp over the
-    /// palette's ([`HeatRamp::owns_ramp`](crate::HeatRamp::owns_ramp));
-    /// never over a palette bound to its surface (the lit pane's white ground).
-    pub heat_ramp: Option<crate::heat_profile::HeatProfile>,
+    /// The heat profile whose ramp paints over the palette's
+    /// ([`HeatRamp::ramp_rgb`](crate::HeatRamp::ramp_rgb)).
+    pub heat_profile: crate::heat_profile::HeatProfile,
 }
 
 /// The chart header's own row at the canvas's top-left corner: the floor
@@ -131,7 +129,7 @@ impl Default for OrderflowRenderStyle {
             legend_max_width: 690.0,
             legend_top_inset: LEGEND_HEADER_CLEARANCE_PX,
             canvas_background: [19, 23, 34, 255],
-            heat_ramp: None,
+            heat_profile: Default::default(),
         }
     }
 }
@@ -178,12 +176,17 @@ impl OrderflowRenderStyle {
             show_unattributed: config.show_unattributed_reductions,
             show_gaps: config.show_gaps,
             canvas_background,
-            heat_ramp: config
-                .heat_profile
-                .owns_ramp()
-                .then_some(config.heat_profile),
+            heat_profile: config.heat_profile,
             ..Self::default()
         }
+    }
+
+    /// This style in the colours `projection`'s bands were ranked for: a frame
+    /// built before a switch keeps its own until the worker replaces it.
+    #[must_use]
+    pub fn painting(mut self, projection: &crate::projection::HeatmapProjection) -> Self {
+        self.heat_profile = projection.heat_profile.unwrap_or(self.heat_profile);
+        self
     }
 
     #[must_use]
@@ -213,7 +216,6 @@ impl OrderflowRenderStyle {
 pub struct ThemeBubbleRgb {
     pub buy: [u8; 3],
     pub sell: [u8; 3],
-    pub front: [u8; 3],
     pub text: [u8; 3],
 }
 
@@ -224,7 +226,6 @@ pub fn theme_bubble_rgb(theme: HeatmapTheme) -> ThemeBubbleRgb {
     ThemeBubbleRgb {
         buy: rgb(palette.buy),
         sell: rgb(palette.sell),
-        front: rgb(palette.consumption),
         text: rgb(palette.bubble_text),
     }
 }
@@ -397,14 +398,6 @@ pub fn finite_unit(value: f32) -> f32 {
         value.clamp(0.0, 1.0)
     } else {
         0.0
-    }
-}
-
-fn finite_clamp(value: f32, low: f32, high: f32, fallback: f32) -> f32 {
-    if value.is_finite() {
-        value.clamp(low, high)
-    } else {
-        fallback.clamp(low, high)
     }
 }
 

@@ -4,7 +4,7 @@ use crate::paint_test_support::painted_texts_at;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
-use quantick_orderflow::{BubbleSizeReference, BubbleStyle, ConsumptionMark};
+use quantick_orderflow::{BubbleSizeReference, BubbleStyle};
 
 use crate::chart::PriceScale;
 use quantick_chart::flow_geometry::ProjectedLayout;
@@ -38,11 +38,8 @@ fn the_bubble_tab_lays_out_every_control() {
     frame(&mut view);
 
     // Now the conditional branches: fixed size reference (extra field),
-    // marks turned off, no trail, and a custom colour instead of the theme.
+    // and a custom colour instead of the theme.
     view.config.bubbles.size_reference = BubbleSizeReference::Fixed;
-    view.config.bubbles.consumption_mark = ConsumptionMark::Front;
-    view.config.bubbles.show_impact_ring = false;
-    view.config.bubbles.trail_length = 0.0;
     view.config.bubbles.buy_color = Some([1, 2, 3]);
     view.config.bubbles.min_quantity = 5.0;
     frame(&mut view);
@@ -65,7 +62,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
     // No open animation: the lane section's body paints the frame it opens.
     ctx.global_style_mut(|style| style.animation_time = 0.0);
     let mut view = OrderflowView::new("BTCUSDT");
-    assert!(view.apply_preset("dense tape", false));
+    assert!(view.edit_config(quantick_session::pane_flow::test_support::wear_prints));
     // The bubble controls are disabled while the layer is off.
     view.config.show_aggressions = true;
     view.config.bubble_cluster_ms = 200;
@@ -178,13 +175,17 @@ fn presets_apply_only_the_bubble_section() {
         (presets, PresetSource::Embedded, None),
         &mut HeatmapConfig::default(),
     );
-    assert!(view.apply_preset("wide", false), "a stored name applies");
+    assert!(view.apply_preset("wide"), "a stored name applies");
     assert_eq!(view.config.bubbles.max_radius, 42.0);
     assert_eq!(view.config.bubble_cluster_ms, 100);
     assert_eq!(view.config.bubble_dust_merge_ms, 3_000);
     assert!(view.config.bubble_candle_summary);
-    assert_eq!(view.config.live_lane.width_share, 0.5);
-    assert_eq!(view.config.live_lane.window, LaneWindow::Auto { zoom: 2.0 });
+    // The Tape's width and window are the trader's, never a look's.
+    let (kept, lane) = (&before.live_lane, &view.config.live_lane);
+    assert_eq!(
+        (lane.width_share, &lane.window),
+        (kept.width_share, &kept.window)
+    );
     assert_eq!(view.config.live_lane.cluster_ms, Some(50));
     assert_eq!(view.look.look_name(), "wide");
     assert_eq!(view.look.name_draft(), "wide");
@@ -197,7 +198,7 @@ fn presets_apply_only_the_bubble_section() {
 
     // An unknown name changes nothing at all, and says so.
     let after = view.config.clone();
-    assert!(!view.apply_preset("nope", false));
+    assert!(!view.apply_preset("nope"));
     assert_eq!(view.config, after);
     assert_eq!(view.look.look_name(), "wide");
 }

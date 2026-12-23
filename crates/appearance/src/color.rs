@@ -53,6 +53,19 @@ impl PremultipliedRgba {
     }
 }
 
+/// `share` of the way from `from` to `to`, both opaque.
+pub(crate) fn mix(from: PremultipliedRgba, to: PremultipliedRgba, share: f32) -> PremultipliedRgba {
+    let channel = |a: u8, b: u8| -> u8 {
+        let (a, b) = (f32::from(a), f32::from(b));
+        (a + (b - a) * share).round().clamp(0.0, 255.0) as u8
+    };
+    PremultipliedRgba::from_rgb(
+        channel(from.r(), to.r()),
+        channel(from.g(), to.g()),
+        channel(from.b(), to.b()),
+    )
+}
+
 pub const TRANSPARENT: PremultipliedRgba = PremultipliedRgba::from_premultiplied([0, 0, 0, 0]);
 pub const WHITE: PremultipliedRgba = PremultipliedRgba::from_rgb(255, 255, 255);
 

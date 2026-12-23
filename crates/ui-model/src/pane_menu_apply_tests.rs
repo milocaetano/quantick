@@ -144,7 +144,7 @@ impl Pane {
             on_tape,
             lane_reference_ms: Some(20_000),
             drawings_key: self.drawings_key.as_ref(),
-            price_view: &self.price_view,
+            trades: self.price_view.trades(),
         };
         menu_read(
             pane,
@@ -765,7 +765,7 @@ fn menu_read_offers_flow_opening_only_on_a_tick_chart_with_active_flow_execution
     let flow = |active| {
         let mut flow = flow().expect("a pane");
         flow.edit_config_for_test(|config| {
-            config.volume_dots.tick_bubbles = Some(TickBubbleStyle::fixed(1.0));
+            config.volume_dots.tick_bubbles = Some(TickBubbleStyle::at_least(1.0));
             config.show_aggressions = active;
         });
         assert_eq!(flow.flow_execution_active(), active, "the fixture's FLOW");

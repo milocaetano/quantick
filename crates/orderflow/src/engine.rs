@@ -22,11 +22,12 @@ mod project;
 mod published;
 mod readout;
 mod settings;
+mod sides;
 mod stats;
 use stats::ProjectionStats;
 
 use frame::typical_bar_ms;
-pub use frame::{ProjectionLayout, ProjectionRequest, VisibleOrderflow};
+pub use frame::{ProjectionLayout, ProjectionRequest, SideRequests, VisibleOrderflow};
 pub use project::SettledAge;
 use project::SettledCache;
 pub use published::{BookLadder, BookPublished, CaptureStatus, OrderflowHealth};
@@ -85,6 +86,9 @@ pub struct BookEngine {
     /// What the view last asked beside its frame: the price window published
     /// ladders clip to, and where the native tape is held.
     view: past_tape::ViewAsk,
+    /// The trail's own rows, cache and last frame, once the two sides asked
+    /// for different ranges; `None` while the fields above answer both.
+    trail: Option<Box<sides::TrailState>>,
 }
 
 impl BookEngine {
@@ -114,6 +118,7 @@ impl BookEngine {
             rebuilds: crate::rebuild_cause::RebuildRecord::default(),
             last_frame: None,
             view: past_tape::ViewAsk::default(),
+            trail: None,
         }
     }
 
@@ -168,7 +173,7 @@ impl BookEngine {
         self.settled_cache = SettledCache::default();
         self.release_held();
         self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
-        self.last_frame = None;
+        self.drop_frames();
         self.view.price_window = None;
     }
 

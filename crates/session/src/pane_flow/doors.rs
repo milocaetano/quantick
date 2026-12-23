@@ -8,13 +8,22 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::price_view::LiveFrame;
 use quantick_engine::Trade;
 use quantick_orderflow::tape_view::TapeEnd;
-use quantick_orderflow::{ConfigDoor, HeatmapConfig, LaneWindow};
+use quantick_orderflow::{ConfigDoor, HeatmapConfig, LaneSide, LaneWindow};
 use rust_decimal::Decimal;
 use std::hash::{Hash as _, Hasher as _};
 
 use super::OrderflowPane;
 use crate::pane_core::{PaneCore, PaneFlow, PaneHand};
 use crate::pane_layers::FlowLayers;
+
+/// The side a gesture names by its `tape` flag.
+fn side_of(tape: bool) -> LaneSide {
+    if tape {
+        LaneSide::Tape
+    } else {
+        LaneSide::Trail
+    }
+}
 
 impl<T: WorkerThreads> ConfigDoor for OrderflowPane<T> {
     fn config(&self) -> &HeatmapConfig {
@@ -105,23 +114,41 @@ where
 
 impl<T: WorkerThreads, F> PaneCore<T, F>
 where
-    F: PaneFlow + std::ops::DerefMut<Target = OrderflowPane<T>>,
+    F: PaneFlow + FlowLayers + std::ops::DerefMut<Target = OrderflowPane<T>>,
 {
+    /// Refit each side's price axis when the pane entered another mode, whatever
+    /// the path, source presets included: a new axis source (tape or candles),
+    /// or entering or leaving tape only. Answers whether it did.
+    pub fn refit_on_axis_mode(&mut self) -> bool {
+        let (tape_only, native_tape) = self.tape_modes();
+        let entered = self.model.price_axis_mode != (tape_only, native_tape);
+        self.navigate(quantick_chart_interaction::pane::Intent::PriceAxisMode {
+            tape_only,
+            native_tape,
+        });
+        entered
+    }
+
     /// Move the pane's own view as the trader's gesture asks: the candles'
     /// time, the price axis, the tape's window and time, an indicator's scale.
     #[expect(clippy::unreachable, reason = "only gesture intents arrive here")]
     pub fn navigate(&mut self, intent: quantick_chart_interaction::pane::Intent) {
         use quantick_chart::indicator_session::SlotId;
-        use quantick_chart_interaction::pane::{Effect, update};
+        use quantick_chart_interaction::pane::{Effect, Intent, update};
         use quantick_chart_interaction::pane_axis::ScaleTarget;
+        if let Intent::Pan { delta, .. } = &intent {
+            // A button held on a still hand pans by nothing.
+            self.hand_panned |= *delta != [0.0; 2];
+        }
         for effect in update(&mut self.model, intent) {
             match effect {
                 Effect::PanPrice {
+                    tape,
                     delta_px,
                     height,
                     auto,
                     price,
-                } => self.price_view.pan_drag(delta_px, height, auto, price),
+                } => (self.price_view_mut(side_of(tape))).pan_drag(delta_px, height, auto, price),
                 Effect::PanTape { delta_px, span_px } => {
                     if let Some(tape) = self.orderflow.as_mut() {
                         tape.pan_tape(delta_px, span_px);
@@ -138,9 +165,9 @@ where
                     }
                 }
                 Effect::Scale {
-                    target: ScaleTarget::Price,
+                    target: ScaleTarget::Price { tape },
                     action,
-                } => self.price_view.apply_scale(action),
+                } => self.price_view_mut(side_of(tape)).apply_scale(action),
                 Effect::Scale {
                     target: ScaleTarget::Indicator(slot),
                     action,

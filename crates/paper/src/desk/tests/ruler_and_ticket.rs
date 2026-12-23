@@ -447,3 +447,13 @@ fn breakeven_waits_for_profit_and_close_half_takes_half() {
         }
     }
 }
+
+#[test]
+fn a_list_that_shrinks_under_the_editor_leaves_it_on_a_strategy() {
+    let mut editor = StrategyEditor::default();
+    editor.settle_editing(Some(1), 2);
+    editor.settle_editing(None, 1);
+    assert_eq!(editor.editing, Some(0));
+    editor.settle_editing(None, 0);
+    assert_eq!(editor.editing, None);
+}

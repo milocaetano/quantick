@@ -436,7 +436,11 @@ pub enum Intent {
     Pan {
         delta: [f32; 2],
         total: usize,
+        /// The sideways part moves the tape's own time.
         tape: bool,
+        /// The up and down part moves the tape's price axis. Apart from
+        /// `tape`: a lane with no time of its own still has its prices.
+        tape_price: bool,
         span_px: Option<f32>,
         height: f32,
         auto: Option<(f64, f64)>,
@@ -498,6 +502,8 @@ pub enum Effect {
         sizing: super::pane_axis::Sizing,
     },
     PanPrice {
+        /// The tape's price axis, else the candles'.
+        tape: bool,
         delta_px: f64,
         height: f64,
         auto: (f64, f64),
@@ -574,10 +580,10 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
             let modes = (tape_only, native_tape);
             if model.price_axis_mode != modes {
                 model.price_axis_mode = modes;
-                effects.push(Effect::Scale {
-                    target: super::pane_axis::ScaleTarget::Price,
+                effects.extend([false, true].map(|tape| Effect::Scale {
+                    target: super::pane_axis::ScaleTarget::Price { tape },
                     action: super::pane_axis::ScaleAction::Reset,
-                });
+                }));
             }
         }
         Intent::Axis(gesture) => effects.extend(super::pane_axis::axis(model, gesture)),
@@ -586,6 +592,7 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
             delta,
             total,
             tape,
+            tape_price,
             span_px,
             height,
             auto,
@@ -602,6 +609,7 @@ pub fn update(model: &mut Model, intent: Intent) -> Vec<Effect> {
             }
             if let Some(auto) = auto {
                 effects.push(Effect::PanPrice {
+                    tape: tape_price,
                     delta_px: f64::from(delta[1]),
                     height: f64::from(height),
                     auto,

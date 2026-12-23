@@ -443,19 +443,19 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     assert!(exists(&h), "Escape wins Enter");
     assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Escape)));
     (h.state_mut().active_tab_mut().pane_mut(time).drawings).select(Some(0));
-    _ = (h.state_mut().layout_adapter()).apply_strip_action(StripAction::Delete(third));
-    h.step();
-    let output = frame(&mut h);
-    let cancel = painted_text_center(&output, "Cancel").expect("actual cancel button");
-    let primary = |pressed| pointer_button(cancel, pressed);
-    step_events(
-        &mut h,
-        vec![egui::Event::PointerMoved(cancel), primary(true)],
-    );
-    step_events(&mut h, vec![primary(false), key_press(egui::Key::Enter)]);
-    assert!(!exists(&h), "Enter wins pointer Cancel");
-    assert!(pending(&h).is_none());
-    assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Enter)));
+    for enter in [true, false] {
+        _ = (h.state_mut().layout_adapter()).apply_strip_action(StripAction::Delete(third));
+        h.step();
+        let output = frame(&mut h);
+        let delete = painted_text_center(&output, "Delete").expect("actual delete button");
+        step_events(&mut h, press_at(delete, true));
+        let mut release = vec![pointer_button(delete, false)];
+        release.extend(enter.then(|| key_press(egui::Key::Enter)));
+        step_events(&mut h, release);
+        assert_eq!(exists(&h), enter, "Enter never deletes; the button does");
+        assert!(pending(&h).is_none());
+        assert!(!h.ctx.input(|input| input.key_pressed(egui::Key::Enter)));
+    }
     assert_eq!(on(&h, time), second, "moved to the neighbour");
     h.step();
     let drawings = &h.state().active_tab().pane(time).drawings;

@@ -64,8 +64,8 @@ pub struct FakeTape {
 /// A fake order-flow view's bubble look: what it last wore and its asset.
 #[derive(Default)]
 pub struct FakeBubbles {
-    /// The whole look last worn, and whether it brought its spheres.
-    pub preset: Option<(String, bool)>,
+    /// The whole look last worn.
+    pub preset: Option<String>,
     pub worn: Option<Option<String>>,
     pub tuning: TickTuning,
     /// The bound asset's key; `None` is a view bound to no asset.
@@ -187,8 +187,8 @@ impl BubblePane for FakePane {
 }
 
 impl BubbleLook<()> for FakeBubbles {
-    fn wear_preset(&mut self, name: &str, spheres: bool, _: &()) -> Result<bool, OwnerFault> {
-        self.preset = Some((name.to_owned(), spheres));
+    fn wear_preset(&mut self, name: &str, _: &()) -> Result<bool, OwnerFault> {
+        self.preset = Some(name.to_owned());
         Ok(true)
     }
     fn restore_factory_look(&mut self) -> bool {

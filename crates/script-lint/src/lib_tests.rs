@@ -117,7 +117,18 @@ fn filled(piece: &str) -> String {
 /// nests as deep as it is long; a stack overflow would end the process.
 #[test]
 fn a_source_nested_as_deep_as_it_is_long_is_answered_not_overflowed() {
-    for piece in ["(", "[", "{", "!", "a=>", "if(a)", "`${", "x?y:", "function f(){", "1+"] {
+    for piece in [
+        "(",
+        "[",
+        "{",
+        "!",
+        "a=>",
+        "if(a)",
+        "`${",
+        "x?y:",
+        "function f(){",
+        "1+",
+    ] {
         let found = check(&filled(piece));
         assert!(!found.is_empty(), "{piece}");
     }

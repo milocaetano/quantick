@@ -22,6 +22,9 @@ pub use bubble_display_scale::{
 pub mod crown;
 pub mod dressing;
 pub(crate) mod exact;
+mod heat_look;
+pub use crate::heat_profile::HeatColours;
+pub use heat_look::HeatModel;
 mod lane;
 mod lane_fold;
 mod lane_view;
@@ -39,13 +42,12 @@ pub use crate::lane_window::{
     same_lane_window,
 };
 pub use bubbles::{
-    BubbleRenderMode, BubbleSizeReference, BubbleStyle, ConsumptionMark, DEFAULT_BUBBLE_MAX_RADIUS,
+    BubbleRenderMode, BubbleSizeReference, BubbleStyle, DEFAULT_BUBBLE_MAX_RADIUS,
     DEFAULT_BUBBLE_MIN_RADIUS, DEFAULT_BUBBLE_OPACITY, DEFAULT_DETAIL_MIN_RADIUS,
-    DEFAULT_FRONT_LENGTH_SCALE, DEFAULT_LABEL_MIN_RADIUS, DEFAULT_LABEL_MIN_RADIUS_SHARE,
-    DEFAULT_READABLE_MIN_RADIUS, DEFAULT_SPHERE_HIGHLIGHT, DEFAULT_SPHERE_SHADING, DisplayFloor,
-    GOLDEN_ANGLE, INV_PHI, INV_PHI_2, INV_PHI_3, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS,
-    MAX_READABLE_MIN_RADIUS, MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding,
-    bubble_impact_ring_padding, bubble_radius, side_offset_y,
+    DEFAULT_LABEL_MIN_RADIUS, DEFAULT_LABEL_MIN_RADIUS_SHARE, DEFAULT_READABLE_MIN_RADIUS,
+    DEFAULT_SPHERE_HIGHLIGHT, DEFAULT_SPHERE_SHADING, DisplayFloor, GOLDEN_ANGLE, INV_PHI,
+    INV_PHI_2, INV_PHI_3, MAX_BUBBLE_MAX_RADIUS, MAX_BUBBLE_MIN_RADIUS, MAX_READABLE_MIN_RADIUS,
+    MIN_BUBBLE_MAX_RADIUS, PHI, bubble_halo_padding, bubble_radius, side_offset_y,
 };
 pub use lane::{
     CANDLE_DOT_RADIUS_SHARE, DEFAULT_LIVE_LANE_RADIUS_SCALE, DEFAULT_LIVE_LANE_SHARE,
@@ -261,10 +263,13 @@ pub struct HeatmapConfig {
     /// Maximum number of aggression primitives returned by one projection.
     pub max_aggression_primitives: usize,
     pub intensity_mode: IntensityMode,
-    /// How this asset's book reads as heat: its band cuts and ramp. Not a
-    /// user setting and never persisted: the tab states it every frame from
-    /// the app config's `symbol_heat_profiles`, so it has no second owner.
+    /// How this asset's book reads as heat: its band cuts and ramp. Never
+    /// persisted: the pane reads it from [`Self::heat_colours`], else from the
+    /// app config's `symbol_heat_profiles`.
     pub heat_profile: HeatProfile,
+    /// The colours the trader chose for this asset; `None` follows the app
+    /// config, which reads bluish unless it picks another.
+    pub heat_colours: Option<HeatColours>,
 }
 
 impl Default for HeatmapConfig {
@@ -307,6 +312,7 @@ impl Default for HeatmapConfig {
             max_aggression_primitives: 700,
             intensity_mode: capture.intensity_mode,
             heat_profile: capture.heat_profile,
+            heat_colours: None,
         }
     }
 }
@@ -444,7 +450,7 @@ impl HeatmapConfig {
     }
 
     /// Restore the depth map's defaults, keeping capture, its bucket and the whole
-    /// bubble layer, which owns its own panel and reset.
+    /// bubble layer, its palette included, which owns its own panel and reset.
     pub fn reset_l2_visuals(&mut self) {
         *self = Self {
             enabled: self.enabled,
@@ -458,6 +464,7 @@ impl HeatmapConfig {
             bubble_region_ms: self.bubble_region_ms,
             bubbles: self.bubbles.clone(),
             live_lane: self.live_lane.clone(),
+            palette: self.palette,
             ..Self::default()
         };
     }

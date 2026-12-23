@@ -12,11 +12,10 @@
 //! and grid, the resting walls, the price path, the two reductions, the sample
 //! prints and the legend.
 
-use super::bubble::{
-    BubbleColors, BubbleMark, bubble, bubble_colors, bubble_radius, front_half_length, trail_rect,
-};
+use super::bubble::{BubbleColors, BubbleMark, bubble, bubble_colors, bubble_radius};
 use super::{rgba, stroke};
 use crate::flow_geometry::FlowRect;
+use crate::geometry::lerp;
 use quantick_appearance::FontRole;
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextMeasure, TextRun};
@@ -26,7 +25,9 @@ use quantick_orderflow::config::painting::{
     PREVIEW_LARGE_PRINT_SIZE, PREVIEW_MATCHED_FRACTION, PREVIEW_SMALL_PRINT_SIZE,
     PREVIEW_SUMMARY_BUY_SHARE,
 };
-use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, finite_unit};
+use quantick_orderflow::config::theme::{
+    OrderflowRenderStyle, Palette, finite_unit, heat_fill_parts,
+};
 
 /// The legend's and the title's font size, in points.
 const TITLE_FONT_PX: f32 = 10.0;
@@ -54,10 +55,6 @@ fn ink(color: PremultipliedRgba) -> Ink {
 
 fn box_of(rect: FlowRect) -> [f32; 4] {
     [rect.left, rect.top, rect.right, rect.bottom]
-}
-
-fn lerp(a: f32, b: f32, t: f32) -> f32 {
-    (1.0 - t) * a + t * b
 }
 
 impl PreviewInput<'_> {
@@ -142,8 +139,12 @@ fn resting_walls(input: &PreviewInput<'_>, opacity: f32) -> ScenePrim {
     let mut quads = Quads::default();
     for (y, height, x0, x1, intensity, side) in crate::flow_words::preview::WALLS {
         let band = input.normalized_rect(x0, x1, y - height / 2.0, y + height / 2.0);
-        let rgb = style.resting_rgb(side, intensity);
-        let alpha = opacity.clamp(0.0, 1.0) * 0.94;
+        // The chart's own pipeline, so the sample shows the look chosen.
+        let opacity = opacity.clamp(0.0, 1.0);
+        let Some((rgb, alpha)) = heat_fill_parts(style, side, intensity, intensity * opacity)
+        else {
+            continue;
+        };
         let glow = [band[0], band[1] - 0.7, band[2], band[3] + 0.7];
         let glow_ink = rgba(rgb, alpha * style.edge_glow);
         quads.gradient_rect(glow, glow_ink, glow_ink);
@@ -222,7 +223,7 @@ fn depth_only_pull(prims: &mut Vec<ScenePrim>, input: &PreviewInput<'_>) {
 }
 
 /// Two prints at fixed normalized sizes, so every slider (radius range,
-/// opacity, rim, front, trail, side offset) shows its effect here.
+/// opacity, rim, side offset) shows its effect here.
 fn sample_prints(prims: &mut Vec<ScenePrim>, input: &PreviewInput<'_>) {
     let config = input.config;
     let bubbles = &input.style.bubbles;
@@ -248,7 +249,7 @@ fn sample_prints(prims: &mut Vec<ScenePrim>, input: &PreviewInput<'_>) {
         buy_share: 0.0,
     };
     for print in [large, small] {
-        preview_bubble(prims, print, input.chart.right, bubbles, &colors);
+        preview_bubble(prims, print, bubbles, &colors);
     }
 }
 
@@ -268,13 +269,12 @@ pub struct PreviewBubble {
 
 /// One preview print exactly the way the chart would draw it.
 ///
-/// Everything past the trail goes through [`bubble`], the same function the
+/// It goes through [`bubble`], the same function the
 /// live chart uses: a preview that renders its own approximation would send
 /// the user tuning sliders against a picture the chart never produces.
 pub fn preview_bubble(
     prims: &mut Vec<ScenePrim>,
     print: PreviewBubble,
-    right_edge: f32,
     bubbles: &quantick_orderflow::BubbleStyle,
     colors: &BubbleColors,
 ) {
@@ -288,23 +288,6 @@ pub fn preview_bubble(
     let lean = (finite_unit(buy_share) - 0.5) * 2.0;
     let center = [x, y + -lean * bubbles.side_offset];
     let radius = bubble_radius(size, bubbles.min_radius, bubbles.max_radius);
-    if linked_reduction && bubbles.trail_length > 0.0 {
-        // Consumption trail behind the bubble (drawn first so the fill sits on
-        // top). On the chart this is batched across every bubble; here there
-        // are two, so one mesh each costs nothing.
-        let mut quads = Quads::default();
-        quads.gradient_rect(
-            trail_rect(
-                center,
-                front_half_length(radius, bubbles),
-                bubbles.trail_length,
-                right_edge,
-            ),
-            colors.trail.gamma_multiply(bubbles.trail_opacity),
-            PremultipliedRgba::from_premultiplied([0; 4]),
-        );
-        prims.push(ScenePrim::Quads(quads));
-    }
     bubble(
         prims,
         BubbleMark {

@@ -164,15 +164,10 @@ impl DeleteConfirm {
     fn show(self, ui: &mut egui::Ui) -> InspectorActions {
         let mut actions = InspectorActions::default();
         ui.separator();
-        ui.label("Delete locked drawing?");
-        ui.horizontal(|ui| {
-            if ui.button("Cancel").clicked() {
-                actions.cancel_delete = true;
-            }
-            if ui.button("Delete anyway").clicked() {
-                actions.force_delete = true;
-            }
-        });
+        let answer =
+            crate::widgets::confirm_row(ui, "Delete locked drawing?", "Delete anyway", "");
+        actions.cancel_delete = answer == Some(false);
+        actions.force_delete = answer == Some(true);
         actions
     }
 }

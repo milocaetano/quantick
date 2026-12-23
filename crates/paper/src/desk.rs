@@ -29,6 +29,8 @@ mod trade_bar;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
+mod side_axis_tests;
+#[cfg(test)]
 mod still_hand_tests;
 #[cfg(test)]
 mod tests;
@@ -71,10 +73,11 @@ impl StrategyEditor {
     }
 
     /// Never leave a blank right pane while the list holds strategies: open on the
-    /// one the ticket is armed with, else the first.
+    /// one the ticket is armed with, else the first. The list can shrink under
+    /// an open editor, so a place past its end is settled the same way.
     pub fn settle_editing(&mut self, selected: Option<usize>, count: usize) {
-        if self.editing.is_none() && count != 0 {
-            self.editing = Some(selected.unwrap_or(0));
+        if self.editing.is_none_or(|index| index >= count) {
+            self.editing = (count != 0).then(|| selected.unwrap_or(0));
         }
     }
 
@@ -318,9 +321,16 @@ impl Desk {
         Ok(())
     }
 
+    /// The hand `panned` `pane`, taking its axis along: the aim over it starts
+    /// again under the pointer, or the pan's travel would count twice.
+    pub fn follow_pan(&mut self, pane: usize, panned: bool) {
+        (self.gesture.aim_hold).take_if(|held| panned && held.pane == pane);
+    }
+
     /// Carry the held key's aim to this frame's pointer. The axis is read
-    /// afresh only when the aim starts: a key newly held, or a pointer newly
-    /// over this pane.
+    /// afresh only when the aim starts: a key newly held, a pointer newly over
+    /// this side of this pane, whose price axis is its own, or
+    /// [`Self::follow_pan`].
     ///
     /// A docked pane and a floating chart each run a pass in one frame, so a
     /// pass starts an aim only where one may show, and a pane that does not
@@ -331,7 +341,8 @@ impl Desk {
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) {
-        let held = self.gesture.aim_hold.filter(|held| held.pane == frame.pane);
+        let own = self.gesture.aim_hold.filter(|held| held.pane == frame.pane);
+        let held = own.filter(|held| held.tape == frame.tape);
         let aiming = self.cmd_trading.enabled
             && self.cmd_trading.aimed_side(frame.keys).is_some()
             && !frame.on_chrome
@@ -350,10 +361,11 @@ impl Desk {
             );
             self.gesture.aim_hold = Some(AimHold {
                 pane: frame.pane,
+                tape: frame.tape,
                 hand,
                 price,
             });
-        } else if held.is_some() {
+        } else if own.is_some() {
             self.gesture.aim_hold = None;
         }
     }
@@ -418,7 +430,9 @@ impl Desk {
         }
         let mark = account.venue().mark_price()?;
         let raw_price = match self.gesture.aim_hold {
-            Some(held) if !forced && held.pane == frame.pane => held.price,
+            Some(held) if !forced && (held.pane, held.tape) == (frame.pane, frame.tape) => {
+                held.price
+            }
             _ => axis.price_at(pointer.y),
         };
         let price = account.snap(raw_price);
@@ -452,6 +466,7 @@ impl Desk {
             price,
             raw_price,
             pointer,
+            tape: frame.tape,
             forced,
             bracket: account.aim_bracket(
                 side,
@@ -576,7 +591,7 @@ impl Desk {
         }
 
         // An armed placement takes the next chart click, anywhere the aim
-        // could live: over candles or the tape lane, which reads the same price axis.
+        // could live: over candles or the tape lane.
         if let Some(armed) = self.armed
             && frame.primary_pressed
             && let Some(pointer) = frame.pointer

@@ -89,7 +89,7 @@ pub fn market_chip(rect: [f32; 4], chip: char) -> Vec<ScenePrim> {
         ink: Token::Border.into(),
     };
     vec![
-        ScenePrim::OutlinedRect(rect, 4.0, Token::Inset.into(), edge),
+        ScenePrim::Plate(rect, [4.0; 4], Token::Inset.into(), Some(edge)),
         ScenePrim::FixedText(FixedRun {
             at: centre(rect),
             text: chip.to_string(),
@@ -173,11 +173,11 @@ pub fn add_row(
         width: 1.0,
         ink: Token::Border.into(),
     };
-    prims.push(ScenePrim::OutlinedRect(
+    prims.push(ScenePrim::Plate(
         mini,
-        3.0,
+        [3.0; 4],
         Token::Chrome.into(),
-        edge,
+        Some(edge),
     ));
     prims.push(ScenePrim::FixedText(FixedRun {
         at: centre(mini),

@@ -84,9 +84,6 @@ impl PaletteChoice {
 impl OrderflowRenderStyle {
     pub fn resolve_palette(&mut self, choice: PaletteChoice, inherited: &OrderflowAppearance) {
         let choice = choice.under(inherited);
-        if inherited.surface_bound {
-            self.heat_ramp = None;
-        }
         self.theme = choice.historical();
         self.palette = match choice {
             PaletteChoice::Historical(_) => None,
@@ -119,10 +116,8 @@ impl OrderflowRenderStyle {
         }
     }
     pub fn thermal_rgb(&self, intensity: f32) -> [u8; 3] {
-        if let Some(rgb) = self
-            .heat_ramp
-            .and_then(|profile| profile.ramp_rgb(intensity))
-        {
+        let lit = self.palette.is_some_and(|palette| palette.surface_bound);
+        if let Some(rgb) = self.heat_profile.ramp_rgb(intensity, lit) {
             return rgb;
         }
         let Some(p) = self.palette else {
@@ -177,7 +172,6 @@ impl PaletteChoice {
         super::theme::ThemeBubbleRgb {
             buy: rgb(p.buy),
             sell: rgb(p.sell),
-            front: rgb(p.consumption),
             text: rgb(p.bubble_text),
         }
     }

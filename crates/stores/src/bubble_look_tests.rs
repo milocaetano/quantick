@@ -27,7 +27,7 @@ impl Screen {
     /// The preset `name`, then the tape's opening scale.
     fn edited(name: &str) -> (Self, BubblePreset) {
         let mut screen = Self::open(embedded());
-        assert!(screen.look.apply_preset(name, &mut screen.config, false));
+        assert!(screen.look.apply_preset(name, &mut screen.config));
         screen.ignore_opening(true);
         let win = screen.appearance();
         (screen, win)
@@ -163,7 +163,7 @@ fn a_look_other_assets_open_on_is_not_saved_over_from_one_asset() {
     let (binding, _) = bind(&AssetBubblesStore::default().shared(), "WINV26");
     screen.look.bind(binding);
     let active = embedded().active;
-    for name in ["mini index regions", active.as_str(), "live lane pie"] {
+    for name in ["mini index regions", active.as_str(), "Crypto default"] {
         screen.name(name);
         screen
             .look
@@ -303,17 +303,18 @@ fn a_reset_before_the_sync_sees_the_window_just_set() {
 #[test]
 fn deliberate_same_name_btc_preset_selection_replaces_old_saved_lane_flags() {
     let mut screen = Screen::open(embedded());
-    let name = "Binance BTC perpetual spheres";
-    assert!(screen.look.apply_preset(name, &mut screen.config, false));
+    let name = "Crypto default";
+    assert!(screen.look.apply_preset(name, &mut screen.config));
     let approved_tick = screen.config.volume_dots.tick_bubbles;
     screen.config.live_lane.native_tape = false;
     screen.config.volume_dots.enabled = false;
     screen.config.live_lane.depth_time_averaging = false;
     assert_eq!(screen.look.look_name(), name);
-    assert!(screen.look.apply_preset(name, &mut screen.config, false));
+    assert!(screen.look.apply_preset(name, &mut screen.config));
     assert!(screen.config.live_lane.native_tape);
     assert!(screen.config.volume_dots.enabled);
-    assert!(screen.config.live_lane.depth_time_averaging);
+    // The heat's model is the L2 settings' choice, not the preset's.
+    assert!(!screen.config.live_lane.depth_time_averaging);
     assert_eq!(screen.config.volume_dots.tick_bubbles, approved_tick);
 }
 
@@ -384,7 +385,7 @@ fn the_reset_wears_the_assets_shipped_factory_look_and_files_it() {
         (("binance-futures", "BTCUSDT.p"), "Crypto default"),
         (("binance", "ETHUSDT"), "Crypto default"),
         (("hyperliquid", "ETH"), "Crypto default"),
-        (("metatrader-tickmill", "XAUUSD"), "live lane pie"),
+        (("metatrader-tickmill", "XAUUSD"), "mini index regions"),
         (("metatrader-b3", "WINZ26"), "mini index regions"),
     ] {
         let store = AssetBubblesStore::default().shared();
@@ -455,9 +456,7 @@ fn the_reset_keeps_tape_only_and_wears_the_factory_native_tape() {
     let factory = fresh_look(win, &embedded());
     assert!(factory.live_lane.native_tape, "the mini index's tape");
     let mut screen = bound(&AssetBubblesStore::default().shared(), win, &embedded());
-    let picked = "consumption focus";
-    assert!(screen.look.apply_preset(picked, &mut screen.config, false));
-    assert!(!screen.config.live_lane.native_tape, "{picked} has none");
+    edit(&mut screen, |config| config.live_lane.native_tape = false);
     assert!(screen.look.restore_factory(&mut screen.config));
     assert!(
         screen.config.live_lane.native_tape,
@@ -518,7 +517,7 @@ fn a_reset_over_the_shipped_presets_leaves_no_stored_entry() {
 #[test]
 fn without_a_shipped_declared_preset_the_reset_wears_what_the_operator_file_opens() {
     let mut operator = saved_over();
-    let mut own = operator.get("dense tape").cloned().expect("a preset");
+    let mut own = operator.get("Crypto default").cloned().expect("a preset");
     own.name = "my look".to_owned();
     own.bubbles.max_radius = 19.0;
     operator.presets.push(own.clone());
@@ -572,15 +571,40 @@ fn an_unbound_view_resets_to_its_opening_look() {
     }
 }
 
-/// The removed look cannot be saved back: the next load would drop it.
+/// No removed look can be saved back: the next load would drop it.
 #[test]
-fn no_look_is_saved_under_the_retired_name() {
+fn no_look_is_saved_under_a_removed_name() {
     let mut screen = Screen::open(embedded());
-    *screen.look.name_draft_mut() = RETIRED_LOOK.to_owned();
-    screen
-        .look
-        .save_preset(&screen.config, |_| panic!("nothing is written"));
-    assert!(screen.look.status().unwrap().contains("was removed"));
+    for name in [
+        crate::removed_looks::RETIRED_LOOK,
+        "dense tape",
+        "Binance BTC Spot spheres",
+    ] {
+        name.clone_into(screen.look.name_draft_mut());
+        screen
+            .look
+            .save_preset(&screen.config, |_| panic!("nothing is written"));
+        assert!(screen.look.status().unwrap().contains("was removed"));
+    }
+}
+
+/// The trader's report: the first pick put the sizes they had set, Trail 0.85
+/// and Tape 1.42, back to the look's.
+#[test]
+fn a_pick_keeps_the_traders_bubble_sizes() {
+    let theirs = quantick_orderflow::BubbleDisplayScale {
+        tape: 1.42,
+        candle: 0.85,
+    };
+    for name in ["Crypto default", "mini index regions"] {
+        let mut screen = Screen::open(embedded());
+        screen.config.bubbles.display_scale = theirs;
+
+        assert!(screen.look.apply_preset(name, &mut screen.config), "{name}");
+
+        assert_eq!(screen.config.bubbles.display_scale, theirs, "{name}");
+        assert_eq!(screen.look.look_name(), name);
+    }
 }
 
 /// Reloading the presets keeps the look an asset made its own: nothing is

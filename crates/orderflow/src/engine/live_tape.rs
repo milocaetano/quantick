@@ -1,5 +1,5 @@
 //! The live half of a frame, continuing the last publication's sealed tape.
-use super::BookEngine;
+use super::{BookEngine, VisibleOrderflow};
 use crate::projection::{
     SealInputs, TapeKey, project_bbo_paths, project_live_folded, seal_from_ms, seal_tape,
     tape_coverage,
@@ -10,19 +10,13 @@ use std::sync::Arc;
 
 impl BookEngine {
     pub(super) fn invalidate_projection(&mut self, cause: Invalidation) {
-        self.settled_cache.half = None;
         // The sealed bars' blocks, tiles and marks key on the history's
         // epoch and the settings they read, so none is dropped here.
         self.rebuilds.note_invalidation(cause);
-        // Keep historical ink during a soft rebuild, but a lost generation
-        // cannot continue advertising an exact current-book preview.
-        if let Some(frame) = &mut self.last_frame
-            && frame.projection.cells.iter().any(|cell| cell.current_book)
-        {
-            let frame = Arc::make_mut(frame);
-            let projection = Arc::make_mut(&mut frame.projection);
-            Arc::make_mut(&mut projection.cells).retain(|cell| !cell.current_book);
-            projection.current_book = None;
+        self.settled_cache.half = None;
+        forget_current_book(self.last_frame.as_mut());
+        if let Some(trail) = &mut self.trail {
+            trail.invalidate(cause);
         }
     }
 
@@ -93,6 +87,19 @@ impl BookEngine {
             (self.view.bubbles).keep_live(&self.history, dots, &coverage, facts);
         }
         projection
+    }
+}
+
+/// Keep `frame`'s historical ink during a soft rebuild, but a lost generation
+/// cannot continue advertising an exact current-book preview.
+pub(super) fn forget_current_book(frame: Option<&mut Arc<VisibleOrderflow>>) {
+    if let Some(frame) = frame
+        && frame.projection.cells.iter().any(|cell| cell.current_book)
+    {
+        let frame = Arc::make_mut(frame);
+        let projection = Arc::make_mut(&mut frame.projection);
+        Arc::make_mut(&mut projection.cells).retain(|cell| !cell.current_book);
+        projection.current_book = None;
     }
 }
 

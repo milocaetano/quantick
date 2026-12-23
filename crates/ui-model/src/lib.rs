@@ -8,13 +8,16 @@ mod catalog;
 pub mod cell_menu;
 pub mod colour_palette;
 pub mod command;
+pub mod confirm;
 pub mod discipline;
+pub mod dismiss;
 pub mod error;
 pub mod frame_settlement;
 #[cfg(any(feature = "scenario-harness", feature = "drawing-harness", test))]
 pub mod harness;
 pub mod indicator_layout;
 pub mod indicator_manager;
+pub mod input_orders;
 pub mod late_effects;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_scenario;
@@ -22,7 +25,6 @@ pub mod layout_ops;
 pub mod layout_picker;
 pub mod live_desk;
 pub mod manage_workspaces;
-pub mod menu_close;
 pub mod pane;
 pub mod pane_menu;
 pub mod pane_menu_apply;

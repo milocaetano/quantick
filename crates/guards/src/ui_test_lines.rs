@@ -228,5 +228,5 @@ pub fn tighten_lines(root: &Path) -> Result<Vec<String>, GuardError> {
 }
 
 #[cfg(test)]
-#[path = "ui_tests_tests.rs"]
-mod ui_tests_tests;
+#[path = "ui_test_lines_tests.rs"]
+mod ui_test_lines_tests;

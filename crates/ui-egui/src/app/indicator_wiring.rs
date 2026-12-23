@@ -138,6 +138,8 @@ impl IndicatorWiring<'_> {
                 target: valid_target,
                 view,
                 kind,
+                reloads_by_name: valid_target
+                    .is_some_and(|at| self.runtime.indicators.reloads_by_name(at)),
                 presets: &mut self.runtime.indicators.indicator_presets,
                 presets_path: self.runtime.workspace.files.indicator_presets_path(),
             });

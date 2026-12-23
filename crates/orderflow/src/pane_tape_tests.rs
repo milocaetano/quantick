@@ -103,3 +103,27 @@ fn held_prints_obey_the_aggression_cap_and_the_time_retention() {
     };
     assert_eq!(held(short, &[1_001, 2_101]), 1);
 }
+
+#[test]
+fn another_look_keeps_the_prints_the_worker_has_not_published() {
+    let mut tape = PaneTape::default();
+    let config = HeatmapConfig::default();
+    let first = tape.record(&print(1, 1_000), &config);
+    let epoch = tape.pending().epoch();
+    assert_eq!(
+        tape.restyle(),
+        epoch + 1,
+        "frames of the old look are refused"
+    );
+    assert_eq!(tape.pending().len(), 1);
+    let second = tape.record(&print(2, 1_001), &config);
+    assert_eq!(second.opens, None, "the worker heard the look change");
+
+    tape.reset();
+    assert!(tape.pending().is_empty(), "another source drops them");
+    let third = tape.record(&print(1, 2_000), &config);
+    assert!(
+        first.ordinal < second.ordinal && second.ordinal < third.ordinal,
+        "no late receipt retires a print of a newer epoch"
+    );
+}

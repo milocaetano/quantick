@@ -23,8 +23,8 @@ use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::flow_tape::{FlowSession, FlowThread};
 use quantick_orderflow::projection::{RebuildThread, TapeRebuilds};
 use quantick_orderflow::{
-    BubbleScaleTarget, HeatmapConfig, LaneView, LaneWindow, LiveLaneStyle, lane_window_pick,
-    reserved_span_ms,
+    BubbleScaleTarget, HeatColours, HeatmapConfig, LaneSide, LaneView, LaneWindow, LiveLaneStyle,
+    lane_window_pick, reserved_span_ms,
 };
 use quantick_stores::StoreError;
 use quantick_stores::bubble_asset_store::{AssetBinding, SaveSwitch};
@@ -35,6 +35,7 @@ use rust_decimal::Decimal;
 
 mod doors;
 mod frame;
+mod outgoing;
 mod panel;
 pub use panel::PanelEdit;
 #[cfg(any(test, feature = "test-support"))]
@@ -113,6 +114,9 @@ macro_rules! orderflow_pane {
             /// `price_grouping` (auto-base can rewrite it); the mirror adopts
             /// engine changes through [`OrderflowPane::sync_published`].
             $vis config: HeatmapConfig,
+            /// The profile the app config reads this asset in, for the trader
+            /// who chose no colours.
+            pub(crate) declared_heat: quantick_orderflow::HeatProfile,
             /// The book thread: commands in, publications out.
             $vis worker: BookWorker,
             $vis published: BookPublished,
@@ -149,6 +153,10 @@ macro_rules! orderflow_pane {
             pub(crate) past_heat: RefCell<quantick_orderflow::projection::PlacedPastHeat>,
             /// The tape's last dots, carried while a held tape moves.
             pub(crate) tape_motion: RefCell<quantick_orderflow::projection::MovingTape>,
+            /// The tape a change of look replaced, until the new one is there.
+            pub(crate) outgoing: Option<outgoing::Replaced>,
+            /// The style the tape was last painted in.
+            pub(crate) tape_style: RefCell<Option<quantick_orderflow::config::theme::OrderflowRenderStyle>>,
             /// This frame's bubbles as the depth pass placed them, kept for its
             /// bubble pass, under the address of the frame they were placed for.
             pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
@@ -194,6 +202,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             flow_paint: Default::default(),
             worker,
             symbol: symbol.into(),
+            declared_heat: config.heat_profile,
             config,
             settings_panel: Default::default(),
             published: BookPublished::initial(),
@@ -210,6 +219,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             tape_end_moves: 0,
             past_heat: Default::default(),
             tape_motion: Default::default(),
+            outgoing: None,
+            tape_style: Default::default(),
             placed: Default::default(),
             painted_axis: Default::default(),
             kept: Default::default(),
@@ -240,7 +251,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The frame the chart most recently painted ([`PaneTape::drawn`]).
     #[must_use]
     pub fn drawn_frame(&self) -> Option<&std::sync::Arc<VisibleOrderflow>> {
-        let published = self.published.frame.as_ref();
+        let published = self.published.frame_of(LaneSide::Trail);
         (self.pane_tape).drawn(published.or_else(|| self.kept.standing_in()))
     }
 
@@ -274,11 +285,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let held_past = self
             .tape_end
             .past_ms()
-            .and(self.published.past_tape.as_deref());
+            .and(self.last_past().map(|past| &**past));
         self.pane_tape.price_range(
             &self.config,
             held_past,
-            self.published.frame.as_deref(),
+            self.last_frame().map(|frame| &**frame),
             |now_ms, window_ms| {
                 self.tape_rebuilds
                     .borrow()
@@ -411,17 +422,21 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// State the heat profile the pane's asset reads in, from the app config's
-    /// `symbol_heat_profiles`. The tab says it every frame; only a change
-    /// reaches the book worker. Not a setting: the asset's look does not
-    /// file it, and no other write takes it back
-    /// ([`Self::apply_config`]).
+    /// `symbol_heat_profiles`, which the colours the trader chose outrank.
+    /// The tab says it every frame; only a change reaches the book worker.
     pub fn set_heat_profile(&mut self, profile: quantick_orderflow::HeatProfile) {
-        if self.config.heat_profile == profile {
+        if self.declared_heat == profile {
             return;
         }
-        let before = self.config.clone();
-        self.config.heat_profile = profile;
-        self.send_config(before);
+        self.declared_heat = profile;
+        self.apply_config(self.config.clone());
+    }
+
+    /// The profile in force: the colours chosen for the asset, else the
+    /// declared one, whatever a draft or a worn look carried in.
+    fn resolve_heat_profile(&mut self) {
+        let chosen = self.config.heat_colours.map(HeatColours::profile);
+        self.config.heat_profile = chosen.unwrap_or(self.declared_heat);
     }
 
     /// Latest exchange timestamp for which live book state is known, while the
@@ -538,7 +553,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// FLOW's execution is running, so its opening-scale preference applies.
     #[must_use]
     pub fn flow_execution_active(&self) -> bool {
-        FlowSession::<FlowThread<T>>::active(&self.config)
+        FlowSession::<FlowThread<T>>::active(self.flow_config())
     }
 
     #[must_use]
@@ -806,7 +821,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// A setting changed: the asset on screen files it at the next frame.
     pub fn commit_config_changes(&mut self, before: HeatmapConfig) -> bool {
-        self.config.heat_profile = before.heat_profile;
+        self.resolve_heat_profile();
         self.look.note_config_change(&before, &self.config);
         self.apply_config(before)
     }
@@ -832,33 +847,25 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     /// The same without a setting: a gesture, or an asset's settings worn.
-    /// The heat profile stays the one the tab stated, whatever config a
-    /// draft or a worn look carried in.
     fn apply_config(&mut self, before: HeatmapConfig) -> bool {
-        self.config.heat_profile = before.heat_profile;
-        self.send_config(before)
-    }
-
-    /// Send the config on screen to the book worker as changed from `before`.
-    fn send_config(&mut self, before: HeatmapConfig) -> bool {
+        self.resolve_heat_profile();
         self.config.sanitize();
         let Some(commit) = ConfigCommit::between(&before, &self.config) else {
             return false;
         };
-        // Carried dots stay through a change of the lane's window alone.
-        let mut windowed = before.clone();
-        windowed.live_lane.window = self.config.live_lane.window;
-        if windowed != self.config {
-            self.tape_motion.get_mut().clear();
-        }
-        if commit.regroups_tape {
+        if commit.restarts_tape {
+            self.restart_tape(&before);
+        } else if commit.regroups_tape {
             self.tape_rebuilds
                 .get_mut()
                 .start_over(self.tape_dots.get_mut());
-            self.published.past_tape = None;
         }
-        if commit.restarts_tape {
-            self.reset_pending_tape();
+        // Carried dots stay the answer through a change of the lane's window
+        // or the heat's colours alone, else until others are drawn.
+        let mut windowed = before.in_colours_of(&self.config);
+        windowed.live_lane.window = self.config.live_lane.window;
+        if windowed != self.config {
+            self.tape_motion.get_mut().restyle();
         }
         self.capture_grouping.take(commit.grouping);
         self.worker.send(BookCommand::ApplyVisualConfig(Box::new(
@@ -933,30 +940,25 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.look.set_save_changes(on)
     }
 
-    /// Start the same-frame tape over: its prints, their dots and its held
-    /// end go, and the worker hears the new epoch.
+    /// Another source: the tape goes at once, its held end and the one it
+    /// replaces with it, and the worker hears the new epoch.
     pub fn reset_pending_tape(&mut self) {
-        self.tape_dots.get_mut().clear();
-        self.tape_rebuilds.get_mut().discard();
         *self.past_heat.get_mut() = Default::default();
-        self.tape_motion.get_mut().clear();
+        self.outgoing = None;
         self.set_tape_end(quantick_orderflow::tape_view::TapeEnd::Live);
         let epoch = self.pane_tape.reset();
-        self.published.frame = None;
-        self.published.past_tape = None;
-        self.worker.send(BookCommand::TapeEpoch(epoch));
+        self.forget_tape(epoch);
     }
 
     pub fn apply_named_preset_with(
         &mut self,
         name: &str,
-        spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
         let before = self.config.clone();
-        let changed =
-            self.look
-                .apply_named_preset_with(name, &mut self.config, spheres, appearance)?;
+        let changed = self
+            .look
+            .apply_named_preset_with(name, &mut self.config, appearance)?;
         if changed {
             self.commit_config_changes(before);
         }
@@ -1041,18 +1043,17 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     #[cfg(test)]
-    pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, StoreError> {
+    pub fn apply_named_preset(&mut self, name: &str) -> Result<bool, StoreError> {
         self.apply_named_preset_with(
             name,
-            spheres,
             &quantick_appearance::ResolvedTheme::bundled_dark().orderflow,
         )
     }
 
     /// The whole-look pick as the settings picker makes it
     /// ([`BubbleLook::apply_preset`]).
-    pub fn apply_preset(&mut self, name: &str, spheres: bool) -> bool {
-        self.look.apply_preset(name, &mut self.config, spheres)
+    pub fn apply_preset(&mut self, name: &str) -> bool {
+        self.look.apply_preset(name, &mut self.config)
     }
 
     pub fn stage_capture_grouping_for_test(&mut self, grouping: Decimal) -> bool {

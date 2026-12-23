@@ -1,6 +1,7 @@
 //! Which side's price axis each reader of the pane gets.
 
 use quantick_chart::state::BarSpec;
+use quantick_chart_interaction::pane::Intent;
 use quantick_orderflow::{ConfigDoor, LaneSide};
 
 use crate::pane_stack::TabPane;
@@ -69,5 +70,53 @@ fn a_reader_no_pointer_places_gets_the_trail_while_it_is_shown() {
         let mut pane = flow_pane(tape_only);
         assert_eq!(pane.axis_side(), side);
         assert_eq!(pane.order_side(None, false, false), side);
+    }
+}
+
+#[test]
+fn a_price_gesture_writes_the_view_of_the_side_it_names() {
+    let auto = Some((100.0, 200.0));
+    for (tape_price, side) in [(false, LaneSide::Trail), (true, LaneSide::Tape)] {
+        let mut pane = flow_pane(false);
+        pane.refit_on_axis_mode();
+        pane.navigate(Intent::Pan {
+            delta: [0.0, 50.0],
+            total: 1,
+            tape: false,
+            tape_price,
+            span_px: None,
+            height: 500.0,
+            auto,
+        });
+        let panned = pane.price_view_of(side).manual_range();
+        assert_eq!(panned, Some((110.0, 210.0)), "{side:?}");
+        assert!(!pane.refit_on_axis_mode(), "the same mode keeps the pan");
+        let flow = pane.orderflow.as_mut().expect("a flow pane");
+        flow.edit_config(&mut |config| _ = config.live_lane.set_tape_only(true));
+        assert!(pane.refit_on_axis_mode());
+        assert!(pane.price_view_of(side).is_auto(), "{side:?}");
+    }
+}
+
+#[test]
+fn only_a_hand_that_moved_pans_and_a_press_waits_for_the_next_frame() {
+    for (row, delta, panned) in [
+        ("a button held still", [0.0, 0.0], false),
+        ("up", [0.0, -3.0], true),
+        ("sideways", [3.0, 0.0], true),
+    ] {
+        let mut pane = flow_pane(true);
+        pane.navigate(Intent::Pan {
+            delta,
+            total: 1,
+            tape: true,
+            tape_price: true,
+            span_px: None,
+            height: 500.0,
+            auto: Some((100.0, 200.0)),
+        });
+        assert!(!pane.take_pan(true), "{row}: pressed again");
+        assert_eq!(pane.take_pan(false), panned, "{row}");
+        assert!(!pane.take_pan(false), "{row}: said once");
     }
 }

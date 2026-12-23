@@ -10,7 +10,7 @@
 //! minute: the recorded busy Binance spot minute only
 //! (`crates/stores/tests/fixtures/btc/spot-busy.csv`) replayed as a seeded
 //! random walk at about 50 prints a second, 60,000 prints of history where
-//! the bench loads 4.32 M, a tick:50 chart in the "Binance BTC Spot spheres"
+//! the bench loads 4.32 M, a tick:50 chart in the "Crypto default"
 //! look, the pane's worker run inline. Counted, not timed: work is
 //! read with [`work_meter`] on the UI thread, so the budgets hold in the
 //! ordinary `cargo test` whatever the host's load. What the bench also sees,
@@ -100,8 +100,9 @@ const PX_PER_BAR: f32 = 8.0;
 const HISTORY: [f32; 4] = [40.0, 120.0, 970.0, 1300.0];
 /// The caption panel `place_flow_chrome` places.
 const CAPTION: [[f32; 2]; 2] = [[48.0, 148.0], [368.0, 192.0]];
-/// The "Binance BTC Spot spheres" look.
-const TICK: quantick_orderflow::TickBubbleStyle = quantick_orderflow::TickBubbleStyle::fixed(1.0);
+/// The "Crypto default" look.
+const TICK: quantick_orderflow::TickBubbleStyle =
+    quantick_orderflow::TickBubbleStyle::at_least(1.0);
 
 thread_local! {
     /// The inline worker's heap work, subtracted from the session's.

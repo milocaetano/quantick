@@ -7,7 +7,8 @@ use quantick_orderflow::projection::{
     BboPath, MarketTransform, PriceWindow, TapeHorizontalGeometry,
 };
 use quantick_orderflow::{
-    DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveEdge, LiveLaneStyle, RestingSide,
+    DisplayGrouping, EffectiveGrouping, HeatmapCell, HeatmapProjection, LiveEdge, LiveLaneStyle,
+    RestingSide,
 };
 use rust_decimal::Decimal;
 use std::sync::Arc;
@@ -15,7 +16,9 @@ use std::sync::Arc;
 use super::bbo_lines::{BboFade, BboView, bbo_lines};
 use super::context::RenderContext;
 use super::heatmap::FlowFrame;
-use super::lane::{FEED_GAP_LABEL, feed_gap_marks, live_lane_marks, tape_path};
+use super::lane::{
+    FEED_GAP_LABEL, averaged_book_label, feed_gap_marks, live_lane_marks, tape_path,
+};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::viewport::Viewport;
 
@@ -35,6 +38,53 @@ fn segments(prims: &[ScenePrim]) -> usize {
         .iter()
         .filter(|prim| matches!(prim, ScenePrim::Segment(..)))
         .count()
+}
+
+/// Averaged levels are named on the tape; exact ones, and a tape drawing no
+/// book, say nothing.
+#[test]
+fn only_a_tape_drawing_averaged_levels_says_so() {
+    let viewport = Viewport::new();
+    let band = HeatmapCell {
+        generation: 1,
+        side: RestingSide::Bid,
+        price_bucket: Decimal::from(99),
+        quantity: Decimal::from(5),
+        x0: 0.8,
+        x1: 1.0,
+        y0: 0.4,
+        y1: 0.5,
+        intensity: 0.8,
+        alpha: 0.8,
+        carried: false,
+        time_averaged: true,
+        current_book: false,
+        lead_span: None,
+    };
+    for (averaging, depth, bands, says) in [
+        (true, true, vec![band.clone()], true),
+        (true, true, vec![], false),
+        (false, true, vec![band.clone()], false),
+        (true, false, vec![band], false),
+    ] {
+        let mut projection = projection();
+        projection.cells = Arc::new(bands);
+        let style = OrderflowRenderStyle {
+            lane_depth_layer: depth,
+            live_lane: LiveLaneStyle {
+                depth_time_averaging: averaging,
+                ..LiveLaneStyle::default()
+            },
+            ..OrderflowRenderStyle::default()
+        };
+        let said = averaged_book_label(FlowFrame {
+            projection: &projection,
+            layout: ProjectedLayout::new(chart(1000.0, 100.0), &viewport, 4, 0, 4, 5.0),
+            style: &style,
+            current_book_live: true,
+        });
+        assert_eq!(said.is_some(), says, "averaging {averaging}, book {depth}");
+    }
 }
 
 /// Layout owns the boundary; only the time marker needs a live edge.

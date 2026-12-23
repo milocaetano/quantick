@@ -1,7 +1,6 @@
 //! C3-C7: the UI and gateway share source persistence and the reload adapter.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use quantick_chart::indicator_session::IndicatorCommand;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_wire::script::validate_script;
 use quantick_stores::script_library::{
@@ -21,7 +20,7 @@ pub(super) fn editor_frame(app: &mut QuantickApp, elapsed_ms: u64) {
         &mut app.surfaces,
         &mut app.runtime.indicators,
         &mut app.runtime.tabs,
-        app.runtime.workspace.files.layouts(),
+        app.runtime.workspace.files.layouts_mut(),
         Vec::new(),
         now,
     );
@@ -289,17 +288,12 @@ fn script_library_end_to_end() {
         0,
     );
     let target = app.runtime.indicators.registry.slot_kinds()[0].0;
-    let inputs = vec![quantick_indicators::InputValue::Int(4)];
-    app.active_tab()
-        .flow_pane
-        .indicator_worker
-        .send(IndicatorCommand::SetInputs {
-            slot: target.slot,
-            values: inputs.clone(),
-        });
-    app.indicator_wiring().apply_indicator_edit(
-        quantick_ui_model::indicator_layout::IndicatorEdit::Inputs(target, inputs),
-    );
+    let change = quantick_ui_model::indicator_settings::Change::Inputs {
+        target,
+        values: vec![quantick_indicators::InputValue::Int(4)],
+        commit: true,
+    };
+    (app.indicator_wiring()).apply_indicator_settings_change(change);
     settle_indicators(&mut app);
     let output = values(&app);
     edit(&mut app, Action::Save);
@@ -648,9 +642,13 @@ fn script_editor_survives_workspace_layout_frame_stages() {
     let pane = app.active_tab().flow_pane.id;
     let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
     let layout = app.runtime.layout_state().pane_layout(tab, PaneSide::Flow);
-    let output = run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![key_press(egui::Key::F10)]);
-    assert!(!app.chrome.window_menu.open, "editor owns menu shortcuts");
-    assert!(painted_text_center(&output, "Editable copy · Saves automatically").is_some());
+    let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
+    let docked = crate::dock::panel_rect(&ctx, id).expect("the panel drew");
+    for maximized in [true, false] {
+        app.surfaces.script_editor.model_state.maximized = maximized;
+        run_frame(&mut app, &ctx);
+    }
+    assert_eq!(crate::dock::panel_rect(&ctx, id), Some(docked));
     edit(
         &mut app,
         Action::ReplaceSource {
@@ -773,7 +771,7 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
         &mut app.surfaces,
         &mut app.runtime.indicators,
         &mut app.runtime.tabs,
-        app.runtime.workspace.files.layouts(),
+        app.runtime.workspace.files.layouts_mut(),
         vec![
             Action::Open {
                 id: "ema.js".into(),

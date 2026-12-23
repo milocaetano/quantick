@@ -136,7 +136,10 @@ pub fn check(source: &str) -> Vec<Diagnostic> {
         }];
     }
     // A level of nesting takes a byte at least and a few KiB of stack at most.
-    stacker::grow(STACK_BYTES.min(source.len() * 4 * 1024 + 1024 * 1024), || read(source))
+    stacker::grow(
+        STACK_BYTES.min(source.len() * 4 * 1024 + 1024 * 1024),
+        || read(source),
+    )
 }
 
 fn read(source: &str) -> Vec<Diagnostic> {

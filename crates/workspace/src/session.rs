@@ -152,6 +152,9 @@ pub struct LayoutSession {
     settled_tabs: BTreeSet<u64>,
     /// The holder each tab left since the last [`Self::own_copies`].
     left: BTreeMap<u64, Holder>,
+    /// The copies named by saved tabs that no pane shows, a bookmark's or one
+    /// waiting for its market: they stay in the book, whoever else lets go.
+    awaited: BTreeSet<LayoutId>,
 }
 
 /// Who owns a private copy: the workspace its tabs are on, so every tab on
@@ -181,6 +184,7 @@ impl LayoutSession {
             set_from: BTreeMap::new(),
             settled_tabs: BTreeSet::new(),
             left: BTreeMap::new(),
+            awaited: BTreeSet::new(),
         }
     }
     /// The holder of the copies `tab`'s panes share.
@@ -243,6 +247,13 @@ impl LayoutSession {
         id: LayoutId,
     ) -> Option<&mut Vec<crate::indicator_document::SavedIndicator>> {
         self.book.get_mut(id).map(|layout| &mut layout.indicators)
+    }
+    /// See [`LayoutBook::script_entries_mut`].
+    pub fn script_entries_mut<'a>(
+        &'a mut self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a mut crate::indicator_document::SavedIndicator> + 'a {
+        self.book.script_entries_mut(name)
     }
     /// [`Self::register`] a pane of `tab`, so a selection knows its tab at once.
     pub fn register_in(&mut self, tab: u64, pane: u64, named: Option<LayoutId>) -> LayoutView {
@@ -349,14 +360,22 @@ impl LayoutSession {
                 return;
             }
         }
-        self.book.remove_private(layout);
+        if !self.awaited.contains(&layout) {
+            self.book.remove_private(layout);
+        }
         self.owner.remove(&layout);
         self.kept.retain(|_, copy| *copy != layout);
     }
     /// Drop every private copy that no pane holds and `named` does not name: a
     /// copy a desk read from disk no longer refers to. Answers whether any went.
-    pub fn prune_private(&mut self, named: impl IntoIterator<Item = LayoutId>) -> bool {
-        let mut keep: std::collections::BTreeSet<LayoutId> = named.into_iter().collect();
+    /// `awaited` stay until the next prune; see the field.
+    pub fn prune_private(
+        &mut self,
+        named: impl IntoIterator<Item = LayoutId>,
+        awaited: BTreeSet<LayoutId>,
+    ) -> bool {
+        let mut keep: BTreeSet<LayoutId> = named.into_iter().chain(awaited.clone()).collect();
+        self.awaited = awaited;
         keep.extend(self.panes.values().filter_map(|state| state.get().layout));
         let pruned = self.book.retain_private(|id| keep.contains(&id));
         let book = &self.book;
@@ -684,10 +703,14 @@ impl LayoutSession {
     /// shown is logged. Any pane of another tab on a copy whose set changes
     /// is listed too, so no pane shows a set its copy no longer holds. Call
     /// after [`Self::own_copies`], once per landing; sets are cloned only here.
+    /// `told`: the trader discarded the tab's edits or undid that, so the
+    /// recipe wins over what the other tabs show, unless they show a set it
+    /// gives already.
     #[must_use]
     pub fn landing_sets<'a>(
         &mut self,
         wanted: impl IntoIterator<Item = (u64, &'a [SavedIndicator])>,
+        told: bool,
     ) -> Vec<(u64, Vec<SavedIndicator>)> {
         let wanted: Vec<(u64, &[SavedIndicator])> = wanted.into_iter().collect();
         let tab = wanted
@@ -724,7 +747,8 @@ impl LayoutSession {
             let from = (self.set_from.get(&copy).copied())
                 .filter(|by| others.clone().any(|other| other == *by))
                 .or(first);
-            let (winner, action) = if !back && settled {
+            let kept = !told || given.clone().any(|set| set == current);
+            let (winner, action) = if !back && settled && kept {
                 (current, "shown_set_kept")
             } else {
                 let landing = tab.unwrap_or_default();
@@ -1059,7 +1083,9 @@ impl LayoutSession {
             .filter(|copy| self.book.origin_of(*copy) == id)
             .collect();
         for copy in copies {
-            self.book.remove_private(copy);
+            if !self.awaited.contains(&copy) {
+                self.book.remove_private(copy);
+            }
             self.owner.remove(&copy);
             self.kept.retain(|_, kept| *kept != copy);
         }

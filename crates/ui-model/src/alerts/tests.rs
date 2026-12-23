@@ -229,7 +229,7 @@ fn editing_a_saved_alert_restores_its_custom_expiry() {
     );
     let draft = state.draft().unwrap();
     assert_eq!((draft.revision, draft.expiration_choice), (Some(5), 4));
-    assert!(draft.confirming_delete && draft.focus_delete_cancel);
+    assert!(draft.confirming_delete);
     assert_eq!(draft.context.display_offset_minutes, -180);
 }
 

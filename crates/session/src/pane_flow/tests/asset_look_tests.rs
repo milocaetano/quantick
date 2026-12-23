@@ -16,7 +16,7 @@ fn from_document(document: BubblePresetFile) -> OrderflowPane<TestThreads> {
         &mut HeatmapConfig::default(),
     );
     let active = view.look.presets().active.clone();
-    assert!(view.apply_preset(&active, false));
+    assert!(view.apply_preset(&active));
     view
 }
 
@@ -37,16 +37,16 @@ fn whole_preset_api_matches_picker_navigation_visibility_and_save_scope() {
     let name = "mini index regions";
     for view in [&mut api, &mut ui] {
         view.edit_config(|config| {
-            config.live_lane.width_share = 0.4;
+            // No lane navigation here: a pick never files it (the stores tests own that).
             config.show_aggressions = false;
             config.live_lane.stable_size = false;
         });
     }
     api.set_save_asset_changes(false).unwrap();
     let before = ui.config.clone();
-    assert!(ui.apply_preset(name, false));
+    assert!(ui.apply_preset(name));
     ui.commit_config_changes(before);
-    assert!(api.apply_named_preset(name, false).unwrap());
+    assert!(api.apply_named_preset(name).unwrap());
     assert_eq!(
         api.config, ui.config,
         "same picker operation and worker commit"
@@ -82,7 +82,7 @@ fn whole_preset_api_matches_picker_navigation_visibility_and_save_scope() {
         chosen,
         "save-on follows the existing asset persistence path"
     );
-    assert!(!api.apply_named_preset(name, false).unwrap());
+    assert!(!api.apply_named_preset(name).unwrap());
 }
 
 #[test]
@@ -97,20 +97,13 @@ fn whole_preset_api_commits_the_changed_configuration_to_the_actual_worker() {
         view.published().health.config_revision
     }
     let before = revision(&mut view);
-    assert!(
-        view.apply_named_preset("Binance BTC perpetual spheres", true)
-            .unwrap()
-    );
+    assert!(view.apply_named_preset("Crypto default").unwrap());
     assert!(
         revision(&mut view) > before,
         "API commit reaches the worker"
     );
     let after = revision(&mut view);
-    assert!(
-        !view
-            .apply_named_preset("Binance BTC perpetual spheres", true)
-            .unwrap()
-    );
+    assert!(!view.apply_named_preset("Crypto default").unwrap());
     assert_eq!(
         revision(&mut view),
         after,
@@ -132,6 +125,41 @@ fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowPane<T
         AssetBinding::bind(store.clone(), &config, market, view.look.presets(), false);
     view.bind_asset(binding, &settings);
     view
+}
+
+/// A call naming a look that was removed is refused as any unknown name is:
+/// the pane keeps its picture and nothing is filed. "default" still wears the
+/// active look.
+#[test]
+fn a_removed_looks_name_is_refused_and_nothing_changes() {
+    for market in [("binance", "BTCUSDT"), ("metatrader-b3", "WINV26")] {
+        let store = AssetBubblesStore::default().shared();
+        let mut view = bound_to(&store, market);
+        let key = view.look.asset().unwrap().key().to_owned();
+        let (config, look) = (view.config.clone(), view.look.look_name().to_owned());
+        let unknown = view.apply_named_preset("no such look").unwrap_err();
+        for name in [
+            "Binance BTC Spot spheres",
+            "Binance BTC perpetual spheres",
+            "mini index sweeps",
+            "dense tape",
+            "dense tape btc",
+            "3d spheres",
+            "consumption focus",
+            "live lane pie",
+        ] {
+            let refused = view.apply_named_preset(name);
+            assert_eq!(refused.as_ref(), Err(&unknown), "{name} on {market:?}");
+            assert!(!view.apply_preset(name), "{name} on {market:?}");
+            view.sync_asset(false);
+            assert_eq!(view.config, config, "{name} on {market:?}");
+            assert_eq!(view.look.look_name(), look, "{name} on {market:?}");
+            assert!(store.borrow().get(&key).is_none(), "{name} on {market:?}");
+        }
+        view.apply_named_preset("default").unwrap();
+        let active = view.look.presets().active.clone();
+        assert_eq!(view.look.look_name(), active, "{market:?}");
+    }
 }
 
 /// Review round 2, finding 1: presets reloaded in one tab reach every tab.

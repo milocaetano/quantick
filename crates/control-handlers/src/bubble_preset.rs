@@ -54,11 +54,9 @@ where
     ) -> Result<ApplyResult, ControlError> {
         let theme = host.workspace_reads().bubble_theme();
         let pane = host.addressed_pane(input.tab_id, input.pane_id)?;
-        // A whole look brings its spheres by the rule tick.set asks.
-        let spheres = pane.tick_sphere_pane().may_choose();
         let owner = pane.bubble_look().ok_or_else(|| crate::invalid(NO_VIEW))?;
         let changed = owner
-            .wear_preset(&input.preset, spheres, &theme)
+            .wear_preset(&input.preset, &theme)
             .map_err(crate::invalid)?;
         Ok(answer(input.tab_id, input.pane_id, changed, owner))
     }
@@ -198,6 +196,11 @@ impl<H: AddressedPanePort<Pane: BubblePane> + ?Sized> Call<H> for Tick {
 /// opacity the panel's slider could set, and none without a preset.
 fn tick_tuning(input: &TickBubblesInput) -> Result<TickTuning, ControlError> {
     use quantick_orderflow::config::controls::OPACITY_RANGE;
+    if input.peak_spheres.is_some() {
+        return Err(crate::invalid(
+            "unknown field `peak_spheres`: peak spheres were removed",
+        ));
+    }
     let opacity = input
         .opacity
         .as_ref()
@@ -216,10 +219,7 @@ fn tick_tuning(input: &TickBubblesInput) -> Result<TickTuning, ControlError> {
                 })
         })
         .transpose()?;
-    let tuning = TickTuning {
-        peak_spheres: input.peak_spheres,
-        opacity,
-    };
+    let tuning = TickTuning { opacity };
     if input.preset.is_none() && tuning != TickTuning::default() {
         return Err(crate::invalid(SphereRefusal::NoNamedPreset.reason()));
     }

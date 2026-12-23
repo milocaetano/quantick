@@ -1,10 +1,9 @@
 //! Whether two configs are the same setting, field for field, without
 //! formatting either: floats and decimals compare by representation.
 use super::{
-    BubbleDisplayScale, BubbleRenderMode, BubbleSizeReference, BubbleStyle, ConsumptionMark,
-    DisplayGrouping, HeatmapConfig, HeatmapTheme, IntensityMode, LaneView, LaneWindow,
-    LiveLaneStyle, MarketHold, OldTapeFold, TickBubbleStyle, TickReferenceMode,
-    ViewportBubbleScale, VolumeDotStyle,
+    BubbleDisplayScale, BubbleRenderMode, BubbleSizeReference, BubbleStyle, DisplayGrouping,
+    HeatmapConfig, HeatmapTheme, IntensityMode, LaneView, LaneWindow, LiveLaneStyle, MarketHold,
+    OldTapeFold, TickBubbleStyle, TickReferenceMode, ViewportBubbleScale, VolumeDotStyle,
 };
 use rust_decimal::Decimal;
 
@@ -45,12 +44,12 @@ exact_by_eq!(
     super::theme::PaletteChoice,
     BubbleRenderMode,
     BubbleSizeReference,
-    ConsumptionMark,
     TickReferenceMode,
     MarketHold,
     OldTapeFold,
     LaneView,
     crate::heat_profile::HeatProfile,
+    Option<super::HeatColours>,
 );
 
 /// The first field, in declaration order, two values differ in exactly.
@@ -90,24 +89,23 @@ exact_fields! {
         min_unattributed_reduction, min_unattributed_pull_share, liquidity_correlation_ms,
         show_legend, show_status_badge, palette, max_history_runs, max_history_bytes,
         max_aggressions, max_visible_cells, max_aggression_primitives, intensity_mode,
-        heat_profile,
+        heat_profile, heat_colours,
     }
     VolumeDotStyle {
         tick_bubbles, enabled, full_quantity, auto_full, ignore_opening_burst_in_scale,
     }
     TickBubbleStyle {
-        reference_quantity, reference_mode, viewport_scale, zoom_regions, peak_spheres,
-        max_radius, label_min_radius, opacity,
+        reference_quantity, reference_mode, viewport_scale, zoom_regions, max_radius,
+        label_min_radius, opacity,
     }
     ViewportBubbleScale { x_units_per_pixel, price_units_per_pixel }
     BubbleStyle {
         min_radius, max_radius, opacity, outline_width, halo_strength, detail_min_radius,
-        readable_min_radius, hollow_small_buys, render_mode, sphere_shading,
+        readable_min_radius, render_mode, sphere_shading,
         sphere_highlight, size_reference, size_reference_quantity, min_quantity,
-        side_offset, consumption_mark, front_width, front_length_scale, show_impact_ring,
-        impact_ring_width, trail_length, trail_opacity, show_quantity_labels,
+        side_offset, show_quantity_labels,
         show_trade_count, label_min_radius, buy_color, sell_color, front_color,
-        trail_color, label_color, viewport_scale, display_scale,
+        label_color, viewport_scale, display_scale,
     }
     BubbleDisplayScale { tape, candle }
     LiveLaneStyle {
