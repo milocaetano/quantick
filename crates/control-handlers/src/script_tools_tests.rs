@@ -8,11 +8,31 @@ use serde_json::{Value, json};
 
 /// An engine that declares what the source names: `strategy("` a strategy,
 /// else an indicator; `const = ;` does not parse and `throw` throws on every
-/// bar, both on the wrapped body's line 3 (the source's line 2). Only the
-/// shell links the real one.
+/// bar, both on the wrapped body's line 3 (the source's line 2). `crawl` takes
+/// a whole bar's fuel for each bar and throws on its 30th. Only the shell
+/// links the real one.
 pub(crate) struct Engine;
 
 struct Declared(&'static str, bool);
+
+/// The `crawl` script; its state is the bars it has run.
+struct Slow;
+
+impl Script for Slow {
+    fn call(&mut self, _: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        let Some(bars) = input["bars"].as_array() else {
+            return Declared("indicator", false).call("", input, 0);
+        };
+        if bars.len() > 1 {
+            return Err(ScriptFault::OutOfFuel);
+        }
+        let ran = input["state"].as_str().map_or(1, |bars| bars.len() + 1);
+        if ran == 30 {
+            return Declared("indicator", true).call("__quantickRun", input, 0);
+        }
+        Ok(json!({"results": [[[], [], null]], "state": "x".repeat(ran)}))
+    }
+}
 
 impl ScriptRuntime for Engine {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
@@ -21,6 +41,9 @@ impl ScriptRuntime for Engine {
                 message: "unexpected token".into(),
                 lines: vec![3],
             });
+        }
+        if source.contains("crawl;") {
+            return Ok(Box::new(Slow));
         }
         let kind = if source.contains("strategy(\"") {
             "strategy"
@@ -277,6 +300,26 @@ fn a_replacing_save_that_fails_is_refused_with_its_line_and_writes_nothing() {
     for (role, source) in throws {
         save(&mut empty, role, source).expect(role);
     }
+}
+
+/// A save checks a slow source only as far as its cap, so one that throws
+/// later is still written; `script.check` runs every bar and names the line.
+#[test]
+fn a_slow_source_saves_and_only_the_asked_for_check_reaches_its_late_throw() {
+    let scratch = crate::scratch::ScratchDir::new("script-save-slow");
+    let (mut window, mut access) = (js_window(&scratch), FakeAccess::default());
+    window.close_a_bar();
+    for agg_id in 3..60 {
+        window.print(agg_id);
+    }
+    let source = "indicator('x');\ncrawl;";
+    let input = json!({"name": "slow.js", "source": source, "role": "indicator"});
+    call(docked::<SaveInput, _>(), &mut window, &mut access, input).expect("saves");
+    assert_eq!(window.indicators.written.len(), 1);
+    let input = json!({"source": source});
+    let checked = call(docked::<CheckInput, _>(), &mut window, &mut access, input).expect("runs");
+    let error = checked["errors"][0].as_str().expect("an error");
+    assert!(error.starts_with("JS_THROWN line 2"), "{error}");
 }
 
 /// Enabling with no side arms one instance per side under the asked rule;
