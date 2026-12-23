@@ -325,18 +325,17 @@ fn a_trade_action_reaches_the_active_desk_and_the_journal() {
     );
 }
 
-/// The report window paints every close the frame journaled, in that
+/// The report window asks for every close the frame journaled, in that
 /// frame.
 ///
-/// The host re-reads its report at once only for the calls it shadows
+/// The host re-reads its report by itself only for the calls it shadows
 /// (`on_trade`). A close journaled by a core method reached
 /// through `DerefMut` only raises the account's flag, and `settle` answers
 /// it. The simulator closes on prints, so the core's own `on_trade` stands in
 /// here for every such method: the close is queued through `dispatch` and
-/// filled by a print the host never sees. If the report paints before the
-/// settle, it shows pre-close numbers for a frame.
+/// filled by a print the host never sees.
 #[test]
-fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
+fn an_open_report_asks_for_a_close_in_the_frame_that_journaled_it() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
     let dir = crate::scratch::ScratchDir::new("paper-report-same-frame");
@@ -358,6 +357,7 @@ fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
         assert!(paper.position_summary().is_some(), "a position is open");
         let (state, env) = paper.report_parts();
         state.open(&env);
+        paper.land_report();
     }
     run_frame(&mut app, &ctx);
     let painted = |app: &QuantickApp| {
@@ -376,9 +376,10 @@ fn an_open_report_shows_a_close_in_the_frame_that_journaled_it() {
         quantick_paper::PaperAccount::on_trade(account, &print(2, 105));
     }
     run_frame(&mut app, &ctx);
+    app.active_tab_mut().paper.land_report();
     assert_eq!(
         painted(&app),
         Some(1),
-        "the report painted the close in the frame that journaled it"
+        "the frame that journaled the close asked for the new report"
     );
 }

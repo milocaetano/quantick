@@ -1,11 +1,12 @@
 //! The journaled round trips a chart paints beside its session's: one
 //! market's earlier sessions, read back once and again only when told.
 //!
-//! Contract: [`JournaledTrades::follow`] reads the journals of the account's
-//! market at most once per change: when nothing is held, or when the folder or
-//! the market moved. [`JournaledTrades::follow_account`] also reads again once
-//! the host's journal generation moved, which the host moves on every journal
-//! write, edit or import it hears of. The rows are the ledger's own
+//! Contract: [`JournaledTrades::wanted`] answers the read of the account's
+//! market at most once per change: when the folder or the market moved, or the
+//! host's journal generation, which the host moves on every journal write,
+//! edit or import it hears of. The host runs it on any thread and hands the
+//! answer to [`JournaledTrades::install`]; the rows held stay until then, but
+//! never another market's. The rows are the ledger's own
 //! ([`super::journals::load`]), so a ledger pick ([`ChartPick`]) names one of
 //! them by its session and trade. The broker files this session still writes
 //! are held apart ([`JournaledTrades::session_broker_rows`]): those trades
@@ -43,77 +44,93 @@ pub enum PickRefusal {
 /// One market's journaled round trips, oldest close first.
 #[derive(Default)]
 pub struct JournaledTrades {
-    read: Option<Read>,
+    /// The folder and market the rows are of, once asked for.
+    market: Option<(PathBuf, String)>,
     generation: u64,
+    found: FoundTrades,
 }
 
-struct Read {
-    dir: PathBuf,
-    symbol: String,
+/// What a [`MarketRead`] found: earlier sessions' trades, and apart the
+/// broker trades of this one.
+#[derive(Default)]
+pub struct FoundTrades {
     rows: Vec<HistoryRow>,
     session_broker: Vec<HistoryRow>,
+}
+
+/// One read of a market's journals, holding all it needs.
+pub struct MarketRead {
+    dir: PathBuf,
+    symbol: String,
+    /// The simulator files this session writes: their trades are in memory.
+    live: Vec<PathBuf>,
+    session_broker: Vec<PathBuf>,
+}
+
+impl MarketRead {
+    /// Read the journals; a blank market reads nothing.
+    #[must_use]
+    pub fn run(&self) -> FoundTrades {
+        let dir = &self.dir;
+        if self.symbol.is_empty() {
+            return FoundTrades::default();
+        }
+        let rows = super::journals::load(dir, Some(&self.symbol), &self.live).rows;
+        let keys: Vec<_> = (self.session_broker.iter())
+            .filter_map(|path| SessionKey::of(dir, path))
+            .collect();
+        let (session_broker, rows) = rows
+            .into_iter()
+            .partition(|row| row.session.as_ref().is_some_and(|key| keys.contains(key)));
+        FoundTrades {
+            rows,
+            session_broker,
+        }
+    }
 }
 
 impl JournaledTrades {
     /// What the last read found of earlier sessions; empty before one.
     #[must_use]
     pub fn rows(&self) -> &[HistoryRow] {
-        self.read.as_ref().map_or(&[], |read| read.rows.as_slice())
+        &self.found.rows
     }
 
     /// The broker trades this session closed, read from the files it writes.
     #[must_use]
     pub fn session_broker_rows(&self) -> &[HistoryRow] {
-        (self.read.as_ref()).map_or(&[], |read| read.session_broker.as_slice())
+        &self.found.session_broker
     }
 
-    /// The journal changed: the next [`Self::follow`] reads again.
-    pub fn forget(&mut self) {
-        self.read = None;
-    }
-
-    /// [`Self::follow`] for `account`'s market and the broker files it writes,
-    /// forgetting what it held first when the journal `generation` moved.
-    pub fn follow_account(&mut self, account: &crate::PaperAccount, generation: u64) -> bool {
-        if std::mem::replace(&mut self.generation, generation) != generation {
-            self.forget();
+    /// The read `env`'s market is due, if any. The rows of `session_broker`,
+    /// the broker files this session writes, are held apart.
+    pub fn wanted(
+        &mut self,
+        env: &ReportEnv<'_>,
+        session_broker: &[PathBuf],
+        generation: u64,
+    ) -> Option<MarketRead> {
+        let changed = std::mem::replace(&mut self.generation, generation) != generation;
+        let held = (self.market.as_ref())
+            .is_some_and(|(dir, symbol)| dir == env.dir && symbol == env.symbol);
+        if held && !changed {
+            return None;
         }
-        self.follow(
-            &account.report_env(),
-            account.session_broker_journal_paths(),
-        )
+        if !held {
+            self.found = FoundTrades::default();
+            self.market = Some((env.dir.to_owned(), env.symbol.to_owned()));
+        }
+        Some(MarketRead {
+            dir: env.dir.to_owned(),
+            symbol: env.symbol.to_owned(),
+            live: env.session_journal_paths.to_vec(),
+            session_broker: session_broker.to_vec(),
+        })
     }
 
-    /// Read the journals of `env`'s market, leaving out the simulator files
-    /// this session still writes (their trades are in memory) and holding
-    /// apart the rows of `session_broker`, the broker files it writes. Reads
-    /// only when nothing is held for this folder and market; a blank market
-    /// reads nothing. Answers whether it read.
-    pub fn follow(&mut self, env: &ReportEnv<'_>, session_broker: &[PathBuf]) -> bool {
-        let (dir, symbol) = (env.dir, env.symbol);
-        let held =
-            (self.read.as_ref()).is_some_and(|read| read.dir == dir && read.symbol == symbol);
-        if held {
-            return false;
-        }
-        let rows = if symbol.is_empty() {
-            Vec::new()
-        } else {
-            super::journals::load(dir, Some(symbol), env.session_journal_paths).rows
-        };
-        let keys: Vec<_> = (session_broker.iter())
-            .filter_map(|path| SessionKey::of(dir, path))
-            .collect();
-        let (session_broker, rows) = rows
-            .into_iter()
-            .partition(|row| row.session.as_ref().is_some_and(|key| keys.contains(key)));
-        self.read = Some(Read {
-            dir: dir.to_owned(),
-            symbol: symbol.to_owned(),
-            rows,
-            session_broker,
-        });
-        true
+    /// Hold what the last read asked for found.
+    pub fn install(&mut self, found: FoundTrades) {
+        self.found = found;
     }
 }
 

@@ -752,6 +752,7 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
             let (report, env) = paper.report_parts();
             report.set_report_list_open(true);
             report.open(&env);
+            paper.land_report();
         }
         staged_frame(&mut app, &ctx, &FrameStage::ORDER);
         // A replay seek reaches the tab as a reset of its timeline.
@@ -761,6 +762,8 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
             app.active_tab().paper.position_summary().is_none(),
             "the seek closed the position on this frame either way"
         );
+        // The frame's tail asks for the read; only that read is waited for.
+        app.active_tab_mut().paper.land_report();
         app.active_tab()
             .paper
             .report_state()
@@ -772,12 +775,12 @@ fn the_report_before_the_seek_drains_misses_the_round_trip_it_closed() {
     assert_eq!(
         projected_rows_on_the_seek_frame(&FrameStage::ORDER),
         1,
-        "the report projects the round trip the seek closed"
+        "the report reads the round trip the seek closed"
     );
     assert_eq!(
         projected_rows_on_the_seek_frame(&late_drain),
         0,
-        "projected before the drain, the report misses it for the frame"
+        "run before the drain, the tail never asks for it on that frame"
     );
 }
 
