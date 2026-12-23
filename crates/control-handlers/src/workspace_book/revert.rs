@@ -10,7 +10,7 @@ use serde_json::json;
 
 use super::{
     Journal, WORKSPACE_REVERT_UNDONE_EVENT_KIND, WORKSPACE_REVERTED_EVENT_KIND, WorkspaceOwner,
-    book, journal, refused, show,
+    book, journal, refused, show_as,
 };
 use crate::JournalAccess;
 
@@ -45,7 +45,7 @@ fn landed<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     kind: &'static str,
 ) -> Result<(), ControlError> {
     if outcome.changed {
-        show(app, &[tab])?;
+        show_as(app, &[tab], true)?;
         let payload = json!({ "tab_id": WireU64::new(tab), "workspace": outcome.workspace });
         journal(to, kind, payload);
     }
