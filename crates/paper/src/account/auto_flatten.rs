@@ -146,7 +146,7 @@ impl PaperAccount {
             return;
         }
         self.flattened_for = Some(fired);
-        if route.is_broker() {
+        if route.is_broker() && self.position_summary().is_some() {
             lock.close_sent(route, &self.symbol);
         }
         // The venue's flatten cancels what is working; an entry still in
