@@ -48,9 +48,9 @@ impl super::View<Model> for View {
             return;
         }
         let typing = ctx.memory(|memory| memory.has_focus(query_id));
-        let (escape, enter, down, up) = ctx.input(|input| {
+        let escape = crate::popup::take_escape(ctx, egui::Id::unique(id));
+        let (enter, down, up) = ctx.input(|input| {
             (
-                input.key_pressed(egui::Key::Escape),
                 typing && input.key_pressed(egui::Key::Enter),
                 typing && input.key_pressed(egui::Key::ArrowDown),
                 typing && input.key_pressed(egui::Key::ArrowUp),

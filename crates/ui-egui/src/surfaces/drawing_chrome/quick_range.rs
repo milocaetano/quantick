@@ -243,14 +243,8 @@ pub(super) fn draw(
             });
         });
     quick.view.action_rects = action_rects;
-    let dismiss = clicked.is_none()
-        && ctx.input(|input| {
-            input.pointer.primary_pressed()
-                && input
-                    .pointer
-                    .interact_pos()
-                    .is_some_and(|at| chart.contains(at) && !rect.contains(at))
-        });
+    let kept = |at| !chart.contains(at) || rect.contains(at);
+    let dismiss = ctx.input(|i| i.pointer.primary_pressed()) && crate::popup::press_outside(ctx, kept);
     if dismiss {
         quick.dismiss();
     }
