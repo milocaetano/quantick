@@ -111,9 +111,11 @@ impl<'s> Applying<'s> {
                 self.cut();
             }
             IndicatorCommand::Add { slot, source } => self.session.add(slot, source, effects),
-            IndicatorCommand::SetInputs { slot, values } => {
-                self.session.set_inputs(slot, values, effects)
-            }
+            IndicatorCommand::SetInputs {
+                slot,
+                values,
+                declared,
+            } => (self.session).set_inputs(slot, (values, &declared), effects),
             IndicatorCommand::Reload { slot, source } => {
                 self.session.reload(slot, source, None, effects)
             }

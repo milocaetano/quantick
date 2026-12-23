@@ -2,6 +2,7 @@
 //! closes. A `.js` draft runs on the engine its input lends; any other is
 //! refused.
 mod contract;
+mod save_check;
 use crate::script_strategies::{NoAccount, ScriptReading};
 use crate::strategies::TabStrategies;
 pub use contract::{
@@ -13,6 +14,7 @@ use quantick_indicators::{FootprintBar, IndicatorBar};
 use quantick_strategy::script::{
     ArmRefusal, ArmSpec, Script, ScriptFault, ScriptInstance, WARMUP_BARS,
 };
+pub use save_check::{SaveCheck, check_save};
 
 fn diagnostic(fault: ScriptFault) -> Diagnostic {
     Diagnostic {
@@ -81,6 +83,18 @@ pub fn preview<D: Copy>(input: DraftInput<'_, D>) -> Result<Vec<Marker>, Vec<Dia
     Ok(markers)
 }
 
+/// The closes as a script reads them.
+fn indicator_bars(history: &[HistoricalClose]) -> Vec<IndicatorBar> {
+    (history.iter())
+        .map(|sample| {
+            IndicatorBar::from(&FootprintBar {
+                bar: sample.close.bar.clone(),
+                poc: sample.close.poc,
+            })
+        })
+        .collect()
+}
+
 /// Check a JavaScript draft over its history: its declaration, each plot's
 /// statistics, and where its alerts would have rung under `input.repeat`.
 ///
@@ -98,14 +112,7 @@ pub fn check<D: Copy>(input: DraftInput<'_, D>) -> Result<Checked, Vec<Diagnosti
     })?;
     let mut script = JsScript::load(runtime, input.source).map_err(|error| vec![error.into()])?;
     let declared = script.declaration().clone();
-    let bars: Vec<IndicatorBar> = (input.history.iter())
-        .map(|sample| {
-            IndicatorBar::from(&FootprintBar {
-                bar: sample.close.bar.clone(),
-                poc: sample.close.poc,
-            })
-        })
-        .collect();
+    let bars = indicator_bars(input.history);
     let mut plots: Vec<PlotStats> = (declared.plots.iter())
         .map(|plot| PlotStats {
             title: plot.title.clone(),

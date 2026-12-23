@@ -21,6 +21,7 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
             registry: &mut self.indicators.registry,
             store: &mut *self.store,
             library: &self.indicators.script_library,
+            orders: &mut self.indicators.input_orders,
             now: instant_now(),
         }
     }

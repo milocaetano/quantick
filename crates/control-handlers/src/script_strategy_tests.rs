@@ -79,6 +79,25 @@ impl ScriptStrategyHost for Window {
     }
 }
 
+impl Window {
+    /// Close one one-trade bar on the flow chart.
+    pub(crate) fn close_a_bar(&mut self) {
+        self.print(1);
+        self.print(2);
+    }
+
+    /// One print on the flow chart: the bar before it closes.
+    pub(crate) fn print(&mut self, agg_id: u64) {
+        self.panes[0].state.ingest_live(&quantick_engine::Trade {
+            agg_id,
+            timestamp_ms: 1_000 + i64::try_from(agg_id).expect("small"),
+            price: Decimal::from(100),
+            quantity: Decimal::ONE,
+            side: quantick_engine::Side::Buy,
+        });
+    }
+}
+
 pub(crate) fn window() -> Window {
     Window {
         dir: Some(BUNDLED.to_owned()),

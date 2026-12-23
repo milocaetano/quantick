@@ -1,4 +1,4 @@
-//! The CPU time another thread has run: a time limit a busy machine's
+//! The CPU time a thread has run: a time limit a busy machine's
 //! preemption does not spend. Linux reads the thread's CPU clock and x86-64
 //! Windows its cycle count; other targets read none. Windows' kernel and user
 //! times would not do: it charges them a whole scheduler tick, 15.6 ms, at a
@@ -15,6 +15,14 @@ pub fn thread_cpu_time<T>(thread: &JoinHandle<T>) -> Option<Duration> {
     read(thread)
 }
 
+/// The CPU time the calling thread has run since it started, or `None` where
+/// the OS reads none. The first read on Windows takes [`thread_cpu_time`]'s
+/// 10 ms.
+#[must_use]
+pub fn current_thread_cpu_time() -> Option<Duration> {
+    read_current()
+}
+
 // POSIX pthread_getcpuclockid and clock_gettime FFI.
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
@@ -26,6 +34,18 @@ fn read<T>(thread: &JoinHandle<T>) -> Option<Duration> {
     if unsafe { libc::pthread_getcpuclockid(thread.as_pthread_t(), &raw mut clock) } != 0 {
         return None;
     }
+    clock_time(clock)
+}
+
+#[cfg(target_os = "linux")]
+fn read_current() -> Option<Duration> {
+    clock_time(libc::CLOCK_THREAD_CPUTIME_ID)
+}
+
+// POSIX clock_gettime FFI.
+#[cfg(target_os = "linux")]
+#[allow(unsafe_code)]
+fn clock_time(clock: libc::clockid_t) -> Option<Duration> {
     let mut now = libc::timespec {
         tv_sec: 0,
         tv_nsec: 0,
@@ -40,16 +60,34 @@ fn read<T>(thread: &JoinHandle<T>) -> Option<Duration> {
     ))
 }
 
-// Win32 QueryThreadCycleTime FFI.
+// A thread handle read from std.
 #[cfg(all(windows, target_arch = "x86_64"))]
 #[allow(unsafe_code)]
 fn read<T>(thread: &JoinHandle<T>) -> Option<Duration> {
     use std::os::windows::io::AsRawHandle;
+    // SAFETY: the handle stays open while `thread` is borrowed.
+    unsafe { handle_time(thread.as_raw_handle()) }
+}
+
+// Win32 GetCurrentThread FFI.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+fn read_current() -> Option<Duration> {
+    use windows_sys::Win32::System::Threading::GetCurrentThread;
+    // SAFETY: the call takes nothing and answers a constant that always names
+    // the calling thread and needs no closing.
+    unsafe { handle_time(GetCurrentThread()) }
+}
+
+// Win32 QueryThreadCycleTime FFI: `thread` is an open thread handle.
+#[cfg(all(windows, target_arch = "x86_64"))]
+#[allow(unsafe_code)]
+unsafe fn handle_time(thread: windows_sys::Win32::Foundation::HANDLE) -> Option<Duration> {
     use windows_sys::Win32::System::WindowsProgramming::QueryThreadCycleTime;
     let mut cycles = 0;
-    // SAFETY: the handle stays open while `thread` is borrowed; the call
-    // writes one initialized local `u64`.
-    if unsafe { QueryThreadCycleTime(thread.as_raw_handle(), &raw mut cycles) } == 0 {
+    // SAFETY: the caller's handle is open; the call writes one initialized
+    // local `u64`.
+    if unsafe { QueryThreadCycleTime(thread, &raw mut cycles) } == 0 {
         return None;
     }
     #[allow(clippy::cast_precision_loss)]
@@ -100,6 +138,11 @@ fn counter() -> u64 {
 
 #[cfg(not(any(target_os = "linux", all(windows, target_arch = "x86_64"))))]
 fn read<T>(_: &JoinHandle<T>) -> Option<Duration> {
+    None
+}
+
+#[cfg(not(any(target_os = "linux", all(windows, target_arch = "x86_64"))))]
+fn read_current() -> Option<Duration> {
     None
 }
 

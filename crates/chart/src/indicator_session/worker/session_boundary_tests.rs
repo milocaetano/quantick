@@ -128,10 +128,10 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_sees_its_position() {
                 text: "//@version=5\nindicator(\"marker\")\nk = input.int(1, \"k\")\nplot(close * k)\n".into(),
             },
         }.into(),
-        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(2)] }.into(),
+        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(2)], declared: vec![] }.into(),
         WorkerCommand::Flush(ack_tx),
         IndicatorCommand::Remove(SlotId(99)).into(),
-        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(3)] }.into(),
+        IndicatorCommand::SetInputs { slot: SlotId(0), values: vec![InputValue::Int(3)], declared: vec![] }.into(),
         IndicatorCommand::PartialUpdated { partial: Some(one.into()), run: vec![first], rungs: 2 }.into(),
         WorkerCommand::InspectLane(probe_tx),
         IndicatorCommand::PartialUpdated { partial: Some(partial.into()), run: vec![second], rungs: 2 }.into(),
@@ -185,10 +185,12 @@ fn applying_effect_unwind_keeps_the_reached_subsets_in_the_actual_runtime_guard(
         IndicatorCommand::SetInputs {
             slot: SlotId(9),
             values: vec![],
+            declared: vec![],
         },
         IndicatorCommand::SetInputs {
             slot: SlotId(9),
             values: vec![],
+            declared: vec![],
         },
         IndicatorCommand::PartialUpdated {
             partial: Some(partial.clone().into()),
