@@ -127,10 +127,8 @@ const TEST_PLOT: egui::Rect = egui::Rect {
 /// frame would have cached, so the pick can be asked where its line is.
 fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-    pane.orderflow
-        .as_mut()
-        .unwrap()
-        .apply_preset("dense tape", false);
+    let flow = pane.orderflow.as_mut().unwrap();
+    assert!(flow.apply_preset("dense tape", false));
     // Plot rows map 1:1 onto bar slots, so the fixture needs the bars the
     // columns describe — without them the x mapping has nothing to place
     // the curve on, which is exactly what a chart before its first bar is.
@@ -182,10 +180,8 @@ fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
 /// could only have come from that slot.
 fn pane_with_timed_bars(count: usize) -> ChartPane {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
-    pane.orderflow
-        .as_mut()
-        .unwrap()
-        .apply_preset("dense tape", false);
+    let flow = pane.orderflow.as_mut().unwrap();
+    assert!(flow.apply_preset("dense tape", false));
     pane.series.history_prefix = (0..count)
         .map(|index| quantick_engine::Bar {
             open_time: BAR_ZERO_MS + index as i64 * 60_000,
