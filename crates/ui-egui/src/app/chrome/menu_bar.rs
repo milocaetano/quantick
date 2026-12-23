@@ -7,7 +7,7 @@ use eframe::egui;
 use quantick_control_wire::strategy_describe;
 use quantick_control_wire::window_menu::{self as menu, RowId};
 use quantick_control_wire::workspace;
-use quantick_control_wire::{orderflow_settings::open_by_hand, settings_sections::DeskAct};
+use quantick_control_wire::{orderflow_settings::open_section, settings_sections::DeskAct};
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::chrome_menu_bar::{Action, Snapshot, Workspace};
 use quantick_ui_model::command::window_act_of_row;
@@ -167,7 +167,7 @@ fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
 fn settle_row(id: RowId, tab: u64, commands: &mut Vec<MenuCommand>) {
     use quantick_control_wire::settings_sections::SettingsSection;
     if let Some(section) = menu::panel_section_of(id) {
-        commands.push(MenuCommand::Invoke(open_by_hand(tab, section)));
+        commands.push(MenuCommand::Invoke(open_section(tab, section)));
         return;
     }
     if let Some(act) = window_act_of_row(id) {

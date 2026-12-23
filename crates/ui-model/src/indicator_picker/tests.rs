@@ -8,7 +8,7 @@ fn fixture() -> State {
         Intent::Refresh {
             target: (9, 3),
             scripts: vec![ScriptEntry {
-                name: "ema.pine".into(),
+                name: "ema.js".into(),
                 origin: ScriptOrigin::Embedded(""),
             }],
             active: vec![ActiveEntry {
@@ -51,9 +51,74 @@ fn migration_preserves_state_and_effects() {
     let mut state = fixture();
     assert_eq!(
         Model::update(&mut state, Intent::ViewSource(0)),
-        vec![Effect::ViewSource("ema.pine".into())]
+        vec![Effect::ViewSource("ema.js".into())]
     );
     assert!(state.picker.target.is_none());
+}
+/// Enter adds the selected row, Ctrl+Enter opens its source without adding,
+/// and a row with no source ignores Ctrl+Enter.
+#[test]
+fn keyboard_selection_adds_or_opens_only_the_selected_row() {
+    let row = |state: &State, choice: &Choice| {
+        (state
+            .entries
+            .iter()
+            .position(|entry| &entry.choice == choice))
+        .expect("row listed") as isize
+    };
+    let native = fixture().entries[0].choice.clone();
+    assert!(matches!(native, Choice::Native(_)));
+    for (case, choice, intent, effects, open) in [
+        (
+            "enter on a native",
+            native.clone(),
+            Intent::AddSelected,
+            vec![Effect::Add(native.clone())],
+            false,
+        ),
+        (
+            "enter on a script",
+            Choice::Script(0),
+            Intent::AddSelected,
+            vec![Effect::Add(Choice::Script(0))],
+            false,
+        ),
+        (
+            "ctrl+enter on a script",
+            Choice::Script(0),
+            Intent::EditSelected,
+            vec![Effect::ViewSource("ema.js".into())],
+            false,
+        ),
+        (
+            "ctrl+enter on a native",
+            native.clone(),
+            Intent::EditSelected,
+            vec![],
+            true,
+        ),
+    ] {
+        let mut state = fixture();
+        let step = row(&state, &choice);
+        Model::update(&mut state, Intent::MoveSelection(step));
+        assert_eq!(Model::update(&mut state, intent), effects, "{case}");
+        assert_eq!(state.picker.target.is_some(), open, "{case}");
+    }
+}
+#[test]
+fn selection_stays_on_the_list_and_restarts_with_a_new_search() {
+    let mut state = fixture();
+    let last = state.entries.len() - 1;
+    Model::update(&mut state, Intent::MoveSelection(-3));
+    assert_eq!(state.selected, 0);
+    Model::update(&mut state, Intent::MoveSelection(isize::MAX));
+    assert_eq!(state.selected, last);
+    Model::update(&mut state, Intent::Query("e".into()));
+    assert_eq!(state.selected, 0);
+    Model::update(&mut state, Intent::Query("absent".into()));
+    assert!(Model::update(&mut state, Intent::MoveSelection(1)).is_empty());
+    assert!(Model::update(&mut state, Intent::AddSelected).is_empty());
+    assert!(state.picker.target.is_some());
 }
 #[test]
 fn control_search_uses_the_same_picker_and_filename_identity() {

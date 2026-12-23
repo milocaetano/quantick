@@ -22,7 +22,7 @@ fn oracle_baseline_and_determinism() {
         "exhaustion_reversal",
     ];
     for name in originals {
-        let path = root().join(format!("../../ui-egui/scripts/{name}.pine"));
+        let path = root().join(format!("fixtures/library/{name}.pine"));
         let source = std::fs::read_to_string(&path).unwrap();
         let data = bars("tick");
         let first = snapshot(&run(&source, &data));

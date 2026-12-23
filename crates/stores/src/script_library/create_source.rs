@@ -24,9 +24,10 @@ impl ScriptLibrary {
                     "A script with that name already exists",
                 )
             };
-            if super::EMBEDDED_SCRIPTS
-                .iter()
-                .any(|(name, _)| name.eq_ignore_ascii_case(id))
+            if (super::EMBEDDED_SCRIPTS.iter())
+                .map(|(name, _)| *name)
+                .chain(super::RETIRED_BUILTINS.iter().map(|(name, _)| *name))
+                .any(|name| name.eq_ignore_ascii_case(id))
             {
                 return Err(collision());
             }

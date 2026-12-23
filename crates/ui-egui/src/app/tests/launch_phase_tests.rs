@@ -119,22 +119,20 @@ fn a_launch_hooks_call_never_lands_in_a_replays_control_trace() {
     let sidecar = quantick_control_host::trace::ReplayTraceFile::path_for(&session.path);
     let (mut app, _commands) = app_with_history(12);
     crate::shell::play_detached(app.active_tab_mut(), detached_link(session));
-    let input = serde_json::json!({
-        "tab_id": app.runtime.tabs.active_id().to_string(),
-        "pane_id": app.active_tab().flow_pane.id.to_string(),
-        "mode": { "kind": "manual", "low": "90", "high": "110" },
-    });
+    let tab = app.runtime.tabs.active_id();
+    let pane = app.active_tab().flow_pane.id;
+    let call = quantick_control_wire::launch_calls::price_range("90:110", tab, pane).unwrap();
     let capability = quantick_control_wire::price_axis::PRICE_AXIS_CAPABILITY_ID;
     let traced = || std::fs::read_to_string(&sidecar).unwrap_or_default();
 
     let launch = quantick_control_wire::local_invoke::ActionOrigin::LaunchHook;
-    _ = app.run_hook_action(capability, input.clone(), launch);
+    _ = app.run_hook_action(call.clone(), launch);
     let pane = &app.active_tab().flow_pane;
     assert_eq!(pane.price_view.manual_range(), Some((90.0, 110.0)));
     assert!(!traced().contains(capability), "{}", traced());
 
     let frame_hook = quantick_control_wire::local_invoke::ActionOrigin::Remote;
-    _ = app.run_hook_action(capability, input, frame_hook);
+    _ = app.run_hook_action(call, frame_hook);
     assert!(
         traced().contains(capability),
         "a frame-time hook's call is traced"

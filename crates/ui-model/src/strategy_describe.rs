@@ -10,8 +10,8 @@ pub mod preview_scene;
 pub mod protocol;
 #[path = "strategy_describe/settings.rs"]
 pub mod settings;
-use crate::invariant::Invariant;
 use quantick_chart_interaction::drawing_model::DrawingId;
+use quantick_control_wire::held::Invariant as _;
 use quantick_drawings::{Drawings, DrawingTool, alert_geometry::check_arm};
 use quantick_session::script_strategies::ScriptPlacement;
 use std::sync::Arc;

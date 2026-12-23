@@ -73,10 +73,11 @@ impl StrategyEditor {
     }
 
     /// Never leave a blank right pane while the list holds strategies: open on the
-    /// one the ticket is armed with, else the first.
+    /// one the ticket is armed with, else the first. The list can shrink under
+    /// an open editor, so a place past its end is settled the same way.
     pub fn settle_editing(&mut self, selected: Option<usize>, count: usize) {
-        if self.editing.is_none() && count != 0 {
-            self.editing = Some(selected.unwrap_or(0));
+        if self.editing.is_none_or(|index| index >= count) {
+            self.editing = (count != 0).then(|| selected.unwrap_or(0));
         }
     }
 

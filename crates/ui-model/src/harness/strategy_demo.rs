@@ -6,12 +6,12 @@
 //! it [`DEMO_REGION`], arms the instance and applies the finish.
 
 use quantick_alerts::sound::{AlertSound, SoundCategory};
+use quantick_control_wire::held::Invariant as _;
 use quantick_drawings::ChartPoint;
 use quantick_engine::Side;
 use quantick_strategy::presets::{DEFAULT_ALARM_PLAY_SECS, StoredPreset};
 
 use super::StrategyDemoMode;
-use crate::invariant::Invariant;
 
 /// Fewest closed bars before the scene stages: enough for the shipped
 /// 20-body window to be warm and the rectangle to have tape to span.

@@ -4,7 +4,7 @@
 //! are one named call away, and read back.
 use super::*;
 use quantick_control_wire::local_invoke::ActionOrigin;
-use quantick_control_wire::orderflow_settings::open_by_hand;
+use quantick_control_wire::orderflow_settings::open_section;
 use quantick_orderflow::tape_view::TapeEnd;
 
 #[path = "canvas_click_tests.rs"]
@@ -438,6 +438,6 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
 /// Open the order-flow panel on Bubbles as the window menu's row does.
 fn open_bubbles(app: &mut QuantickApp) {
     let tab = app.runtime.tabs.active_id();
-    let open = open_by_hand(tab, quantick_stores::ui_state::PanelSection::Bubbles);
+    let open = open_section(tab, quantick_stores::ui_state::PanelSection::Bubbles);
     _ = app.control_action(open.id, open.version, ActionOrigin::Human, open.input);
 }
