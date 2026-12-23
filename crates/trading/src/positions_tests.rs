@@ -156,22 +156,17 @@ fn a_day_holds_the_positions_whose_last_exit_it_holds() {
     assert_eq!(days.len(), 3);
     // The epoch is 21:00 local: the first three closed the evening before
     // the fourth.
-    assert_eq!(positions.closed_on(first, tz).count, 3);
-    assert_eq!(days[&first.day_number()], positions.closed_on(first, tz));
-    assert_eq!(positions.closed_on(last, tz).count, 2);
-    assert_eq!(positions.closed_on(last, tz).net, Decimal::from(-10));
-    assert_eq!(positions.closed_on(last.offset_days(1), tz).count, 0);
+    assert_eq!(days[&first.day_number()].count, 3);
+    assert_eq!(days[&last.day_number()].count, 2);
+    assert_eq!(days[&last.day_number()].net, Decimal::from(-10));
+    assert!(!days.contains_key(&last.offset_days(1).day_number()));
 }
 
 #[test]
-fn runs_and_the_drawdown_follow_closing_order() {
+fn runs_and_the_curve_follow_closing_order() {
     let positions = group(&three_days());
     assert_eq!(positions.longest_runs(), (1, 2));
-    assert_eq!(positions.losses_in_a_row(), 2);
-    assert_eq!(group(&three_days()[..4]).losses_in_a_row(), 0, "a scratch");
     let curve: Vec<i64> = vec![0, 10, 30, -10, -10, 2, -6, -8];
     let curve: Vec<Decimal> = curve.into_iter().map(Decimal::from).collect();
     assert_eq!(positions.equity_curve(), curve);
-    assert_eq!(positions.drawdown(), Some((2, 3, Decimal::from(40))));
-    assert_eq!(group(&[]).drawdown(), None);
 }

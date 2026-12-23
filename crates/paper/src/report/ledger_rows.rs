@@ -8,12 +8,13 @@ use super::sessions::{
     place_session_rows, session_title, source_word, span_of,
 };
 use super::snapshot::OpenRow;
-use crate::format::{exit_reason_word, fmt_decimal, position_word};
+use crate::format::{exit_reason_word, position_word};
 use crate::pnl::{PnlReader, SymbolPnl};
 use quantick_engine::Side;
 use quantick_engine::civil::fmt_duration;
 use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::civil::{CivilDate, TzOffset};
+use quantick_engine::display::display_decimal;
 use quantick_sim::history::SessionSource;
 use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
@@ -120,12 +121,12 @@ impl<'a> TradeWords<'a> {
             head: format!(
                 "{} {}",
                 position_word(trade.side),
-                fmt_decimal(trade.quantity)
+                display_decimal(trade.quantity)
             ),
             route: format!(
                 "{} → {}",
-                fmt_decimal(trade.entry_price),
-                fmt_decimal(trade.exit_price)
+                display_decimal(trade.entry_price),
+                display_decimal(trade.exit_price)
             ),
             symbol: shown_symbol(item.symbol, chart),
             source: meta.source,
@@ -143,7 +144,9 @@ impl<'a> TradeWords<'a> {
     #[must_use]
     pub fn open(open: &OpenRow, pnl: SymbolPnl<'a>, chart: &str) -> Self {
         let summary = &open.summary;
-        let exit = open.mark_price.map_or_else(|| "…".to_owned(), fmt_decimal);
+        let exit = open
+            .mark_price
+            .map_or_else(|| "…".to_owned(), display_decimal);
         let held = open
             .held_ms
             .map_or_else(String::new, |ms| format!("open {}", fmt_duration(ms)));
@@ -159,9 +162,9 @@ impl<'a> TradeWords<'a> {
             head: format!(
                 "{} {}",
                 position_word(summary.side),
-                fmt_decimal(summary.quantity)
+                display_decimal(summary.quantity)
             ),
-            route: format!("{} → {}", fmt_decimal(summary.avg_price), exit),
+            route: format!("{} → {}", display_decimal(summary.avg_price), exit),
             symbol: shown_symbol(pnl.symbol, chart),
             source: Some(open.source),
             pnl: figures,
@@ -237,8 +240,8 @@ impl Exit<'_> {
         let tags = tag_words(self.meta.tags);
         let mut text = format!(
             "out {} → {} · {}",
-            fmt_decimal(trade.quantity),
-            fmt_decimal(trade.exit_price),
+            display_decimal(trade.quantity),
+            display_decimal(trade.exit_price),
             clock_second(trade.closed_ms, tz)
         );
         if !tags.is_empty() {

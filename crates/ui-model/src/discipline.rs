@@ -8,6 +8,7 @@
 //! these values and maps a [`Tone`] to its palette; it decides nothing.
 
 use quantick_engine::civil::fmt_duration;
+use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
 use quantick_paper::route::RouteTone;
 use quantick_paper::trading_lock::{
@@ -171,7 +172,7 @@ impl DayView {
 
 fn signal(rules: &LockRules, view: &RouteLockView) -> Signal {
     let loss = &rules.daily_loss;
-    let limit = loss.enabled.then(|| fmt(loss.limit_points));
+    let limit = loss.enabled.then(|| display_decimal(loss.limit_points));
     let used = number(&view.loss_points);
     let share = limit
         .as_deref()
@@ -222,7 +223,7 @@ fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard
             format!(
                 "{} of -{} pts",
                 minus(&view.loss_points),
-                fmt(loss.limit_points)
+                display_decimal(loss.limit_points)
             ),
             format!(
                 "{left} pts left before the day locks - counted as {}",
@@ -248,7 +249,7 @@ fn card(report: &LockReport, rules: &LockRules, view: &RouteLockView) -> DayCard
         (
             format!(
                 "required, at most {} pts per contract",
-                fmt(stop.max_points_per_contract)
+                display_decimal(stop.max_points_per_contract)
             ),
             format!("an entry without one is {refused}"),
         )
@@ -373,8 +374,4 @@ fn signed(points: &str) -> String {
 
 fn number(points: &str) -> f64 {
     points.parse().unwrap_or(0.0)
-}
-
-fn fmt(value: rust_decimal::Decimal) -> String {
-    quantick_paper::format::fmt_decimal(value)
 }
