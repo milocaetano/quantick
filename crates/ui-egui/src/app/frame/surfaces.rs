@@ -129,7 +129,6 @@ pub(super) fn draw_surfaces(
             alert_context: alert_context.as_ref(),
             #[cfg(any(feature = "scenario-harness", test))]
             picker_pane_id: focused_pane.id,
-            picker_scripts: indicators.script_library.entries(),
             now,
             indicator_preview_area: indicator_preview_area(
                 tabs,

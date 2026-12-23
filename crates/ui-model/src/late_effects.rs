@@ -8,6 +8,7 @@ use crate::script_editor::Effect as EditorEffect;
 use crate::strategy_popup::ArmRequest;
 use quantick_alerts::sound::Cue;
 use quantick_chart::style::{CandlePreset, ChartStyle};
+use quantick_control_wire::script_editor::EditorOperation;
 use quantick_stores::indicator_picker::Choice;
 use quantick_stores::script_library::ScriptEditorAction;
 use quantick_workspace::market_list::PaletteIntent;
@@ -92,14 +93,12 @@ impl LateEffects {
             }
             HostEffect::ScriptEditor(edited) => {
                 for effect in edited {
-                    if let EditorEffect::Requests {
-                        actions,
-                        add_to_chart,
-                    } = effect
-                    {
-                        self.script_editor_actions.extend(actions);
-                        self.indicator_actions
-                            .extend(add_to_chart.map(ToolbarAction::AddScriptIndicator));
+                    match effect {
+                        EditorEffect::Requests { actions } => {
+                            self.script_editor_actions.extend(actions);
+                        }
+                        EditorEffect::Hand(calls) => self.hand.extend(calls),
+                        _ => {}
                     }
                 }
             }
@@ -116,7 +115,9 @@ impl LateEffects {
                 (self.indicator_actions).push(ToolbarAction::AddScriptIndicator(index));
             }
             PickerEffect::ViewSource(id) => {
-                (self.script_editor_actions).push(ScriptEditorAction::Open { id });
+                let open = EditorOperation::Open { id };
+                self.hand
+                    .push(quantick_control_wire::script_editor::by_hand(open));
             }
             PickerEffect::Active(slot, action) => self.indicator_actions.push(match action {
                 ActiveAction::ToggleHidden => ToolbarAction::ToggleIndicatorHidden(slot),

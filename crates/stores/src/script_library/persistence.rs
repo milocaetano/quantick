@@ -108,8 +108,9 @@ impl ScriptLibrary {
         source: &str,
         replace: bool,
     ) -> Result<ScriptDocument, StoreError> {
-        validate_id(id)?;
+        // Only a new file's name is checked: replacing keeps the folder's own.
         if !(replace && self.index_of(id).is_some()) {
+            validate_id(id)?;
             return self.create_document(id, source);
         }
         let document = ScriptDocument {
