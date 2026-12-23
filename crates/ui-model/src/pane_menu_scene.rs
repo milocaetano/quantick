@@ -65,9 +65,8 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
 /// bottom]`): its cell as two corners, the menu row it presses and its control
 /// id, only while the pointer is over the chart. The cell is the bottom-right
 /// one, a price gutter wide and a time strip tall by `axes`, cut from the pane
-/// itself, so it stays one
-/// however many gutters the pane holds. A chart whose menu offers neither
-/// Maximize nor Restore has none.
+/// itself, so it stays one however many gutters the pane holds. A chart whose
+/// menu offers neither Maximize nor Restore has none.
 #[must_use]
 pub fn corner_button(
     [left, top, right, bottom]: [f32; 4],
