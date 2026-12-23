@@ -143,6 +143,26 @@ impl AppConfig {
         })
     }
 
+    /// The venue of the asset whose saved look lives under `key`: the feed that
+    /// offers a symbol filed there, else the one the key names, else the one
+    /// declaring the key's symbol.
+    pub(crate) fn provider_saved_under(&self, key: &str) -> Option<ProviderKind> {
+        let files = |feed: &&FeedConfig| {
+            let mut offered = feed.symbols.iter();
+            offered.any(|symbol| self.bubble_asset(&feed.id, symbol).key == key)
+        };
+        let (named, symbol) = key.split_once(':').unwrap_or(("", key));
+        self.feeds
+            .iter()
+            .find(files)
+            .or_else(|| self.feed(named))
+            .or_else(|| {
+                let mut feeds = self.feeds.iter();
+                feeds.find(|feed| feed.declared_asset(symbol).is_some())
+            })
+            .map(|feed| feed.provider)
+    }
+
     /// Every saved-look key a mode moved: `(mode key, key without the mode)` for each
     /// offered symbol whose two differ; a store migrates each move once.
     #[must_use]

@@ -12,9 +12,10 @@ use std::path::Path;
 
 use serde::{Deserialize, Serialize};
 
-use quantick_orderflow::{HeatColours, HeatmapConfig, LaneFold, LiveLaneStyle};
+use quantick_orderflow::{HeatColours, HeatmapConfig, LaneFold};
 
 use crate::bubble_presets::BubblePreset;
+use crate::removed_looks::{self, SavedLook};
 use crate::versioned_store::{self, Opened};
 
 pub const ASSETS_FILE: &str = "bubble-assets.toml";
@@ -98,37 +99,6 @@ impl AssetBubbles {
             fold_market_closed: true,
             heat_colours: None,
             look: BubblePreset::capture(&preset.name, &config),
-        }
-    }
-
-    /// These settings on `look`, keeping the trader's own: the layers, the
-    /// heat's model, the tape's view, window and width, the burst rule and the
-    /// display scale.
-    #[must_use]
-    pub fn redressed(&self, mut look: BubblePreset) -> Self {
-        let mine = &self.look;
-        let lane = &mine.live_lane;
-        look.live_lane = LiveLaneStyle {
-            window: lane.window,
-            width_share: lane.width_share,
-            tape_only: lane.tape_only,
-            enabled: lane.enabled,
-            show_depth: lane.show_depth,
-            show_aggressions: lane.show_aggressions,
-            show_marks: lane.show_marks,
-            bbo_lines: lane.bbo_lines,
-            depth_time_averaging: lane.depth_time_averaging,
-            old_tape_fold: lane.old_tape_fold,
-            ..look.live_lane
-        };
-        look.volume_dot_ignore_opening_burst_in_scale =
-            mine.volume_dot_ignore_opening_burst_in_scale;
-        if !mine.bubbles.display_scale.is_identity() {
-            look.bubbles.display_scale = mine.bubbles.display_scale;
-        }
-        Self {
-            look,
-            ..self.clone()
         }
     }
 }
@@ -263,12 +233,53 @@ pub fn render(file: &AssetBubblesFile) -> Result<String, StoreError> {
 /// store keeps its edits in memory rather than write over it.
 #[must_use]
 pub fn load(path: &Path) -> (AssetBubblesFile, Option<String>) {
-    let parse = |text: &str| versioned_store::parse_versioned(text, &FORMAT);
-    match versioned_store::open(path, "Bubble asset settings", parse) {
+    let (file, unreadable, _) = load_with_removed(path);
+    (file, unreadable)
+}
+
+/// What a store file holds that this build leaves out.
+#[derive(Debug, Default)]
+pub(crate) struct Removed {
+    /// What each asset's saved look says beside its values.
+    pub looks: BTreeMap<String, SavedLook>,
+    /// A save over the file would drop something of it.
+    pub drops: bool,
+}
+
+impl Removed {
+    fn of(text: &str) -> Self {
+        let mut removed = Self::default();
+        let document = text.parse::<toml::Table>().unwrap_or_default();
+        let assets = document.get("assets").and_then(toml::Value::as_table);
+        for (key, asset) in assets.into_iter().flatten() {
+            let Some(look) = asset.get("look") else {
+                continue;
+            };
+            removed.drops |= removed_looks::holds_removed(look);
+            removed.looks.insert(key.clone(), SavedLook::of(look));
+        }
+        removed
+    }
+}
+
+/// Whether saving over the store file `text` would drop something of it.
+pub(crate) fn holds_removed(text: &str) -> bool {
+    Removed::of(text).drops
+}
+
+/// [`load`], with what the file holds that this build leaves out.
+pub(crate) fn load_with_removed(path: &Path) -> (AssetBubblesFile, Option<String>, Removed) {
+    let mut removed = Removed::default();
+    let parse = |text: &str| {
+        removed = Removed::of(text);
+        versioned_store::parse_versioned(text, &FORMAT)
+    };
+    let (file, unreadable) = match versioned_store::open(path, "Bubble asset settings", parse) {
         Opened::Loaded(file) => (sanitized(file), None),
         Opened::Missing | Opened::SetAside(_) => (AssetBubblesFile::default(), None),
         Opened::Refused => (AssetBubblesFile::default(), versioned_store::notice(path)),
-    }
+    };
+    (file, unreadable, removed)
 }
 
 /// Write the store to `path` through a temporary sibling, creating its

@@ -24,6 +24,8 @@ crate::define_capability! {
         pub preset: Option<String>,
         /// Divide the preset's zoom regions at the peaks of their volume profile
         /// (true) or not (false); omitted keeps the preset's own. Needs a preset.
+        // Peak spheres are gone and the handler refuses a call that sends
+        // this. Version 1 published it, so its schema stays as released.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         pub peak_spheres: Option<bool>,
         /// Sphere fill opacity, a canonical decimal from 0.05 to 1; omitted keeps
@@ -41,7 +43,7 @@ crate::define_capability! {
     spec: TICK_BUBBLES = {
         module: quantick_control_host::authority::ORDERFLOW_MODULE_ID,
         title: "Set tick chart sphere preset",
-        description: "Applies only a named tick-chart sphere calibration to a tick pane whose asset the feed config switches an asset mode on for (symbol_asset_modes). Read available names from orderflow.bubbles.tick_presets. A null preset restores regional FLOW on any pane, whatever put the spheres on. Optional peak_spheres and opacity tune the named preset as the settings panel does (omitted keeps what the pane wears of that preset, else the preset's own; refused with a null preset); peak spheres divide zoom regions, so the readback reports zoom_regions true with them. Tape sizing, colors, grouping and source settings are preserved. Changes follow the asset save switch and are read back in orderflow.bubbles.tick_bubbles. The Bubbles layer must be enabled to draw the selected style.",
+        description: "Applies only a named tick-chart sphere calibration to a tick pane whose asset the feed config switches an asset mode on for (symbol_asset_modes). Read available names from orderflow.bubbles.tick_presets. A null preset restores regional FLOW on any pane, whatever put the spheres on. Optional opacity tunes the named preset as the settings panel does (omitted keeps what the pane wears of that preset, else the preset's own; refused with a null preset). Peak spheres were removed: a call that sends peak_spheres is refused. Tape sizing, colors, grouping and source settings are preserved. Changes follow the asset save switch and are read back in orderflow.bubbles.tick_bubbles. The Bubbles layer must be enabled to draw the selected style.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "Stable tab and pane IDs and preset names are validated, and one rule shared with the settings picker (a tick chart and the asset's config mode) is asked, before any edit. Repeating a selection is a no-op.",
@@ -96,6 +98,7 @@ pub struct TickBubblesSnapshot {
     pub zoom_regions: bool,
     /// Each zoom region is divided at the peaks of its volume-by-price
     /// profile: one sphere per peak, sized by rank among the spheres in view.
+    // Always false since peak spheres were removed; published as released.
     #[serde(default)]
     pub peak_spheres: bool,
     pub max_radius: String,
@@ -115,15 +118,10 @@ impl From<quantick_orderflow::TickBubbleStyle> for TickBubblesSnapshot {
     fn from(style: quantick_orderflow::TickBubbleStyle) -> Self {
         Self {
             reference_quantity: style.reference_quantity.to_string(),
-            reference_mode: match style.reference_mode {
-                quantick_orderflow::TickReferenceMode::Fixed => TickBubbleReferenceMode::Fixed,
-                quantick_orderflow::TickReferenceMode::VisibleMax => {
-                    TickBubbleReferenceMode::VisibleMax
-                }
-            },
+            reference_mode: TickBubbleReferenceMode::VisibleMax,
             viewport_scale: style.viewport_scale.map(Into::into),
-            zoom_regions: style.zoom_regions || style.peaks(),
-            peak_spheres: style.peaks(),
+            zoom_regions: style.zoom_regions,
+            peak_spheres: false,
             max_radius: style.max_radius.to_string(),
             label_min_radius: style.label_min_radius.to_string(),
             opacity: style.opacity.to_string(),

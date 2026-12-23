@@ -148,7 +148,7 @@ fn tick_sphere_appearance_invalidates_cached_mesh_without_changing_facts() {
     styled.tick = Some((
         quantick_orderflow::TickBubbleStyle {
             max_radius: 36.0,
-            ..quantick_orderflow::TickBubbleStyle::fixed(10.0)
+            ..quantick_orderflow::TickBubbleStyle::at_least(10.0)
         },
         quantick_orderflow::config::theme::PaletteChoice::default(),
     ));
@@ -190,8 +190,7 @@ fn viewport_tick_mesh_and_readback_follow_the_current_camera_before_worker_publi
             x_units_per_pixel: 1.0 / 22.0,
             price_units_per_pixel: 1.0,
         }),
-        reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
-        ..quantick_orderflow::TickBubbleStyle::fixed(9_000.0)
+        ..quantick_orderflow::TickBubbleStyle::at_least(9_000.0)
     };
     let mut a = key(&frame);
     a.tick = Some((
@@ -283,7 +282,7 @@ fn tick_spheres_follow_the_pane_theme() {
         quantick_orderflow::TickBubbleStyle {
             max_radius: 36.0,
             opacity: 1.0,
-            ..quantick_orderflow::TickBubbleStyle::fixed(10.0)
+            ..quantick_orderflow::TickBubbleStyle::at_least(10.0)
         },
         quantick_orderflow::config::theme::PaletteChoice::default(),
     ));
@@ -716,9 +715,8 @@ fn tick_separator_palette_changes_rebuild_cached_meshes_and_keep_snapshots() {
     let mut k = key(&frame);
     k.tick = Some((
         quantick_orderflow::TickBubbleStyle {
-            reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
             max_radius: 12.0,
-            ..quantick_orderflow::TickBubbleStyle::fixed(9000.0)
+            ..quantick_orderflow::TickBubbleStyle::at_least(9000.0)
         },
         quantick_orderflow::config::theme::PaletteChoice::Inherited,
     ));

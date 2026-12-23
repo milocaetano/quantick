@@ -91,7 +91,7 @@ impl TickSpherePane {
         }
     }
 
-    /// Whether the spheres a pane wears may be tuned (peak spheres, opacity),
+    /// Whether the spheres a pane wears may be tuned (their opacity),
     /// from the settings panel or `orderflow.bubbles.tick.set`. The call tunes
     /// a named preset, so the panel may tune exactly when the pane wears one
     /// the call would admit: [`Self::admit`] of `worn`, and a pane wearing
@@ -142,7 +142,7 @@ impl SphereRefusal {
             Self::AssetModeOff => {
                 "Tick sphere presets require an asset whose config asset mode is on"
             }
-            Self::NoNamedPreset => "peak_spheres and opacity tune a named preset",
+            Self::NoNamedPreset => "opacity tunes a named preset",
         }
     }
 }
@@ -170,15 +170,11 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.bubbles.tick.set",
     title: "Select tick-chart spheres for a config-mode asset independently of the tape",
-    reach: "Bubbles settings, Tick chart spheres preset picker, Peak spheres checkbox and sphere opacity slider",
+    reach: "Bubbles settings, Tick chart spheres preset picker and sphere opacity slider",
     keys: &[
         (
             Source::Authored,
             "chart-only preset picker under the whole-look presets",
-        ),
-        (
-            Source::Authored,
-            "Peak spheres checkbox under the picker (peak_spheres)",
         ),
         (
             Source::Authored,
