@@ -296,6 +296,7 @@ pub async fn connect_accepted_stream(
             secret,
             data_mode,
             capabilities,
+            execution: _,
         } => {
             if protocol != PLUGIN_PROTOCOL_VERSION_V1 {
                 return Err(PluginError::UnsupportedProtocol {

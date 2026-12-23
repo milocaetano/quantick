@@ -1,0 +1,1 @@
+{"type":"hello","protocol":1,"plugin_id":"cedro-crystal","version":"0.1.0","secret":"per-run-secret","data_mode":"unknown","capabilities":{"book_capture":true,"history_paging":false,"traded_volume":true,"deal_counter":true,"ohlcv_history":true,"ohlcv_aggressor_split":false,"native_candle_intervals":true,"order_routing":false}}

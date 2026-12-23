@@ -48,6 +48,7 @@ pub async fn serve_winfut(port: u16, secret: String) {
                 native_candle_intervals: true,
                 order_routing: false,
             },
+            execution: None,
         },
     )
     .await;

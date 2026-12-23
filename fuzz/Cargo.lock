@@ -1061,6 +1061,7 @@ dependencies = [
  "libm",
  "quantick-engine",
  "rust_decimal",
+ "serde_json",
  "thiserror 2.0.21",
 ]
 
@@ -1084,11 +1085,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-plugin-protocol"
+version = "0.1.0"
+dependencies = [
+ "rust_decimal",
+ "serde",
+]
+
+[[package]]
 name = "quantick-sources"
 version = "0.1.0"
 dependencies = [
  "quantick-engine",
  "quantick-operability",
+ "quantick-plugin-protocol",
  "rust_decimal",
  "serde",
  "thiserror 2.0.21",
@@ -1462,6 +1472,7 @@ checksum = "687274d293b6cdc6e73e0fee520bf2049650090d7164f87672d212a3c530cf4a"
 dependencies = [
  "dyn-clone",
  "ref-cast",
+ "rust_decimal",
  "schemars_derive",
  "serde",
  "serde_json",

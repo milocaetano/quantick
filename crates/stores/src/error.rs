@@ -67,6 +67,12 @@ impl From<quantick_sources::error::SourceError> for StoreError {
     }
 }
 
+impl From<quantick_sources::plugin::ProtocolError> for StoreError {
+    fn from(error: quantick_sources::plugin::ProtocolError) -> Self {
+        Self::Invalid(error.to_string())
+    }
+}
+
 impl PartialEq for StoreError {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {

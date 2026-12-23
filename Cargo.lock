@@ -3847,6 +3847,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-plugin-protocol"
+version = "0.1.0"
+dependencies = [
+ "rust_decimal",
+ "serde",
+ "serde_json",
+ "toml 0.8.20",
+]
+
+[[package]]
 name = "quantick-replay"
 version = "0.1.0"
 dependencies = [
@@ -3974,11 +3984,10 @@ version = "0.1.0"
 dependencies = [
  "quantick-engine",
  "quantick-operability",
+ "quantick-plugin-protocol",
  "rust_decimal",
  "serde",
- "serde_json",
  "thiserror 2.0.19",
- "toml 0.8.20",
  "tracing",
 ]
 

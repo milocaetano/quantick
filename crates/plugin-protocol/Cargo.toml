@@ -1,0 +1,19 @@
+[package]
+name = "quantick-plugin-protocol"
+description = "The provider plugin contract: manifest, NDJSON messages and the execution extension"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+publish.workspace = true
+
+# A plugin depends on this crate alone, so it links no quantick crate.
+[dependencies]
+rust_decimal = { workspace = true }
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+toml = { workspace = true }
+
+[lints]
+workspace = true

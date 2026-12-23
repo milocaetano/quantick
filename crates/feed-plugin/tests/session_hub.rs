@@ -90,6 +90,7 @@ async fn start_authenticated_hub(
             secret: secret_clone,
             data_mode: PluginDataMode::Realtime,
             capabilities: caps,
+            execution: None,
         })
         .await;
         peer
@@ -163,6 +164,7 @@ async fn handshake_rejects_wrong_secret_and_wrong_protocol() {
                 secret: sent_secret,
                 data_mode: PluginDataMode::Realtime,
                 capabilities: PluginCapabilitiesWire::default(),
+                execution: None,
             })
             .await;
         });

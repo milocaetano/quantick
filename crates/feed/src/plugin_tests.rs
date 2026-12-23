@@ -56,6 +56,7 @@ async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
                 book_capture: true,
                 ..PluginCapabilitiesWire::default()
             },
+            execution: None,
         };
         let mut line = serde_json::to_string(&hello).expect("encode hello");
         line.push('\n');
