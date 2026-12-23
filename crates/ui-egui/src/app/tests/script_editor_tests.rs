@@ -186,7 +186,7 @@ fn poll_external_reload(app: &mut QuantickApp) {
 fn script_titles_preserve_identity() {
     let (mut app, _commands) = app_with_history(8);
     let directory = crate::scratch::ScratchDir::new("script-titles");
-    std::fs::write(directory.join("legacy_signal.JS"), drawing("Legacy", "close[0]")).unwrap();
+    std::fs::write(directory.join("legacy_signal.JS"), CLOSE_LINE).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
     let entries = app.runtime.indicators.script_library.entries();
     let picker = quantick_stores::indicator_picker::Picker::default();
@@ -203,7 +203,7 @@ fn script_titles_preserve_identity() {
     app.apply_toolbar_action(ToolbarAction::AddScriptIndicator(index));
     settle_indicators(&mut app);
     let view = &app.active_tab().flow_pane.indicators.all()[0];
-    assert_eq!(view.label(), "Legacy", "the script's own title");
+    assert_eq!(view.label(), "Line", "the script's own title");
     assert_eq!(view.kind.as_ref(), "script.legacy_signal.JS");
     edit(
         &mut app,
@@ -225,7 +225,7 @@ fn script_titles_preserve_identity() {
     settle_indicators(&mut reopened);
     assert_eq!(
         reopened.active_tab().flow_pane.indicators.all()[0].label(),
-        "Legacy"
+        "Line"
     );
     assert_eq!(
         reopened.active_tab().flow_pane.indicators.all()[0]
