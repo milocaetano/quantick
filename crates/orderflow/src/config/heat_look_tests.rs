@@ -1,5 +1,6 @@
 use super::*;
 use crate::config::theme::{OrderflowRenderStyle, PaletteChoice, heat_fill_parts};
+use crate::heat_profile::HeatColours;
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::contrast::{oklab, oklab_distance};
 use quantick_appearance::{ChartSurface, LIGHT, ResolvedTheme};

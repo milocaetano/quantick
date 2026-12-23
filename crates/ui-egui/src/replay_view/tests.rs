@@ -1,6 +1,5 @@
 use super::*;
 use crate::event_test_support::pointer_button;
-use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use quantick_ui_model::launch_scenario::Replay as _;
@@ -148,7 +147,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 None,
             );
             view.model_state.show_format = true;
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(egui::Rect::from_min_size(
                         egui::Pos2::ZERO,
@@ -156,23 +155,21 @@ fn supporting_guidance_fits_narrow_surfaces() {
                     )),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        view.with_updates(
-                            |_| {},
-                            |view, session| {
-                                let mut paint = BrowserPaint { session, view };
-                                paint.draw_folder_row(ui);
-                                paint.draw_format_help(ui);
-                                crate::replay_get_data::draw(
-                                    &mut paint.view.io.get_data,
-                                    ui,
-                                    &paint.session.state().folder,
-                                    &[],
-                                );
-                            },
-                        );
-                    });
+                |ui| {
+                    view.with_updates(
+                        |_| {},
+                        |view, session| {
+                            let mut paint = BrowserPaint { session, view };
+                            paint.draw_folder_row(ui);
+                            paint.draw_format_help(ui);
+                            crate::replay_get_data::draw(
+                                &mut paint.view.io.get_data,
+                                ui,
+                                &paint.session.state().folder,
+                                &[],
+                            );
+                        },
+                    );
                 },
             );
             let mut prose = 0;
@@ -217,10 +214,8 @@ fn track_frame(
         ..Default::default()
     };
     let mut sought = None;
-    let _ = ctx.test_pass(input, |ctx| {
-        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-            sought = seek_track(ui, 0.0, scrub);
-        });
+    let _ = ctx.panel_pass(input, |ui| {
+        sought = seek_track(ui, 0.0, scrub);
     });
     sought
 }

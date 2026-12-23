@@ -56,15 +56,8 @@ pub const MAX_LEGEND_TOP_INSET_FRAC: f32 = 0.5;
 /// The key's hairline, included in its published painted footprint.
 pub const LEGEND_BORDER_WIDTH_PX: f32 = 0.75;
 
-/// Normalized sizes of the two sample prints in the settings preview.
-pub const PREVIEW_LARGE_PRINT_SIZE: f32 = 0.85;
-pub const PREVIEW_SMALL_PRINT_SIZE: f32 = 0.45;
-
-/// Matched fraction of the preview's consuming print: mid-range.
+/// Matched fraction of a sample print that ate resting liquidity: mid-range.
 pub const PREVIEW_MATCHED_FRACTION: f32 = 0.6;
-
-/// Buy share of the preview's summarized print, lopsided so the sectors differ.
-pub const PREVIEW_SUMMARY_BUY_SHARE: f32 = 0.62;
 
 /// A muted hairline keeps execution order readable behind the volume discs:
 /// its width in pixels and its unmultiplied RGBA colour.

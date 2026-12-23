@@ -36,7 +36,8 @@ use quantick_drawings::DrawingId;
 use quantick_engine::Side;
 use quantick_indicators::javascript::TEMPLATES;
 use quantick_indicators::script_runtime::{CONTRACT, ScriptLanguage, is_javascript};
-use quantick_session::script_draft::{self, Diagnostic, DraftInput, PlotStats};
+use quantick_script_lint::{Diagnostic, Severity};
+use quantick_session::script_draft::{self, Diagnostic as DraftDiagnostic, DraftInput, PlotStats};
 use quantick_session::script_strategies::{ArmSpec, NOT_JAVASCRIPT, RepeatPolicy, ScriptPlacement};
 use quantick_stores::script_library::script_title;
 use quantick_trading::ActionSide;
@@ -196,10 +197,15 @@ pub struct Mark {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CheckResult {
-    /// True when the script loaded and ran on every bar.
+    /// True when the script loaded, ran on every bar and reading it found no
+    /// error.
     pub ok: bool,
-    /// Each problem as `CODE line N: what. Fix: how.`
+    /// Each problem as `CODE line N: what. Fix: how.`, those found by
+    /// reading the source (`JS_CHECK`) before those of the run.
     pub errors: Vec<String>,
+    /// What reading the source found, without running it: syntax errors and
+    /// unknown names with their positions, errors first; the first 100.
+    pub diagnostics: Vec<Diagnostic>,
     /// The declared title; absent when it did not load.
     pub title: Option<String>,
     /// The role its declaration allows: `strategy` for `strategy()`, else
@@ -348,7 +354,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
         id: CHECK_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Check a script on the chart",
-        description: "Checks JavaScript only; script.save compiles a Pine indicator. Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Changes nothing.",
+        description: "Checks JavaScript only; script.save compiles a Pine indicator. Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -378,7 +384,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
             repeat,
         });
         let bars = u32::try_from(history.len()).unwrap_or(u32::MAX);
-        Ok(match checked {
+        let answer = match checked {
             Err(errors) => refused(&errors, bars),
             Ok(checked) => {
                 let price = |slot: usize| {
@@ -392,6 +398,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                 CheckResult {
                     ok: true,
                     errors: Vec::new(),
+                    diagnostics: Vec::new(),
                     title: Some(checked.title),
                     declared: Some(if checked.strategy {
                         ScriptRole::Strategy
@@ -415,14 +422,43 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                         .collect(),
                 }
             }
-        })
+        };
+        Ok(linted(answer, &input.source))
     }
 }
 
-fn refused(errors: &[Diagnostic], bars: u32) -> CheckResult {
+/// `answer` with what reading `source` found, its errors ahead of the run's.
+fn linted(mut answer: CheckResult, source: &str) -> CheckResult {
+    let diagnostics = quantick_script_lint::check(source);
+    let too_long = source.len() > quantick_script_lint::MAX_BYTES;
+    let found: Vec<String> = (diagnostics.iter())
+        .filter(|found| found.severity == Severity::Error)
+        .map(|found| {
+            let Diagnostic {
+                line,
+                column,
+                message,
+                ..
+            } = found;
+            let fix = if too_long {
+                "shorten the script".to_owned()
+            } else {
+                format!("correct line {line}, column {column}")
+            };
+            format!("JS_CHECK line {line}: {message}. Fix: {fix}.")
+        })
+        .collect();
+    answer.ok &= found.is_empty();
+    answer.errors.splice(0..0, found);
+    answer.diagnostics = diagnostics;
+    answer
+}
+
+fn refused(errors: &[DraftDiagnostic], bars: u32) -> CheckResult {
     CheckResult {
         ok: false,
         errors: errors.iter().map(ToString::to_string).collect(),
+        diagnostics: Vec::new(),
         title: None,
         declared: None,
         inputs: Vec::new(),

@@ -1,4 +1,4 @@
-//! One bubble's dressing, its sectors and the settings preview that must draw
+//! One bubble's dressing, its sectors and the style picture that must draw
 //! it exactly as the chart does.
 
 use super::bubble::{
@@ -11,9 +11,7 @@ use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim};
 use quantick_engine::Side;
 use quantick_orderflow::config::DEFAULT_READABLE_MIN_RADIUS;
-use quantick_orderflow::config::painting::{
-    PIE_START_ANGLE, PREVIEW_LARGE_PRINT_SIZE, PREVIEW_MATCHED_FRACTION,
-};
+use quantick_orderflow::config::painting::{PIE_START_ANGLE, PREVIEW_MATCHED_FRACTION};
 use quantick_orderflow::{BubbleRenderMode, BubbleStyle, side_offset_y};
 
 fn luminance(color: PremultipliedRgba) -> f32 {
@@ -70,6 +68,9 @@ fn buy_mark(center: [f32; 2], radius: f32, size: f32) -> BubbleMark {
         folded: 0,
     }
 }
+
+/// The normalized size of the test's large sample print.
+const LARGE_PRINT_SIZE: f32 = 0.85;
 
 /// A look may tune `detail_min_radius` down to buy sphere shading on small
 /// prints, *below* `min_radius`. Anchoring the readability floor there made
@@ -139,16 +140,12 @@ fn the_preview_draws_a_bubble_exactly_the_way_the_chart_does() {
         };
         let colors = bookmap_colors(&bubbles);
         let at = [120.0, 80.0];
-        let radius = bubble_radius(
-            PREVIEW_LARGE_PRINT_SIZE,
-            bubbles.min_radius,
-            bubbles.max_radius,
-        );
+        let radius = bubble_radius(LARGE_PRINT_SIZE, bubbles.min_radius, bubbles.max_radius);
         let offset = side_offset_y(Side::Buy, bubbles.side_offset, false);
         let live = drawn(
             BubbleMark {
                 matched: Some(PREVIEW_MATCHED_FRACTION),
-                ..buy_mark([at[0], at[1] + offset], radius, PREVIEW_LARGE_PRINT_SIZE)
+                ..buy_mark([at[0], at[1] + offset], radius, LARGE_PRINT_SIZE)
             },
             &bubbles,
             &colors,
@@ -156,7 +153,7 @@ fn the_preview_draws_a_bubble_exactly_the_way_the_chart_does() {
         let mut preview = vec![];
         let print = PreviewBubble {
             center: at,
-            size: PREVIEW_LARGE_PRINT_SIZE,
+            size: LARGE_PRINT_SIZE,
             side: Side::Buy,
             linked_reduction: true,
             buy_share: 1.0,

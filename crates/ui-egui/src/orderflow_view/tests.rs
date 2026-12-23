@@ -1,7 +1,6 @@
 use super::*;
 use crate::event_test_support::pointer_button;
 use crate::paint_test_support::painted_texts_at;
-use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use quantick_orderflow::{BubbleSizeReference, BubbleStyle};
@@ -26,11 +25,9 @@ fn the_bubble_tab_lays_out_every_control() {
     let ctx = egui::Context::default();
     let mut view = OrderflowView::new("BTCUSDT");
     let frame = |view: &mut OrderflowView| {
-        ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                view.draw_bubbles_tab(ui, true);
-                view.draw_l2_tab(ui);
-            });
+        ctx.panel_pass(egui::RawInput::default(), |ui| {
+            view.draw_bubbles_tab(ui, true);
+            view.draw_l2_tab(ui);
         })
     };
     // Two frames: the second one re-uses the ids the first allocated.
@@ -76,10 +73,8 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
             events,
             ..Default::default()
         };
-        ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                view.draw_bubbles_tab(ui, true);
-            });
+        ctx.panel_pass(input, |ui| {
+            view.draw_bubbles_tab(ui, true);
         })
     };
     let button = |position: egui::Pos2, pressed: bool| pointer_button(position, pressed);
