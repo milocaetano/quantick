@@ -256,7 +256,6 @@ fn a_block_built_at_its_seal_equals_one_built_late() {
 
     let request = request(&session, 0, built, u64::try_from(step).unwrap());
     let engine = &session.engine;
-    let cache = engine.settled_cache.half.as_ref().expect("a settled half");
     let rows = engine.settled_cache.rows.expect("price rows");
     let timeline = engine.timeline(&request, engine.live_edge(&request));
     let dots = request
