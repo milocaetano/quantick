@@ -6,6 +6,7 @@ pub mod canvas_chrome_scene;
 pub mod canvas_guides;
 mod catalog;
 pub mod cell_menu;
+pub mod code_edit;
 pub mod colour_palette;
 pub mod command;
 pub mod confirm;

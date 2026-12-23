@@ -66,10 +66,6 @@ impl super::View<Model> for View {
 }
 
 pub(crate) fn effects(effects: Effects) -> SurfaceResponse {
-    SurfaceResponse {
-        model_effects: (effects != Effects::default())
-            .then_some(HostEffect::IndicatorSettings(effects))
-            .into_iter()
-            .collect(),
-    }
+    let asked = effects != Effects::default();
+    SurfaceResponse::effect_if(asked, HostEffect::IndicatorSettings(effects))
 }

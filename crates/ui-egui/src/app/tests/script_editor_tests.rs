@@ -15,7 +15,8 @@ fn edit(app: &mut QuantickApp, action: Action) {
     app.indicator_owners().script_editor(action).unwrap();
 }
 pub(super) fn editor_frame(app: &mut QuantickApp, elapsed_ms: u64) {
-    let now = app.surfaces.script_editor.view.epoch + Duration::from_millis(elapsed_ms);
+    let now = *(app.surfaces.script_editor.view.epoch).get_or_insert_with(Instant::now)
+        + Duration::from_millis(elapsed_ms);
     crate::app::script_editor_wiring::frame(
         &mut app.surfaces,
         &mut app.runtime.indicators,
@@ -763,49 +764,40 @@ fn script_editor_stays_open_and_typing_under_held_shift_and_ctrl() {
     );
 }
 
+/// The editor's own keys reach the source in the order typed, a key a step of
+/// undo, with the focus kept and nothing written.
 #[test]
-fn script_editor_action_batch_settles_success_and_refusal_before_next_request() {
-    let (mut app, _directory, _commands) = copy_fixture();
-    let now = app.surfaces.script_editor.view.epoch;
-    crate::app::script_editor_wiring::frame(
-        &mut app.surfaces,
-        &mut app.runtime.indicators,
-        &mut app.runtime.tabs,
-        app.runtime.workspace.files.layouts_mut(),
-        vec![
-            Action::Open {
-                id: "ema.js".into(),
-            },
-            Action::ReplaceSource {
-                source: "plot(low)".into(),
-            },
-            Action::Copy {
-                id: "ema.js".into(),
-                new_id: "batch.js".into(),
-            },
-            Action::ReplaceSource {
-                source: "plot(high)".into(),
-            },
-            Action::Save,
-        ],
-        now,
-    );
-    let readback = app
-        .indicator_owners()
-        .script_editor(Action::Inspect)
-        .unwrap()
-        .unwrap();
-    assert_eq!(readback.id, "batch.js");
-    assert_eq!(readback.source, "plot(high)");
-    assert_eq!(
-        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "batch.js").unwrap(),
-        readback
-    );
-    assert!(app.indicator_owners().script_editor(Action::Close).is_err());
-    assert_eq!(
-        app.indicator_owners()
-            .script_editor(Action::Inspect)
-            .unwrap(),
-        Some(readback)
-    );
+fn script_editor_routes_its_editing_keys_and_never_saves_typing() {
+    let (mut app, directory, _commands) = copy_fixture();
+    let written = "plot(close) // (";
+    compile_edit(&mut app, written, 0);
+    let ctx = egui::Context::default();
+    run_frame(&mut app, &ctx);
+    let output = run_frame(&mut app, &ctx);
+    let position = painted_text_center(&output, written).expect("editable source paints");
+    click_sized(&mut app, &ctx, TEST_WINDOW, position);
+    // egui keeps Tab for a field from the pass after it got the focus.
+    run_frame(&mut app, &ctx);
+    let focused = ctx.memory(|memory| memory.focused());
+    let key = |key| key_press_with(key, egui::Modifiers::NONE);
+    let undo = key_press_with(egui::Key::Z, egui::Modifiers::COMMAND);
+    let typed = egui::Event::Text("a".into());
+    let mixed = vec![
+        key(egui::Key::End),
+        key(egui::Key::Enter),
+        typed,
+        key(egui::Key::Tab),
+    ];
+    for (events, added) in [(mixed, "\n    a   "), (vec![undo], "\n    a")] {
+        run_frame_with_events(&mut app, &ctx, events);
+        run_frame(&mut app, &ctx);
+        run_frame(&mut app, &ctx);
+        assert_eq!(editor(&app).text(), format!("{written}{added}"));
+    }
+    assert_eq!(ctx.memory(|memory| memory.focused()), focused);
+    editor_frame(&mut app, 60_000);
+    editor_frame(&mut app, 60_350);
+    finish_validation(&mut app, 60_351);
+    let on_file = std::fs::read_to_string(directory.join("my-ema.pine")).unwrap();
+    assert_eq!(on_file, written);
 }

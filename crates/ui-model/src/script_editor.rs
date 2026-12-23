@@ -1,20 +1,33 @@
 //! Source validation orchestration; stores remains the document/revision authority.
 use crate::error::ModelError;
-use quantick_control_wire::held::Invariant as _;
 use quantick_control_handlers::script_editor::run_by_hand;
 use quantick_control_wire::command::Invoke;
+use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::script_editor::{EditorOperation, by_hand};
 use quantick_indicators::InputSpec;
 use quantick_stores::{
     script_editor::ScriptEditor,
     script_library::{ScriptDocument, ScriptEditorAction},
 };
+use std::ops::RangeInclusive;
+use std::time::SystemTime;
+
+/// The panel's width when first opened, in points.
+const PANEL_WIDTH: f32 = 520.0;
+/// The narrowest the panel resizes to, and what it leaves the chart, in points.
+const PANEL_MIN_WIDTH: f32 = 320.0;
+
+/// How often the open script's file is looked at for an outside save.
+pub const LOOK_EVERY_MS: u64 = 1_000;
 
 #[derive(Debug)]
 pub struct State {
     editor: Option<Box<ScriptEditor>>,
     dirty_save: Option<bool>,
     validation: Option<u64>,
+    /// When the open script's file was last looked at, on the editor's clock,
+    /// and its time of change then.
+    looked: (u64, Option<SystemTime>),
     /// The panel covers the chart's width.
     pub maximized: bool,
 }
@@ -24,6 +37,7 @@ impl Default for State {
             editor: Some(Box::default()),
             dirty_save: None,
             validation: None,
+            looked: (0, None),
             maximized: false,
         }
     }
@@ -35,17 +49,53 @@ impl State {
             .as_deref()
             .invariant("script action must settle before observation")
     }
-    /// The panel's footer word on a source with no error.
-    pub fn status(&self) -> &'static str {
+    /// The panel's first width and the widths it resizes between, `available`
+    /// points being free. Maximized, it takes them all.
+    #[must_use]
+    pub fn width(&self, available: f32) -> (f32, RangeInclusive<f32>) {
+        if self.maximized {
+            return (available, available..=available);
+        }
+        let widest = (available - PANEL_MIN_WIDTH).max(PANEL_MIN_WIDTH);
+        (PANEL_WIDTH.min(widest), PANEL_MIN_WIDTH..=widest)
+    }
+    /// The panel's footer, `kept_old` charts still drawing the version before
+    /// the one on file.
+    #[must_use]
+    pub fn footer(&self, kept_old: usize) -> String {
+        let status = self.status();
+        match kept_old {
+            0 => status.to_owned(),
+            1 => format!("{status} 1 chart kept the old version."),
+            n => format!("{status} {n} charts kept the old version."),
+        }
+    }
+    /// What the trader must know about the open source, and the label of the
+    /// button that answers it with [`Intent::Discard`].
+    #[must_use]
+    pub fn notice(&self) -> Option<(&'static str, Option<&'static str>)> {
         let editor = self.editor();
-        if editor.validation_pending() && !editor.dirty {
+        if editor.document.as_ref()?.read_only {
+            Some(("Built-in script: read only.", None))
+        } else if editor.saved_elsewhere() {
+            let asked = "This script was saved elsewhere. Run replaces it with your text.";
+            Some((asked, Some("Load the saved version")))
+        } else {
+            (editor.dirty).then_some(("Edits not saved.", Some("Discard edits")))
+        }
+    }
+    fn status(&self) -> &'static str {
+        let editor = self.editor();
+        if editor.diagnostics.is_some() {
+            "The chart keeps the last valid version."
+        } else if editor.validation_pending() {
             "Checking source…"
         } else if editor.dirty {
-            "Waiting for typing to stop…"
+            "Run saves and applies this source."
         } else if editor.document.as_ref().is_some_and(|file| file.read_only) {
             "Make a copy to edit this source."
         } else {
-            "Saved"
+            "Saved."
         }
     }
 }
@@ -76,8 +126,18 @@ pub enum Intent {
     MakeCopy {
         new_id: String,
     },
+    /// Drop the edits for the source on file.
+    Discard,
     Close,
     ToggleMaximized,
+    /// Look whether something else changed the open script's file: at once,
+    /// or at this time when the last look is [`LOOK_EVERY_MS`] old.
+    Look(Option<u64>),
+    /// The open script's file, changed at `modified`, holds `source`.
+    OnFile {
+        modified: SystemTime,
+        source: String,
+    },
     Action(ScriptEditorAction),
     ActionSettled {
         editor: Box<ScriptEditor>,
@@ -120,6 +180,11 @@ pub enum Effect {
         revision: u64,
         document: ScriptDocument,
     },
+    /// Read script `id` if its file changed after `seen`.
+    Look {
+        id: String,
+        seen: Option<SystemTime>,
+    },
     ObserveSaved(ScriptDocument),
     Publish(ScriptDocument),
 }
@@ -151,13 +216,35 @@ impl crate::Model for Model {
                     .invariant("settle action before next intent");
                 match intent {
                     Intent::Requests { actions } => vec![Effect::Requests { actions }],
-                    Intent::Run { source } => (editor.document.as_ref())
-                        .map(|document| {
-                            let on_file = !editor.dirty && source == document.source;
-                            Effect::Hand(run_by_hand(document, &source, on_file))
-                        })
-                        .into_iter()
-                        .collect(),
+                    Intent::Run { source } => {
+                        let source = editor.file_text(&source);
+                        let Some(document) = editor.document.as_ref() else {
+                            return vec![];
+                        };
+                        let call = run_by_hand(document, &source);
+                        editor.runs(source);
+                        vec![Effect::Hand(vec![call])]
+                    }
+                    Intent::Discard => {
+                        let source = editor.on_file().to_owned();
+                        let operation = EditorOperation::ReplaceSource { source };
+                        vec![Effect::Hand(vec![by_hand(operation)])]
+                    }
+                    Intent::Look(now) => {
+                        let (last, seen) = state.looked;
+                        if now.is_some_and(|now| now < last + LOOK_EVERY_MS) {
+                            return vec![];
+                        }
+                        state.looked.0 = now.unwrap_or(last);
+                        let id = (editor.document.as_ref()).map(|document| document.id.clone());
+                        let seen = seen.filter(|_| now.is_some());
+                        id.map(|id| Effect::Look { id, seen }).into_iter().collect()
+                    }
+                    Intent::OnFile { modified, source } => {
+                        state.looked.1 = Some(modified);
+                        editor.follow(source);
+                        vec![]
+                    }
                     Intent::MakeCopy { new_id } => (editor.document.as_ref())
                         .map(|document| {
                             let id = document.id.clone();
@@ -171,6 +258,12 @@ impl crate::Model for Model {
                         vec![]
                     }
                     Intent::Action(action) => {
+                        // Another script's file may carry the same time.
+                        if let ScriptEditorAction::Open { .. } | ScriptEditorAction::Copy { .. } =
+                            action
+                        {
+                            state.looked.1 = None;
+                        }
                         state.dirty_save =
                             Some(matches!(action, ScriptEditorAction::Save) && editor.dirty);
                         vec![Effect::Dispatch {
@@ -186,7 +279,7 @@ impl crate::Model for Model {
                             return vec![];
                         };
                         state.validation = Some(revision);
-                        vec![if editor.dirty {
+                        vec![if editor.saves_when_idle() {
                             Effect::Save { revision, document }
                         } else {
                             Effect::Validate { revision, document }
@@ -197,10 +290,13 @@ impl crate::Model for Model {
                         document,
                         result,
                     } => match result {
-                        Ok(()) => vec![
-                            Effect::ObserveSaved(document.clone()),
-                            Effect::Validate { revision, document },
-                        ],
+                        Ok(()) => {
+                            editor.wrote(document.source.clone());
+                            vec![
+                                Effect::ObserveSaved(document.clone()),
+                                Effect::Validate { revision, document },
+                            ]
+                        }
                         Err(error) => {
                             state.validation = None;
                             editor.complete(revision, Some(error.to_string()), vec![]);
@@ -215,7 +311,7 @@ impl crate::Model for Model {
                         inputs,
                     } => {
                         state.validation = None;
-                        let publish = error.is_none() && editor.source_edit_pending();
+                        let publish = error.is_none() && editor.publishes();
                         if editor.complete(revision, error, inputs) && publish {
                             vec![Effect::Publish(document)]
                         } else {
@@ -227,7 +323,9 @@ impl crate::Model for Model {
                         editor.complete(revision, Some(error.to_string()), vec![]);
                         vec![]
                     }
-                    Intent::ActionSettled { .. } => quantick_control_wire::held::broken("ActionSettled is matched in the outer arm before this inner match"),
+                    Intent::ActionSettled { .. } => quantick_control_wire::held::broken(
+                        "ActionSettled is matched in the outer arm before this inner match",
+                    ),
                 }
             }
         }

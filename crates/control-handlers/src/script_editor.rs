@@ -79,16 +79,16 @@ pub fn run(
     Ok(host.script_library_state(input.offset, input.limit))
 }
 
-/// The calls the script panel's Run makes for `document`, its draft now
-/// `source`. A built-in, or a draft its file already holds (`on_file`), is
-/// only added to the focused chart: nothing is written. Any other draft is
-/// saved over its file with `script.save`, which adds it to the focused chart,
-/// and the editor is then told the file holds it.
+/// The call the script panel's Run makes for `document`, its draft now
+/// `source`. A built-in is only added to the focused chart. Any other script
+/// is saved over its file with `script.save`, on file already or not: that
+/// call checks it over recent bars, refuses one that throws, reloads the
+/// charts running it and adds it to the focused one.
 #[must_use]
-pub fn run_by_hand(document: &ScriptDocument, source: &str, on_file: bool) -> Vec<Invoke> {
+pub fn run_by_hand(document: &ScriptDocument, source: &str) -> Invoke {
     let id = document.id.clone();
-    if document.read_only || on_file {
-        return vec![by_hand(EditorOperation::AddToChart { id })];
+    if document.read_only {
+        return by_hand(EditorOperation::AddToChart { id });
     }
     let save = SaveInput {
         name: id,
@@ -98,8 +98,7 @@ pub fn run_by_hand(document: &ScriptDocument, source: &str, on_file: bool) -> Ve
         attach: true,
         tab_id: None,
     };
-    let command = CommandId::new(SAVE_CAPABILITY_ID);
-    vec![Invoke::new(command, &save), by_hand(EditorOperation::Save)]
+    Invoke::new(CommandId::new(SAVE_CAPABILITY_ID), &save)
 }
 
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
@@ -109,7 +108,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     reach: "the code icon on a script row of the indicator picker; the script panel right of the chart",
     keys: &[(
         Source::Authored,
-        "Source code icon / Run (Ctrl+Enter) / Make a copy / Close / source text editor",
+        "Source code icon / Run (Ctrl+Enter) / Discard edits / Load the saved version / Make a copy / Close / source text editor",
     )],
     mapping: Mapping::Capabilities(&["indicator.library.edit", "script.save"]),
 }];

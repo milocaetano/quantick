@@ -402,7 +402,7 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
             panic!("{asked:?}")
         };
         let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
-        assert_eq!(ids, ["script.save", "indicator.library.edit"]);
+        assert_eq!(ids, ["script.save"]);
         let sent = &calls[0].input;
         let (name, draft) = (sent["name"].as_str(), sent["source"].as_str());
         let replace = sent["replace"].as_bool().unwrap();
@@ -424,7 +424,10 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
             tabs: &mut desk.runtime.tabs,
             store: desk.runtime.workspace.files.layouts_mut(),
         };
-        editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
+        editor_host::settle(&mut host, EditorIntent::Look(None));
+        // The idle save's draft reads as unsaved until its check ends.
+        assert_eq!(host.state.editor().dirty, idle_save_first);
+        assert!(!host.state.editor().saved_elsewhere());
         for after in [400, 800] {
             editor_host::tick(&mut host, epoch, epoch + Duration::from_millis(after));
         }
@@ -435,6 +438,7 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
                 editor_host::settle(&mut host, intent);
             }
         }
+        assert!(!state.editor().dirty);
         reads(&mut desk);
         assert_eq!(reopened(&mut desk), expected);
         let (editor, scale) = (state.editor(), NumericValue::Int(4));
@@ -578,4 +582,57 @@ fn a_replaced_pine_file_is_left_to_the_watcher() {
     let reloads = desk.runtime.indicators.poll_script_files(polled);
     let names: Vec<_> = reloads.iter().map(|(_, name, _)| name.as_str()).collect();
     assert_eq!(names, ["old.pine"]);
+}
+
+/// One frame's requests settle in order, a refused one between the others.
+#[test]
+fn a_batch_settles_success_and_refusal_before_the_next_request() {
+    let mut desk = desk_running();
+    let (mut state, mut compilation) = (EditorState::default(), None);
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    let (id, new_id) = ("ema.js".to_owned(), "batch.js".to_owned());
+    let replace = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.to_owned(),
+    };
+    let actions = vec![
+        ScriptEditorAction::Open { id: id.clone() },
+        replace("plot(low)"),
+        ScriptEditorAction::Copy { id, new_id },
+        replace("plot(high)"),
+        ScriptEditorAction::Save,
+    ];
+    let now = Instant::now();
+    let refusals = host.frame(actions, now, now);
+    let refusals: Vec<_> = refusals.iter().map(ToString::to_string).collect();
+    let read_only = "built-in scripts are read-only; create an editable copy";
+    assert_eq!(refusals, [read_only]);
+    let open = host.state.editor().document.clone().unwrap();
+    assert_eq!(
+        (open.id.as_str(), open.source.as_str()),
+        ("batch.js", "plot(high)")
+    );
+    assert_eq!(host.library().read("batch.js").unwrap(), open);
+    assert!(editor_host::apply(&mut host, ScriptEditorAction::Close).is_err());
+}
+
+/// A version that throws on one chart: the panel's footer reads that chart's
+/// own mark, and a version that runs there clears it.
+#[test]
+fn the_charts_that_kept_the_old_version_are_counted_by_their_marks() {
+    let mut desk = desk_running();
+    for (source, kept) in [(FIRST, 0), (THROWS_ON_CONTEXT, 1), (REORDERED, 0)] {
+        save(&mut desk, source);
+        for side in [FLOW, CONTEXT] {
+            view(&mut desk, 0, side);
+        }
+        let focused = focused_editor_pane(&desk.runtime);
+        assert_eq!(focused.kept_old("line.js"), kept, "{source}");
+        assert_eq!(focused.kept_old("other.js"), 0);
+    }
 }

@@ -19,8 +19,7 @@ pub(crate) struct View {
     text: String,
     name: String,
     hidden: Option<u64>,
-    keyboard: Vec<egui::Event>,
-    keys: Option<std::collections::HashSet<egui::Key>>,
+    keys: Option<crate::widgets::HeldKeys>,
 }
 impl View {
     /// Send the latest command once the conversation can take it: a provider
@@ -45,7 +44,6 @@ impl View {
 }
 impl super::View<Model> for View {
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
-        self.keyboard.clear();
         self.keys = None;
         let field = match state.status.phase {
             Phase::Ready | Phase::Question => "message",
@@ -58,17 +56,7 @@ impl super::View<Model> for View {
         {
             return;
         }
-        ctx.input_mut(|input| {
-            input.events.retain(|event| {
-                if crate::widgets::keyboard_event(event) {
-                    self.keyboard.push(event.clone());
-                    false
-                } else {
-                    true
-                }
-            });
-            self.keys = Some(std::mem::take(&mut input.keys_down));
-        });
+        self.keys = Some(crate::widgets::hold_keys(ctx));
     }
     fn id(&self) -> &'static str {
         "strategy_describe"
@@ -97,11 +85,8 @@ impl super::View<Model> for View {
         let mut open = true;
         let ctx = target.context();
         let typing = self.keys.is_some();
-        if let Some(keys) = self.keys.take() {
-            ctx.input_mut(|input| {
-                input.events.append(&mut self.keyboard);
-                input.keys_down = keys;
-            });
+        if let Some(held) = self.keys.take() {
+            crate::widgets::release_keys(ctx, held);
         }
         egui::Window::new("Describe a strategy")
             .id(egui::Id::unique(self.id()))
@@ -216,10 +201,7 @@ impl super::View<Model> for View {
                 }
             });
         if typing {
-            ctx.input_mut(|input| {
-                input.events.retain(|event| !crate::widgets::keyboard_event(event));
-                input.keys_down.clear();
-            });
+            drop(crate::widgets::hold_keys(ctx));
         }
         if !open {
             self.hidden = Some(revision);

@@ -308,27 +308,82 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
         new_id: "copy-copy.js".into(),
     };
     let new_id = "copy-copy.js".to_owned();
-    for (intent, calls) in [
-        (run(), run_by_hand(&document, "plot(open)", false)),
-        (Intent::MakeCopy { new_id }, vec![by_hand(copy)]),
-        (Intent::Close, vec![by_hand(EditorOperation::Close)]),
+    for (intent, call) in [
+        (run(), run_by_hand(&document, "plot(open)")),
+        (Intent::MakeCopy { new_id }, by_hand(copy)),
+        (Intent::Close, by_hand(EditorOperation::Close)),
     ] {
         let name = format!("{intent:?}");
         assert_eq!(
             Model::update(&mut state, intent),
-            [Effect::Hand(calls)],
+            [Effect::Hand(vec![call])],
             "{name}"
         );
     }
-    // A validated draft is on file already, so Run only adds it.
+    // A validated draft on file already is run and saved again all the same.
     let (revision, saved, _) = due(&mut state, 0);
     complete(&mut state, revision, saved, None);
     let source = document.source.clone();
-    let add = run_by_hand(&document, &source, true);
+    let save = run_by_hand(&document, &source);
+    assert_eq!(save.id, "script.save");
     let ran = Model::update(&mut state, Intent::Run { source });
-    assert_eq!(ran, [Effect::Hand(add)]);
+    assert_eq!(ran, [Effect::Hand(vec![save])]);
     assert!(Model::update(&mut state, Intent::ToggleMaximized).is_empty());
-    assert!(state.maximized);
+    assert_eq!(state.width(900.0), (900.0, 900.0..=900.0));
+    state.maximized = false;
+    assert_eq!(state.width(900.0), (520.0, 320.0..=580.0));
+    assert_eq!(state.width(400.0), (320.0, 320.0..=320.0));
+}
+
+#[test]
+fn typing_is_checked_but_never_saved_or_applied() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    assert_eq!(state.notice(), None);
+    let source = "plot(high)".to_owned();
+    action(
+        &mut state,
+        &mut library,
+        ScriptEditorAction::Type { source },
+    );
+    let (revision, document, save) = due(&mut state, 0);
+    assert!(!save, "only Run writes");
+    assert!(complete(&mut state, revision, document, None).is_empty());
+    assert!(state.editor().dirty && !state.editor().validation_pending());
+    assert_eq!(state.footer(0), "Run saves and applies this source.");
+    assert_eq!(
+        state.notice(),
+        Some(("Edits not saved.", Some("Discard edits")))
+    );
+    let close = action(&mut state, &mut library, ScriptEditorAction::Close);
+    assert!(matches!(close.as_slice(), [Effect::ActionResult(Err(_))]));
+
+    let source = "plot(close)".to_owned();
+    let discard = by_hand(EditorOperation::ReplaceSource {
+        source: source.clone(),
+    });
+    let asked = Model::update(&mut state, Intent::Discard);
+    assert_eq!(asked, [Effect::Hand(vec![discard])]);
+    let discard = ScriptEditorAction::ReplaceSource { source };
+    action(&mut state, &mut library, discard);
+    assert_eq!(state.notice(), None);
+    action(&mut state, &mut library, ScriptEditorAction::Close);
+    assert!(state.editor().document.is_none() && library.saved.is_empty());
+}
+
+#[test]
+fn the_footer_counts_the_charts_that_kept_the_old_version() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    let (revision, document, _) = due(&mut state, 0);
+    complete(&mut state, revision, document, None);
+    for (kept, footer) in [
+        (0, "Saved."),
+        (1, "Saved. 1 chart kept the old version."),
+        (3, "Saved. 3 charts kept the old version."),
+    ] {
+        assert_eq!(state.footer(kept), footer);
+    }
 }
 
 #[test]
@@ -336,7 +391,7 @@ fn a_save_that_writes_nothing_leaves_the_file_change_to_the_watcher() {
     let (mut state, mut library) = (State::default(), Library::default());
     open(&mut state, &mut library);
     edit(&mut state, &mut library);
-    // Back to what the file holds, the editor still calling it unsaved.
+    // Back to what the file holds.
     let source = "plot(close)".into();
     let replace = ScriptEditorAction::ReplaceSource { source };
     action(&mut state, &mut library, replace);
