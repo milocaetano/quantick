@@ -56,14 +56,24 @@ fn the_fold_handle_paints_its_outline_fill_and_count() {
     assert_eq!(
         fold_handle(between, false),
         [
-            ScenePrim::CornerRect([99.0, 198.0, 105.0, 238.0], [3.0; 4], edge),
-            ScenePrim::CornerRect([100.0, 200.0, 104.0, 236.0], [2.0; 4], rest),
+            ScenePrim::Plate([99.0, 198.0, 105.0, 238.0], [3.0; 4], edge, None),
+            ScenePrim::Plate([100.0, 200.0, 104.0, 236.0], [2.0; 4], rest, None),
         ]
     );
     let prims = fold_handle(on_edge, false);
     let shapes = [
-        ScenePrim::CornerRect([100.0, 199.0, 115.0, 237.0], [0.0, 5.0, 0.0, 5.0], edge),
-        ScenePrim::CornerRect([100.0, 200.0, 114.0, 236.0], [0.0, 4.0, 0.0, 4.0], lit),
+        ScenePrim::Plate(
+            [100.0, 199.0, 115.0, 237.0],
+            [0.0, 5.0, 0.0, 5.0],
+            edge,
+            None,
+        ),
+        ScenePrim::Plate(
+            [100.0, 200.0, 114.0, 236.0],
+            [0.0, 4.0, 0.0, 4.0],
+            lit,
+            None,
+        ),
     ];
     assert_eq!(prims[..2], shapes);
     assert!(matches!(&prims[2], ScenePrim::FixedText(run)
@@ -74,14 +84,14 @@ fn the_fold_handle_paints_its_outline_fill_and_count() {
         (prims[1].clone(), prims.last().cloned())
     };
     let one =
-        |fill: Token| ScenePrim::CornerRect([100.0, 200.0, 104.0, 236.0], [2.0; 4], fill.into());
+        |fill: Token| ScenePrim::Plate([100.0, 200.0, 104.0, 236.0], [2.0; 4], fill.into(), None);
     assert_eq!(fills(between, true).0, one(Token::FlowKeyUnlitInk));
     let resting = RailHandle {
         lit: false,
         ..on_edge
     };
     let (fill, count) = fills(resting, true);
-    assert!(matches!(fill, ScenePrim::CornerRect(_, _, ink) if ink == Token::FoldCount.into()));
+    assert!(matches!(fill, ScenePrim::Plate(_, _, ink, None) if ink == Token::FoldCount.into()));
     assert!(
         matches!(count, Some(ScenePrim::FixedText(run)) if run.ink == Token::FoldCountInk.into())
     );

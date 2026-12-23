@@ -1,9 +1,64 @@
-//! Where a settings window first opens, by
-//! [`quantick_ui_model::window_geometry::Centring`], and egui 0.29's popup
-//! and window sizes on 0.38.
+//! Where a settings window first opens ([`quantick_ui_model::window_geometry::Centring`]),
+//! egui 0.29's popup sizes on 0.38, and how popups close: [`dismissed`], [`take_escape`].
 
 use eframe::egui;
+use quantick_ui_model::dismiss::EscapeStack;
 use quantick_ui_model::window_geometry::Centring;
+
+/// Whether this pass's press landed where `inside` is false.
+pub(crate) fn press_outside(ctx: &egui::Context, inside: impl FnOnce(egui::Pos2) -> bool) -> bool {
+    let at = ctx.input(|i| i.pointer.interact_pos().filter(|_| i.pointer.any_pressed()));
+    at.is_some_and(|at| !inside(at))
+}
+
+/// [`press_outside`] popup `layer` and its door (`inside`); never on its first pass.
+pub(crate) fn dismissed(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    inside: impl FnOnce(egui::Pos2) -> bool,
+) -> bool {
+    ctx.memory(|memory| memory.areas().visible_last_frame(&layer)) && press_outside(ctx, inside)
+}
+
+/// [`dismissed`] for a modal: the press landed on the scrim drawn as `layer`.
+pub(crate) fn scrim_pressed(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+    dismissed(ctx, layer, |at| ctx.layer_id_at(at) != Some(layer))
+}
+
+/// Ask each pass: does Esc close the window `id`? Eaten; a confirm row goes first.
+pub(crate) fn take_escape(ctx: &egui::Context, id: egui::Id) -> bool {
+    let (covered, pass) = (egui::Popup::is_any_open(ctx), ctx.cumulative_pass_nr());
+    let order: Vec<u64> = ctx.memory(|memory| memory.layer_ids().map(|l| l.id.value()).collect());
+    let own = stack(ctx, |stack| stack.claim(id.value(), pass, covered, &order));
+    let esc = egui::Key::Escape;
+    own && !crate::widgets::confirm_pending(ctx)
+        && ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, esc))
+}
+
+/// Whether an open popup or window has Esc: earlier readers leave it alone.
+pub(crate) fn escape_held(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    let held = stack(ctx, |stack| stack.held(pass)) || egui::Popup::is_any_open(ctx);
+    held && !crate::widgets::confirm_pending(ctx)
+}
+
+fn stack<T>(ctx: &egui::Context, told: impl FnOnce(&mut EscapeStack) -> T) -> T {
+    let id = egui::Id::unique(("escape_stack", ctx.viewport_id()));
+    ctx.data_mut(|data| told(data.get_temp_mut_or_default(id)))
+}
+
+/// [`dismissed`] for egui's popup `id`, eating the Esc egui closes it on.
+pub(crate) fn settle(
+    ctx: &egui::Context,
+    id: egui::Id,
+    layer: egui::LayerId,
+    inside: impl FnOnce(egui::Pos2) -> bool,
+) {
+    if dismissed(ctx, layer, inside) {
+        egui::Popup::close_id(ctx, id);
+    }
+    ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+}
 
 /// Give `window` the settings placement under `id`: centred on first open,
 /// draggable, and reopened wherever it was left.
@@ -36,22 +91,25 @@ pub(crate) fn below_widget<R>(
     ui: &egui::Ui,
     id: egui::Id,
     widget: &egui::Response,
-    close: egui::PopupCloseBehavior,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
     let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
     let width = widget.rect.width() - margin;
     let popup = egui::Popup::new(id, ui.ctx().clone(), widget.rect, ui.layer_id());
-    popup
+    let shown = popup
         .open_memory(None)
-        .close_behavior(close)
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
         .layout(egui::Layout::top_down_justified(egui::Align::LEFT))
         .width(width)
         .show(|ui| {
             ui.set_min_width(width);
             add(ui)
-        })
-        .map(|shown| shown.inner)
+        })?;
+    let layer = shown.response.layer_id;
+    settle(ui.ctx(), id, layer, |at| {
+        widget.rect.contains(at) || ui.ctx().layer_id_at(at) == Some(layer)
+    });
+    Some(shown.inner)
 }
 
 /// Note the room the panels declared so far leave on this viewport's root `ui`; a spent

@@ -312,7 +312,7 @@ fn the_aim_echo_is_a_long_dash_and_a_hollow_chip() {
         &prims,
         &[
             "dashed 0,120 400,120 w1.5 #cb4744d9 12/4",
-            "outlined 403,113.5 420,126.5 r2 #131722ff w1 #ef5350ff",
+            "plate 403,113.5 420,126.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #ef5350ff",
             "text \"88\" 406,120 Left Monospace@11 #ef5350ff",
             "polygon 394,120 400,115.5 400,124.5 #ef5350ff",
         ],

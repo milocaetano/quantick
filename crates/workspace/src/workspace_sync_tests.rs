@@ -3,6 +3,7 @@ use crate::indicator_document::SavedIndicator;
 use crate::layout_document::{LayoutBook, LayoutId};
 use crate::session::{LayoutSession, OwnedCopies, PaneFacts};
 use crate::workspace_recipe::{FLOW_PANE, PaneRecipe};
+use std::collections::BTreeSet;
 
 fn with_layer(on: bool) -> WorkspaceRecipe {
     WorkspaceRecipe {
@@ -378,7 +379,10 @@ fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
         reread.register(pane, Some(flow));
         reread.seed(pane, None, None);
     }
-    assert!(!reread.prune_private([flow]), "the file holds one copy");
+    assert!(
+        !reread.prune_private([flow], BTreeSet::new()),
+        "the file holds one copy"
+    );
     let owned = reread.own_copies([(10, 1), (10, 2), (10, 3)]);
     assert_eq!(owned, OwnedCopies::default(), "nothing left to merge");
     assert_eq!([1, 2, 3].map(|pane| reread.layout(pane)), [flow; 3]);
@@ -527,11 +531,14 @@ fn prune_keeps_held_and_named_copies_and_drops_the_rest() {
     book = crate::layout_document::parse(&text).unwrap();
     let mut reread = LayoutSession::new(book);
     reread.register(3, Some(three));
-    assert!(reread.prune_private([one]));
+    assert!(reread.prune_private([one], BTreeSet::new()));
     assert!(reread.book().get(one).is_some(), "a restored tab names it");
     assert!(reread.book().get(three).is_some(), "a pane holds it");
     assert!(reread.book().get(two).is_none(), "nobody refers to it");
-    assert!(!reread.prune_private([one]), "a second pass finds nothing");
+    assert!(
+        !reread.prune_private([one], BTreeSet::new()),
+        "a second pass finds nothing"
+    );
 }
 
 #[test]

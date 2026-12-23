@@ -221,15 +221,6 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         ScenePrim::Rect(bounds, radius, ink) => {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink)).into()
         }
-        ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
-            let rounding = CornerRadiusF32 {
-                nw: *top,
-                ne: *top,
-                sw: *bottom,
-                se: *bottom,
-            };
-            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
-        }
         ScenePrim::RectStroke(bounds, radius, line) => {
             RectShape::stroke(rect(*bounds), *radius, stroke(line), StrokeKind::Middle).into()
         }
@@ -240,14 +231,13 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
                 sw: *sw,
                 se: *se,
             };
-            let edge = edge.as_ref().map_or(egui::Stroke::NONE, stroke);
-            RectShape::new(
-                rect(*bounds),
-                rounding,
-                color(palette, *ink),
-                edge,
-                StrokeKind::Middle,
-            )
+            let (bounds, fill) = (rect(*bounds), color(palette, *ink));
+            match edge {
+                Some(line) => {
+                    RectShape::new(bounds, rounding, fill, stroke(line), StrokeKind::Middle)
+                }
+                None => RectShape::filled(bounds, rounding, fill),
+            }
             .into()
         }
         ScenePrim::Polygon(at, ink) => {
@@ -265,23 +255,6 @@ fn shape(origin: Pos2, prim: &ScenePrim, palette: &Palette) -> Option<Shape> {
         }
         ScenePrim::Ring(centre, radius, line) => {
             Shape::circle_stroke(at(*centre), *radius, stroke(line))
-        }
-        ScenePrim::OutlinedRect(bounds, radius, ink, line) => RectShape::new(
-            rect(*bounds),
-            *radius,
-            color(palette, *ink),
-            stroke(line),
-            StrokeKind::Middle,
-        )
-        .into(),
-        ScenePrim::CornerRect(bounds, [nw, ne, sw, se], ink) => {
-            let rounding = CornerRadiusF32 {
-                nw: *nw,
-                ne: *ne,
-                sw: *sw,
-                se: *se,
-            };
-            RectShape::filled(rect(*bounds), rounding, color(palette, *ink)).into()
         }
         ScenePrim::BlurredRect(bounds, radius, ink, blur) => {
             RectShape::filled(rect(*bounds), *radius, color(palette, *ink))
