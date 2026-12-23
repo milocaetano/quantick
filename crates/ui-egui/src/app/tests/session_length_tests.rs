@@ -7,22 +7,19 @@
 //!
 //! | Path | Unit | Thread | What runs |
 //! | --- | --- | --- | --- |
-//! | `trade.chart` | print | UI | `ChartState::ingest_live` (tick:50, footprint on) and one lane command per 5 prints |
+//! | `trade.chart` | print | UI | `ChartState::ingest_live` (tick:50, footprint on) |
 //! | `frame.app.tick50` / `frame.app.time1d` | frame of 5 prints | UI | the whole application frame (`run_frame`): feed drain, ingest, worker sends and reads, layout and paint, with the lane and CVD on and the bubble reference fixed |
-//! | `frame.worker.tick50` / `frame.worker.time1d` | frame of 5 prints | indicator worker | the same frames on the worker: the batch, the lane walk, the deltas |
+//! | `frame.worker.tick50` / `frame.worker.time1d` | frame of 5 prints | indicator worker | the same frames on the worker: the batch, the forming-bar preview, the deltas |
 //!
-//! `time:1d` keeps the whole session inside one forming bar, so its lane walk
-//! is where an O(forming prints) fold would show; `tick:50` is the trader's
-//! footprint chart.
+//! `time:1d` keeps the whole session inside one forming bar, so an O(forming
+//! prints) cost would show there; `tick:50` is the trader's footprint chart.
 //!
 //! The book worker's own paths (`BookEngine`'s print, depth and projection)
 //! are held against session length where they live, in `quantick-orderflow`'s
 //! `tests/hot_path_budget.rs`; here they run only inside the application frame.
 //!
 //! **What is counted.** Heap work on the thread doing it ([`crate::work_meter`]:
-//! allocations, bytes allocated, bytes a reallocation may copy), prints folded
-//! by the forming-run walk, prints copied to the worker by the lane transport,
-//! and CPU nanoseconds per unit, the median lap — reported, never asserted in
+//! allocations, bytes allocated, bytes a reallocation may copy) and CPU nanoseconds per unit, the median lap — reported, never asserted in
 //! the fast variant. A loop
 //! that walks history without allocating is invisible to the counts; the long
 //! variant's time ratio is what catches it.
@@ -48,7 +45,7 @@ use super::*;
 use crate::state::ChartState;
 use crate::work_meter::{self, Tally};
 use quantick_backpressure::envelope::{RETAINED_TRADES_PER_PANE, SUSTAINED_TRADES_PER_S};
-use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, LaneTransport};
+use quantick_chart::indicator_session::IndicatorSource;
 use quantick_engine::Trade;
 use quantick_orderflow::BubbleSizeReference;
 use std::time::{Duration, Instant};
@@ -107,17 +104,14 @@ const FAST_WINDOW: Window = Window { frames: 60 };
 /// The long variant's window: thirty seconds, so its stopwatch reads more
 /// than noise.
 const LONG_WINDOW: Window = Window { frames: 1_800 };
-/// Frames run before the window, so one-off setup work (the lane's cold
-/// seed, the first layout) is not charged to it.
+/// Frames run before the window, so one-off setup work (the first
+/// layout) is not charged to it.
 const WARMUP_FRAMES: usize = 30;
 
 /// The application rig's full-size bubble quantity: the fixture's largest
 /// single print, so most lane bubbles reach the label radius and the window
 /// pays for its labels in both sessions.
 const FIXED_BUBBLE_REFERENCE: f64 = 5.0;
-
-/// Lane rungs the ingest path asks for, as a lane on screen does.
-const LANE_RUNGS: usize = 16;
 
 /// A path's budget: ceilings per unit at *any* session length, and the slack
 /// its growth check allows on top of [`GROWTH_TOLERANCE`].
@@ -130,10 +124,6 @@ struct Budget {
     bytes: f64,
     /// Bytes reallocation may copy per unit.
     copy_bytes: f64,
-    /// Prints the forming-run walk folds per unit.
-    folds: f64,
-    /// Prints copied to the worker by the lane transport per unit.
-    entries: f64,
     /// Absolute allocations per unit the growth check tolerates.
     slack_allocs: f64,
     /// Absolute bytes per unit the growth check tolerates (allocated and
@@ -143,15 +133,12 @@ struct Budget {
 
 /// The ingest path per print. A print lands in the tape, the builder and the
 /// footprint ladder: no allocation of its own beyond the amortised growth of
-/// the retained vectors and a new ladder every 50th print; the lane command
-/// every fifth print carries exactly the new prints.
+/// the retained vectors and a new ladder every 50th print.
 const TRADE_CHART: Budget = Budget {
     path: "trade.chart",
     allocs: 2.0,
     bytes: 256.0,
     copy_bytes: 512.0,
-    folds: 0.0,
-    entries: 1.0,
     slack_allocs: 0.05,
     slack_bytes: 16.0,
 };
@@ -163,23 +150,15 @@ const FRAME_APP: Budget = Budget {
     allocs: 20_000.0,
     bytes: 16.0 * 1_048_576.0,
     copy_bytes: 16.0 * 1_048_576.0,
-    folds: 0.0,
-    entries: PRINTS_PER_FRAME as f64,
     slack_allocs: 50.0,
     slack_bytes: 65_536.0,
 };
-/// One frame's batch on the indicator worker: the lane walk and the deltas.
-/// The walk is bounded by `quantick_engine::forming_run`: at most `CHECKPOINT_SPACING - 1`
-/// folds per rung over `MAX_LANE_RUNGS` rungs, plus one per print appended.
+/// One frame's batch on the indicator worker: the preview and the deltas.
 const FRAME_WORKER: Budget = Budget {
     path: "frame.worker",
     allocs: 2_000.0,
     bytes: 1_048_576.0,
     copy_bytes: 1_048_576.0,
-    folds: (quantick_chart::indicator_session::MAX_LANE_RUNGS
-        * (quantick_engine::forming_run::CHECKPOINT_SPACING - 1)
-        + PRINTS_PER_FRAME) as f64,
-    entries: 0.0,
     slack_allocs: 20.0,
     slack_bytes: 8_192.0,
 };
@@ -198,13 +177,11 @@ struct PerUnit {
     /// The largest single reallocation copy inside the window, in bytes: a
     /// stall, not a rate.
     largest_copy: u64,
-    folds: f64,
-    entries: f64,
     ns: f64,
 }
 
 impl PerUnit {
-    fn over(units: usize, heap: Tally, folds: u64, entries: u64, ns: f64) -> Self {
+    fn over(units: usize, heap: Tally, ns: f64) -> Self {
         let n = units as f64;
         Self {
             units: units as u64,
@@ -212,8 +189,6 @@ impl PerUnit {
             bytes: heap.alloc_bytes as f64 / n,
             copy_bytes: heap.realloc_copy_bytes as f64 / n,
             largest_copy: heap.largest_realloc_copy,
-            folds: folds as f64 / n,
-            entries: entries as f64 / n,
             ns,
         }
     }
@@ -267,14 +242,6 @@ fn violations(pair: &Pair) -> Vec<String> {
             pair.short.copy_bytes,
             pair.long.copy_bytes,
         ),
-        ("folds", b.folds, 0.0, pair.short.folds, pair.long.folds),
-        (
-            "entries",
-            b.entries,
-            0.0,
-            pair.short.entries,
-            pair.long.entries,
-        ),
     ];
     for (name, ceiling, slack, short, long) in metrics {
         for (length, value) in [(pair.short_session, short), (pair.long_session, long)] {
@@ -312,8 +279,8 @@ fn time_violations(pair: &Pair) -> Vec<String> {
 
 fn table(pairs: &[Pair]) -> String {
     let mut out = String::from(
-        "| path | session prints | units | allocs/unit | bytes/unit | copy bytes/unit | largest copy | folds/unit | lane entries/unit | median ns/unit |\n\
-         | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
+        "| path | session prints | units | allocs/unit | bytes/unit | copy bytes/unit | largest copy | median ns/unit |\n\
+         | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |\n",
     );
     for pair in pairs {
         for (session, m) in [
@@ -321,16 +288,8 @@ fn table(pairs: &[Pair]) -> String {
             (pair.long_session, pair.long),
         ] {
             out.push_str(&format!(
-                "| {} | {session} | {} | {:.3} | {:.1} | {:.1} | {} | {:.2} | {:.2} | {:.0} |\n",
-                pair.budget.path,
-                m.units,
-                m.allocs,
-                m.bytes,
-                m.copy_bytes,
-                m.largest_copy,
-                m.folds,
-                m.entries,
-                m.ns
+                "| {} | {session} | {} | {:.3} | {:.1} | {:.1} | {} | {:.0} |\n",
+                pair.budget.path, m.units, m.allocs, m.bytes, m.copy_bytes, m.largest_copy, m.ns
             ));
         }
     }
@@ -386,7 +345,6 @@ fn alternate<R>(rigs: &mut [R; 2], units: usize, mut run: impl FnMut(&mut R, usi
 struct Acc {
     heap: Tally,
     laps: Vec<Duration>,
-    entries: u64,
 }
 
 impl Acc {
@@ -409,15 +367,9 @@ impl Acc {
         self.heap = add(self.heap, work_meter::tally().since(before));
     }
 
-    fn per_unit(self, units_per_lap: usize, folds: u64) -> PerUnit {
+    fn per_unit(self, units_per_lap: usize) -> PerUnit {
         let units = self.laps.len() * units_per_lap;
-        PerUnit::over(
-            units,
-            self.heap,
-            folds,
-            self.entries,
-            median_ns(self.laps, units_per_lap),
-        )
+        PerUnit::over(units, self.heap, median_ns(self.laps, units_per_lap))
     }
 }
 
@@ -449,11 +401,9 @@ struct Growth {
     largest_copy: u64,
 }
 
-/// One pane's ingest path: the chart state and the lane cursor, as the pane
-/// feeds them per frame.
+/// One pane's ingest path: the chart state, as the pane feeds it per frame.
 struct ChartRig {
     state: ChartState,
-    lane: LaneTransport,
     next: u64,
     growth: Growth,
     acc: Acc,
@@ -465,13 +415,11 @@ impl ChartRig {
     fn new(session: usize, load: Load) -> Self {
         let mut rig = Self {
             state: ChartState::new(BarSpec::Tick(50)),
-            lane: LaneTransport::default(),
             next: 0,
             growth: Growth::default(),
             acc: Acc::default(),
         };
         rig.state.set_footprint_enabled(true);
-        rig.lane.set_rungs(LANE_RUNGS);
         match load {
             Load::Backfill => {
                 let tape: Vec<Trade> = (0..session as u64).map(print).collect();
@@ -495,22 +443,11 @@ impl ChartRig {
         rig
     }
 
-    /// One frame's prints, then the frame's lane command; the prints copied.
-    fn send(&mut self, prints: usize) -> u64 {
+    /// One frame's prints.
+    fn send(&mut self, prints: usize) {
         for _ in 0..prints {
-            let before = self.state.bars().len();
             self.state.ingest_live(&print(self.next));
             self.next += 1;
-            if self.state.bars().len() > before {
-                self.lane.reset();
-            }
-        }
-        match self.lane.command(
-            self.state.partial().cloned().map(Into::into),
-            self.state.trades(),
-        ) {
-            IndicatorCommand::PartialUpdated { run, .. } => run.len() as u64,
-            _ => unreachable!("the lane transport only builds forming-bar updates"),
         }
     }
 
@@ -519,7 +456,7 @@ impl ChartRig {
     fn frames(&mut self, frames: usize, inject: &dyn Fn(&ChartState)) {
         for _ in 0..frames {
             let mut acc = std::mem::take(&mut self.acc);
-            acc.entries += acc.lap(|| self.send(PRINTS_PER_FRAME));
+            acc.lap(|| self.send(PRINTS_PER_FRAME));
             acc.count(|| inject(&self.state));
             self.acc = acc;
         }
@@ -527,7 +464,7 @@ impl ChartRig {
 }
 
 /// `trade.chart.*` at both sessions, loaded as `load` says: a window of
-/// frames of prints with one lane command each.
+/// frames of prints.
 fn trade_chart(
     sessions: [usize; 2],
     load: Load,
@@ -539,10 +476,7 @@ fn trade_chart(
         rig.frames(frames, inject);
     });
     let growth = [rigs[0].growth, rigs[1].growth];
-    (
-        rigs.map(|rig| rig.acc.per_unit(PRINTS_PER_FRAME, 0)),
-        growth,
-    )
+    (rigs.map(|rig| rig.acc.per_unit(PRINTS_PER_FRAME)), growth)
 }
 
 /// The whole application after a session of `session` prints on `spec`,
@@ -552,8 +486,7 @@ struct AppRig {
     app: QuantickApp,
     events: mpsc::Sender<FeedEvent>,
     next: u64,
-    worker_before: quantick_chart::indicator_session::LaneProbe,
-    traffic_before: usize,
+    worker_before: Tally,
     acc: Acc,
 }
 
@@ -595,17 +528,12 @@ impl AppRig {
             .unwrap();
         let tab_id = app.runtime.tabs.active_id();
         app.active_tab_mut().drain_feed(tab_id);
-        // Read again after the warm-up below; these only fill the fields.
-        let worker = &app.active_tab().flow_pane.indicator_worker;
-        let worker_before = worker.lane_probe_for_test();
-        let traffic_before = worker.lane_traffic_for_test();
         let mut rig = Self {
             ctx: egui::Context::default(),
             app,
             events,
             next: session as u64,
-            worker_before,
-            traffic_before,
+            worker_before: Tally::default(),
             acc: Acc::default(),
         };
         for _ in 0..WARMUP_FRAMES {
@@ -622,8 +550,7 @@ impl AppRig {
             "the fixture draws a lane"
         );
         let worker = &rig.app.active_tab().flow_pane.indicator_worker;
-        rig.worker_before = worker.lane_probe_for_test();
-        rig.traffic_before = worker.lane_traffic_for_test();
+        rig.worker_before = worker.heap_for_test();
         rig
     }
 
@@ -667,19 +594,9 @@ impl AppRig {
     /// The UI thread's work and the indicator worker's, per frame.
     fn finish(self) -> [PerUnit; 2] {
         let worker = &self.app.active_tab().flow_pane.indicator_worker;
-        let after = worker.lane_probe_for_test();
-        let traffic = (worker.lane_traffic_for_test() - self.traffic_before) as u64;
-        // Counted on the worker thread across runs, so tick:50's cut at every
-        // close does not restart it.
-        let folds = after.folds.saturating_sub(self.worker_before.folds);
+        let heap = worker.heap_for_test().since(self.worker_before);
         let frames = self.acc.laps.len();
-        let heap = after.heap.since(self.worker_before.heap);
-        let mut ui = self.acc;
-        ui.entries = traffic;
-        [
-            ui.per_unit(1, 0),
-            PerUnit::over(frames, heap, folds, 0, 0.0),
-        ]
+        [self.acc.per_unit(1), PerUnit::over(frames, heap, 0.0)]
     }
 }
 
@@ -767,8 +684,8 @@ fn growth_violations(session: usize, growth: Growth) -> Vec<String> {
 }
 
 /// D3's stall as a count: no print's ingest may copy more than one chunk
-/// while [`GROWTH_SESSION`] is built live, print by print, with
-/// the lane command every frame — counted by the work meter, never timed.
+/// while [`GROWTH_SESSION`] is built live, print by print —
+/// counted by the work meter, never timed.
 #[test]
 fn building_the_tape_live_never_copies_more_than_one_chunk() {
     let rig = ChartRig::new(GROWTH_SESSION, Load::Live);

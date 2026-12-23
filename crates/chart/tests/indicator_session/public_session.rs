@@ -59,13 +59,11 @@ fn public_session_preserves_immediate_errors_and_incremental_cvd_trace() {
             Command::Backfilled(vec![Bar::opened_by(&trade(1, 10, Side::Buy)).into()]),
             Command::PartialUpdated {
                 partial: Some(partial.clone().into()),
-                run: vec![first, second],
-                rungs: 2,
             },
         ],
         &mut recorder,
     );
-    assert_eq!(recorder.0.len(), 5);
+    assert_eq!(recorder.0.len(), 4);
     assert!(
         matches!(&recorder.0[0], Event::Rebuilt { slot: SlotId(0), descriptor, rows: 0, .. } if descriptor.title == "fixture.missing")
     );
@@ -78,27 +76,17 @@ fn public_session_preserves_immediate_errors_and_incremental_cvd_trace() {
     assert!(
         matches!(&recorder.0[3], Event::Preview { slot: SlotId(1), frame: Some(frame) } if frame.values == [11.0])
     );
-    assert!(
-        matches!(&recorder.0[4], Event::Lane { slot: SlotId(1), samples } if samples.len() == 2 && samples[0].values == [12.0] && samples[1].values == [11.0])
-    );
     recorder.0.clear();
     run(
         &mut session,
         vec![Command::BarClosed(partial.into(), 0)],
         &mut recorder,
     );
-    assert_eq!(recorder.0.len(), 3);
+    assert_eq!(recorder.0.len(), 2);
     assert!(
         matches!(&recorder.0[0], Event::Appended { slot: SlotId(1), row, .. } if row == &[11.0])
     );
     assert!(matches!(&recorder.0[1], Event::Preview { frame: None, .. }));
-    assert!(matches!(&recorder.0[2], Event::Lane { samples, .. } if samples.is_empty()));
-    let d = session.lane_diagnostics();
-    assert_eq!((d.len, d.capacity), (0, 0));
-    assert!(
-        d.folds >= 2,
-        "retired work remains observable without retaining the run"
-    );
 }
 
 #[test]

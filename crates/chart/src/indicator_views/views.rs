@@ -94,7 +94,6 @@ impl IndicatorViews {
                     view.bar_paints = bar_paint;
                     view.input_values = inputs;
                     view.preview = None;
-                    view.lane.clear();
                     view.error = None;
                     // Mirrored from the worker, not cleared: it survives a rebuild.
                     view.stale = stale;
@@ -116,7 +115,6 @@ impl IndicatorViews {
                         rows,
                         bar_paints: bar_paint,
                         preview: None,
-                        lane: Vec::new(),
                         error: None,
                         hidden: false,
                         mouse_vertical_line: false,
@@ -147,8 +145,6 @@ impl IndicatorViews {
                     // drawing it one slot further right would be a lie. The
                     // next Preview event replaces it within the same batch.
                     view.preview = None;
-                    // Same for the rungs of the bar that is no longer forming.
-                    view.lane.clear();
                 }
             }
             IndicatorEvent::Preview { slot, frame } => {
@@ -156,16 +152,10 @@ impl IndicatorViews {
                     view.preview = frame;
                 }
             }
-            IndicatorEvent::Lane { slot, samples } => {
-                if let Some(view) = self.view_mut(slot) {
-                    view.lane = samples;
-                }
-            }
             IndicatorEvent::Error { slot, error } => {
                 if let Some(view) = self.view_mut(slot) {
                     view.error = Some(error);
                     view.preview = None;
-                    view.lane.clear();
                 }
             }
             IndicatorEvent::Objects { slot, objects } => {

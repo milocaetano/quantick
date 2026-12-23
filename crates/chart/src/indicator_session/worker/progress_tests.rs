@@ -1,5 +1,5 @@
 use super::*;
-use crate::indicator_session::{IndicatorSource, LaneSample, SlotId};
+use crate::indicator_session::{IndicatorSource, SlotId};
 use quantick_backpressure::progress::{Age, Phase, test_support::Gate};
 use quantick_engine::Side;
 use quantick_engine::{Bar, Trade};
@@ -33,29 +33,12 @@ fn acknowledge(worker: &IndicatorWorker) -> Receiver<()> {
 fn assert_output(events: Vec<IndicatorEvent>, preview: bool) {
     let mut views = crate::indicator_views::IndicatorViews::new();
     views.allocate_slot("native.cvd");
-    let mut lane = vec![];
     for event in events {
-        if let IndicatorEvent::Lane { samples, .. } = &event {
-            lane = samples.clone();
-        }
         views.apply(event);
     }
     assert_eq!(views.all()[0].columns, vec![vec![10.0]]);
     if preview {
         assert_eq!(views.all()[0].preview.as_ref().unwrap().values, vec![11.0]);
-        assert_eq!(
-            lane,
-            vec![
-                LaneSample {
-                    close_time: 2,
-                    values: vec![12.0]
-                },
-                LaneSample {
-                    close_time: 3,
-                    values: vec![11.0]
-                }
-            ]
-        );
     }
 }
 
@@ -88,14 +71,10 @@ fn held_real_indicator_has_exact_backlog_progress_and_ordered_suffixes() {
     let mut partial = Bar::opened_by(&print(2, 2));
     worker.send(IndicatorCommand::PartialUpdated {
         partial: Some(partial.clone().into()),
-        run: vec![print(2, 2)],
-        rungs: 2,
     });
     partial.extend(&print(3, -1));
     worker.send(IndicatorCommand::PartialUpdated {
         partial: Some(partial.into()),
-        run: vec![print(3, -1)],
-        rungs: 2,
     });
     let ack = acknowledge(&worker);
     clock.at(40);
@@ -157,7 +136,7 @@ fn held_real_indicator_has_exact_backlog_progress_and_ordered_suffixes() {
             done.counts.output_successes,
             done.counts.output_failures
         ),
-        (6, 6, 0)
+        (4, 4, 0)
     );
     assert_output(worker.drain_events(), true);
     println!(
@@ -250,7 +229,7 @@ fn receiver_disconnection_does_not_turn_completed_cycles_into_delivered_events()
             s.counts.output_successes,
             s.counts.output_failures
         ),
-        (6, 0, 6)
+        (4, 0, 4)
     );
 }
 

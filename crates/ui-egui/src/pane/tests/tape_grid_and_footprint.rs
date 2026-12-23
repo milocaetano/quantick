@@ -115,7 +115,7 @@ fn a_range_profile_wants_the_ladders_without_asking_for_the_layer() {
 
 /// The tape switch reaches the canvas through one number: the band's
 /// width. Zero is what every downstream reader already treats as "there is
-/// no lane" — no divider, so no carve, no rungs, no tape time axis.
+/// no lane" — no divider, so no carve and no tape time axis.
 #[test]
 fn a_tape_that_is_off_publishes_no_divider_for_anything_to_hang_off() {
     use quantick_orderflow::LiveLaneStyle;
@@ -128,7 +128,6 @@ fn a_tape_that_is_off_publishes_no_divider_for_anything_to_hang_off() {
         quantick_chart::flow_geometry::lane_divider_x(crate::scene_painter::flow_rect(chart), on)
             .is_some()
     );
-    assert!(lane_rungs(on) > 0, "and a ladder is walked for it");
 
     lane.enabled = false;
     let off = lane.resolved_width_px(chart.width());
@@ -138,7 +137,6 @@ fn a_tape_that_is_off_publishes_no_divider_for_anything_to_hang_off() {
             .is_none(),
         "so the canvas is not split and the candles take all of it"
     );
-    assert_eq!(lane_rungs(off), 0, "and no ladder is walked on its account");
 }
 
 /// The tape's lane is a live region, not a canvas. A drawing that ran

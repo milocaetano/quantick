@@ -22,7 +22,7 @@ pub enum WorkerCommand {
     Domain(IndicatorCommand),
     Flush(Sender<()>),
     #[cfg(any(test, feature = "test-support"))]
-    InspectLane(Sender<LaneProbe>),
+    InspectHeap(Sender<crate::work_meter::Tally>),
 }
 impl From<IndicatorCommand> for WorkerCommand {
     fn from(command: IndicatorCommand) -> Self {
@@ -65,8 +65,6 @@ impl SessionEffects for RuntimeEffects<'_> {
 }
 #[cfg(any(test, feature = "test-support"))]
 mod test_support;
-#[cfg(any(test, feature = "test-support"))]
-pub use test_support::LaneProbe;
 
 /// UI-side handle: send commands, drain events each frame.
 pub struct IndicatorWorker {
@@ -75,8 +73,6 @@ pub struct IndicatorWorker {
     /// Forming-bar updates sent, so a test can hold the UI to one per drain.
     #[cfg(any(test, feature = "test-support"))]
     partial_updates: std::cell::Cell<usize>,
-    #[cfg(any(test, feature = "test-support"))]
-    lane_traffic: std::cell::Cell<usize>,
 }
 
 impl IndicatorWorker {
@@ -135,8 +131,6 @@ impl IndicatorWorker {
             events: evt_rx,
             #[cfg(any(test, feature = "test-support"))]
             partial_updates: std::cell::Cell::new(0),
-            #[cfg(any(test, feature = "test-support"))]
-            lane_traffic: std::cell::Cell::new(0),
         };
         let run = move || run_observed(&cmd_rx, &evt_tx, observed, script_title, javascript);
         (worker, run)
@@ -148,9 +142,8 @@ impl IndicatorWorker {
     pub fn send(&self, command: impl Into<WorkerCommand>) {
         let command = command.into();
         #[cfg(any(test, feature = "test-support"))]
-        if let WorkerCommand::Domain(IndicatorCommand::PartialUpdated { run, .. }) = &command {
+        if let WorkerCommand::Domain(IndicatorCommand::PartialUpdated { .. }) = &command {
             self.partial_updates.set(self.partial_updates.get() + 1);
-            self.lane_traffic.set(self.lane_traffic.get() + run.len());
         }
         if self.commands.send(command).is_err() {
             tracing::error!(
@@ -220,14 +213,8 @@ fn run_observed(
                 }
                 WorkerCommand::Flush(ack) => flushes.push(ack),
                 #[cfg(any(test, feature = "test-support"))]
-                WorkerCommand::InspectLane(ack) => {
-                    let d = applying.lane_diagnostics();
-                    let _ = ack.send(LaneProbe {
-                        len: d.len,
-                        capacity: d.capacity,
-                        folds: d.folds,
-                        heap: crate::work_meter::tally(),
-                    });
+                WorkerCommand::InspectHeap(ack) => {
+                    let _ = ack.send(crate::work_meter::tally());
                     crate::work_meter::reset_largest();
                 }
             }
@@ -250,9 +237,6 @@ mod set_inputs_tests;
 
 #[cfg(test)]
 mod reload_tests;
-
-#[cfg(test)]
-mod incremental_lane_tests;
 
 #[cfg(test)]
 mod event_backpressure_tests;

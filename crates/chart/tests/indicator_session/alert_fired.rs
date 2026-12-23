@@ -76,8 +76,6 @@ fn add(slot: u64) -> Command {
 fn partial(bar: &Bar) -> Command {
     Command::PartialUpdated {
         partial: Some(bar.clone().into()),
-        run: Vec::new(),
-        rungs: 0,
     }
 }
 

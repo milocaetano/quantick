@@ -7,7 +7,7 @@ use quantick_indicators::{
     EvalError, IndicatorDescriptor, InputValue, ObjectSnapshot, PlotSpec, PreviewFrame, Rgba8,
 };
 
-use crate::indicator_session::{LaneSample, SlotId};
+use crate::indicator_session::SlotId;
 
 use crate::indicator_style::{ResolvedPlot, theme_ink};
 use crate::price_view::PriceView;
@@ -45,9 +45,6 @@ pub struct IndicatorView {
     pub bar_paints: Vec<Option<Rgba8>>,
     /// Latest forming-bar frame, if a bar is forming.
     pub preview: Option<PreviewFrame>,
-    /// The forming bar sampled across the live lane's window, oldest rung first.
-    /// Transient like `preview`; empty whenever the chart has no lane.
-    pub lane: Vec<LaneSample>,
     /// Error state (indicator disabled worker-side until rebuilt).
     pub error: Option<EvalError>,
     /// Eye toggle: hidden is render-side only — no recompute, state keeps
@@ -194,7 +191,6 @@ impl IndicatorView {
             columns,
             bar_paints: Vec::new(),
             preview: preview.map(PreviewFrame::new),
-            lane: Vec::new(),
             objects: quantick_indicators::ObjectSnapshot::default(),
             input_values: Vec::new(),
             stale: None,

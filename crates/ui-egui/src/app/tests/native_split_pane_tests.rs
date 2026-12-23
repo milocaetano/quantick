@@ -71,6 +71,70 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
     assert!(app.active_tab().tape().cached_config().native_tape());
 }
 
+/// The flow pane of a `height` px window, drawn with or without a CVD pane and
+/// an EMA: its chart, and every shape right of the divider with its bounds.
+fn tape_side(height: f32, indicators: bool) -> (egui::Rect, Vec<(egui::Rect, String)>) {
+    let (mut app, _commands) = app_with_history(200);
+    native_split(&mut app);
+    for id in ["native.cvd", "native.ema"].iter().filter(|_| indicators) {
+        let source = quantick_chart::indicator_session::IndicatorSource::Native {
+            id: (*id).to_owned(),
+            values: Vec::new(),
+        };
+        app.active_tab_mut().flow_pane.add_indicator(source);
+    }
+    let mut h = app_harness(app, egui::vec2(TEST_WINDOW.x, height));
+    for _ in 0..3 {
+        let tab = h.state_mut().active_tab_mut();
+        tab.flow_pane.indicator_worker.flush();
+        tab.tape_mut().flush_for_test();
+        // A whole number of pixels, so both windows lay the tape out alike.
+        for pane in tab.flow_pane.indicators.visible_panes_mut() {
+            pane.sizing = quantick_chart::indicator_views::PaneSizing::Manual(128.0);
+        }
+        h.step();
+    }
+    let pane = &h.state().active_tab().flow_pane;
+    assert_eq!(pane.indicators.all().len(), usize::from(indicators) * 2);
+    let chart = pane.frame.chart_rect.unwrap().egui();
+    let left = pane.frame.lane_divider_x.unwrap() + 2.0;
+    let side = egui::Rect::everything_right_of(left)
+        .intersect(egui::Rect::everything_left_of(chart.right() - 2.0));
+    let shapes = h.output().shapes.iter().filter_map(|clipped| {
+        let bounds = clipped.shape.visual_bounding_rect();
+        let seen = bounds.intersect(clipped.clip_rect).intersect(side);
+        seen.is_positive()
+            .then(|| (bounds, format!("{:?}", clipped.shape)))
+    });
+    (chart, shapes.collect())
+}
+
+/// Indicators belong to the candles: at equal size the tape paints the same
+/// shapes with and without them, and the strip under it holds none.
+#[test]
+fn the_tape_paints_the_same_with_and_without_indicators() {
+    let (chart, with) = tape_side(TEST_WINDOW.y, true);
+    let (tall, _) = tape_side(TEST_WINDOW.y, false);
+    let strip = tall.bottom() - chart.bottom();
+    assert!(strip > 10.0, "the CVD pane takes room under the tape");
+    let (same, without) = tape_side(TEST_WINDOW.y - strip, false);
+    assert_eq!(same, chart);
+    // The rule on the bottom edge is the time strip's, which moves down with
+    // the pane between them.
+    let tape = |shapes: &[(egui::Rect, String)]| -> Vec<String> {
+        let inside = shapes.iter().filter(|(bounds, _)| {
+            bounds.top() >= chart.top() - 1.0 && bounds.bottom() <= chart.bottom() + 0.1
+        });
+        inside.map(|(_, shape)| shape.clone()).collect()
+    };
+    assert!(!tape(&with).is_empty(), "the tape painted");
+    assert_eq!(tape(&with), tape(&without));
+    let under = with.iter().find(|(bounds, _)| {
+        bounds.top() >= chart.bottom() - 1.0 && bounds.top() < chart.bottom() + strip - 2.0
+    });
+    assert_eq!(under, None, "nothing starts in the strip under the tape");
+}
+
 /// A drag over the candles pans them through history and, up and down, the
 /// shared price axis (trader 2026-09-29: up and down back, as before); it
 /// never moves the tape's time. The tape off, the original chart.

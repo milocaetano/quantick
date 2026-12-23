@@ -92,8 +92,8 @@ pub const INDICATOR_COMMAND_QUEUE: usize = 2 * BURST_TRADES_PER_FRAME;
 /// worker waits for the UI to drain it.
 ///
 /// A peak frame on a tick:1 pane appends up to `BURST_TRADES_PER_FRAME`
-/// rows per hosted indicator plus a preview, a lane and an objects event:
-/// 515 per indicator, so this holds one peak frame of seven indicators. A
+/// rows per hosted indicator plus a preview and an objects event:
+/// 514 per indicator, so this holds one peak frame of seven indicators. A
 /// frame with more waits on the worker side until the next frame's drain —
 /// the UI never waits, and nothing is dropped. Kept at this size because the
 /// std array channel preallocates every slot (see `measure.txt`).
@@ -133,7 +133,7 @@ const _: () = {
     assert!(BURST_TRADES_PER_S > SUSTAINED_TRADES_PER_S);
     assert!(SUSTAINED_TRADES_PER_S > MEAN_TRADES_PER_S);
     // One peak frame of at least one indicator fits the event channel.
-    assert!(INDICATOR_EVENT_QUEUE > BURST_TRADES_PER_FRAME + 3);
+    assert!(INDICATOR_EVENT_QUEUE > BURST_TRADES_PER_FRAME + 2);
 };
 
 #[cfg(test)]

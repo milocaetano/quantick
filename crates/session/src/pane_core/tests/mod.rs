@@ -4,7 +4,6 @@
 
 pub(crate) use super::test_support::ChartPane;
 use super::*;
-use quantick_chart::indicator_session::MAX_LANE_RUNGS;
 use quantick_chart::state::BarSpec;
 use quantick_chart::viewport::Viewport;
 use quantick_drawings::gesture::SharedEdit;
@@ -13,7 +12,6 @@ use rust_decimal::Decimal;
 
 mod alert_observation_tests;
 mod flow_history_tests;
-mod lane_transport_tests;
 mod layer_reads_tests;
 mod price_side_tests;
 mod renko_tests;
@@ -177,28 +175,6 @@ fn a_recut_keeps_the_right_edge_time_and_the_marks() {
 /// write these coordinates differently.
 fn slot_of(bar: f32) -> usize {
     Viewport::slot_of(bar).expect("a placed anchor sits on a slot")
-}
-
-/// The rung budget is the lane's width in pixels, not a constant: a lane
-/// narrow enough to be a sliver is not worth sixty evaluations, and a
-/// chart with no lane at all is worth none.
-#[test]
-fn the_rung_budget_follows_the_lane_and_is_zero_without_one() {
-    assert_eq!(lane_rungs(0.0), 0, "no lane, no ladder");
-    assert_eq!(lane_rungs(-5.0), 0);
-    assert_eq!(lane_rungs(f32::NAN), 0);
-
-    assert_eq!(lane_rungs(60.0), 10);
-    assert_eq!(
-        lane_rungs(1.0),
-        1,
-        "a sliver of a lane still gets its live edge"
-    );
-    assert_eq!(
-        lane_rungs(100_000.0),
-        MAX_LANE_RUNGS,
-        "the ceiling is a cost statement and holds at any width"
-    );
 }
 
 /// A plain reset is a new market: the counter readings go with the series.
