@@ -324,17 +324,12 @@ impl BubblePresetFile {
         self.presets.len() != before
     }
 
-    /// Drop nameless or duplicate presets and the removed looks; clamp the
-    /// rest, never drop them. An active name that finds nothing is cleared.
+    /// Drop nameless or duplicate presets; clamp the rest, never drop them.
+    /// An active name that finds nothing is cleared, unless its look was removed.
     fn sanitize(&mut self) {
-        let mut removed = Vec::new();
         let mut seen: Vec<String> = Vec::with_capacity(self.presets.len());
         self.presets.retain_mut(|preset| {
             preset.name = preset.name.trim().to_owned();
-            if is_removed_look(&preset.name) {
-                removed.push(std::mem::take(&mut preset.name));
-                return false;
-            }
             if preset.name.is_empty() || seen.contains(&preset.name) {
                 return false;
             }
@@ -343,14 +338,7 @@ impl BubblePresetFile {
             true
         });
         let active = std::mem::take(&mut self.active).trim().to_owned();
-        let opens_on_removed = is_removed_look(&active);
-        if !removed.is_empty() || opens_on_removed {
-            tracing::info!(target: "quantick::app", schema_version = 1_u8,
-                event_code = "BUBBLE_PRESET_RETIRED", presets = removed.join(", "),
-                active = active.as_str(), action = "skip_presets",
-                "the presets file still holds removed bubble looks; they are not offered");
-        }
-        if opens_on_removed || self.get(&active).is_some() {
+        if is_removed_look(&active) || self.get(&active).is_some() {
             self.active = active;
         }
     }
@@ -374,14 +362,36 @@ impl std::fmt::Display for PresetSource {
     }
 }
 
-/// Parse presets from TOML text, sanitizing what survives.
+/// Parse presets from TOML text, sanitizing what survives. The removed looks
+/// are taken out first, so nothing in them can refuse the file.
 ///
 /// # Errors
 ///
 /// Returns the parser's message when the text is not a valid presets file.
 pub fn parse(text: &str) -> Result<BubblePresetFile, StoreError> {
-    let mut file: BubblePresetFile = toml::from_str(text).map_err(StoreError::parse)?;
+    let mut document: toml::Table = toml::from_str(text).map_err(StoreError::parse)?;
+    let mut removed = Vec::new();
+    let presets = document.get_mut("presets");
+    if let Some(presets) = presets.and_then(toml::Value::as_array_mut) {
+        presets.retain(|preset| {
+            removed.extend(removed_name(preset).map(str::to_owned));
+            removed_name(preset).is_none()
+        });
+    }
+    // Read from the text where nothing was taken out: its errors name the line.
+    let file = if removed.is_empty() {
+        toml::from_str(text)
+    } else {
+        document.try_into()
+    };
+    let mut file: BubblePresetFile = file.map_err(StoreError::parse)?;
     file.sanitize();
+    if !removed.is_empty() || is_removed_look(&file.active) {
+        tracing::info!(target: "quantick::app", schema_version = 1_u8,
+            event_code = "BUBBLE_PRESET_RETIRED", presets = removed.join(", "),
+            active = file.active.as_str(), action = "skip_presets",
+            "the presets file still holds removed bubble looks; they are not offered");
+    }
     for (name, saved) in presets_asking_for_removed(text) {
         if let Some(made) = file.presets.iter_mut().find(|preset| preset.name == name) {
             keep::redraw_made_look(made, &saved);
@@ -406,11 +416,11 @@ fn preset_tables(text: &str) -> Vec<toml::Value> {
     presets.cloned().unwrap_or_default()
 }
 
-/// Whether `preset`, a preset's table, is a removed look: skipped when read,
-/// kept in the file by a save.
-fn is_removed_entry(preset: &toml::Value) -> bool {
-    let name = preset.get("name").and_then(toml::Value::as_str);
-    name.is_some_and(|name| is_removed_look(name.trim()))
+/// The name of `preset`, a preset's table, if it is a removed look: skipped
+/// when read, kept in the file by a save.
+fn removed_name(preset: &toml::Value) -> Option<&str> {
+    let name = preset.get("name")?.as_str()?.trim();
+    is_removed_look(name).then_some(name)
 }
 
 /// Each preset of `text` that asks for removed drawings, by name.
@@ -472,7 +482,7 @@ const RETIRED_KEYS: [(&str, &str); 1] = [("show_consumption_front", "crown")];
 #[must_use]
 pub fn retired_keys(text: &str) -> Vec<(&'static str, &'static str)> {
     let mut read = preset_tables(text);
-    read.retain(|preset| !is_removed_entry(preset));
+    read.retain(|preset| removed_name(preset).is_none());
     let assigns = |key: &str| {
         let mut bubbles = read.iter().filter_map(|preset| preset.get("bubbles"));
         bubbles.any(|bubbles| bubbles.get(key).is_some())
@@ -503,7 +513,8 @@ pub fn report_retired_keys(text: &str, path: &Path) {
 ///
 /// # Errors
 ///
-/// A human-readable message when the file cannot be serialized or written.
+/// A human-readable message when the file cannot be serialized or written, or
+/// when the one there cannot be read: it may hold looks to keep.
 pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, StoreError> {
     quantick_workspace::write_refusal::guard_write(&path)?;
     if let Some(parent) = path
@@ -514,9 +525,14 @@ pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, StoreE
             .map_err(|error| StoreError::io(format!("{}", parent.display()), error))?;
     }
     let mut text = render(file)?;
-    let old = std::fs::read_to_string(&path).unwrap_or_default();
+    let old = match std::fs::read_to_string(&path) {
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
+        old => {
+            old.map_err(|error| StoreError::io(format!("cannot read {}", path.display()), error))?
+        }
+    };
     let mut kept = preset_tables(&old);
-    kept.retain(is_removed_entry);
+    kept.retain(|preset| removed_name(preset).is_some());
     if !kept.is_empty() {
         let kept = toml::Table::from_iter([("presets".to_owned(), kept.into())]);
         text.push('\n');

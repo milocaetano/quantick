@@ -220,7 +220,7 @@ pub const BUBBLE_PRESETS_LIST: Spec = Spec {
     id: BUBBLE_PRESETS_LIST_CAPABILITY_ID,
     module: ORDERFLOW_MODULE_ID,
     title: "List whole bubble presets",
-    description: "Lists 1..64 exact whole-look names in file order for a pane (the settings picker shows those of the asset's venue), with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
+    description: "Lists 1..64 exact whole-look names for a pane, the presets file's in file order, then the shipped ones it lacks (the settings picker shows those of the asset's venue), with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
     permissions: &["observe", "observe.orderflow"],
     stale_input_safety: None,
     posture: READ,

@@ -20,7 +20,7 @@ use quantick_orderflow::{HeatmapConfig, LaneWindow};
 use crate::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
 use crate::bubble_presets::{BubblePreset, BubblePresetFile, shipped};
 use crate::config::{AppConfig, BubbleAsset};
-use crate::removed_looks::{self, RETIRED_LOOK, venue_look};
+use crate::removed_looks::{self, RETIRED_LOOK, is_removed_look, is_venue_look, venue_look};
 
 mod replacement;
 
@@ -787,11 +787,12 @@ impl AssetBinding {
         })
     }
 
-    /// Why saving as `name` is refused: some asset opens on it (`active` or
-    /// feed-declared), and overwriting it would restyle every one of them.
+    /// Why saving as `name` is refused: some asset opens on it (`active`, its
+    /// venue's look where that one was removed, or feed-declared), and overwriting it would restyle every one of them.
     #[must_use]
     pub fn refuses_preset_name(&self, name: &str, presets: &BubblePresetFile) -> Option<String> {
-        (name == presets.active || self.opening_presets.contains(name)).then(|| {
+        let by_venue = is_removed_look(&presets.active) && is_venue_look(name);
+        (by_venue || name == presets.active || self.opening_presets.contains(name)).then(|| {
             format!(
                 "'{name}' is a look other assets open on; save under another name — \
                  {}'s own settings are kept for it already",

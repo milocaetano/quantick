@@ -905,6 +905,123 @@ fn a_file_of_removed_looks_alone_is_saved_and_read_back() {
     });
 }
 
+/// A removed look is skipped whatever it holds: a value no look may have does
+/// not hide the trader's own, and a save keeps it as it is. The same value in
+/// any other look still refuses the file.
+#[test]
+fn a_removed_look_with_an_invalid_value_hides_nothing() {
+    let dir = scratch::ScratchDir::new("older-presets-invalid");
+    let path = dir.path().join("bubbles.toml");
+    let text = |name: &str| {
+        let bad = format!("[[presets]]\nname = \"{name}\"\ncluster_ms = \"fast\"\n");
+        format!("active = \"mine\"\n\n{bad}\n[[presets]]\nname = \"mine\"\ncluster_ms = 750\n")
+    };
+    std::fs::write(&path, text(" dense tape ")).unwrap();
+    logged(|| {
+        for _ in 0..2 {
+            let (read, source, error) = bubble_presets::load_from(Some(path.clone()));
+            assert_eq!((source, error), (PresetSource::EnvPath(path.clone()), None));
+            assert_eq!(read.active, "mine");
+            assert_eq!(read.get("mine").unwrap().cluster_ms, 750);
+            bubble_presets::save_to(path.clone(), &read).unwrap();
+            let saved: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+            let kept = saved["presets"].as_array().unwrap().last().unwrap();
+            assert_eq!(kept["name"].as_str(), Some(" dense tape "));
+            assert_eq!(kept["cluster_ms"].as_str(), Some("fast"));
+        }
+        std::fs::write(&path, text("my tape")).unwrap();
+        let (_, source, error) = bubble_presets::load_from(Some(path.clone()));
+        assert_eq!(source, PresetSource::Embedded);
+        assert!(error.unwrap().contains("cluster_ms"));
+    });
+}
+
+/// A presets file that cannot be read is not an empty one: the panel's save is
+/// refused and says so, and the file stays.
+#[test]
+fn a_save_over_a_file_that_cannot_be_read_is_refused() {
+    let dir = scratch::ScratchDir::new("unreadable-presets");
+    let path = older_file(&dir);
+    let store = AssetBubblesStore::default().shared();
+    logged(|| {
+        let (mut look, screen) = view(&path, &store, ("binance", "BTCUSDT"));
+        let unreadable = [OLDER.as_bytes(), b"# \xff\n"].concat();
+        std::fs::write(&path, &unreadable).unwrap();
+        "mine".clone_into(look.name_draft_mut());
+        look.save_preset(&screen, |file| bubble_presets::save_to(path.clone(), file));
+        let status = look.status().unwrap();
+        assert!(status.starts_with("not saved"), "{status}");
+        assert_eq!(std::fs::read(&path).unwrap(), unreadable);
+        assert!(!backup_of(&path).exists());
+    });
+}
+
+/// A file opening on a removed look opens undeclared assets on the looks of
+/// their venues, so neither may be saved over or deleted from one asset.
+#[test]
+fn the_venue_looks_a_removed_active_opens_on_are_not_saved_over() {
+    let mut undeclared = config(EMBEDDED_DEFAULT);
+    for feed in &mut undeclared.feeds {
+        feed.bubble_preset = None;
+        feed.symbol_bubble_presets.clear();
+    }
+    logged(|| {
+        let refused = |active: &str, name: &str| {
+            let presets = BubblePresetFile {
+                active: active.to_owned(),
+                ..BubblePresetFile::default()
+            };
+            let store = AssetBubblesStore::default().shared();
+            let market = ("binance", "BTCUSDT");
+            let (binding, _) = AssetBinding::bind(store, &undeclared, market, &presets, false);
+            binding.refuses_preset_name(name, &presets).is_some()
+        };
+        for name in [CRYPTO, REGIONS] {
+            assert!(refused("dense tape", name), "{name}");
+            assert_eq!(refused(REGIONS, name), name == REGIONS, "{name}");
+        }
+        assert!(!refused("dense tape", "mine"));
+    });
+}
+
+/// Deleting the file's own version of the look it opens on, where the panel
+/// allows it, opens the next view on the shipped one.
+#[test]
+fn a_deleted_override_leaves_a_file_that_opens_as_shipped() {
+    let dir = scratch::ScratchDir::new("deleted-override");
+    let path = dir.path().join("bubbles.toml");
+    let text =
+        format!("active = \"{REGIONS}\"\n[[presets]]\nname = \"{REGIONS}\"\ncluster_ms = 333\n");
+    std::fs::write(&path, text).unwrap();
+    logged(|| {
+        // No asset bound: bound, the panel refuses the look others open on.
+        let open = || {
+            let mut screen = HeatmapConfig::default();
+            let loaded = bubble_presets::load_from(Some(path.clone()));
+            (
+                BubbleLook::open(loaded, &mut screen),
+                screen.bubble_cluster_ms,
+            )
+        };
+        let (mut look, cluster_ms) = open();
+        assert_eq!((look.look_name(), cluster_ms), (REGIONS, 333));
+        look.delete_preset(|file| bubble_presets::save_to(path.clone(), file));
+        let (look, cluster_ms) = open();
+        assert_eq!(look.look_name(), REGIONS);
+        assert_eq!(cluster_ms, shipped(REGIONS).cluster_ms);
+
+        // Bound, with the shipped feeds, both kept looks are refused.
+        let store = AssetBubblesStore::default().shared();
+        for market in [("binance", "BTCUSDT"), ("metatrader-b3", "WINV26")] {
+            let (mut look, _) = view(&path, &store, market);
+            for name in [CRYPTO, REGIONS] {
+                name.clone_into(look.name_draft_mut());
+                look.delete_preset(|_| panic!("{name} reached the file"));
+            }
+        }
+    });
+}
+
 /// With no presets file yet, the first save writes the trader's look alone.
 #[test]
 fn a_first_save_writes_no_shipped_look() {
@@ -934,11 +1051,12 @@ fn a_removed_name_picks_nothing() {
             screen.bubbles.display_scale.tape = 0.75;
             screen.bubbles.display_scale.candle = 1.35;
             let before = screen.clone();
-            let unknown = look.apply_named_preset("no such look", &mut screen);
             for name in REMOVED {
-                let refused = look.apply_named_preset(name, &mut screen);
-                assert_eq!(refused, unknown, "{name}");
-                assert!(refused.is_err() && !look.apply_preset(name, &mut screen));
+                let refused = look.apply_named_preset(name, &mut screen).unwrap_err();
+                let refused = refused.to_string();
+                assert!(refused.contains(&format!("'{name}'")), "{refused}");
+                assert!(refused.contains("orderflow.bubbles.presets.list"));
+                assert!(!look.apply_preset(name, &mut screen));
                 assert_eq!((&screen, look.look_name()), (&before, REGIONS), "{name}");
             }
         }

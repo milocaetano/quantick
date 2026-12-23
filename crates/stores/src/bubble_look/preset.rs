@@ -50,7 +50,12 @@ impl BubbleLook {
     ) -> Result<bool, StoreError> {
         let preset = match self.presets.get(name) {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
-            _ => return Err(StoreError::invalid("Unknown or empty bubble preset name")),
+            _ => {
+                return Err(StoreError::invalid(format!(
+                    "Unknown bubble preset '{name}'; list names with \
+                     orderflow.bubbles.presets.list, or reset with orderflow.bubbles.reset"
+                )));
+            }
         };
         // Dressed as the pick does, so a look worn over another Trail reads as itself.
         let mut desired = config.clone();
