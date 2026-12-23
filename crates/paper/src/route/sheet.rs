@@ -179,12 +179,17 @@ const SIMULATED: &str = "Simulated";
 
 /// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
 /// orders now go to Simulated`.
-pub(super) fn disarm_toast(disarmed: Route, reason: Disarm) -> String {
-    format!(
-        "{}: {}, orders now go to {SIMULATED}",
-        disarmed.word(),
-        reason.sentence()
-    )
+/// `route_block` words a chart the venue stopped taking orders from.
+pub(super) fn disarm_toast(
+    disarmed: Route,
+    reason: Disarm,
+    route_block: Option<&'static str>,
+) -> String {
+    let why = match (reason, route_block) {
+        (Disarm::SourceCannotRoute, Some(sentence)) => format!("{sentence} - disarmed"),
+        _ => reason.sentence().to_owned(),
+    };
+    format!("{}: {why}, orders now go to {SIMULATED}", disarmed.word())
 }
 
 /// The word the notice and the ticket's selector wear while an armed route
@@ -212,7 +217,7 @@ pub(super) fn reconnect_toast(route: Route, reconnecting: bool) -> String {
     }
 }
 
-/// The broker row's hint while the venue waits for the terminal's account.
+/// The broker row's hint while the venue waits for the broker's account.
 const CONNECTING: &str = "connecting…";
 /// The broker row while no venue could be built (the port was taken).
 const NOT_CONNECTED: &str = "not connected";
@@ -253,7 +258,7 @@ impl BrokerDesk {
             .account(port.active_tab())
             .is_some_and(crate::PaperAccount::broker_shown);
         let link_up = facts.link_up;
-        let locked = source.broker_enabled && !source.source_routes;
+        let locked = source.broker_enabled && !facts.source_routes;
         let reconnecting = route.reconnecting_since();
         let (tone, face, dot) = match (route.route(), account) {
             (Route::Demo | Route::Real, account) if reconnecting.is_some() => (
@@ -334,7 +339,9 @@ impl BrokerDesk {
                 .flatten()
                 .map(|(reason, at)| lost_status(reason, at, now_ms)),
         };
-        let (rows, footer) = rows(route, &facts, source, venue, &ticket, now_ms);
+        let label = self.connector.label();
+        let (rows, refusal) = rows(route, &facts, source, (venue, label), &ticket, now_ms);
+        let footer = refusal.map(|refusal| footer(self.in_venue_words(port, source, refusal)));
         Sheet {
             title,
             tone,
@@ -390,14 +397,15 @@ fn lost_status(reason: Disarm, at_ms: i64, now_ms: i64) -> String {
     }
 }
 
+/// The account rows, and why the broker's is off, if it is.
 fn rows(
     route: &AccountRoute,
     facts: &super::RouteFacts,
     source: SourceFacts,
-    venue: Option<&dyn BrokerVenue>,
+    (venue, label): (Option<&dyn BrokerVenue>, &str),
     ticket: &TicketFacts,
     now_ms: i64,
-) -> (Vec<AccountRow>, Option<String>) {
+) -> (Vec<AccountRow>, Option<Refusal>) {
     let on_sim = route.route() == Route::Sim;
     let mut rows = vec![AccountRow {
         title: SIMULATED.to_owned(),
@@ -420,17 +428,14 @@ fn rows(
         return (rows, None);
     }
     let Some(account) = venue.and_then(BrokerVenue::account) else {
-        // Until the terminal has said which account it holds, the row is connecting.
+        // Until the broker has said which account it holds, the row is connecting.
         let (hint, waiting) = match venue.map(BrokerVenue::link_state) {
             None => ("", NOT_CONNECTED),
-            Some(LinkState::Lost) => ("", "no link with the execution bridge"),
-            Some(_) => (
-                CONNECTING,
-                "connecting to the terminal through the execution bridge",
-            ),
+            Some(LinkState::Lost) => ("", "no link with the broker"),
+            Some(_) => (CONNECTING, "connecting to the broker"),
         };
         rows.push(AccountRow {
-            title: "MetaTrader 5".to_owned(),
+            title: label.to_owned(),
             hint: hint.to_owned(),
             subs: vec![waiting.to_owned()],
             state: RowState::Off,
@@ -438,7 +443,7 @@ fn rows(
             gesture: RowGesture::None,
             progress: None,
         });
-        return (rows, footer(facts, Route::Real));
+        return (rows, AccountRoute::availability(facts, Route::Real).err());
     };
     let kind = Route::of_mode(account.trade_mode);
     let available = AccountRoute::availability(facts, kind);
@@ -463,7 +468,7 @@ fn rows(
     rows.push(AccountRow {
         title: format!(
             "{} · {} · {}",
-            account.company.split_whitespace().next().unwrap_or("MT5"),
+            account.company.split_whitespace().next().unwrap_or(label),
             account.login,
             kind.word()
         ),
@@ -478,7 +483,7 @@ fn rows(
         },
         progress,
     });
-    (rows, footer(facts, kind))
+    (rows, available.err())
 }
 
 fn balance_line(account: &AccountFacts, kind: Route) -> String {
@@ -544,18 +549,15 @@ fn plural(count: usize, word: &str) -> String {
     }
 }
 
-/// Why the broker row is off, said once under the list.
-fn footer(facts: &super::RouteFacts, kind: Route) -> Option<String> {
-    let refusal = AccountRoute::availability(facts, kind).err()?;
-    let sentence = match refusal {
-        Refusal::SourceCannotRoute => "This source does not route orders.".to_owned(),
-        other => {
-            let text = other.sentence();
-            let mut chars = text.chars();
-            chars.next().map_or_else(String::new, |first| {
-                format!("{}{}.", first.to_uppercase(), chars.as_str())
-            })
-        }
-    };
-    Some(sentence)
+/// Why the broker row is off, said once under the list; a venue's own
+/// sentence as it wrote it.
+fn footer(refusal: Refusal) -> String {
+    let text = refusal.sentence();
+    if matches!(refusal, Refusal::VenueCannotRoute(_)) {
+        return text.to_owned();
+    }
+    let mut chars = text.chars();
+    chars.next().map_or_else(String::new, |first| {
+        format!("{}{}.", first.to_uppercase(), chars.as_str())
+    })
 }
