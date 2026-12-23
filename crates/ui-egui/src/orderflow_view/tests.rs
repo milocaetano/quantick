@@ -65,7 +65,7 @@ fn the_live_lane_inherits_a_history_cluster_picked_this_frame() {
     // No open animation: the lane section's body paints the frame it opens.
     ctx.global_style_mut(|style| style.animation_time = 0.0);
     let mut view = OrderflowView::new("BTCUSDT");
-    assert!(view.apply_preset("dense tape", false));
+    assert!(view.apply_preset("dense tape"));
     // The bubble controls are disabled while the layer is off.
     view.config.show_aggressions = true;
     view.config.bubble_cluster_ms = 200;
@@ -178,7 +178,7 @@ fn presets_apply_only_the_bubble_section() {
         (presets, PresetSource::Embedded, None),
         &mut HeatmapConfig::default(),
     );
-    assert!(view.apply_preset("wide", false), "a stored name applies");
+    assert!(view.apply_preset("wide"), "a stored name applies");
     assert_eq!(view.config.bubbles.max_radius, 42.0);
     assert_eq!(view.config.bubble_cluster_ms, 100);
     assert_eq!(view.config.bubble_dust_merge_ms, 3_000);
@@ -197,7 +197,7 @@ fn presets_apply_only_the_bubble_section() {
 
     // An unknown name changes nothing at all, and says so.
     let after = view.config.clone();
-    assert!(!view.apply_preset("nope", false));
+    assert!(!view.apply_preset("nope"));
     assert_eq!(view.config, after);
     assert_eq!(view.look.look_name(), "wide");
 }

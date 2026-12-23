@@ -19,7 +19,7 @@ pub fn pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
 #[must_use]
 pub fn print_pane_on(symbol: &str) -> OrderflowPane<TestThreads> {
     let mut pane = pane_on(symbol);
-    assert!(pane.apply_preset("dense tape", false));
+    assert!(pane.apply_preset("dense tape"));
     pane
 }
 

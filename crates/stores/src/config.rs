@@ -342,6 +342,20 @@ impl AppConfig {
             .collect()
     }
 
+    /// The looks feed `feed_id` declares for its own assets: its venue's.
+    #[must_use]
+    pub fn feed_bubble_presets(&self, feed_id: &str) -> std::collections::BTreeSet<String> {
+        let feed = self.feeds.iter().find(|feed| feed.id == feed_id);
+        feed.into_iter()
+            .flat_map(|feed| {
+                feed.bubble_preset
+                    .iter()
+                    .chain(feed.symbol_bubble_presets.values())
+            })
+            .cloned()
+            .collect()
+    }
+
     /// Fold the user's added symbols into the catalog, in place.
     ///
     /// Config order first, additions appended, no duplicates. Run *before*

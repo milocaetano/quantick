@@ -296,29 +296,35 @@ fn tick_choices_and_the_unit_follow_the_mode() {
     }
 }
 
-/// The verdict is the tick sphere rule's (control-handlers TickSpherePane),
-/// which every door asks: it admits no asset without the mode, and no chart
-/// but a tick chart. Where it refuses, the pick leaves the spheres the look
-/// wears as they were; it never takes the preset's in their place.
+/// The Trail is not a whole look's: a pick leaves the style it wears (the
+/// spheres, or none) and leaves it shown or hidden as it was, on every asset.
 #[test]
-fn a_whole_preset_brings_spheres_only_where_the_rule_admits_them() {
+fn a_whole_preset_pick_leaves_the_trail_as_it_was() {
     let config = mode_less();
-    for (feed, symbol, spheres) in [
-        ("binance", "BTCUSDT", true),
-        ("binance-futures", "BTCUSDT.p", false),
-        ("binance", "ETHUSDT", false),
-        ("metatrader-b3", "WIN$N", false),
+    for (feed, symbol) in [
+        ("binance", "BTCUSDT"),
+        ("binance-futures", "BTCUSDT.p"),
+        ("binance", "ETHUSDT"),
+        ("metatrader-b3", "WIN$N"),
     ] {
-        let (mut look, mut screen) = look(&config, feed, symbol);
-        let worn = screen.volume_dots.tick_bubbles;
-        let carried = look.presets().get(SPOT_SPHERES).unwrap().tick_bubbles;
-        assert!(carried.is_some());
-        assert!(look.apply_preset(SPOT_SPHERES, &mut screen, spheres));
-        assert_eq!(
-            screen.volume_dots.tick_bubbles,
-            if spheres { carried } else { worn },
-            "{feed}/{symbol}"
-        );
+        for tape_only in [false, true] {
+            let (mut look, mut screen) = look(&config, feed, symbol);
+            screen.live_lane.tape_only = tape_only;
+            screen.live_lane.width_share = 0.37;
+            let (worn, window) = (screen.volume_dots.tick_bubbles, screen.live_lane.window);
+            for name in [SPOT_SPHERES, "mini index regions", "dense tape"] {
+                let at = format!("{feed}/{symbol}, {name}, tape only {tape_only}");
+                assert!(look.apply_preset(name, &mut screen), "{at}");
+                assert_eq!(screen.volume_dots.tick_bubbles, worn, "{at}");
+                assert_eq!(screen.live_lane.tape_only, tape_only, "{at}");
+                assert_eq!(
+                    (screen.live_lane.window, screen.live_lane.width_share),
+                    (window, 0.37),
+                    "{at}: the Tape's window and width are the trader's"
+                );
+                assert!(screen.live_lane.enabled, "{at}: the Tape is still drawn");
+            }
+        }
     }
     let mut declared = mode_less();
     feed(&mut declared, "binance")
@@ -337,12 +343,12 @@ fn a_whole_preset_brings_spheres_only_where_the_rule_admits_them() {
     );
 }
 
-/// Review round 2, R2-1: given no spheres by the rule, a whole preset leaves
-/// the spheres the look wears exactly as they were, whatever the preset
-/// carries or lacks, and brings none to a look that wears none. Both doors
-/// (the picker's and the control call's) leave the same screen.
+/// Review round 2, R2-1: a whole preset leaves the spheres the look wears
+/// exactly as they were, whatever the preset carries or lacks, and brings
+/// none to a look that wears none. Both doors (the picker's and the control
+/// call's) leave the same screen.
 #[test]
-fn whole_preset_without_the_sphere_verdict_leaves_the_looks_own() {
+fn a_whole_preset_leaves_the_looks_own_spheres_through_both_doors() {
     let (config, presets) = (mode_less(), bubble_presets::embedded());
     for market in [
         ("binance", "BTCUSDT"),
@@ -364,8 +370,8 @@ fn whole_preset_without_the_sphere_verdict_leaves_the_looks_own() {
             "Binance BTC perpetual spheres",
             "mini index regions",
         ] {
-            assert!(by_pick.apply_preset(name, &mut picked, false));
-            by_name.apply_named_preset(name, &mut named, false).unwrap();
+            assert!(by_pick.apply_preset(name, &mut picked));
+            by_name.apply_named_preset(name, &mut named).unwrap();
             for (door, screen) in [("apply_preset", &picked), ("apply_named_preset", &named)] {
                 assert_eq!(
                     screen.volume_dots.tick_bubbles, worn,
@@ -390,9 +396,7 @@ fn volume_chart_whole_preset_pick_leaves_the_tick_charts_spheres() {
         let spheres = tick_screen.volume_dots.tick_bubbles;
         assert!(spheres.is_some(), "BTC wears its declared spheres");
 
-        volume
-            .apply_named_preset(name, &mut volume_screen, false)
-            .unwrap();
+        volume.apply_named_preset(name, &mut volume_screen).unwrap();
         volume.sync(&volume_screen, false, false);
         let filed = tick.sync(&tick_screen, false, false);
         if name == "mini index regions" {
@@ -419,7 +423,7 @@ fn volume_chart_whole_preset_pick_leaves_the_tick_charts_spheres() {
 fn reapplying_a_sphere_preset_without_its_spheres_changes_nothing() {
     let (mut look, mut screen) = look(&mode_less(), "binance", "ETHUSDT");
     let pick = |look: &mut BubbleLook, screen: &mut HeatmapConfig| {
-        look.apply_named_preset(SPOT_SPHERES, screen, false)
+        look.apply_named_preset(SPOT_SPHERES, screen)
     };
     assert_eq!(pick(&mut look, &mut screen), Ok(true));
     assert_eq!(screen.volume_dots.tick_bubbles, None);
@@ -736,3 +740,71 @@ fn a_file_main_rewrote_reads_back_whole() {
 /// A store as main (ef882174) writes it: format version 1, its own fields and
 /// none of this build's. Written by main's `save_to` in a scratch worktree.
 const MAIN_REWRITE: &str = include_str!("../tests/fixtures/bubble-assets-main-rewrite.toml");
+
+/// A hand is offered its venue's looks: the ones its own feed declares
+/// first, then those no feed declares, never another venue's. The look worn
+/// is always there, and a feed declaring nothing offers every look.
+#[test]
+fn an_asset_is_offered_its_venues_looks_and_always_the_one_it_wears() {
+    let offered = |config: &AppConfig, feed: &str, symbol: &str, worn: Option<&str>| {
+        let (mut look, mut screen) = look(config, feed, symbol);
+        if let Some(name) = worn {
+            assert!(look.apply_preset(name, &mut screen));
+        }
+        let names: Vec<String> = (look.offered_looks().iter())
+            .map(|preset| preset.name.clone())
+            .collect();
+        names
+    };
+    let has = |names: &[String], name: &str| names.iter().any(|offered| offered == name);
+    let mut undeclared = shipped();
+    let b3 = feed(&mut undeclared, "metatrader-b3");
+    (b3.bubble_preset, b3.symbol_bubble_presets) = (None, Default::default());
+    let all = bubble_presets::embedded().presets.len();
+    let b3 = ("metatrader-b3", "WIN$N");
+    for (config, (feed, symbol), worn, first, shown, hidden) in [
+        (
+            shipped(),
+            b3,
+            None,
+            "mini index regions",
+            "dense tape",
+            Some(CRYPTO_DEFAULT),
+        ),
+        (
+            shipped(),
+            ("binance", "BTCUSDT"),
+            None,
+            CRYPTO_DEFAULT,
+            "dense tape",
+            Some("mini index regions"),
+        ),
+        (
+            shipped(),
+            ("hyperliquid", "BTC"),
+            None,
+            CRYPTO_DEFAULT,
+            "3d spheres",
+            Some("live lane pie"),
+        ),
+        (
+            shipped(),
+            b3,
+            Some(CRYPTO_DEFAULT),
+            "mini index regions",
+            CRYPTO_DEFAULT,
+            None,
+        ),
+        (undeclared, b3, None, "dense tape", CRYPTO_DEFAULT, None),
+    ] {
+        let at = format!("{feed}/{symbol} wearing {worn:?}");
+        let names = offered(&config, feed, symbol, worn);
+        assert_eq!(names.first().map(String::as_str), Some(first), "{at}");
+        assert!(has(&names, shown), "{at}: {shown} is offered");
+        match hidden {
+            Some(hidden) => assert!(!has(&names, hidden), "{at}: {hidden} is another venue's"),
+            None if worn.is_none() => assert_eq!(names.len(), all, "{at}: every look"),
+            None => {}
+        }
+    }
+}

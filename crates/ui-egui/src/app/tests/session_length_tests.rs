@@ -567,7 +567,7 @@ impl AppRig {
         assert!(
             app.active_tab_mut()
                 .tape_mut()
-                .apply_preset("dense tape btc", false),
+                .apply_preset("dense tape btc"),
             "the dense preset puts a lane on screen"
         );
         // A bubble is labelled only past a radius, and the preset sizes radii

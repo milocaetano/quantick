@@ -283,7 +283,7 @@ fn presets_apply_only_the_bubble_section() {
         (presets, PresetSource::Embedded, None),
         &mut HeatmapConfig::default(),
     );
-    assert!(view.apply_preset("wide", false), "a stored name applies");
+    assert!(view.apply_preset("wide"), "a stored name applies");
     assert_eq!(view.config.bubbles.max_radius, 42.0);
     assert_eq!(view.config.bubble_cluster_ms, 100);
     assert_eq!(view.config.bubble_dust_merge_ms, 3_000);
@@ -302,7 +302,7 @@ fn presets_apply_only_the_bubble_section() {
 
     // An unknown name changes nothing at all, and says so.
     let after = view.config.clone();
-    assert!(!view.apply_preset("nope", false));
+    assert!(!view.apply_preset("nope"));
     assert_eq!(view.config, after);
     assert_eq!(view.look.look_name(), "wide");
 }

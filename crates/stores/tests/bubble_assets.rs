@@ -491,7 +491,7 @@ fn a_presets_old_tape_fold_closes_once_and_a_pick_after_reopening_does_not() {
     look.wear(&declared_look(&presets, "old"), false, &mut config);
     config.live_lane.restore_enabled(true);
     assert!(look.take_old_tape_fold(&config), "it survives the restore");
-    assert!(look.apply_preset("old", &mut config, false));
+    assert!(look.apply_preset("old", &mut config));
     assert!(
         config.live_lane.enabled,
         "spent: the trader's reopened tape"
@@ -503,14 +503,14 @@ fn a_presets_old_tape_fold_closes_once_and_a_pick_after_reopening_does_not() {
     let mut config = HeatmapConfig::default();
     let mut look = BubbleLook::open((unmarked, PresetSource::Embedded, None), &mut config);
     assert!(config.live_lane.enabled);
-    assert!(look.apply_preset("old", &mut config, false));
+    assert!(look.apply_preset("old", &mut config));
     assert_eq!(config.live_lane.view(), LaneView::CandlesOnly, "the first");
     assert!(config.live_lane.set_view(LaneView::Beside), "reopened");
-    assert!(look.apply_preset("old", &mut config, false));
+    assert!(look.apply_preset("old", &mut config));
     assert_eq!(config.live_lane.view(), LaneView::Beside, "not again");
 
     // A hand-edited switch is ignored, at every pick.
-    assert!(look.apply_preset("off", &mut config, false));
+    assert!(look.apply_preset("off", &mut config));
     assert_eq!(config.live_lane.view(), LaneView::Beside, "no old fold");
 }
 
@@ -562,7 +562,7 @@ fn a_spent_preset_fold_leaves_the_file_and_stays_gone_across_a_reload() {
     let mut config = HeatmapConfig::default();
     let loaded = bubble_presets::load_from(Some(path.clone()));
     let mut look = BubbleLook::open(loaded, &mut config);
-    assert!(look.apply_preset("old", &mut config, false));
+    assert!(look.apply_preset("old", &mut config));
     assert_eq!(config.live_lane.view(), LaneView::CandlesOnly, "the pick");
     let text = std::fs::read_to_string(&path).expect("rewritten");
     assert!(!text.contains("fold ="), "{text}");

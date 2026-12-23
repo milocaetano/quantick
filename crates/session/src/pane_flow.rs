@@ -950,13 +950,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     pub fn apply_named_preset_with(
         &mut self,
         name: &str,
-        spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
         let before = self.config.clone();
-        let changed =
-            self.look
-                .apply_named_preset_with(name, &mut self.config, spheres, appearance)?;
+        let changed = self
+            .look
+            .apply_named_preset_with(name, &mut self.config, appearance)?;
         if changed {
             self.commit_config_changes(before);
         }
@@ -1041,18 +1040,17 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     }
 
     #[cfg(test)]
-    pub fn apply_named_preset(&mut self, name: &str, spheres: bool) -> Result<bool, StoreError> {
+    pub fn apply_named_preset(&mut self, name: &str) -> Result<bool, StoreError> {
         self.apply_named_preset_with(
             name,
-            spheres,
             &quantick_appearance::ResolvedTheme::bundled_dark().orderflow,
         )
     }
 
     /// The whole-look pick as the settings picker makes it
     /// ([`BubbleLook::apply_preset`]).
-    pub fn apply_preset(&mut self, name: &str, spheres: bool) -> bool {
-        self.look.apply_preset(name, &mut self.config, spheres)
+    pub fn apply_preset(&mut self, name: &str) -> bool {
+        self.look.apply_preset(name, &mut self.config)
     }
 
     pub fn stage_capture_grouping_for_test(&mut self, grouping: Decimal) -> bool {

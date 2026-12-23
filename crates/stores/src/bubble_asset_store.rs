@@ -323,6 +323,8 @@ pub struct AssetBinding {
     candle_default: bool,
     /// Every preset name some asset opens on, from the feed config.
     opening_presets: BTreeSet<String>,
+    /// The preset names this asset's own feed declares.
+    feed_presets: BTreeSet<String>,
     declared_source: AssetSource,
     declared: AssetBubbles,
     filed: AssetBubbles,
@@ -494,6 +496,7 @@ impl AssetBinding {
             asset,
             candle_default,
             opening_presets: config.opening_bubble_presets(),
+            feed_presets: config.feed_bubble_presets(feed_id),
             declared_source,
             declared,
             filed: settings.clone(),
@@ -514,6 +517,21 @@ impl AssetBinding {
     #[must_use]
     pub fn key(&self) -> &str {
         &self.asset.key
+    }
+
+    /// Whether the look `name` is this asset's venue's to pick: its own feed
+    /// declares it, or no feed does. A feed declaring none offers every look.
+    #[must_use]
+    pub fn offers(&self, name: &str) -> bool {
+        self.feed_presets.is_empty()
+            || self.feed_presets.contains(name)
+            || !self.opening_presets.contains(name)
+    }
+
+    /// Whether this asset's own feed declares the look `name`.
+    #[must_use]
+    pub fn declares(&self, name: &str) -> bool {
+        self.feed_presets.contains(name)
     }
 
     /// The look the panel's reset restores. A declared preset that ships is
