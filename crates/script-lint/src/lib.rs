@@ -119,27 +119,40 @@ pub struct Diagnostic {
 pub const MAX_BYTES: usize = 64 * 1024;
 
 /// Stack for the parser, which recurses once per level of nesting: enough for
-/// a source of [`MAX_BYTES`] that only opens.
+/// a source of [`MAX_BYTES`] that only opens. A thread's stack is reserved,
+/// and only the pages a check reaches are ever committed.
 const STACK_BYTES: usize = 256 * 1024 * 1024;
 
 /// Every finding in `source`, errors first, each group in source order.
 #[must_use]
 pub fn check(source: &str) -> Vec<Diagnostic> {
     if source.len() > MAX_BYTES {
-        return vec![Diagnostic {
-            line: 1,
-            column: 1,
-            end_line: 1,
-            end_column: 1,
-            severity: Severity::Error,
-            message: format!("a script holds at most {MAX_BYTES} bytes"),
-        }];
+        let message = format!("a script holds at most {MAX_BYTES} bytes");
+        return vec![unread(message)];
     }
-    // A level of nesting takes a byte at least and a few KiB of stack at most.
-    stacker::grow(
-        STACK_BYTES.min(source.len() * 4 * 1024 + 1024 * 1024),
-        || read(source),
-    )
+    std::thread::scope(|scope| {
+        let reader = std::thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn_scoped(scope, || read(source));
+        match reader.map(std::thread::ScopedJoinHandle::join) {
+            Ok(Ok(found)) => found,
+            // The parser panicked: the draft is answered, not the process ended.
+            Ok(Err(_)) => vec![unread("the script could not be checked".to_owned())],
+            Err(error) => vec![unread(format!("the script could not be checked: {error}"))],
+        }
+    })
+}
+
+/// The one finding of a source that was not read.
+fn unread(message: String) -> Diagnostic {
+    Diagnostic {
+        line: 1,
+        column: 1,
+        end_line: 1,
+        end_column: 1,
+        severity: Severity::Error,
+        message,
+    }
 }
 
 fn read(source: &str) -> Vec<Diagnostic> {

@@ -207,6 +207,16 @@ fn a_check_warns_of_a_misspelt_name_without_calling_it_an_error() {
 }
 
 #[test]
+fn a_check_answers_the_first_findings_and_says_how_to_shorten_a_long_source() {
+    let many = checked(&"nope;\n".repeat(150));
+    let listed = many["diagnostics"].as_array().expect("diagnostics");
+    assert_eq!(listed.len(), 100);
+    let long = checked(&"é".repeat(40_000));
+    let first = long["errors"][0].as_str().expect("an error");
+    assert!(first.ends_with("Fix: shorten the script."), "{first}");
+}
+
+#[test]
 fn disabling_a_script_nothing_armed_disarms_nothing() {
     let (mut window, mut access) = (window(), FakeAccess::default());
     let input = json!({"script": "alarm.js", "enabled": false});

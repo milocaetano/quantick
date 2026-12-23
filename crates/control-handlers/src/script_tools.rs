@@ -197,13 +197,14 @@ pub struct Mark {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct CheckResult {
-    /// True when the script loaded and ran on every bar.
+    /// True when the script loaded, ran on every bar and reading it found no
+    /// error.
     pub ok: bool,
     /// Each problem as `CODE line N: what. Fix: how.`, those found by
     /// reading the source (`JS_CHECK`) before those of the run.
     pub errors: Vec<String>,
     /// What reading the source found, without running it: syntax errors and
-    /// unknown names with their positions, errors first.
+    /// unknown names with their positions, errors first; the first 100.
     pub diagnostics: Vec<Diagnostic>,
     /// The declared title; absent when it did not load.
     pub title: Option<String>,
@@ -353,7 +354,7 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
         id: CHECK_CAPABILITY_ID,
         module: SCRIPT_TOOLS_MODULE_ID,
         title: "Check a script on the chart",
-        description: "Checks JavaScript only; script.save compiles a Pine indicator. Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message; an error among them makes ok false and is listed first in errors. Changes nothing.",
+        description: "Checks JavaScript only; script.save compiles a Pine indicator. Runs a JavaScript source over the chart's last 500 closed bars without arming or saving it. Answers ok, each error as `CODE line N: what. Fix: how.`, the declared title, role and inputs, each plot's drawn count, min, max and last value, and how many times its alerts would have rung under the asked repeat rule (one alarm per side, placement anywhere), in words and as marks (close time, price, side; the newest 100). Also reads the source without running it and answers diagnostics: every syntax error and unknown name, with line, column, end, severity (error or warning) and message (the first 100); an error among them makes ok false and is listed first in errors. Changes nothing.",
         permissions: READ_PERMISSIONS,
         stale_input_safety: None,
         posture: READ,
@@ -422,12 +423,18 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
                 }
             }
         };
-        Ok(linted(answer, quantick_script_lint::check(&input.source)))
+        Ok(linted(answer, &input.source))
     }
 }
 
-/// `answer` with what reading the source found, its errors ahead of the run's.
-fn linted(mut answer: CheckResult, diagnostics: Vec<Diagnostic>) -> CheckResult {
+/// The most findings a check answers, errors first.
+pub const MAX_DIAGNOSTICS: usize = 100;
+
+/// `answer` with what reading `source` found, its errors ahead of the run's.
+fn linted(mut answer: CheckResult, source: &str) -> CheckResult {
+    let mut diagnostics = quantick_script_lint::check(source);
+    diagnostics.truncate(MAX_DIAGNOSTICS);
+    let too_long = source.len() > quantick_script_lint::MAX_BYTES;
     let found: Vec<String> = (diagnostics.iter())
         .filter(|found| found.severity == Severity::Error)
         .map(|found| {
@@ -437,7 +444,12 @@ fn linted(mut answer: CheckResult, diagnostics: Vec<Diagnostic>) -> CheckResult 
                 message,
                 ..
             } = found;
-            format!("JS_CHECK line {line}: {message}. Fix: correct line {line}, column {column}.")
+            let fix = if too_long {
+                "shorten the script".to_owned()
+            } else {
+                format!("correct line {line}, column {column}")
+            };
+            format!("JS_CHECK line {line}: {message}. Fix: {fix}.")
         })
         .collect();
     answer.ok &= found.is_empty();
