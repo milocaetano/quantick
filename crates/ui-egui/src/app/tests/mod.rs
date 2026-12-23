@@ -135,6 +135,7 @@ mod market_switch_tests;
 mod market_windows_tests;
 mod menu_bar_tests;
 mod menu_call_tests;
+mod minimised_tests;
 mod native_resize_tests;
 mod native_split_pane_tests;
 mod objects_menu_tests;

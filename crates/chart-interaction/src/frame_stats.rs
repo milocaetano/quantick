@@ -43,6 +43,11 @@ impl FrameStats {
         }
     }
 
+    /// Nothing was shown since: the next interval is not a frame's.
+    pub const fn pause(&mut self) {
+        self.last_frame = None;
+    }
+
     /// When the last frame [`Self::record_frame`] saw began.
     #[must_use]
     pub fn last_frame(&self) -> Option<Instant> {

@@ -20,9 +20,6 @@
 //! exemption. A shell-layer crate ([`SHELL_LAYER`]) signs one line saying its
 //! second consumer is the next shell.
 //!
-//! And only the crates [`PINE_CONSUMERS`] names link `pine`, a list that only
-//! shrinks: Pine runs imported indicators, and nothing new is built on it.
-//!
 //! # Why this is a guard and not an integration test
 //!
 //! It reads manifests and compares strings. An integration test in a crate's
@@ -37,10 +34,9 @@
 //!
 //! Every violation names the sentence it enforces, so the agent that trips one
 //! reads that sentence rather than the whole of `CLAUDE.md`. Seven of the
-//! twelve checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where
+//! eleven checks cite `CLAUDE.md`'s *Architecture* section. The rest cite where
 //! their rule is honestly written: the cap on `ui-egui` is
 //! [`APP_DEPENDENCY_CEILING`], the test-only features are ADR 0001's fence,
-//! the crates that may link `pine` ([`PINE_CONSUMERS`]) are ADR 0005's,
 //! and the two manifest-hygiene checks cite the root `Cargo.toml`, whose
 //! `[workspace.dependencies]` and `[workspace.lints]` are the statement, and
 //! no prose restates them.
@@ -96,7 +92,6 @@ pub const RANK: &[(&str, u8)] = &[
     ("cli", 7),
     ("mcp", 2),
     ("orderflow", 2),
-    ("pine", 2),
     ("script-lint", 2),
     ("sim", 2),
     ("control-host", 1),
@@ -193,13 +188,6 @@ const CONSUMED_ONLY_BY: &[(&str, &[&str])] = &[
     ("feed-*", &["ui-egui", "feed"]),
 ];
 
-/// The only crates that may link `pine`, in any dependency table. Pine imports
-/// and runs TradingView indicators; alarms, strategies, our own indicators and
-/// trading locks are JavaScript (ADR 0005). The list only shrinks: a crate
-/// named here that no longer links `pine` is a finding too, so its line is
-/// deleted with the last edge.
-const PINE_CONSUMERS: &[&str] = &["chart", "control-wire"];
-
 /// A crate's rank, if [`RANK`] names it.
 fn rank_of(krate: &str) -> Option<u8> {
     RANK.iter()
@@ -240,10 +228,6 @@ const RULE_DEV_ONLY_FEATURES: &str =
 /// The rule a restricted-consumer finding cites.
 const RULE_CONSUMERS: &str = "CLAUDE.md: Architecture, leaves stay leaves and the `feed`, `gateway` and `platform` exceptions";
 
-/// The rule a Pine-consumer finding cites.
-const RULE_PINE: &str =
-    "docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md";
-
 /// Where the cap on `ui-egui` is written: the constant is the rule.
 const RULE_APP_CEILING: &str = "crates/guards/src/graph.rs: APP_DEPENDENCY_CEILING";
 
@@ -273,13 +257,6 @@ pub const REMEDY_CONSUMERS: &str = "The crate this manifest links is one only na
      the shell layer opens; `SHELL_LAYER` names its crates. Remove the edge and reach the capability through \
      a port the lower crate defines. `CONSUMED_ONLY_BY` in `crates/guards/src/graph.rs` is the \
      list.";
-
-/// What the guard asks for when the Pine allowlist and the manifests disagree.
-pub const REMEDY_PINE: &str = "Pine only imports and runs TradingView indicators; alarms, strategies, our own \
-     indicators and trading locks are JavaScript. A new crate may not link `pine`: write the \
-     script in JavaScript, or read an imported indicator's value through the crate that runs it. \
-     A crate in `PINE_CONSUMERS` (`crates/guards/src/graph.rs`) that no longer links `pine` \
-     leaves the list: delete its line.";
 
 /// What the guard asks for when test code would ship.
 pub const REMEDY_DEV_ONLY: &str = "A dev-only crate holds test code a shipped binary must never carry, so a manifest may \
@@ -356,7 +333,6 @@ pub const REMEDY_EXEMPTION: &str = "Every line in the [single-consumer] section 
 pub fn check(root: &Path) -> Vec<Finding> {
     let mut findings = check_against(root, APP_DEPENDENCY_CEILING);
     findings.extend(unsigned_consumers(root));
-    findings.extend(only_the_allowlist_links_pine(&crate_manifests(root)));
     findings
 }
 
@@ -456,7 +432,7 @@ fn read_manifests(root: &Path) -> (Vec<Manifest>, Vec<Missed>) {
 /// The sibling crates a manifest depends on, by directory name.
 ///
 /// Read through [`manifest`] rather than by scanning raw lines for the
-/// literal `path = "../`: a valid `path="../pine"` has no spaces around its
+/// literal `path = "../`: a valid `path="../engine"` has no spaces around its
 /// `=` and would yield no dependency at all — a reverse edge passing green,
 /// the silent pass [`REMEDY_COVERAGE`] itself warns about. The one parser also
 /// sees a sub-table, a rename and an edge inherited from the workspace, so
@@ -551,39 +527,6 @@ fn restricted_crates_keep_their_consumers(manifests: &[Manifest]) -> Vec<Finding
                     manifest.name
                 ),
                 REMEDY_CONSUMERS,
-            ));
-        }
-    }
-    findings
-}
-
-/// Only [`PINE_CONSUMERS`] link `pine`, and each of them still does.
-fn only_the_allowlist_links_pine(manifests: &[Manifest]) -> Vec<Finding> {
-    let mut findings = Vec::new();
-    let mut linked = BTreeSet::new();
-    for manifest in manifests {
-        if !path_dependencies(manifest).iter().any(|dep| dep == "pine") {
-            continue;
-        }
-        linked.insert(manifest.name.as_str());
-        if !PINE_CONSUMERS.contains(&manifest.name.as_str()) {
-            findings.push(Finding::new(
-                format!(
-                    "crates/{}/Cargo.toml: depends on `pine`, which only `{}` may link — {RULE_PINE}",
-                    manifest.name,
-                    PINE_CONSUMERS.join("`, `")
-                ),
-                REMEDY_PINE,
-            ));
-        }
-    }
-    for name in PINE_CONSUMERS {
-        if !linked.contains(name) {
-            findings.push(Finding::new(
-                format!(
-                    "crates/{name}/Cargo.toml: listed in `PINE_CONSUMERS` but no longer links `pine` — delete the line — {RULE_PINE}"
-                ),
-                REMEDY_PINE,
             ));
         }
     }

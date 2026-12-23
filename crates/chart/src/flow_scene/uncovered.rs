@@ -19,7 +19,7 @@ use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, heat_fill
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::kept_screen::KeptScreen;
 use quantick_orderflow::projection::{
-    BEFORE_CAPTURE, BOOK_NOT_CURRENT, MarketTransform, forward_book_preview, gap_label,
+    BEFORE_CAPTURE, BOOK_NOT_CURRENT, MarketTransform, gap_label,
 };
 
 use super::heatmap::{
@@ -206,7 +206,7 @@ pub fn uncovered_depth(
     let style = style.sanitized().painting(&frame.projection);
     let palette = palette_of(&style);
     // The forward preview already paints the current book past the frame.
-    let previewed = forward_book_preview(&style.live_lane, frame.current_book_live)
+    let previewed = style.live_lane.forward_book_preview
         && frame.projection.cells.iter().any(|cell| cell.current_book);
     let mut prims = vec![];
     let mut mesh = Quads::default();
@@ -251,6 +251,8 @@ pub fn uncovered_depth(
                 });
                 fill_unread(&mut mesh, rows, &style, booked);
             }
+            // A lull is no stop: the preview keeps the last known book there.
+            Uncovered::NoBook(why) if previewed && why == gap_label(BOOK_NOT_CURRENT) => {}
             Uncovered::NoBook(label) => {
                 prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
                 let boundary = stroke(1.0, palette.gap_boundary);

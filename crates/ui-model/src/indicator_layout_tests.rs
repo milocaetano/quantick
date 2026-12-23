@@ -382,18 +382,41 @@ fn a_saved_pine_built_in_loads_and_saves_as_its_javascript_twin() {
         name: "ema.js".into(),
     };
     assert_eq!(desk.registry.kind(owner), Some(&twin));
-    let removed = SavedKind::Script {
-        name: "zigzag.pine".into(),
-    };
-    let slot = desk.layout().add(A, &removed).expect("error slot");
-    let error =
-        (desk.view(A, slot)).and_then(|view| view.error.as_ref().map(|e| e.message.clone()));
-    assert!(
-        error
-            .as_deref()
-            .is_some_and(|error| error.contains("removed from the library")),
-        "{error:?}"
-    );
+}
+
+/// A saved chart naming any other Pine file, listed or not, keeps its slot,
+/// its saved entry and a sentence saying what to do; nothing reaches the
+/// worker.
+#[test]
+fn a_saved_pine_script_is_an_error_slot_saying_what_to_do() {
+    let dir = crate::scratch::ScratchDir::new("saved-pine");
+    std::fs::write(dir.join("mine.pine"), "plot(close)\n").unwrap();
+    let rows = [
+        (
+            "mine.pine",
+            "mine.pine: Pine is no longer supported; convert the script to JavaScript (.js)",
+        ),
+        (
+            "gone.pine",
+            "gone.pine: Pine is no longer supported; convert the script to JavaScript (.js)",
+        ),
+        (
+            "zigzag.pine",
+            "zigzag.pine was a built-in indicator and has been removed from the library",
+        ),
+    ];
+    for (name, message) in rows {
+        let mut desk = Desk::new();
+        desk.library = ScriptLibrary::scan_dir(dir.path());
+        let saved = SavedKind::Script { name: name.into() };
+        let slot = desk.layout().add(A, &saved).expect("error slot");
+        let view = desk.view(A, slot).expect("shown at once");
+        let error = view.error.as_ref().map(|error| error.message.as_str());
+        assert_eq!(error, Some(message));
+        assert!(desk.pane(A).sent.is_empty(), "{name}: nothing is sent");
+        let owner = desk.owner(A, slot);
+        assert_eq!(desk.registry.kind(owner), Some(&saved), "{name}: kept");
+    }
 }
 
 #[test]

@@ -35,11 +35,12 @@ fn nothing_is_read_until_the_text_changes() {
 }
 
 #[test]
-fn pine_and_an_empty_text_are_plain() {
+fn another_script_keeps_no_colour_of_the_last_one() {
     let mut colours = SourceColours::default();
     colours.follow("a.js", SOURCE, true);
-    colours.follow("a.pine", SOURCE, true);
-    assert_eq!(colours.pieces(), [(0..SOURCE.len(), DARK.text)]);
-    colours.follow("a.js", "", true);
+    let broken = SOURCE.replace("const", "const (");
+    colours.follow("b.js", &broken, true);
+    assert_eq!(colours.pieces(), [(0..broken.len(), DARK.text)]);
+    colours.follow("b.js", "", true);
     assert_eq!(colours.pieces(), [(0..0, DARK.text)]);
 }

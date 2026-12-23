@@ -112,9 +112,8 @@ fn read(source: &str) -> (Vec<Span>, usize) {
 /// The parts of `source` and how far they go: all of it, or up to a string
 /// that never closes. `Err` is where the parser gave up.
 fn parse(source: &str) -> Result<(Vec<Span>, usize), usize> {
-    let text = format!("{STRICT}{source}");
     let allocator = Allocator::default();
-    let parsed = parser(&allocator, &text)
+    let parsed = parser(&allocator, source)
         .with_config(TokensParserConfig)
         .parse();
     let inside = |at: u32| (at as usize).saturating_sub(STRICT.len());

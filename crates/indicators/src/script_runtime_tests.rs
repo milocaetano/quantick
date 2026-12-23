@@ -1,13 +1,13 @@
 use std::time::Duration;
 
-use super::ScriptLanguage::{self, JavaScript, Pine};
+use super::ScriptLanguage::{self, JavaScript};
 use super::{ScriptFault, TimeSpent};
 
 #[test]
 fn a_file_name_reads_its_language_and_stem() {
     let rows: [(&str, Option<ScriptLanguage>, Option<&str>); 6] = [
-        ("ema.pine", Some(Pine), Some("ema")),
-        ("EMA.PINE", Some(Pine), Some("EMA")),
+        ("ema.pine", None, None),
+        ("EMA.PINE", None, None),
         ("flip.js", Some(JavaScript), Some("flip")),
         ("Flip.JS", Some(JavaScript), Some("Flip")),
         ("notes.txt", None, None),

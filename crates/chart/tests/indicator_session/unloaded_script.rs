@@ -6,7 +6,7 @@ use quantick_chart::indicator_session::{
 #[test]
 fn an_unloaded_script_is_an_empty_titled_slot_then_its_error() {
     let [rebuilt, error] =
-        unloaded_script_events(SlotId(7), "zigzag".into(), "zigzag.pine is gone".into());
+        unloaded_script_events(SlotId(7), "zigzag".into(), "zigzag.js is gone".into());
     let Event::Rebuilt {
         slot,
         descriptor,
@@ -31,18 +31,18 @@ fn an_unloaded_script_is_an_empty_titled_slot_then_its_error() {
     assert_eq!(slot, SlotId(7));
     assert_eq!(
         (error.bar_index, error.message.as_str()),
-        (0, "zigzag.pine is gone")
+        (0, "zigzag.js is gone")
     );
 }
 
 #[test]
 fn an_unloaded_script_keeps_the_kind_its_source_would_carry() {
     let source = IndicatorSource::Script {
-        name: "zigzag.pine".into(),
+        name: "zigzag.js".into(),
         text: String::new(),
     };
     assert_eq!(
-        IndicatorSource::script_kind_id("zigzag.pine"),
+        IndicatorSource::script_kind_id("zigzag.js"),
         source.kind_id()
     );
 }

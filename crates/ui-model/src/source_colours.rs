@@ -6,7 +6,6 @@
 
 use std::ops::Range;
 
-use quantick_indicators::script_runtime::ScriptLanguage;
 use quantick_script_lint::{Class, Colours};
 
 /// An sRGB colour, opaque.
@@ -70,7 +69,7 @@ pub struct SourceColours {
 
 impl SourceColours {
     /// Colour `source`, the text of script `id`, for a dark or a light theme;
-    /// whether the pieces changed. Only JavaScript has more than one colour.
+    /// whether the pieces changed.
     pub fn follow(&mut self, id: &str, source: &str, dark: bool) -> bool {
         let same = |(script, text, theme): &(String, String, bool)| {
             *theme == dark && script == id && text == source
@@ -82,12 +81,8 @@ impl SourceColours {
             self.parts = Colours::default();
         }
         let palette = if dark { &DARK } else { &LIGHT };
-        let spans = match ScriptLanguage::of(id) {
-            Some(ScriptLanguage::JavaScript) => self.parts.follow(source),
-            _ => &[],
-        };
         self.pieces.clear();
-        for span in spans {
+        for span in self.parts.follow(source) {
             let colour = palette.of(span.class);
             if colour != palette.text {
                 push(&mut self.pieces, span.range.start, palette.text);

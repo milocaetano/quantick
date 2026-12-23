@@ -8,7 +8,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     let (mut app, _commands) = app_with_history(4);
     let sources = crate::scratch::ScratchDir::new("library-control-sources");
     std::fs::write(
-        sources.join("oversized.pine"),
+        sources.join("oversized.js"),
         vec![b'x'; quantick_stores::script_library::MAX_SOURCE_BYTES + 1],
     )
     .unwrap();
@@ -172,7 +172,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
         &mut app,
         &mut client,
         capability,
-        json!({"operation":{"action":"open","id":"oversized.pine"}}),
+        json!({"operation":{"action":"open","id":"oversized.js"}}),
     )
     .0;
     assert_eq!(error_code(&refused), Some(codes::INVALID_REQUEST));
@@ -180,7 +180,7 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
         &mut app,
         &mut client,
         capability,
-        json!({"operation":{"action":"add_to_chart","id":"oversized.pine"}}),
+        json!({"operation":{"action":"add_to_chart","id":"oversized.js"}}),
     )
     .0;
     assert_eq!(error_code(&oversized_add), Some(codes::INVALID_REQUEST));

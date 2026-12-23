@@ -5,7 +5,6 @@ use quantick_control_wire::command::Invoke;
 use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::script_editor::{EditorOperation, by_hand};
 use quantick_indicators::InputSpec;
-use quantick_indicators::script_runtime::ScriptLanguage;
 use quantick_stores::{
     script_editor::ScriptEditor,
     script_library::{ScriptDocument, ScriptEditorAction},
@@ -141,9 +140,6 @@ pub struct Declared {
     /// `strategy()`, not `indicator()`.
     pub strategy: bool,
 }
-fn is_javascript(id: &str) -> bool {
-    ScriptLanguage::of(id) == Some(ScriptLanguage::JavaScript)
-}
 #[derive(Debug)]
 pub enum Intent {
     /// Typing, sent straight to the editor.
@@ -254,8 +250,8 @@ impl crate::Model for Model {
                             return vec![];
                         };
                         let strategy = match state.strategy {
-                            // A Pine script and a built-in run one way.
-                            None if document.read_only || !is_javascript(&document.id) => false,
+                            // A built-in runs one way.
+                            None if document.read_only => false,
                             None => {
                                 state.run_waits = true;
                                 return vec![];

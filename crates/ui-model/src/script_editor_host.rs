@@ -20,7 +20,7 @@ use quantick_control_wire::script_editor::{
 };
 use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{JsScript, ScriptKind};
-use quantick_indicators::script_runtime::{ScriptLanguage, ScriptRuntime};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, ScriptRuntime, is_javascript};
 use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort,
@@ -154,8 +154,8 @@ pub fn validation(
     document: ScriptDocument,
     runtime: &'static dyn ScriptRuntime,
 ) -> CompileResult {
-    let validated = match ScriptLanguage::of(&document.id) {
-        Some(ScriptLanguage::JavaScript) => JsScript::load(runtime, &document.source)
+    let validated = if is_javascript(&document.id) {
+        JsScript::load(runtime, &document.source)
             .map(|loaded| {
                 let declared = loaded.declaration();
                 Declared {
@@ -163,15 +163,9 @@ pub fn validation(
                     strategy: declared.kind == ScriptKind::Strategy,
                 }
             })
-            .map_err(|error| error.to_string()),
-        Some(ScriptLanguage::Pine) | None => {
-            quantick_control_wire::script::validate_script(&document.source, &document.title)
-                .map(|inputs| Declared {
-                    inputs,
-                    strategy: false,
-                })
-                .map_err(|error| error.to_string())
-        }
+            .map_err(|error| error.to_string())
+    } else {
+        Err(NOT_JAVASCRIPT.to_owned())
     };
     let (declared, error) = match validated {
         Ok(declared) => (declared, None),
