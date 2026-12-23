@@ -7,9 +7,18 @@
 use std::path::{Path, PathBuf};
 
 use quantick_stores::paths::ResolvedStorePaths;
+use quantick_stores::store_writer::StoreWriter;
 use quantick_stores::workspace_files::WorkspaceFiles;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::layout_store::LayoutStore;
+
+/// The workspace book beside `layouts`, its frame saves written on a thread of
+/// their own: what the shipped shell opens.
+#[must_use]
+pub fn open_live_book(layouts: &Path) -> WorkspaceBookStore {
+    let writer = StoreWriter::start::<quantick_feed::worker_threads::OsThreads>();
+    WorkspaceBookStore::open_beside(layouts).with_writer(writer)
+}
 
 /// The app's one handle on where the workspace lives and whether it is saved.
 ///
@@ -35,7 +44,7 @@ impl WorkspaceStore {
     /// environment variable or resolves a home, so a store pointed at a
     /// scratch file by `QUANTICK_*` still writes there. `open_book` opens the
     /// workspace book beside the layouts file: the shipped shell passes
-    /// [`WorkspaceBookStore::open_beside`], and a test build injects a book of
+    /// [`open_live_book`], and a test build injects a book of
     /// its own per app.
     pub fn new(
         paths: ResolvedStorePaths,

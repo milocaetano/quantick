@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::thread_cpu_time;
+use super::{current_thread_cpu_time, thread_cpu_time};
 
 #[test]
 fn a_spinning_thread_runs_up_cpu_time_a_sleeping_one_does_not() {
@@ -35,4 +35,18 @@ fn a_spinning_thread_runs_up_cpu_time_a_sleeping_one_does_not() {
     sleeping.join().expect("the sleeping thread ends");
     assert!(spun >= goal, "the spinning thread ran {spun:?}");
     assert!(slept < goal, "the sleeping thread ran {slept:?}");
+}
+
+#[test]
+fn a_thread_reads_its_own_cpu_time() {
+    let start = current_thread_cpu_time().expect("the OS reads thread CPU time");
+    let waited = Instant::now();
+    let goal = Duration::from_millis(20);
+    while waited.elapsed() < Duration::from_secs(10) {
+        if current_thread_cpu_time().is_some_and(|now| now - start >= goal) {
+            return;
+        }
+        std::hint::spin_loop();
+    }
+    panic!("a spinning thread never ran {goal:?}");
 }

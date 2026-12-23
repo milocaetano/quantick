@@ -16,6 +16,8 @@ test-paths = []
 [dependencies]
 quantick-alerts = { path = "../alerts" }
 quantick-appearance = { path = "../appearance" }
+# The host thread port the store writer runs behind.
+quantick-backpressure = { path = "../backpressure" }
 quantick-chart = { path = "../chart" }
 quantick-chart-interaction = { path = "../chart-interaction" }
 quantick-engine = { path = "../engine" }

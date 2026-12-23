@@ -76,6 +76,7 @@ fn run_scope(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant, scope: Stag
     let window = app.runtime.tabs.windows().presented();
     let mut scratch = FrameScratch::default();
     let mut tail = Some(FrameTailPlan::stages());
+    app.health.stage_ended("BetweenWindows", window);
     for stage in FramePlan::stages_in(scope) {
         if scope.ends_with_its_window() && app.runtime.tabs.windows().window(window).is_none() {
             break;
@@ -83,6 +84,7 @@ fn run_scope(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant, scope: Stag
         let spawn = &mut quantick_feed::spawn_live;
         crate::popup::note_panel_room(ui);
         app.run_frame_stage(stage, ui, now, &mut scratch, spawn, &mut tail);
+        app.health.stage_ended(stage.name(), window);
     }
 }
 
