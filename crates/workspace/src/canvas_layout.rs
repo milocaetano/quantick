@@ -66,16 +66,17 @@ pub use crate::canvas::{
     MAX_CANVAS_PANES, MIN_PANE_WIDTH_PX, PaneKind, PresetGroup, preset,
 };
 
-/// The layout strip's height under each chart, in pixels: one text line, its
-/// padding, and a floating horizontal scrollbar when the pane cannot hold the
-/// whole catalogue. A context resize keeps it clear.
-const STRIP_HEIGHT: f32 = 28.0;
+/// The open layout strip's height over a chart's foot, in pixels: one text
+/// line, its padding, and a floating horizontal scrollbar when the pane cannot
+/// hold the whole catalogue.
+pub const STRIP_HEIGHT: f32 = 28.0;
 
-/// The height the layout strip reserves at the foot of each chart, in pixels:
-/// the one answer the band split and the stack resize read.
+/// The height the layout strip reserves at the foot of each pane, in pixels:
+/// the one answer the band split and the stack resize read. None, because the
+/// strip opens over the chart.
 #[must_use]
 pub const fn strip_height() -> f32 {
-    STRIP_HEIGHT
+    0.0
 }
 
 pub mod column;

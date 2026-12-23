@@ -13,6 +13,7 @@ use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::workspace::apply_preset;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
+use quantick_shell_runtime::layout_adapter::open_strip_call;
 
 use crate::layout_strip::StripAction;
 use quantick_layers::ChartLayer;
@@ -24,6 +25,10 @@ use super::{
     SAVE_WORKSPACE_SHORTCUT, SETTINGS_SHORTCUT, WINDOW_MENU_SHORTCUT, layout_preset_shortcut,
     layout_tab_shortcut,
 };
+
+/// Opens the layout strip over the focused chart, beside `Alt+1..9`.
+const LAYOUT_STRIP_SHORTCUT: egui::KeyboardShortcut =
+    egui::KeyboardShortcut::new(egui::Modifiers::ALT, egui::Key::Num0);
 
 /// One thing a menu entry or shortcut asked for. A new one is a named call sent
 /// as [`MenuCommand::Invoke`]; the others read the window first, or act on it.
@@ -124,10 +129,7 @@ pub(super) fn read_shortcuts(
     // `tab::layout::pick` the picker and the menu call — three doors,
     // one room.
     for (index, preset) in crate::canvas_layout::LAYOUT_PRESETS.iter().enumerate() {
-        let Some(shortcut) = layout_preset_shortcut(index) else {
-            break;
-        };
-        if chart_on_screen && pressed(&shortcut) {
+        if chart_on_screen && layout_preset_shortcut(index).is_some_and(|key| pressed(&key)) {
             commands.push(MenuCommand::Invoke(apply_preset(preset.id)));
         }
     }
@@ -137,12 +139,13 @@ pub(super) fn read_shortcuts(
     // the ticket — where Alt+1 is text, not a switch.
     let typing = ctx.memory(|memory| memory.focused().is_some());
     for index in 0..LAYOUT_PRESET_KEYS.len() {
-        let Some(shortcut) = layout_tab_shortcut(index) else {
-            break;
-        };
-        if chart_on_screen && !typing && pressed(&shortcut) {
+        let asked = || layout_tab_shortcut(index).is_some_and(|key| pressed(&key));
+        if chart_on_screen && !typing && asked() {
             commands.push(MenuCommand::SwitchLayoutIndex(index));
         }
+    }
+    if chart_on_screen && !typing && pressed(&LAYOUT_STRIP_SHORTCUT) {
+        commands.push(MenuCommand::Invoke(open_strip_call()));
     }
     if chart_on_screen && pressed(&LEGEND_SHORTCUT) {
         commands.push(MenuCommand::window(WindowAct::ToggleLegend));
