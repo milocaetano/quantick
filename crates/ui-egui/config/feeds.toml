@@ -251,7 +251,7 @@ name = "MetaTrader 5 — Tickmill"
 short_name = "MT5"
 provider = "metatrader"
 symbols = ["XAUUSD", "US500", "US30"]
-bubble_preset = "live lane pie"
+bubble_preset = "mini index regions"
 
 # B3 (Brazilian exchange) continuous contracts: WIN$N (mini índice), WDO$N
 # (mini dólar). Real exchange instruments — a real tape and a real DOM.
@@ -273,15 +273,11 @@ symbols = ["WIN$N", "WDO$N", "WINV26", "WINZ26", "WING27"]
 # one row per roll. The tab keeps its workspace and drawings. Add the next row
 # when the exchange lists the next contract; no calendar lives in code.
 contract_rolls = { "WINV26" = "WINZ26", "WINZ26" = "WING27" }
-# The B3 mini index reads best as per-bar pie summaries: bars close in seconds
-# and the candle summary keeps the last bars carrying marks instead of leaving
-# the lane window bare.
-bubble_preset = "live lane pie"
-# The mini index opens the flow pane as a tape with volume dots. `WIN*` is
-# the mini index as one asset: the continuous alias, the recorded September
-# contract and every later roll (WINZ26, ...) share that look and the edits
-# made to it. The mini dollar keeps the feed-wide look above. Every other
-# symbol is its own asset and opens on its own look.
+# Every B3 market opens the flow pane as a tape with volume dots.
+bubble_preset = "mini index regions"
+# `WIN*` is the mini index as one asset: the continuous alias, the recorded
+# September contract and every later roll (WINZ26, ...) share one set of bubble
+# settings and the edits made to it. Every other symbol is its own asset.
 symbol_bubble_presets = { "WIN*" = "mini index regions" }
 asset_families = ["WDO*"]
 asset_aliases = { "WIN*" = ["mini índice", "ibovespa"], "WDO*" = ["mini dólar"] }

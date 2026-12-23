@@ -63,8 +63,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: false,
         asset_mode: true,
     });
-    let refused =
-        call_as_assistant::<Tick, _>(&mut volume_chart, &input(json!("Binance BTC Spot spheres")));
+    let refused = call_as_assistant::<Tick, _>(&mut volume_chart, &input(json!("Crypto default")));
     let violated = |error: ControlError| {
         assert_eq!(error.context.next_steps.len(), 1, "{error:?}");
         error
@@ -81,8 +80,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: true,
         asset_mode: false,
     });
-    let refused =
-        call_as_assistant::<Tick, _>(&mut no_mode, &input(json!("Binance BTC Spot spheres")));
+    let refused = call_as_assistant::<Tick, _>(&mut no_mode, &input(json!("Crypto default")));
     assert_eq!(
         violated(refused.unwrap_err()).as_deref(),
         Some(quantick_control_wire::tick_bubbles::ASSET_MODE_PRECONDITION)
@@ -107,11 +105,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: true,
         asset_mode: true,
     });
-    call_as_assistant::<Tick, _>(&mut btc, &input(json!("Binance BTC Spot spheres"))).unwrap();
-    assert_eq!(
-        look(&btc).worn,
-        Some(Some("Binance BTC Spot spheres".to_owned()))
-    );
+    call_as_assistant::<Tick, _>(&mut btc, &input(json!("Crypto default"))).unwrap();
+    assert_eq!(look(&btc).worn, Some(Some("Crypto default".to_owned())));
     assert_eq!(look(&btc).tuning, TickTuning::default());
     let tuned = |extra: Value| {
         let mut request = input(json!("mini index regions"));
@@ -120,30 +115,29 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         }
         request
     };
-    call_as_assistant::<Tick, _>(
-        &mut btc,
-        &tuned(json!({"peak_spheres": false, "opacity": "0.6"})),
-    )
-    .unwrap();
-    assert_eq!(
-        look(&btc).tuning,
-        TickTuning {
-            peak_spheres: Some(false),
-            opacity: Some(0.6),
-        }
-    );
+    call_as_assistant::<Tick, _>(&mut btc, &tuned(json!({"opacity": "0.6"}))).unwrap();
+    assert_eq!(look(&btc).tuning, TickTuning { opacity: Some(0.6) });
     look_mut(&mut btc).worn = None;
     for refused in [
         json!({"opacity": "1.5"}),
         json!({"opacity": "0"}),
         json!({"opacity": 0.5}),
-        json!({"peak_spheres": "yes"}),
     ] {
         let error = call_as_assistant::<Tick, _>(&mut btc, &tuned(refused.clone()));
         assert!(error.is_err(), "{refused}");
     }
+    // Peak spheres are gone: either value is refused by name, null is omitted.
+    for removed in [true, false] {
+        let call = tuned(json!({"peak_spheres": removed}));
+        let error = call_as_assistant::<Tick, _>(&mut btc, &call).unwrap_err();
+        let error = format!("{error:?}");
+        assert!(error.contains("unknown field `peak_spheres`"), "{error}");
+    }
+    assert_eq!(look(&btc).worn, None);
+    call_as_assistant::<Tick, _>(&mut btc, &tuned(json!({"peak_spheres": null}))).unwrap();
+    look_mut(&mut btc).worn = None;
     let mut strip = input(Value::Null);
-    strip["peak_spheres"] = json!(true);
+    strip["opacity"] = json!("0.6");
     assert!(call_as_assistant::<Tick, _>(&mut btc, &strip).is_err());
     assert_eq!(look(&btc).worn, None, "every refusal comes before any edit");
 }

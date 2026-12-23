@@ -18,8 +18,11 @@ use std::rc::Rc;
 use quantick_orderflow::{HeatmapConfig, LaneWindow};
 
 use crate::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
-use crate::bubble_presets::{BubblePreset, BubblePresetFile, RETIRED_LOOK};
+use crate::bubble_presets::{BubblePreset, BubblePresetFile, shipped};
 use crate::config::{AppConfig, BubbleAsset};
+use crate::removed_looks;
+
+mod replacement;
 
 #[cfg(test)]
 #[path = "asset_mode_tests.rs"]
@@ -47,6 +50,8 @@ pub struct AssetBubblesStore {
     file: AssetBubblesFile,
     /// While set the file is never written over; every asset reports unsaved.
     unreadable: Option<String>,
+    /// What the file on disk still holds that a write would drop.
+    removed: bubble_assets::Removed,
     unwritten: BTreeSet<String>,
     pending: bool,
     /// Flushes left before retrying a failed write, and the doubling wait.
@@ -94,6 +99,9 @@ impl AssetBubblesStore {
                 from = legacy.as_str(), look = look.is_some(), save_changes_off = saving_off,
                 action = "copy_settings_to_the_mode_key",
                 "a config asset mode moved the asset's bubble settings to a new key; copied once per move");
+            if let Some(saved) = self.removed.looks.get(&legacy).cloned() {
+                self.removed.looks.insert(key.clone(), saved);
+            }
             if let Some(settings) = look {
                 self.file.assets.insert(key.clone(), settings);
             }
@@ -103,32 +111,20 @@ impl AssetBubblesStore {
             self.unwritten.insert(key);
             self.pending = true;
         }
-        self.replace_retired_looks(config);
+        self.replace_removed_looks(config);
     }
 
-    /// Move each asset saved on the [`RETIRED_LOOK`] to the shipped look the
-    /// config declares for it, else the opening one. What is the trader's
-    /// stays ([`AssetBubbles::redressed`]). Once: the name goes with the move.
-    fn replace_retired_looks(&mut self, config: &AppConfig) {
+    /// Move each asset whose saved look, or a drawing it asks for, was removed
+    /// to its venue's kept look, keeping what is the trader's. Once: neither
+    /// the name nor the ask outlives the move.
+    fn replace_removed_looks(&mut self, config: &AppConfig) {
         for (key, settings) in &mut self.file.assets {
-            if settings.look.name != RETIRED_LOOK {
+            let saved = self.removed.looks.remove(key).unwrap_or_default();
+            let look = replacement::replacement(config, key, &settings.look, &saved);
+            let Some(look) = look else {
                 continue;
-            }
-            let asset = config.asset_saved_under(key);
-            let mut look = asset
-                .preset
-                .as_deref()
-                .and_then(|name| crate::bubble_presets::shipped().get(name).cloned())
-                .unwrap_or_else(crate::bubble_presets::opening_look);
-            if asset.mode.is_none() {
-                look.tick_bubbles = None;
-            }
-            *settings = settings.redressed(look);
-            tracing::info!(target: "quantick::app", schema_version = 1_u8,
-                event_code = "ASSET_BUBBLES_LOOK_REPLACED", asset = key.as_str(),
-                from = RETIRED_LOOK, to = settings.look.name.as_str(),
-                action = "keep_view_and_display_scale",
-                "a removed bubble look gave way to the asset's current one");
+            };
+            settings.look = look;
             self.unwritten.insert(key.clone());
             self.pending = true;
         }
@@ -163,7 +159,7 @@ impl AssetBubblesStore {
         let Some(path) = &self.path else {
             return;
         };
-        let (file, unreadable) = bubble_assets::load(path);
+        let (file, unreadable, removed) = bubble_assets::load_with_removed(path);
         if let Some(error) = &unreadable {
             tracing::error!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "BUBBLE_ASSETS_UNREADABLE", error = %error,
@@ -171,6 +167,7 @@ impl AssetBubblesStore {
         }
         self.file = file;
         self.unreadable = unreadable;
+        self.removed = removed;
         self.unwritten.clear();
         self.pending = false;
         (self.retry_in, self.backoff) = (0, 0);
@@ -257,10 +254,18 @@ impl AssetBubblesStore {
                 "not written over an unreadable store — {error}"
             ))),
             (None, None) => Err(StoreError::invalid("kept in memory only")),
-            (None, Some(path)) => bubble_assets::save_to(path, &self.file),
+            (None, Some(path)) => {
+                let kept = if self.removed.drops {
+                    removed_looks::back_up(path, bubble_assets::holds_removed)
+                } else {
+                    Ok(())
+                };
+                kept.and_then(|()| bubble_assets::save_to(path, &self.file))
+            }
         };
         match &result {
             Ok(()) => {
+                self.removed.drops = false;
                 self.unwritten.clear();
                 self.pending = false;
                 self.backoff = 0;
@@ -473,7 +478,7 @@ impl AssetBinding {
         if let Some(name) = asset
             .preset
             .as_deref()
-            .filter(|name| presets.pick(name).is_none())
+            .filter(|name| presets.pick(name).is_none() && shipped().get(name).is_none())
         {
             tracing::warn!(target: "quantick::app", schema_version = 1_u8,
                 event_code = "FEED_BUBBLE_PRESET_UNKNOWN", symbol, preset = name,
@@ -541,7 +546,7 @@ impl AssetBinding {
     /// where that name may have been saved over; otherwise `presets` decides.
     #[must_use]
     pub fn factory_look(&self, presets: &BubblePresetFile) -> BubblePreset {
-        let shipped = crate::bubble_presets::shipped();
+        let shipped = shipped();
         let name = self.asset.preset.as_deref();
         let source = if name.is_some_and(|name| shipped.get(name).is_some()) {
             shipped
@@ -841,13 +846,15 @@ fn baseline(
     (AssetSource::Stored, settings)
 }
 
-/// The look `asset` opens on, and where it comes from.
+/// The look `asset` opens on, and where it comes from. A presets file from
+/// before a shipped look was added lacks it: a config naming it gets it as shipped.
 fn declared(
     asset: &BubbleAsset,
     presets: &BubblePresetFile,
     candle_default: bool,
 ) -> (AssetSource, AssetBubbles) {
-    let (source, preset) = match asset.preset.as_deref().and_then(|name| presets.get(name)) {
+    let named = |name| presets.get(name).or_else(|| shipped().get(name));
+    let (source, preset) = match asset.preset.as_deref().and_then(named) {
         Some(preset) => (AssetSource::Declared, preset.clone()),
         None => (
             AssetSource::Default,

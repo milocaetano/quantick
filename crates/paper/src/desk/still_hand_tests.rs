@@ -557,3 +557,22 @@ fn a_coarse_tick_keeps_the_line_painted_and_the_leg_on_its_side() {
         ));
     }
 }
+
+/// A pan takes the axis along with the hand: the aim over that pane starts
+/// again under the pointer. Travel without one, or another pane's, leaves it
+/// alone.
+#[test]
+fn a_pan_puts_the_aim_back_under_the_pointer() {
+    for (pane, panned, fresh) in [(0, true, true), (0, false, false), (7, true, false)] {
+        let dir = ScratchDir::new("still-hand-pan");
+        let account = account(&dir, false);
+        let mut desk = Desk::default();
+        let (from, to) = (Point::new(400.0, 600.0), Point::new(400.0, 500.0));
+        desk.handle_input(&account, &aimed(from, false), Some(&PRESSED));
+        desk.follow_pan(pane, panned);
+        desk.handle_input(&account, &aimed(to, false), Some(&MOVED[1]));
+        let aim = desk.gesture.cmd_preview.expect("the aim is up");
+        let under = aim.price == account.snap(MOVED[1].price_at(to.y));
+        assert_eq!(under, fresh, "pane {pane}, panned {panned}");
+    }
+}

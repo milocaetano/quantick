@@ -38,6 +38,8 @@ toml = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
+# The fixed text measure and prim dump the kept looks' golden draws with.
+quantick-appearance = { path = "../appearance", features = ["test-support"] }
 quantick-engine = { path = "../engine", features = ["test-support"] }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }

@@ -133,15 +133,13 @@ pub(super) fn projection(marks: Vec<AggressionPrimitive>) -> HeatmapProjection {
     projection
 }
 
-/// The cheap-dot look: one circle per print, no halo, trail or label.
+/// The cheap-dot look: one circle per print, no halo or label.
 pub(super) fn cheap_dots(min_radius: f32, max_radius: f32) -> BubbleStyle {
     BubbleStyle {
         min_radius,
         max_radius,
         detail_min_radius: 100.0,
-        hollow_small_buys: false,
         halo_strength: 0.0,
-        trail_length: 0.0,
         show_quantity_labels: false,
         show_trade_count: false,
         ..BubbleStyle::default()

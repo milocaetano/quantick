@@ -122,21 +122,9 @@ impl FlowExecutionGeometry {
 
     fn scale_radii(&self, frame: &mut FlowTapeFrame) {
         if self.display_scale != 1.0 {
-            let full = frame.view.radius_limit;
-            let scaled_full = full * self.display_scale;
-            frame.view.radius_limit = scaled_full;
-            // Ranked peak masses keep their rank-map place from the minimum radius up,
-            // so no gain collapses small ones into one dot or below the minimum.
-            let least = quantick_orderflow::projection::flow_tape::PEAK_MIN_RADIUS_PX;
-            let ranked = frame.view.region.divides_at_peaks() && full > least.min(full);
-            let (least, scaled_least) = (least.min(full), least.min(scaled_full));
+            frame.view.radius_limit *= self.display_scale;
             for dot in &mut frame.dots {
-                dot.radius = if ranked {
-                    let below = (full - dot.radius) / (full - least);
-                    scaled_full - below * (scaled_full - scaled_least)
-                } else {
-                    dot.radius * self.display_scale
-                };
+                dot.radius *= self.display_scale;
             }
         }
     }

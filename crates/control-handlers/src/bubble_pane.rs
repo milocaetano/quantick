@@ -52,10 +52,6 @@ pub trait AssetSave {
     fn switch_asset_save(&mut self, on: bool) -> Option<SaveSwitch>;
 }
 
-/// What the panel's "Peak spheres" switch does.
-pub const PEAK_SPHERES_HINT: &str = "one sphere per peak of each zoom region's volume by price; \
-     sized by rank among the spheres on screen, vivid when one-sided";
-
 /// What the tick sphere rule reads about a pane.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct TickSpherePane {
@@ -83,7 +79,7 @@ impl TickSpherePane {
         self.tick_chart && self.asset_mode
     }
 
-    /// Whether the spheres a pane wears may be tuned (peak spheres, opacity),
+    /// Whether the spheres a pane wears may be tuned (their opacity),
     /// from the settings panel or `orderflow.bubbles.tick.set`. The call tunes
     /// a named preset, so the panel may tune exactly when the pane wears one
     /// the call would admit: [`Self::admit`] of `worn`, and a pane wearing
@@ -142,7 +138,7 @@ impl SphereRefusal {
             Self::AssetModeOff => {
                 "Tick sphere presets require an asset whose config asset mode is on"
             }
-            Self::NoNamedPreset => "peak_spheres and opacity tune a named preset",
+            Self::NoNamedPreset => "opacity tunes a named preset",
         }
     }
 }
@@ -170,15 +166,11 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.bubbles.tick.set",
     title: "Select tick-chart spheres for a config-mode asset independently of the tape",
-    reach: "Order flow settings, the Trail's Bubble style pictures; Bubbles settings, Peak spheres checkbox and sphere opacity slider",
+    reach: "Order flow settings, the Trail's Bubble style pictures; Bubbles settings, sphere opacity slider",
     keys: &[
         (
             Source::Authored,
             "chart-only preset picker under the whole-look presets",
-        ),
-        (
-            Source::Authored,
-            "Peak spheres checkbox under the picker (peak_spheres)",
         ),
         (
             Source::Authored,

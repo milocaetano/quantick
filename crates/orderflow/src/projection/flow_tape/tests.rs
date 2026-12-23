@@ -4,8 +4,6 @@ use quantick_engine::Side;
 mod hull;
 #[path = "tests/opening_anchor.rs"]
 mod opening_anchor;
-#[path = "tests/peaks.rs"]
-mod peaks;
 #[path = "tests/reading.rs"]
 mod reading;
 #[path = "tests/reference_modes.rs"]
@@ -21,19 +19,12 @@ mod zoom_regions;
 /// the frame `project` builds.
 #[test]
 fn the_cached_projection_is_the_projection() {
-    for reference in [
-        FlowReference::Typed(900.into()),
-        FlowReference::VisibleRegionsAtLeast(900.into()),
+    for region in [
+        FlowRegionSpan::Time,
+        FlowRegionSpan::Candles(1),
+        FlowRegionSpan::Candles(8),
     ] {
-        for region in [
-            FlowRegionSpan::Time,
-            FlowRegionSpan::Candles(1),
-            FlowRegionSpan::Candles(8),
-            FlowRegionSpan::Peaks(1),
-            FlowRegionSpan::Peaks(8),
-        ] {
-            check_cached_projection(reference, region);
-        }
+        check_cached_projection(FlowReference::VisibleRegionsAtLeast(900.into()), region);
     }
 }
 
@@ -107,7 +98,7 @@ fn trade(time: i64, price: i64, quantity: i64, side: Side) -> Trade {
 }
 fn view(width: f32) -> FlowTapeView {
     FlowTapeView {
-        reference: FlowReference::Typed(900.into()),
+        reference: FlowReference::VisibleRegionsAtLeast(900.into()),
         radius_limit: 7.0,
         exclude_opening: true,
         ..FlowTapeView::window(
@@ -209,26 +200,13 @@ fn opening_earned_oversize_changes_no_source_facts() {
     );
     assert_eq!(f.effective_reference, Some(Decimal::from(900)));
     assert!(f.dots[0].opening_oversized);
-    assert_eq!(f.dots[0].radius, 7.0, "a typed reference caps the opening");
+    let earned = 7.0 * 10.0_f32.sqrt();
+    assert_eq!(f.dots[0].radius, earned, "the area passes the limit");
     assert_eq!(f.dots[0].mark.quantity, Decimal::from(9000));
     assert_eq!(f.dots[0].opening_quantity, Decimal::from(9000));
 }
-/// Over a typed reference a region caps at the radius limit; the reference
-/// does not grow to it, so nothing else on screen shrinks.
-#[test]
-fn ordinary_overflow_caps_at_the_typed_reference() {
-    let f = frame(
-        &[
-            trade(1000, 95, 1800, Side::Buy),
-            trade(1100, 105, 900, Side::Sell),
-        ],
-        200.0,
-    );
-    assert_eq!(f.effective_reference, Some(Decimal::from(900)));
-    assert!(f.dots.iter().all(|dot| dot.radius == 7.0));
-}
 
-/// Without a typed reference the visible regions set the scale: an
+/// The visible regions set the scale: an
 /// overflow shrinks the common frame without flattening ratios.
 #[test]
 fn visible_regions_shrink_the_common_frame_without_flattening_ratios() {
@@ -260,90 +238,6 @@ fn visible_regions_shrink_the_common_frame_without_flattening_ratios() {
     let a = f.dots[0].radius;
     let b = f.dots[1].radius;
     assert!((a * a / (b * b) - 2.0).abs() < 0.0001);
-}
-
-/// #9: a typed reference is the pane's one sphere scale. A print larger than
-/// it arriving, or coming into view, caps at the radius limit; every other
-/// sphere keeps its radius, and the frame keeps its reference.
-#[test]
-fn a_typed_reference_holds_every_radius_when_a_larger_print_arrives() {
-    let ordinary = [
-        trade(1000, 95, 90, Side::Buy),
-        trade(1100, 105, 900, Side::Sell),
-    ];
-    let before = frame(&ordinary, 200.0);
-    let mut with_whale = ordinary.to_vec();
-    with_whale.push(trade(2_500, 100, 9_000, Side::Buy));
-    let after = frame(&with_whale, 200.0);
-    for frame in [&before, &after] {
-        assert_eq!(frame.effective_reference, Some(Decimal::from(900)));
-        assert_eq!(frame.scale_basis, FlowScaleBasis::TypedReference);
-    }
-    let radius = |frame: &FlowTapeFrame, quantity: i64| {
-        frame
-            .dots
-            .iter()
-            .find(|dot| dot.mark.quantity == Decimal::from(quantity))
-            .unwrap()
-            .radius
-    };
-    for quantity in [90, 900] {
-        assert_eq!(radius(&before, quantity), radius(&after, quantity));
-    }
-    assert_eq!(radius(&after, 9_000), 7.0, "an outsized print is capped");
-}
-
-/// Review round 1 #3: a typed reference is the pane's one scale, so an
-/// opening burst far past it caps at the radius limit like any region (40
-/// at a reference of 1 no longer draws six limits wide). Visible regions
-/// still draw the opening's earned area beside a scale that leaves it out.
-#[test]
-fn a_typed_reference_caps_an_opening_burst_at_the_radius_limit() {
-    let trades = [
-        trade(1000, 95, 40, Side::Buy),
-        trade(1100, 105, 1, Side::Sell),
-    ];
-    let project = |reference| {
-        project_flow_tape(
-            trades
-                .iter()
-                .enumerate()
-                .map(|(ordinal, trade)| FlowExecution {
-                    ordinal,
-                    slot: ordinal,
-                    accepted_ordinal: 0,
-                    ticks_per_bar: 2.into(),
-                    trade,
-                    opening: ordinal == 0,
-                }),
-            1,
-            2,
-            2,
-            FlowTapeView {
-                reference,
-                radius_limit: 32.0,
-                ..view(200.0)
-            },
-        )
-    };
-    let opening = |frame: &FlowTapeFrame| {
-        frame
-            .dots
-            .iter()
-            .find(|dot| dot.opening_anchor)
-            .map(|dot| (dot.opening_oversized, dot.radius))
-            .unwrap()
-    };
-
-    let typed = project(FlowReference::Typed(Decimal::ONE));
-    assert_eq!(opening(&typed), (true, 32.0));
-    assert!(typed.dots.iter().all(|dot| dot.radius <= 32.0));
-
-    let regions = project(FlowReference::VisibleRegions);
-    assert_eq!(regions.effective_reference, Some(Decimal::ONE));
-    let (oversized, radius) = opening(&regions);
-    assert!(oversized);
-    assert!((radius / 32.0 - 40.0_f32.sqrt()).abs() < 0.0001, "{radius}");
 }
 
 #[test]

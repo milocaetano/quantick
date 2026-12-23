@@ -60,7 +60,7 @@ pub fn tape_sample(rect: FlowRect, bubbles: &BubbleStyle, colors: &BubbleColors)
             linked_reduction: false,
             buy_share,
         };
-        preview_bubble(&mut prims, print, rect.right, &style, colors);
+        preview_bubble(&mut prims, print, &style, colors);
     }
     prims
 }
