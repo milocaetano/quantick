@@ -1,6 +1,7 @@
 //! One flow pane: tick candles left of the divider, the WIN tape right of it,
 //! one price axis the tape fits. Switched off, the original tick chart.
 use super::*;
+use quantick_chart::indicator_views::PaneSizing;
 use quantick_layers::{LayerFacts, LayerState};
 
 /// The WIN source declaration, as a feed switch applies it.
@@ -71,17 +72,26 @@ fn the_native_tape_sits_beside_the_candles_behind_a_draggable_divider() {
     assert!(app.active_tab().tape().cached_config().native_tape());
 }
 
-/// The flow pane of a `height` px window, drawn with or without a CVD pane and
-/// an EMA: its chart, and every shape right of the divider with its bounds.
-fn tape_side(height: f32, indicators: bool) -> (egui::Rect, Vec<(egui::Rect, String)>) {
+/// The flow pane of a `height` px window, its tape `alone` or beside the
+/// candles, with `cvds` CVD panes and, beside any, an EMA. A pane to `trade`
+/// on has a live print at 100.05, the paper venue's mark and its cent tick.
+fn tape_pane(height: f32, alone: bool, cvds: usize, trade: bool) -> AppHarness {
     let (mut app, _commands) = app_with_history(200);
     native_split(&mut app);
-    for id in ["native.cvd", "native.ema"].iter().filter(|_| indicators) {
+    switch_layer(&mut app, ChartLayer::TapeOnly, alone);
+    let tab = app.active_tab_mut();
+    if trade {
+        let mut live = super::trade(201);
+        live.price = Decimal::new(10005, 2);
+        tab.ingest_live_trade_at(&live, live.timestamp_ms);
+    }
+    let ema = (cvds > 0).then_some("native.ema");
+    for id in std::iter::repeat_n("native.cvd", cvds).chain(ema) {
         let source = quantick_chart::indicator_session::IndicatorSource::Native {
-            id: (*id).to_owned(),
+            id: id.to_owned(),
             values: Vec::new(),
         };
-        app.active_tab_mut().flow_pane.add_indicator(source);
+        tab.flow_pane.add_indicator(source);
     }
     let mut h = app_harness(app, egui::vec2(TEST_WINDOW.x, height));
     for _ in 0..3 {
@@ -90,49 +100,139 @@ fn tape_side(height: f32, indicators: bool) -> (egui::Rect, Vec<(egui::Rect, Str
         tab.tape_mut().flush_for_test();
         // A whole number of pixels, so both windows lay the tape out alike.
         for pane in tab.flow_pane.indicators.visible_panes_mut() {
-            pane.sizing = quantick_chart::indicator_views::PaneSizing::Manual(128.0);
+            pane.sizing = PaneSizing::Manual(128.0);
         }
         h.step();
     }
-    let pane = &h.state().active_tab().flow_pane;
-    assert_eq!(pane.indicators.all().len(), usize::from(indicators) * 2);
-    let chart = pane.frame.chart_rect.unwrap().egui();
-    let left = pane.frame.lane_divider_x.unwrap() + 2.0;
-    let side = egui::Rect::everything_right_of(left)
-        .intersect(egui::Rect::everything_left_of(chart.right() - 2.0));
-    let shapes = h.output().shapes.iter().filter_map(|clipped| {
-        let bounds = clipped.shape.visual_bounding_rect();
-        let seen = bounds.intersect(clipped.clip_rect).intersect(side);
-        seen.is_positive()
-            .then(|| (bounds, format!("{:?}", clipped.shape)))
+    let panes = h.state().active_tab().flow_pane.indicators.visible_panes();
+    assert_eq!(panes.count(), cvds);
+    h
+}
+
+fn chart_of(h: &AppHarness) -> egui::Rect {
+    let chart = h.state().active_tab().flow_pane.frame.chart_rect;
+    chart.expect("laid out").egui()
+}
+
+/// A click over the tape rests an order at the price of its height, whatever
+/// stands under the candles; the lowest one is 6 px off the tape's bottom edge.
+#[test]
+fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
+    for (alone, cvds) in [(false, 0), (false, 1), (true, 0), (true, 1)] {
+        let mut h = tape_pane(TEST_WINDOW.y, alone, cvds, true);
+        let chart = chart_of(&h);
+        // The shorter tape, over a CVD pane, has a cent more under a pixel.
+        let lowest = 9992 + i64::from(!alone && cvds == 1);
+        let prices = [10175, 10137, 10086, 10034, lowest];
+        for (down, cents) in [0.12, 0.3, 0.55, 0.8, 1.0].into_iter().zip(prices) {
+            let y = chart.top() + (chart.height() - 6.0) * down;
+            let at = egui::pos2(chart.right() - 80.0, y);
+            click_with(&mut h, at, egui::Modifiers::SHIFT);
+            let orders = h.state().active_tab().paper.working_orders();
+            let price = orders.last().and_then(|order| order.price);
+            assert_eq!(price, Some(Decimal::new(cents, 2)), "{alone} {cvds} {down}");
+        }
+    }
+}
+
+/// Every shape seen inside `area`, with the part its clip shows.
+fn shapes_in(h: &AppHarness, area: egui::Rect) -> Vec<(egui::Rect, String)> {
+    let shapes = h.output().shapes.iter().map(|clipped| {
+        let seen = (clipped.shape.visual_bounding_rect()).intersect(clipped.clip_rect);
+        let drawn = match &clipped.shape {
+            egui::Shape::Text(text) => format!("{:?}", text.galley.job),
+            shape => format!("{shape:?}"),
+        };
+        (seen, drawn)
     });
-    (chart, shapes.collect())
+    let inside = |(seen, _): &(egui::Rect, String)| seen.intersect(area).is_positive();
+    shapes.filter(inside).collect()
 }
 
 /// Indicators belong to the candles: at equal size the tape paints the same
-/// shapes with and without them, and the strip under it holds none.
+/// shapes with and without them, and one line closes it over an empty strip.
 #[test]
 fn the_tape_paints_the_same_with_and_without_indicators() {
-    let (chart, with) = tape_side(TEST_WINDOW.y, true);
-    let (tall, _) = tape_side(TEST_WINDOW.y, false);
-    let strip = tall.bottom() - chart.bottom();
-    assert!(strip > 10.0, "the CVD pane takes room under the tape");
-    let (same, without) = tape_side(TEST_WINDOW.y - strip, false);
-    assert_eq!(same, chart);
-    // The rule on the bottom edge is the time strip's, which moves down with
-    // the pane between them.
-    let tape = |shapes: &[(egui::Rect, String)]| -> Vec<String> {
-        let inside = shapes.iter().filter(|(bounds, _)| {
-            bounds.top() >= chart.top() - 1.0 && bounds.bottom() <= chart.bottom() + 0.1
-        });
-        inside.map(|(_, shape)| shape.clone()).collect()
+    let tape_side = |height, cvds| {
+        let mut h = tape_pane(height, false, cvds, false);
+        // The view holds the fit of the height it opened at: fit this one afresh.
+        let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+        pane.price_view.reset();
+        pane.frame.auto_range = None;
+        h.step();
+        let (frame, chart) = (&h.state().active_tab().flow_pane.frame, chart_of(&h));
+        let left = frame.lane_divider_x.unwrap() + 2.0;
+        let side = egui::Rect::from_x_y_ranges(left..=chart.right() - 2.0, chart.top()..=height);
+        let mut shapes = shapes_in(&h, side);
+        // The canvas behind the pane, down to the time strip's bottom.
+        shapes.retain(|(seen, _)| *seen != frame.plot_area.unwrap().egui());
+        (chart, shapes)
     };
-    assert!(!tape(&with).is_empty(), "the tape painted");
-    assert_eq!(tape(&with), tape(&without));
-    let under = with.iter().find(|(bounds, _)| {
-        bounds.top() >= chart.bottom() - 1.0 && bounds.top() < chart.bottom() + strip - 2.0
+    let (chart, with) = tape_side(TEST_WINDOW.y, 2);
+    let strip = tape_side(TEST_WINDOW.y, 0).0.bottom() - chart.bottom();
+    assert!(strip > 10.0, "the CVD panes take room under the tape");
+    let (same, without) = tape_side(TEST_WINDOW.y - strip, 0);
+    assert_eq!(same, chart);
+    let starting = |shapes: &[(egui::Rect, String)], from: f32, to: f32| -> Vec<_> {
+        let inside = shapes
+            .iter()
+            .filter(|(seen, _)| from <= seen.top() && seen.top() < to);
+        inside.cloned().collect()
+    };
+    let (top, edge) = (chart.top() - 1.0, chart.bottom() - 1.0);
+    let tape = starting(&with, top, edge);
+    assert!(!tape.is_empty(), "the tape painted");
+    assert_eq!(tape, starting(&without, top, edge));
+    for (seen, shape) in &tape {
+        assert!(seen.bottom() < edge + 1.1, "past the bottom edge: {shape}");
+    }
+    let under = starting(&with, edge, edge + strip - 1.0);
+    assert_eq!(under.len(), 1, "one line closes the tape: {under:?}");
+    assert_eq!(under[0].0.center().y, chart.bottom());
+    assert!(under[0].0.height() < 2.0);
+}
+
+/// The tape alone gives a CVD pane no room: the same picture as without it,
+/// down to the price a buy aims at 6 px off the bottom edge.
+#[test]
+fn the_tape_alone_takes_the_whole_height() {
+    let [with, without] = [1, 0].map(|cvds| {
+        let mut h = tape_pane(TEST_WINDOW.y, true, cvds, true);
+        let chart = chart_of(&h);
+        let at = chart.right_bottom() - egui::vec2(80.0, 6.0);
+        move_with(&mut h, at, egui::Modifiers::SHIFT);
+        // Right of the names an indicator keeps in the pane's corner, to the gutter.
+        let plot = h.state().active_tab().flow_pane.frame.plot_area;
+        shapes_in(&h, plot.unwrap().egui().with_min_x(chart.center().x))
     });
-    assert_eq!(under, None, "nothing starts in the strip under the tape");
+    assert!(with.iter().any(|(_, shape)| shape.contains("99.92")));
+    assert_eq!(with, without);
+}
+
+/// A sub-pane's resize edge, name row and collapsed strip end with the
+/// candles: under the tape the pointer finds none of them.
+#[test]
+fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
+    use egui::CursorIcon::{Default, PointingHand, ResizeVertical};
+    let mut h = tape_pane(TEST_WINDOW.y, false, 1, true);
+    let (open, shut) = (PaneSizing::Manual(128.0), PaneSizing::Collapsed);
+    let targets = [(open, 0.0, ResizeVertical), (open, 9.0, PointingHand)];
+    for (sizing, down, icon) in targets.into_iter().chain([(shut, 10.0, PointingHand)]) {
+        let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+        pane.indicators.visible_panes_mut().next().unwrap().sizing = sizing;
+        h.step();
+        let chart = chart_of(&h);
+        let icons = [chart.left() + 100.0, chart.right() - 80.0].map(|x| {
+            let at = egui::pos2(x, chart.bottom() + down);
+            let moved = move_with(&mut h, at, egui::Modifiers::NONE);
+            moved.platform_output.cursor_icon
+        });
+        assert_eq!(icons, [icon, Default], "{sizing:?}, {down} px down");
+    }
+    // So the tape's lowest pixels take an order, not a resize.
+    let at = chart_of(&h).right_bottom() - egui::vec2(80.0, 2.0);
+    click_with(&mut h, at, egui::Modifiers::SHIFT);
+    assert_eq!(h.state().active_tab().paper.working_orders().len(), 1);
 }
 
 /// A drag over the candles pans them through history and, up and down, the

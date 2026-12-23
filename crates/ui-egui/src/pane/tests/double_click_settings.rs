@@ -52,17 +52,9 @@ fn a_double_click_on_a_pane_header_asks_for_that_indicators_settings() {
 fn a_double_click_on_a_collapsed_strip_opens_it_and_asks_for_its_settings() {
     let ctx = egui::Context::default();
     let mut pane = pane_with_indicator("native.cvd", vec![vec![0.0, 40.0]]);
-    pane.indicators
-        .visible_panes_mut()
-        .next()
-        .expect("one pane")
-        .sizing = PaneSizing::Collapsed;
+    pane.indicators.visible_panes_mut().next().unwrap().sizing = PaneSizing::Collapsed;
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
-    let strip = test_areas(&pane, TEST_PLOT)
-        .indicator_panes
-        .first()
-        .copied()
-        .expect("one pane");
+    let strip = test_areas(&pane, TEST_PLOT).indicator_panes[0];
     assert!(strip.collapsed, "the fixture pane is collapsed by hand");
     let expected = pane.indicators.all()[0].slot;
 
@@ -79,28 +71,15 @@ fn a_double_click_on_a_collapsed_strip_opens_it_and_asks_for_its_settings() {
 
     // The single click either way is exactly what it was.
     let mut plain = pane_with_indicator("native.cvd", vec![vec![0.0, 40.0]]);
-    plain
-        .indicators
-        .visible_panes_mut()
-        .next()
-        .expect("one pane")
-        .sizing = PaneSizing::Collapsed;
+    plain.indicators.visible_panes_mut().next().unwrap().sizing = PaneSizing::Collapsed;
     let _ = drive_navigation(&mut plain, &ctx, TEST_PLOT, Vec::new());
-    let band = test_areas(&plain, TEST_PLOT)
-        .indicator_panes
-        .first()
-        .copied()
-        .expect("one pane");
+    let band = test_areas(&plain, TEST_PLOT).indicator_panes[0];
     single_click_at(&mut plain, &ctx, TEST_PLOT, band.rect.center());
     assert!(
         !matches!(plain.indicators.all()[0].sizing, PaneSizing::Collapsed),
         "one click still opens a collapsed pane"
     );
-    let open = test_areas(&plain, TEST_PLOT)
-        .indicator_panes
-        .first()
-        .copied()
-        .expect("one pane");
+    let open = test_areas(&plain, TEST_PLOT).indicator_panes[0];
     let chevron = pane_disclosure_rect(open.rect, open.collapsed).center();
     single_click_at(&mut plain, &ctx, TEST_PLOT, chevron);
     assert!(
@@ -122,10 +101,7 @@ fn a_double_click_on_an_overlays_line_asks_for_that_overlay() {
     let mut pane = pane_with_overlay(vec![50.0; 8]);
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, Vec::new());
     let expected = pane.indicators.all()[0].slot;
-    let (chart, right, total, scale) = pane
-        .hit_test()
-        .last_projection()
-        .expect("a drawn projection");
+    let (chart, right, total, scale) = pane.hit_test().last_projection().unwrap();
     let (start, _) = pane.model.viewport.visible_range(chart.width(), total);
     let on_the_line = egui::pos2(
         pane.model.viewport.x_center(start + 1, right, total),
@@ -138,11 +114,8 @@ fn a_double_click_on_an_overlays_line_asks_for_that_overlay() {
         "pointing at a curve and double clicking is asking about the curve"
     );
 
-    let open_chart = on_the_line
-        + egui::vec2(
-            0.0,
-            quantick_chart::indicator_views::PLOT_PICK_TOLERANCE_PX * 10.0,
-        );
+    use quantick_chart::indicator_views::PLOT_PICK_TOLERANCE_PX;
+    let open_chart = on_the_line + egui::vec2(0.0, PLOT_PICK_TOLERANCE_PX * 10.0);
     assert_eq!(
         double_click_at(&mut pane, &ctx, TEST_PLOT, open_chart),
         None,

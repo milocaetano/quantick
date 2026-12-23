@@ -200,6 +200,7 @@ pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
             // The header opens the pane's settings; like the chevron and
             // the divider, arming a drawing tool must not silently kill it.
             || pane_header_rect(slot.rect, slot.collapsed, slot.header_height).contains(pos)
-            || (pos.y - slot.rect.top()).abs() <= PANE_DIVIDER_HANDLE_PX
+            || slot.rect.x_range().contains(pos.x)
+                && (pos.y - slot.rect.top()).abs() <= PANE_DIVIDER_HANDLE_PX
         })
 }

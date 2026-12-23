@@ -1,5 +1,6 @@
 # command: env -u QUANTICK_BUBBLES cargo test --release -p quantick-app session_length_tests::long -- --ignored --nocapture --test-threads=1
 # host: DESKTOP-BTVJFFR (i5-12400F, 31.8 GB, Windows 11 Pro); measured at commit 3013f342 of perf/hot-path-session-length, the last commit that changed code; CPU time is the median lap per unit (Instant resolution 100 ns on this host)
+# note: recorded while indicators were still drawn under the tape; the folds and lane entries columns measured that work, which is gone, and the test no longer prints them
 test app::tests::session_length_tests::long ... # session-length long variant
 sha: 3013f34293049a3554068f38b23e6ff6db0982f4
 host: DESKTOP-BTVJFFR

@@ -42,6 +42,9 @@ pub struct PaneFrame<'a> {
     pub collapsed: bool,
     /// The gutter band beside `rect`, where this pane's value labels go.
     pub gutter: FlowRect,
+    /// The x-range of the tape right above the strip beside `rect`, which
+    /// closes the tape's bottom edge; `None` where no tape ends.
+    pub tape: Option<[f32; 2]>,
     /// The canvas colour behind the pane.
     pub background: PremultipliedRgba,
     /// Gridline and axis-rule colour, shared with the price axis.
@@ -82,9 +85,7 @@ fn text(at: [f32; 2], text: String, align: Align, font: FontRole) -> TextRun {
 /// label with its last value, as layers painted in order.
 ///
 /// `range` is the `(lo, hi)` the pane draws with, and `None` means the
-/// indicator has computed nothing visible yet. Beside no candles at all, as
-/// when the tape takes the whole pane, only the gutter's rule is drawn: values
-/// need bars to stand for.
+/// indicator has computed nothing visible yet.
 #[must_use]
 pub fn pane_scene(
     frame: &PaneFrame<'_>,
@@ -104,10 +105,7 @@ pub fn pane_scene(
                 0.0,
                 Ink::Rgba(frame.background),
             ),
-            ScenePrim::Segment(
-                [[pane.left, pane.top], [pane.right, pane.top]],
-                rule(muted(PANE_FRAME_ALPHA)),
-            ),
+            across(pane, pane.top, rule(muted(PANE_FRAME_ALPHA))),
             // The rule that closes the pane's right edge is drawn whatever the
             // pane has to say: the gutter is one column down the whole chart,
             // and a gap in it at a warming-up pane reads as a broken axis.
@@ -120,14 +118,20 @@ pub fn pane_scene(
             ),
         ],
     }];
+    if let Some([left, right]) = frame.tape {
+        let edge = FlowRect {
+            left,
+            right,
+            ..pane
+        };
+        let closing = across(edge, pane.top, rule(muted(PANE_FRAME_ALPHA)));
+        layers[0].prims.push(closing);
+    }
     let clipped = |prims| SceneLayer {
         clip: Some(pane),
         axes: false,
         prims,
     };
-    if pane.width() <= 0.0 {
-        return layers;
-    }
     if frame.collapsed {
         layers.push(clipped(heading(frame, view, measure)));
         return layers;

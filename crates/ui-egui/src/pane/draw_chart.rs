@@ -293,7 +293,9 @@ impl ChartPane {
             history.overlay(&self.core.indicators);
         }
         let grid = grid_color(chrome.style);
-        history.indicator_panes(&mut self.core.indicators, layout.indicator_guide_x, grid);
+        let tape = (self.frame.lane_divider_x).map(|left| [left, chart_rect.right()]);
+        let guide_x = layout.indicator_guide_x;
+        history.indicator_panes(&mut self.core.indicators, guide_x, grid, tape);
         flow.aggressions(self.core.orderflow.as_ref());
         self.frame.flow_legend = flow
             .legend(self.core.orderflow.as_ref(), self.legend_inset(chrome))

@@ -1,33 +1,32 @@
 use super::*;
+use crate::live_strip::LIVE_STRIP_WIDTH_PX;
+use quantick_chart::indicator_views::{MAX_PANES, PaneSizing};
+
+/// A 1000 by 600 plot with a live strip this wide and `panes` indicator panes.
+fn split(live_strip_width: f32, panes: usize) -> PlotAreas {
+    let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 600.0));
+    plot_split(
+        area,
+        live_strip_width,
+        &[PaneSizing::Auto; MAX_PANES][..panes],
+    )
+}
 
 #[test]
 fn the_live_strip_carves_between_chart_and_gutter_only_when_shown() {
-    let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 600.0));
-
-    let off = plot_split(
-        area,
-        0.0,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
-    );
+    let off = split(0.0, 0);
     assert!(off.live_strip.is_none());
     assert_eq!(off.chart.right(), off.price_gutter.left());
 
-    let on = plot_split(
-        area,
-        crate::live_strip::LIVE_STRIP_WIDTH_PX,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
-    );
+    let on = split(LIVE_STRIP_WIDTH_PX, 0);
     let strip = on.live_strip.expect("strip rect");
     assert_eq!(on.chart.right(), strip.left());
     assert_eq!(strip.right(), on.price_gutter.left());
-    assert_eq!(strip.width(), crate::live_strip::LIVE_STRIP_WIDTH_PX);
+    assert_eq!(strip.width(), LIVE_STRIP_WIDTH_PX);
     // The strip pays with the chart's pixels: the gutter stays put, and
     // the time axis keeps spanning exactly the chart body.
     assert_eq!(on.price_gutter, off.price_gutter);
-    assert_eq!(
-        on.chart.width(),
-        off.chart.width() - crate::live_strip::LIVE_STRIP_WIDTH_PX
-    );
+    assert_eq!(on.chart.width(), off.chart.width() - LIVE_STRIP_WIDTH_PX);
     assert_eq!(on.time_strip.right(), on.chart.right());
 }
 
@@ -38,20 +37,10 @@ fn the_live_strip_carves_between_chart_and_gutter_only_when_shown() {
 /// per visible pane.
 #[test]
 fn the_pane_band_comes_out_of_every_callers_chart_rect() {
-    let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 600.0));
-
-    let none = plot_split(
-        area,
-        0.0,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
-    );
+    let none = split(0.0, 0);
     assert!(none.indicator_panes.is_empty());
 
-    let one = plot_split(
-        area,
-        0.0,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 1],
-    );
+    let one = split(0.0, 1);
     let pane = *one
         .indicator_panes
         .first()
@@ -67,11 +56,7 @@ fn the_pane_band_comes_out_of_every_callers_chart_rect() {
     assert_eq!(one.price_gutter.x_range(), none.price_gutter.x_range());
     assert_eq!(one.time_strip, none.time_strip);
 
-    let three = plot_split(
-        area,
-        0.0,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 3],
-    );
+    let three = split(0.0, 3);
     assert_eq!(three.indicator_panes.len(), 3);
     assert!(three.chart.height() < one.chart.height());
 }
@@ -82,13 +67,7 @@ fn the_pane_band_comes_out_of_every_callers_chart_rect() {
 /// did not move.
 #[test]
 fn every_pane_owns_the_gutter_band_beside_it() {
-    let area = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1000.0, 600.0));
-
-    let none = plot_split(
-        area,
-        0.0,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 0],
-    );
+    let none = split(0.0, 0);
     assert!(none.pane_gutters.is_empty());
     assert_eq!(
         none.price_gutter.bottom(),
@@ -96,11 +75,7 @@ fn every_pane_owns_the_gutter_band_beside_it() {
         "with no pane the gutter is the candles', top to bottom"
     );
 
-    let two = plot_split(
-        area,
-        0.0,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 2],
-    );
+    let two = split(0.0, 2);
     assert_eq!(two.pane_gutters.len(), two.indicator_panes.len());
     assert_eq!(
         two.price_gutter.bottom(),
@@ -121,11 +96,7 @@ fn every_pane_owns_the_gutter_band_beside_it() {
 
     // The strip pays out of the candles, not the gutter: the pane bands
     // keep the same column when the tape is shown.
-    let with_strip = plot_split(
-        area,
-        crate::live_strip::LIVE_STRIP_WIDTH_PX,
-        &[quantick_chart::indicator_views::PaneSizing::Auto; 2],
-    );
+    let with_strip = split(LIVE_STRIP_WIDTH_PX, 2);
     assert_eq!(with_strip.pane_gutters, two.pane_gutters);
 }
 

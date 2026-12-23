@@ -335,10 +335,15 @@ impl ChartPane {
         let mut areas = plot_split_with_metrics(
             area,
             gutter_strip_px(self.plot_lane_view(), self.live_strip_width(capabilities)),
-            self.indicators.pane_sizing(&mut sizing),
+            self.pane_sizing(&mut sizing),
             self.frame.axis_metrics,
         );
         areas.capsules = self.frame.capsules.map(|c| c.map(EguiRect::egui));
+        // A sub-pane ends with the candles: nothing under the tape takes the pointer.
+        let candles = bands::drawing_area(areas.chart, self.frame.candles_right);
+        for slot in &mut areas.indicator_panes {
+            slot.rect = slot.rect.with_max_x(candles.right());
+        }
         areas
     }
 

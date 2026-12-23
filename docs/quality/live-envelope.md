@@ -140,7 +140,7 @@ which evicts nothing and divides the memory by the pane count.
 ## Burst test
 
 `crates/chart/src/tests/live_envelope/burst.rs`, a plain `cargo test` (about 8
-s), drives one pane's live path — `ChartState`, the lane cursor, the real
+s), drives one pane's live path — `ChartState`, the real
 `IndicatorWorker` hosting `native.cvd`, the real `BookWorker` recording
 aggressions and depth — frame by frame at 60 fps of wall time, exactly as the
 pane feeds them. Output: [burst-test.txt](live-envelope/burst-test.txt).

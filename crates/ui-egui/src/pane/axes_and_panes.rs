@@ -31,17 +31,11 @@ fn pane_divider_gesture(
     id: egui::Id,
     index: u64,
     slot: &crate::indicators::PaneSlot,
-    plot: egui::Rect,
 ) -> Option<Intent> {
     let edge = slot.rect.top();
-    let handle = ui.interact(
-        egui::Rect::from_min_max(
-            egui::pos2(plot.left(), edge - PANE_DIVIDER_HANDLE_PX),
-            egui::pos2(plot.right(), edge + PANE_DIVIDER_HANDLE_PX),
-        ),
-        id,
-        egui::Sense::click_and_drag(),
-    );
+    let grab = edge - PANE_DIVIDER_HANDLE_PX..=edge + PANE_DIVIDER_HANDLE_PX;
+    let grab = egui::Rect::from_x_y_ranges(slot.rect.x_range(), grab);
+    let handle = ui.interact(grab, id, egui::Sense::click_and_drag());
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeVertical);
     }
@@ -456,7 +450,6 @@ pub(super) fn handle_indicator_pane_gestures(
     // The dividers last of all: registered after every pane body so the grab band takes the
     // drag that would otherwise pan the pane behind it, as the canvas split's divider is
     // registered after both its panes.
-    let plot = areas.chart;
     for (view, slot) in pane
         .core
         .indicators
@@ -464,7 +457,7 @@ pub(super) fn handle_indicator_pane_gestures(
         .zip(&areas.indicator_panes)
     {
         let id = egui::Id::unique(("pane_divider", pane_id, view.slot));
-        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot, plot));
+        intents.extend(pane_divider_gesture(ui, id, view.slot.0, slot));
     }
     for intent in intents {
         pane.core.navigate(intent);

@@ -15,7 +15,7 @@ use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::indicator_session::{
     IndicatorCommand, IndicatorSource, IndicatorWorker, SlotId,
 };
-use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart::indicator_views::{IndicatorViews, MAX_PANES, PaneSizing};
 use quantick_chart::live_strip::LIVE_STRIP_WIDTH_PX;
 use quantick_chart::pane_series::PaneSeriesRead;
 use quantick_chart::price_view::PriceView;
@@ -791,6 +791,15 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             let config = view.config();
             (config.shows_tape_alone(), config.native_tape())
         })
+    }
+
+    /// What each sub-pane asks of the pane's height, top to bottom: nothing beside no
+    /// candles, so the tape alone takes it all. Each keeps its own size for their return.
+    pub fn pane_sizing<'a>(&self, buffer: &'a mut [PaneSizing; MAX_PANES]) -> &'a [PaneSizing] {
+        if self.tape_modes().0 {
+            return &[];
+        }
+        self.indicators.pane_sizing(buffer)
     }
 
     /// The price view of `side`; both share one for now. A pointer reads the side

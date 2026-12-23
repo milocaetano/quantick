@@ -533,8 +533,8 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
     }
 
     /// Pane indicators stack in the band carved off the chart, under the
-    /// candles and never under the tape, sharing the
-    /// candles' x-mapping so bars and their flow read as one chart. Each
+    /// candles and never under the `tape`, whose bottom edge the first one
+    /// closes, sharing the candles' x-mapping so bars and their flow read as one chart. Each
     /// pane records the range it auto-fitted to, so the gesture over its
     /// axis zooms the very range this frame drew.
     pub(super) fn indicator_panes(
@@ -542,6 +542,7 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         indicators: &mut IndicatorViews,
         guide_x: Option<f32>,
         grid: egui::Color32,
+        mut tape: Option<[f32; 2]>,
     ) {
         let frame = self.frame;
         let plot_x = self.plot_x();
@@ -550,13 +551,12 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
             .zip(&frame.areas.indicator_panes)
             .zip(&frame.areas.pane_gutters)
         {
-            let pane_rect = egui::Rect::from_min_max(
-                egui::pos2(frame.history_rect.left(), pane.rect.top()),
-                egui::pos2(frame.history_rect.right(), pane.rect.bottom()),
-            );
+            let candles = frame.history_rect.x_range();
+            let pane_rect = egui::Rect::from_x_y_ranges(candles, pane.rect.y_range());
             let pane_frame = PaneFrame {
                 rect: flow_rect(pane_rect),
                 gutter: flow_rect(*gutter),
+                tape: tape.take(),
                 background: premultiplied(frame.canvas_background),
                 grid: premultiplied(grid),
                 collapsed: pane.collapsed,

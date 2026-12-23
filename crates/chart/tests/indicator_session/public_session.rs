@@ -154,3 +154,24 @@ fn adding_a_live_slot_again_replaces_its_instance_instead_of_orphaning_it() {
         "Remove reaches the only instance the slot ever had"
     );
 }
+
+/// The forming bar's update queued before its own close, or before a series
+/// that replaces it, is gone: no preview of a bar that no longer forms.
+#[test]
+fn a_queued_forming_bar_leaves_no_preview_once_it_closes_or_is_replaced() {
+    let bar = Bar::opened_by(&trade(1, 2, Side::Buy));
+    for (name, after) in [
+        ("closed", Command::BarClosed(bar.clone().into(), 0)),
+        ("rebuilt", Command::Rebuild(vec![bar.clone().into()], None)),
+        ("backfilled", Command::Backfilled(vec![bar.clone().into()])),
+    ] {
+        let mut recorder = Recorder::default();
+        let partial = Some(bar.clone().into());
+        let queued = Command::PartialUpdated { partial };
+        let batch = vec![add(1, "native.cvd"), queued, after];
+        run(&mut IndicatorSession::new(), batch, &mut recorder);
+        let last = recorder.0.last();
+        let gone = matches!(last, Some(Event::Preview { frame: None, .. }));
+        assert!(gone, "{name}");
+    }
+}
