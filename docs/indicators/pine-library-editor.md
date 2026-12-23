@@ -1,6 +1,7 @@
 # Pine library and source editor
 
-Open **Indicators**, choose **Scripts**, then **View source**. Bundled indicators
+Open **Indicators**; a click on a row adds it. On a script row, the code icon
+(or Ctrl+Enter on the selected row) opens its source. Bundled indicators
 are read-only. Enter a distinct name such as `my-rsi.pine` and choose **Create
 editable copy**. Choose **Add to chart** to attach it through the picker's existing
 path. Copies also appear in the script library and can be added to any chart.
