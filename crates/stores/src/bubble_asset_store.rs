@@ -256,7 +256,7 @@ impl AssetBubblesStore {
             (None, None) => Err(StoreError::invalid("kept in memory only")),
             (None, Some(path)) => {
                 let kept = if self.removed.drops {
-                    removed_looks::back_up(path)
+                    removed_looks::back_up(path, bubble_assets::holds_removed)
                 } else {
                     Ok(())
                 };

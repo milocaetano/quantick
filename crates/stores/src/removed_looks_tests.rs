@@ -7,50 +7,47 @@ mod scratch {
     quantick_test_support::scratch!();
 }
 
+const ORIGINAL: &str = "active = 'dense tape'";
+const SAVED_OVER: &str = "active = 'mini index regions'";
+
+fn holds(text: &str) -> bool {
+    text.contains("dense tape")
+}
+
 /// Another program made the copy after this one looked for it, and has already
 /// saved over the original: its good copy stays.
 #[test]
-fn a_copy_made_meanwhile_is_never_replaced() {
+fn a_copy_made_meanwhile_is_never_replaced_by_the_save() {
     let dir = scratch::ScratchDir::new("copy-race");
-    let copy = dir.path().join("bubbles.toml.before-removed-looks");
-    keep_copy(&copy, b"the original").unwrap();
-    keep_copy(&copy, b"already saved over").unwrap();
-    assert_eq!(std::fs::read(&copy).unwrap(), b"the original");
-    let left: Vec<_> = std::fs::read_dir(dir.path()).unwrap().collect();
-    assert_eq!(left.len(), 1, "no temporary file is left behind: {left:?}");
+    let path = dir.path().join("bubbles.toml");
+    let copy = backup_path(&path);
+    std::fs::write(&path, ORIGINAL).unwrap();
+    copy_aside(&path, &copy, holds).unwrap();
+    std::fs::write(&path, SAVED_OVER).unwrap();
+    copy_aside(&path, &copy, holds).unwrap();
+    assert_eq!(std::fs::read_to_string(&copy).unwrap(), ORIGINAL);
 }
 
-/// Many at once: whoever wins, every caller finds one whole copy, and it is
-/// the one that stays.
+/// Many programs at once, each saving over the original as soon as its copy is
+/// made: whoever wins, the copy is the original, whole.
 #[test]
-fn copies_made_at_once_leave_the_first_whole() {
+fn programs_starting_together_keep_the_original() {
     let dir = scratch::ScratchDir::new("copies-at-once");
-    let copy = dir.path().join("bubbles.toml.before-removed-looks");
+    let path = dir.path().join("bubbles.toml");
+    std::fs::write(&path, ORIGINAL).unwrap();
     let start = std::sync::Barrier::new(8);
-    let seen: Vec<Vec<u8>> = std::thread::scope(|scope| {
-        let runs: Vec<_> = (0..8_u8)
-            .map(|n| {
-                let (copy, start) = (&copy, &start);
-                scope.spawn(move || {
-                    start.wait();
-                    keep_copy(copy, &vec![b'a' + n; 50_000]).unwrap();
-                    std::fs::read(copy).unwrap()
-                })
-            })
-            .collect();
-        runs.into_iter().map(|run| run.join().unwrap()).collect()
+    let made = std::thread::scope(|scope| {
+        let program = || {
+            start.wait();
+            let made = back_up(&path, holds).is_ok();
+            // One whose copy failed leaves the file alone, and tries again later.
+            made && crate::atomic_write::atomic_write(&path, SAVED_OVER).is_ok()
+        };
+        let programs: Vec<_> = (0..8).map(|_| scope.spawn(program)).collect();
+        let ended = programs.into_iter().map(|program| program.join().unwrap());
+        ended.filter(|&made| made).count()
     });
-    let kept = std::fs::read(&copy).unwrap();
-    assert_eq!(kept.len(), 50_000);
-    assert!(seen.iter().all(|read| *read == kept));
-}
-
-/// Something that is not a file stands where the copy goes: an error, so the
-/// caller leaves the original alone.
-#[test]
-fn a_folder_in_the_copys_place_is_an_error() {
-    let dir = scratch::ScratchDir::new("copy-blocked");
-    let copy = dir.path().join("taken");
-    std::fs::create_dir(&copy).unwrap();
-    assert!(keep_copy(&copy, b"the original").is_err());
+    assert!(made > 0, "one of them saves");
+    let copy = std::fs::read_to_string(backup_path(&path)).unwrap();
+    assert_eq!(copy, ORIGINAL);
 }

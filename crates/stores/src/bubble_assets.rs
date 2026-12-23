@@ -262,6 +262,11 @@ impl Removed {
     }
 }
 
+/// Whether saving over the store file `text` would drop something of it.
+pub(crate) fn holds_removed(text: &str) -> bool {
+    Removed::of(text).drops
+}
+
 /// [`load`], with what the file holds that this build leaves out.
 pub(crate) fn load_with_removed(path: &Path) -> (AssetBubblesFile, Option<String>, Removed) {
     let mut removed = Removed::default();

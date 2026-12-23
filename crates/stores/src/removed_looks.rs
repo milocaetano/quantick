@@ -5,9 +5,7 @@
 //! trader's; a file is copied aside before the first save over it, so nothing
 //! this build left out is lost.
 
-use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU32, Ordering};
 
 use quantick_sources::config::ProviderKind;
 use toml::Value;
@@ -120,61 +118,36 @@ fn backup_path(path: &Path) -> PathBuf {
     path.with_file_name(name)
 }
 
-/// Copy `path` aside once; an earlier copy is never written over.
+/// Copy `path` aside once; an earlier copy is never written over. `holds` says
+/// whether a file's text still has what a save drops.
 ///
 /// # Errors
 ///
 /// The copy could not be made: the caller must then leave `path` as it is.
-pub(crate) fn back_up(path: &Path) -> Result<(), StoreError> {
+pub(crate) fn back_up(path: &Path, holds: impl Fn(&str) -> bool) -> Result<(), StoreError> {
     let copy = backup_path(path);
     if copy.is_file() {
         return Ok(());
     }
+    copy_aside(path, &copy, holds)
+}
+
+/// [`back_up`] once no copy was seen. Another program may have made it since
+/// and saved over `path`: a text that holds nothing removed is that save, not
+/// the original, and never takes the good copy's place.
+fn copy_aside(path: &Path, copy: &Path, holds: impl Fn(&str) -> bool) -> Result<(), StoreError> {
     let original = match std::fs::read(path) {
         Ok(original) => original,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(StoreError::io(path.display().to_string(), error)),
     };
-    keep_copy(&copy, &original).map_err(|error| {
+    if !holds(&String::from_utf8_lossy(&original)) {
+        return Ok(());
+    }
+    crate::atomic_write::atomic_write(copy, original).map_err(|error| {
         let copy = copy.display();
         StoreError::io(format!("no copy at {copy}, file left as it was"), error)
     })
-}
-
-/// Install `original` at `copy` whole, unless a file is there already: another
-/// program may make the copy and save over the original between this one
-/// looking for the copy and making it.
-fn keep_copy(copy: &Path, original: &[u8]) -> std::io::Result<()> {
-    use quantick_workspace::durable_file::write_synced;
-    static STAGED: AtomicU32 = AtomicU32::new(0);
-    crate::versioned_store::guard(copy)?;
-    let mut staged = copy.as_os_str().to_os_string();
-    let nth = STAGED.fetch_add(1, Ordering::Relaxed);
-    staged.push(format!(".{}-{nth}.tmp", std::process::id()));
-    let staged = PathBuf::from(staged);
-    // A link, unlike a rename, never replaces what is there.
-    let linked = write_synced(&staged, original).and_then(|()| std::fs::hard_link(&staged, copy));
-    let _ = std::fs::remove_file(&staged);
-    let linked = linked.or_else(|error| {
-        if copy.exists() {
-            return Err(error);
-        }
-        // A disk without links: create it in place, still never over another.
-        create_new(copy, original)
-    });
-    // Whoever made it, a file there is the copy.
-    linked.or_else(|error| if copy.is_file() { Ok(()) } else { Err(error) })
-}
-
-/// Write `original` to `copy`, which must not exist; a write that fails
-/// leaves nothing behind.
-fn create_new(copy: &Path, original: &[u8]) -> std::io::Result<()> {
-    let mut file = std::fs::File::create_new(copy)?;
-    file.write_all(original)
-        .and_then(|()| file.sync_all())
-        .inspect_err(|_| {
-            let _ = std::fs::remove_file(copy);
-        })
 }
 
 #[cfg(test)]

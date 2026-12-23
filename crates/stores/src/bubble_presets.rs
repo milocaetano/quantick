@@ -486,7 +486,7 @@ pub fn save_to(path: PathBuf, file: &BubblePresetFile) -> Result<PathBuf, StoreE
     let text = render(file)?;
     let old = std::fs::read_to_string(&path).unwrap_or_default();
     if holds_removed(&old) {
-        removed_looks::back_up(&path)?;
+        removed_looks::back_up(&path, holds_removed)?;
     }
     crate::atomic_write::atomic_write(&path, text)
         .map_err(|error| StoreError::io(format!("{}", path.display()), error))?;
