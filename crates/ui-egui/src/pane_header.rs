@@ -400,7 +400,6 @@ fn window_selector(
         ui,
         popup,
         &response,
-        egui::PopupCloseBehavior::CloseOnClickOutside,
         |ui| {
             ui.set_min_width(rect.width().max(120.0));
             for (index, option) in state.window_options.iter().enumerate() {
@@ -829,7 +828,6 @@ pub fn bars_control(
         ui,
         popup,
         &control,
-        egui::PopupCloseBehavior::CloseOnClickOutside,
         |ui| {
             ui.set_min_width(control.rect.width().max(120.0));
             crate::toolbar::bar_parameters::draw_kinds(ui, selection, inputs);

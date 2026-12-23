@@ -19,7 +19,7 @@ impl BookEngine {
         self.latest_arrival_latency_ms = None;
         self.invalidate_projection(Invalidation::Capture);
         if !enabled {
-            self.last_frame = None;
+            self.drop_frames();
         }
         self.status = if enabled {
             CaptureStatus::Connecting
@@ -101,7 +101,7 @@ impl BookEngine {
         self.invalidate_projection(Invalidation::Config(changed));
         if !self.config.any_layer_enabled() {
             // Nothing left to draw: release the frame instead of publishing a stale one.
-            self.last_frame = None;
+            self.drop_frames();
             self.release_held();
         }
         self.apply_non_grouping_config();
@@ -119,7 +119,7 @@ impl BookEngine {
             Ok(reset) => {
                 self.config.price_grouping = grouping;
                 self.invalidate_projection(Invalidation::Grouping);
-                self.last_frame = None;
+                self.drop_frames();
                 tracing::info!(
                     target: "quantick::app",
                     schema_version = 1_u8,
@@ -152,7 +152,7 @@ impl BookEngine {
         match self.history.reset_price_grouping(grouping) {
             Ok(reset) => {
                 self.config.price_grouping = grouping;
-                self.last_frame = None;
+                self.drop_frames();
                 tracing::info!(
                     target: "quantick::app",
                     schema_version = 1_u8,

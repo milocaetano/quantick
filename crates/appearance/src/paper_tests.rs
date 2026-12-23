@@ -729,10 +729,11 @@ fn paper_chrome_scene_helpers_emit_expected_prims() {
     let rail = hud_side_rail([10.0, 20.0, 120.0, 80.0], true);
     assert_eq!(
         rail,
-        vec![ScenePrim::CornerRect(
+        vec![ScenePrim::Plate(
             [11.0, 21.0, 14.0, 79.0],
             [3.0, 0.0, 3.0, 0.0],
             Token::Buy.into(),
+            None,
         )]
     );
 

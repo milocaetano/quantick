@@ -208,6 +208,42 @@ pub struct ProjectionRequest {
     pub dot_zoom: Option<DotZoom>,
 }
 
+/// What one paint asks for, each shown side's request in its own slot. A
+/// side the pane does not show asks for nothing, so nothing is built for it.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct SideRequests {
+    pub trail: Option<ProjectionRequest>,
+    pub tape: Option<ProjectionRequest>,
+}
+
+impl From<ProjectionRequest> for SideRequests {
+    /// A request for the tape alone.
+    fn from(request: ProjectionRequest) -> Self {
+        Self {
+            trail: None,
+            tape: Some(request),
+        }
+    }
+}
+
+impl SideRequests {
+    /// The request the engine's own frame answers: the tape's, or the
+    /// trail's when it shows alone.
+    #[must_use]
+    pub fn leading(&self) -> Option<&ProjectionRequest> {
+        self.tape.as_ref().or(self.trail.as_ref())
+    }
+
+    /// The `(low, high)` prices the shown sides cover together.
+    #[must_use]
+    pub(super) fn price_range(&self) -> Option<(f64, f64)> {
+        let asked = self.trail.iter().chain(&self.tape);
+        asked
+            .map(|request| request.price_range)
+            .reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+}
+
 impl ProjectionRequest {
     /// Each requested bar's open, in slot order.
     pub(super) fn opens(&self) -> Arc<[i64]> {

@@ -370,3 +370,11 @@ fn plot_statistics_answer_decimal_strings() {
         (&json!("125430.5"), &json!("0.3"), &Value::Null)
     );
 }
+
+/// The script panel saves by hand: a replay must not write the file again.
+#[test]
+fn a_save_by_hand_stays_off_a_replays_trace() {
+    use quantick_control_host::actions::ReplayTrace;
+    let spec = <SaveInput as Call<Window>>::SPEC;
+    assert_eq!(spec.replay, ReplayTrace::AgentsOnly);
+}

@@ -23,7 +23,7 @@ use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::flow_tape::{FlowSession, FlowThread};
 use quantick_orderflow::projection::{RebuildThread, TapeRebuilds};
 use quantick_orderflow::{
-    BubbleScaleTarget, HeatColours, HeatmapConfig, LaneView, LaneWindow, LiveLaneStyle,
+    BubbleScaleTarget, HeatColours, HeatmapConfig, LaneSide, LaneView, LaneWindow, LiveLaneStyle,
     lane_window_pick, reserved_span_ms,
 };
 use quantick_stores::StoreError;
@@ -251,7 +251,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The frame the chart most recently painted ([`PaneTape::drawn`]).
     #[must_use]
     pub fn drawn_frame(&self) -> Option<&std::sync::Arc<VisibleOrderflow>> {
-        let published = self.published.frame.as_ref();
+        let published = self.published.frame_of(LaneSide::Trail);
         (self.pane_tape).drawn(published.or_else(|| self.kept.standing_in()))
     }
 

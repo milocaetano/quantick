@@ -25,13 +25,14 @@ fn paste_keys(input: &egui::InputState) -> PasteKeys {
     }
 }
 fn read_keys(ctx: &egui::Context, paste_chord: &mut PasteChord) -> DrawingKeyPress {
+    let held = crate::popup::escape_held(ctx);
     ctx.input(|input| {
         let pressed = |key| input.key_pressed(key);
         DrawingKeyPress {
             command: input.modifiers.command,
             shift: input.modifiers.shift,
             alt: input.modifiers.alt,
-            escape: pressed(egui::Key::Escape),
+            escape: !held && pressed(egui::Key::Escape),
             delete: pressed(egui::Key::Delete),
             backspace: pressed(egui::Key::Backspace),
             z: pressed(egui::Key::Z),

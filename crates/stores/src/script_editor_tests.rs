@@ -1,4 +1,5 @@
 use super::*;
+use crate::script_library::{ScriptEntry, ScriptOrigin};
 use quantick_indicators::InputSpec;
 fn spec(name: &str) -> InputSpec {
     InputSpec::Int {
@@ -109,4 +110,95 @@ fn successful_manual_save_after_idle_save_failure_remains_publishable() {
         library.saves, 2,
         "a clean Save never writes an old read snapshot"
     );
+}
+#[test]
+fn a_save_the_file_already_holds_writes_nothing_and_reloads_nothing() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    let edit = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.into(),
+    };
+    state.dispatch(&mut library, edit("plot(open)")).unwrap();
+    // `script.save` wrote the file the editor still calls unsaved.
+    state.dispatch(&mut library, edit("plot(close)")).unwrap();
+    assert!(state.dirty);
+    state
+        .dispatch(&mut library, ScriptEditorAction::Save)
+        .unwrap();
+    assert_eq!(library.saves, 0);
+    assert!(!state.dirty);
+    assert!(
+        !state.source_edit_pending(),
+        "its completion publishes nothing"
+    );
+    assert!(state.validation_pending(), "the source is still checked");
+}
+#[test]
+fn a_copy_takes_the_first_free_name() {
+    let entry = |name: &str| ScriptEntry {
+        name: name.into(),
+        origin: ScriptOrigin::File(name.into()),
+    };
+    let taken = [entry("EMA-Copy.js"), entry("ema-copy-2.js")];
+    for (id, held, expected) in [
+        ("ema.js", &taken[..0], "ema-copy.js"),
+        ("ema.js", &taken[..], "ema-copy-3.js"),
+        ("ema.pine", &taken[..1], "ema-copy.pine"),
+        ("my ema.v2.é.PINE", &taken[..0], "my-ema-v2---copy.pine"),
+    ] {
+        assert_eq!(copy_id(id, held), expected, "{id}");
+    }
+    let long = format!("{}.js", "a".repeat(200));
+    let name = copy_id(&long, &[]);
+    assert_eq!(name.len(), 128);
+    assert!(name.ends_with("-copy.js"), "{name}");
+}
+#[test]
+fn a_save_after_the_autosave_wrote_keeps_its_publish() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    let edit = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.into(),
+    };
+    state.dispatch(&mut library, edit("plot(open)")).unwrap();
+    state.dispatch(&mut library, edit("plot(close)")).unwrap();
+    // The autosave is out writing and validating; the file holds the draft.
+    assert!(state.due(0).is_none());
+    assert!(state.due(DEBOUNCE_MS).is_some());
+    state
+        .dispatch(&mut library, ScriptEditorAction::Save)
+        .unwrap();
+    assert!(state.source_edit_pending(), "validation still publishes it");
+}
+#[test]
+fn a_run_after_a_failed_autosave_checks_the_source_again() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    let edit = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.into(),
+    };
+    state.dispatch(&mut library, edit("plot(open)")).unwrap();
+    state.dispatch(&mut library, edit("plot(close)")).unwrap();
+    assert!(state.due(0).is_none());
+    let (revision, _) = state.due(DEBOUNCE_MS).unwrap();
+    state.complete(revision, Some("disk is full".into()), vec![]);
+    state.dirty = true;
+    // `script.save` wrote the file since.
+    state
+        .dispatch(&mut library, ScriptEditorAction::Save)
+        .unwrap();
+    assert_eq!(state.diagnostics, None);
+    assert!(state.validation_pending());
 }

@@ -110,25 +110,19 @@ impl Paint<'_, '_> {
             return;
         };
         let mut calendar = self.ledger_calendar();
-        crate::popup::below_widget(
-            ui,
-            id,
-            &button,
-            egui::PopupCloseBehavior::CloseOnClickOutside,
-            |ui| {
-                if let Some(day) = draw_month(
-                    ui,
-                    days,
-                    &mut calendar.month,
-                    &|day| calendar.selection.contains(day),
-                    DayFace::Trades,
-                    PICKER_CELL_PX,
-                    today(tz),
-                ) {
-                    calendar.selection = calendar.selection.click(day);
-                }
-            },
-        );
+        crate::popup::below_widget(ui, id, &button, |ui| {
+            if let Some(day) = draw_month(
+                ui,
+                days,
+                &mut calendar.month,
+                &|day| calendar.selection.contains(day),
+                DayFace::Trades,
+                PICKER_CELL_PX,
+                today(tz),
+            ) {
+                calendar.selection = calendar.selection.click(day);
+            }
+        });
         if calendar != self.ledger_calendar() {
             self.ledger(LedgerIntent::Calendar(calendar));
         }
