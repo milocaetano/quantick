@@ -282,10 +282,9 @@ fn popup(
                     rows(ui, session);
                 });
         });
-    let pointer = ctx.input(|input| input.pointer.any_pressed());
-    let outside = !shown.response.contains_pointer() && !response.contains_pointer();
-    let escape = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    if (pointer && outside) || escape {
+    let (rect, layer) = (shown.response.rect, shown.response.layer_id);
+    let inside = |at| rect.contains(at) || response.rect.contains(at);
+    if crate::popup::dismissed(ctx, layer, inside) || crate::popup::take_escape(ctx, layer.id) {
         session.update(Intent::DismissMenu);
     }
 }

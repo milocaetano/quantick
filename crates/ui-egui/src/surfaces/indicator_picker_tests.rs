@@ -3,7 +3,8 @@ use crate::event_test_support::{key_press, key_press_with, pointer_button};
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::Surface;
 use crate::toolbar::ToolbarAction;
-use quantick_stores::script_library::{ScriptEditorAction, ScriptEntry, ScriptOrigin};
+use quantick_control_wire::script_editor::{EditorOperation, by_hand};
+use quantick_stores::script_library::{ScriptEntry, ScriptOrigin};
 use std::time::Instant;
 fn frame(
     surface: &mut IndicatorPickerSurface,
@@ -231,7 +232,7 @@ fn picker_custom_close_dismisses_and_header_and_results_align_left() {
 /// Off the window: the scrim, which covers the rest of the app.
 const OUTSIDE: egui::Pos2 = egui::pos2(20.0, 20.0);
 #[test]
-fn clicking_outside_the_picker_dismisses_it_without_an_action() {
+fn pressing_outside_the_picker_dismisses_it_without_an_action() {
     let ctx = egui::Context::default();
     let mut surface = IndicatorPickerSurface::new(View::default(), effects);
     surface.model_state.picker.open((0, 0));
@@ -239,45 +240,9 @@ fn clicking_outside_the_picker_dismisses_it_without_an_action() {
     for _ in 0..3 {
         frame(&mut surface, &ctx, vec![], size);
     }
-    frame(&mut surface, &ctx, click(OUTSIDE, true), size);
-    let (_, response) = frame(&mut surface, &ctx, click(OUTSIDE, false), size);
-    assert!(surface.model_state.picker.target.is_none());
+    let (_, response) = frame(&mut surface, &ctx, click(OUTSIDE, true), size);
+    assert!(surface.model_state.picker.target.is_none(), "on the press");
     assert!(response.late().indicator_actions.is_empty());
-}
-/// A press on the scrim that is no click leaves the picker open, and the
-/// window has to stay above the scrim or the trader holds a modal nothing
-/// can reach.
-#[test]
-fn a_drag_on_the_scrim_leaves_the_window_reachable() {
-    let ctx = egui::Context::default();
-    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-    surface.model_state.picker.open((0, 0));
-    let size = egui::vec2(1000.0, 700.0);
-    let mut output = frame(&mut surface, &ctx, vec![], size).0;
-    for _ in 0..3 {
-        output = frame(&mut surface, &ctx, vec![], size).0;
-    }
-    let row = text_rect(&output, "CVD pane").unwrap().center();
-    let away = OUTSIDE + egui::vec2(60.0, 60.0);
-    frame(&mut surface, &ctx, click(OUTSIDE, true), size);
-    frame(
-        &mut surface,
-        &ctx,
-        vec![egui::Event::PointerMoved(away)],
-        size,
-    );
-    frame(&mut surface, &ctx, click(away, false), size);
-    frame(&mut surface, &ctx, vec![], size);
-    assert!(
-        surface.model_state.picker.target.is_some(),
-        "a drag is not a dismissal"
-    );
-    frame(&mut surface, &ctx, click(row, true), size);
-    let (_, response) = frame(&mut surface, &ctx, click(row, false), size);
-    assert_eq!(
-        response.late().indicator_actions,
-        vec![ToolbarAction::AddNative("native.cvd")]
-    );
 }
 fn click(at: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
     vec![egui::Event::PointerMoved(at), pointer_button(at, pressed)]
@@ -352,12 +317,8 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
         frame_with_entries(&mut surface, &ctx, click(at, false), size, &[], &scripts);
     let late = response.late();
     assert!(late.indicator_actions.is_empty(), "the icon adds nothing");
-    assert_eq!(
-        late.script_editor_actions,
-        vec![ScriptEditorAction::Open {
-            id: "zz-probe.pine".into()
-        }]
-    );
+    let id = "zz-probe.pine".into();
+    assert_eq!(late.hand, vec![by_hand(EditorOperation::Open { id })]);
     for (modifiers, adds) in [
         (egui::Modifiers::NONE, true),
         (
@@ -380,6 +341,6 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
             adds,
             "{modifiers:?}"
         );
-        assert_eq!(late.script_editor_actions.is_empty(), adds, "{modifiers:?}");
+        assert_eq!(late.hand.is_empty(), adds, "{modifiers:?}");
     }
 }

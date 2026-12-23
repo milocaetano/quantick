@@ -107,6 +107,18 @@ crate::define_capability! {
 fn default_limit() -> usize {
     MAX_PAGE
 }
+
+/// `operation` as the script panel invokes it by hand.
+#[must_use]
+pub fn by_hand(operation: EditorOperation) -> crate::command::Invoke {
+    let input = EditorInput {
+        operation,
+        offset: 0,
+        limit: 1,
+    };
+    let command = crate::command::CommandId::new(SCRIPT_EDITOR_CAPABILITY_ID);
+    crate::command::Invoke::new(command, &input)
+}
 #[derive(Clone, Debug, PartialEq, Default, Deserialize, Serialize, JsonSchema)]
 pub struct LibraryEntry {
     pub id: String,
