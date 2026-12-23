@@ -196,14 +196,14 @@ pub fn plate_text_size(side: CapsuleSide, measure: &dyn TextMeasure) -> [f32; 2]
 #[must_use]
 pub fn side_plate(rect: [f32; 4], side: CapsuleSide) -> [ScenePrim; 2] {
     [
-        ScenePrim::OutlinedRect(
+        ScenePrim::Plate(
             rect,
-            PLATE_ROUNDING,
+            [PLATE_ROUNDING; 4],
             Token::Inset.into(),
-            Stroke {
+            Some(Stroke {
                 width: 1.0,
                 ink: Token::Border.into(),
-            },
+            }),
         ),
         ScenePrim::Spans(Spans {
             at: [rect[0] + PLATE_PADDING[0], rect[1] + PLATE_PADDING[1]],

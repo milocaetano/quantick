@@ -111,6 +111,11 @@ pub(super) fn with_config<R>(
 
 /// A minimal one-feed, two-symbol config for the app tests.
 pub(super) fn test_config() -> AppConfig {
+    // No native tape until a test turns one on.
+    quantick_session::pane_flow::test_support::file_prints_look(
+        &crate::store_home::path(quantick_stores::bubble_assets::ASSETS_FILE),
+        &["TESTUSDT", "ETHUSDT"],
+    );
     AppConfig::with_feeds(
         "binance",
         "TESTUSDT",
@@ -123,8 +128,6 @@ pub(super) fn test_config() -> AppConfig {
                 max_connecting_ms: i64::MAX,
                 ..Default::default()
             },
-            // No native tape until a test turns one on.
-            bubble_preset: Some("dense tape".to_owned()),
             ..FeedConfig::new(
                 "binance",
                 "Binance",

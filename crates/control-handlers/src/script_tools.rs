@@ -454,7 +454,9 @@ impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for SaveInput {
             pagination: None,
         },
         SAVED_EVENT_KIND,
-    );
+    )
+    // The script panel's Run saves by hand; a replay must not write the file again.
+    .untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: Self,

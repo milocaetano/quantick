@@ -120,31 +120,24 @@ pub type TickLook = (TickBubbleStyle, super::theme::PaletteChoice);
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TickReferenceMode {
-    /// The configured quantity is always the full-radius quantity.
-    #[default]
-    Fixed,
     /// The largest visible ordinary region, at least the configured quantity.
+    /// A style saved on the removed fixed scale, or with no mode, reads as this.
+    #[default]
+    #[serde(alias = "fixed")]
     VisibleMax,
-}
-
-impl TickReferenceMode {
-    fn is_fixed(&self) -> bool {
-        *self == Self::Fixed
-    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct TickBubbleStyle {
-    /// Full-radius quantity in fixed mode, or the floor of the common visible
-    /// reference in visible-max mode, while `viewport_scale` is absent. The
-    /// viewport policy uses the exact visible maximum instead of this amount.
+    /// The floor of the common visible reference while `viewport_scale` is
+    /// absent. The viewport policy uses the exact visible maximum instead.
     /// Read through [`Self::reference`].
     pub reference_quantity: f64,
-    /// Omitted values retain the fixed scale of existing saved styles.
-    #[serde(default, skip_serializing_if = "TickReferenceMode::is_fixed")]
+    /// Always written: an earlier version reads an omitted mode as fixed.
+    #[serde(default)]
     pub reference_mode: TickReferenceMode,
     /// Exact visible-volume sizing with a common camera gain. Missing values
-    /// preserve the fixed or visible-floor policy of saved appearances.
+    /// preserve the visible-floor policy of saved appearances.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub viewport_scale: Option<super::ViewportBubbleScale>,
     /// Spheres merge inside regions of whole candles chosen by the zoom
@@ -153,14 +146,6 @@ pub struct TickBubbleStyle {
     /// Omitted values keep the one-second regions of saved appearances.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub zoom_regions: bool,
-    /// Each zoom region is divided at the valleys of its volume-by-price
-    /// profile instead: one sphere per peak, its area its volume, filled by
-    /// its buy/sell imbalance. Peak spheres divide zoom regions, so they imply
-    /// them. Read through [`Self::peaks`]. Omitted (`None`) is a look saved
-    /// before the switch existed, which takes the value of the preset it
-    /// otherwise wears; an untick is saved as `false`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub peak_spheres: Option<bool>,
     /// Full-size radius in logical pixels.
     #[serde(serialize_with = "super::bubbles::serialize_short_f32")]
     pub max_radius: f32,
@@ -173,18 +158,17 @@ pub struct TickBubbleStyle {
 }
 
 impl TickBubbleStyle {
-    /// Spheres of `reference_quantity` at full radius on a fixed scale, merged
-    /// in market-time regions without peaks or a viewport scale, at a 32 px
+    /// Spheres scaled to the largest visible region, at least
+    /// `reference_quantity`, merged in market-time regions without a viewport scale, at a 32 px
     /// radius, an 8 px label floor and the default bubble opacity. Any other style
     /// sets its fields over this one.
     #[must_use]
-    pub const fn fixed(reference_quantity: f64) -> Self {
+    pub const fn at_least(reference_quantity: f64) -> Self {
         Self {
             reference_quantity,
-            reference_mode: TickReferenceMode::Fixed,
+            reference_mode: TickReferenceMode::VisibleMax,
             viewport_scale: None,
             zoom_regions: false,
-            peak_spheres: None,
             max_radius: FIXED_MAX_RADIUS,
             label_min_radius: FIXED_LABEL_MIN_RADIUS,
             opacity: super::bubbles::DEFAULT_BUBBLE_OPACITY,
@@ -207,16 +191,10 @@ impl TickBubbleStyle {
     /// The configured reference before any optional viewport presentation:
     /// [`Self::reference_quantity`] while it is a positive amount a decimal
     /// can hold, else [`FALLBACK_REFERENCE_QUANTITY`]. Without `viewport_scale`
-    /// this is the fixed reference or visible-reference floor.
+    /// this is the visible-reference floor.
     #[must_use]
     pub fn reference(self) -> Decimal {
         usable_reference(self.reference_quantity).unwrap_or(FALLBACK_REFERENCE)
-    }
-
-    /// Whether each zoom region is divided at its peaks.
-    #[must_use]
-    pub fn peaks(self) -> bool {
-        self.peak_spheres == Some(true)
     }
 
     #[must_use]
@@ -243,11 +221,7 @@ impl TickBubbleStyle {
             u64::from(self.max_radius.to_bits()),
             u64::from(self.label_min_radius.to_bits()),
             u64::from(self.opacity.to_bits()),
-            // The enumerated policies share one word: the reference mode in
-            // its low bit, the region policy above it, peak spheres above that.
-            self.reference_mode as u64
-                | (u64::from(self.zoom_regions) << 1)
-                | (u64::from(self.peaks()) << 2),
+            u64::from(self.zoom_regions),
             u64::from(viewport.is_some()),
             density[0],
             density[1],
@@ -259,8 +233,6 @@ impl TickBubbleStyle {
 /// or `orderflow.bubbles.tick.set`: each `None` keeps the preset's own.
 #[derive(Debug, Default, Clone, Copy, PartialEq)]
 pub struct TickTuning {
-    /// [`TickBubbleStyle::peak_spheres`]: `Some` sets it.
-    pub peak_spheres: Option<bool>,
     /// [`TickBubbleStyle::opacity`], sanitized like any stored opacity.
     pub opacity: Option<f32>,
 }
@@ -270,7 +242,6 @@ impl TickTuning {
     #[must_use]
     pub fn worn(style: TickBubbleStyle) -> Self {
         Self {
-            peak_spheres: style.peak_spheres,
             opacity: Some(style.opacity),
         }
     }
@@ -280,7 +251,6 @@ impl TickTuning {
     pub fn or_worn(self, worn: Option<TickBubbleStyle>) -> Self {
         let worn = worn.map(Self::worn).unwrap_or_default();
         Self {
-            peak_spheres: self.peak_spheres.or(worn.peak_spheres),
             opacity: self.opacity.or(worn.opacity),
         }
     }
@@ -288,7 +258,6 @@ impl TickTuning {
     /// `style` with this tuning applied.
     #[must_use]
     pub fn apply(self, mut style: TickBubbleStyle) -> TickBubbleStyle {
-        style.peak_spheres = self.peak_spheres.or(style.peak_spheres);
         style.opacity = self.opacity.unwrap_or(style.opacity);
         style.sanitize();
         style

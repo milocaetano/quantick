@@ -4,7 +4,7 @@
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
-use quantick_orderflow::config::{BubbleRenderMode, BubbleSizeReference, ConsumptionMark};
+use quantick_orderflow::config::{BubbleRenderMode, BubbleSizeReference};
 
 /// The cluster window, or raw.
 #[must_use]
@@ -77,16 +77,6 @@ pub const fn render_mode_label(mode: BubbleRenderMode) -> &'static str {
     }
 }
 
-/// How a print that ate liquidity says so.
-#[must_use]
-pub const fn consumption_mark_label(mark: ConsumptionMark) -> &'static str {
-    match mark {
-        ConsumptionMark::Crown => "Crown · arc outside the rim",
-        ConsumptionMark::Front => "Front · line through the bubble",
-        ConsumptionMark::None => "None",
-    }
-}
-
 /// Significant figures a quantity label keeps at most.
 const LABEL_SIGNIFICANT_FIGURES: u32 = 3;
 
@@ -124,45 +114,6 @@ pub fn format_quantity(quantity: Decimal) -> String {
     let formatted = format!("{scaled:.decimals$}");
     format!("{}{suffix}", trim_decimal_zeros(&formatted))
 }
-
-/// [`format_quantity`] at the short precision a sphere's label can afford:
-/// whole units of the suffix from 10 up (`86K` for 86,307), one decimal
-/// below (`8.6K`).
-#[must_use]
-pub fn format_quantity_compact(quantity: Decimal) -> String {
-    if !quantity.is_zero() && quantity.abs() < Decimal::ONE {
-        return format_quantity(quantity);
-    }
-    let value = quantity.to_f64().unwrap_or(0.0);
-    let absolute = value.abs();
-    let (scaled, suffix) = if absolute >= 1_000_000_000.0 {
-        (value / 1_000_000_000.0, "B")
-    } else if absolute >= 1_000_000.0 {
-        (value / 1_000_000.0, "M")
-    } else if absolute >= 1_000.0 {
-        (value / 1_000.0, "K")
-    } else {
-        (value, "")
-    };
-    let decimals = usize::from(scaled.abs() < 10.0);
-    let formatted = format!("{scaled:.decimals$}");
-    // Rounding can reach the next suffix: 999,500 is `1M`, never `1000K`.
-    let carried = match suffix {
-        "K" => Some("M"),
-        "M" => Some("B"),
-        _ => None,
-    };
-    match carried {
-        Some(next) if formatted.trim_start_matches('-') == "1000" => {
-            format!("{}1{next}", if value < 0.0 { "-" } else { "" })
-        }
-        _ => format!("{}{suffix}", trim_decimal_zeros(&formatted)),
-    }
-}
-
-#[cfg(test)]
-#[path = "compact_tests.rs"]
-mod compact_tests;
 
 fn trim_decimal_zeros(value: &str) -> &str {
     if value.contains('.') {

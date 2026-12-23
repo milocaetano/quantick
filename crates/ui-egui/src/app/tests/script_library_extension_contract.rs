@@ -129,8 +129,6 @@ impl crate::surfaces::View<Model> for FakeView {
     ) -> Option<Intent> {
         Some(Intent::Requests {
             actions: std::mem::take(&mut self.actions),
-            add_to_chart: None,
-            copy_name: String::new(),
         })
     }
 }

@@ -41,7 +41,6 @@ impl TapeProjector for NoRebuilds {
 fn kind(prim: &ScenePrim) -> &'static str {
     match prim {
         ScenePrim::Rect(..) => "rect",
-        ScenePrim::EndsRect(..) => "ends rect",
         ScenePrim::RectStroke(..) => "outline",
         ScenePrim::Plate(..) => "plate",
         ScenePrim::Text(_) => "text",
@@ -57,8 +56,6 @@ fn kind(prim: &ScenePrim) -> &'static str {
         ScenePrim::OutlinedPolygon(..) => "outlined polygon",
         ScenePrim::Dashed(..) => "dashed",
         ScenePrim::FittedText(..) => "fitted text",
-        ScenePrim::OutlinedRect(..) => "outlined rect",
-        ScenePrim::CornerRect(..) => "corner rect",
         ScenePrim::BlurredRect(..) => "blurred rect",
         ScenePrim::OutlinedCircle(..) => "outlined circle",
         ScenePrim::FixedText(_) => "fixed text",

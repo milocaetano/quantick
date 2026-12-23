@@ -15,6 +15,8 @@ struct FakeHost {
     writes: usize,
     write_fails: bool,
     shown: Vec<u64>,
+    /// Those of `shown` on the trader's own word.
+    told: Vec<u64>,
     followed: Vec<u64>,
     desk_writes: Vec<bool>,
     closed: Vec<u64>,
@@ -57,8 +59,9 @@ impl WorkspaceOwner for FakeHost {
         self.persisted = Some(self.book.clone());
         Ok(())
     }
-    fn show_tab_recipe(&mut self, tab: u64, _recipe: &WorkspaceRecipe) {
+    fn show_tab_recipe(&mut self, tab: u64, _recipe: &WorkspaceRecipe, told: bool) {
         self.shown.push(tab);
+        self.told.extend(told.then_some(tab));
     }
     fn follow_workspace_owner(&mut self, tab: u64) {
         self.followed.push(tab);
@@ -115,6 +118,7 @@ fn autosaving() -> (FakeHost, FakeAccess, ActorContext) {
         writes: 0,
         write_fails: false,
         shown: Vec::new(),
+        told: Vec::new(),
         followed: Vec::new(),
         desk_writes: Vec::new(),
         closed: Vec::new(),
@@ -578,6 +582,7 @@ fn revert_drops_the_edit_unsaved_and_its_undo_brings_it_back_once() {
     );
     assert_eq!(host.book.tab_copy(1).cloned(), saved);
     assert_eq!(host.writes, written, "a revert writes nothing");
+    assert_eq!(host.told, [1], "it wins over what other tabs show");
     let kinds = |access: &FakeAccess| {
         (access.events.iter().skip(journaled))
             .map(|event| event.kind.as_str().to_owned())
@@ -1451,6 +1456,7 @@ fn an_exit_without_saving_leaves_the_desk_no_edits_to_restore() {
     assert_eq!(next.tab_copy(1), host.book.recipe("Shared"));
     assert_eq!(host.book.tab_copy(1), host.book.recipe("Shared"));
     assert_eq!(host.shown, [1], "the screen shows what is kept");
+    assert_eq!(host.told, [1], "whatever tab 2 still shows");
     assert_eq!(host.writes, 1, "tab 2's save");
 }
 

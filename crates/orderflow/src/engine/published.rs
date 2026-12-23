@@ -14,6 +14,7 @@ use super::VisibleOrderflow;
 use crate::HeatmapConfig;
 #[cfg(doc)]
 use crate::LiquidityHistory;
+use crate::config::LaneSide;
 #[cfg(doc)]
 use crate::constants::LADDER_LEVELS_PER_SIDE;
 
@@ -197,7 +198,11 @@ pub struct BookPublished {
     /// The engine's current capture bucket. The auto-base logic can change it
     /// without a user action, so the UI mirrors it from here.
     pub base_price_grouping: Decimal,
+    /// The tape's last frame, and the trail's too unless it has its own
+    /// ([`Self::frame_of`]).
     pub frame: Option<Arc<VisibleOrderflow>>,
+    /// The trail's last frame while the two sides ask for different ranges.
+    pub trail_frame: Option<Arc<VisibleOrderflow>>,
     /// The native tape held at a past instant ([`BookEngine::set_tape_end`]).
     pub past_tape: Option<Arc<crate::projection::PastTape>>,
     /// First instant the retained tape is complete from.
@@ -218,10 +223,19 @@ impl BookPublished {
             live_end_ms: None,
             base_price_grouping: HeatmapConfig::default().price_grouping,
             frame: None,
+            trail_frame: None,
             past_tape: None,
             tape_retained_from_ms: None,
             ladder: None,
             rebuilds: Arc::default(),
         }
+    }
+
+    /// The last frame built for `side`; none for either once `frame` is dropped.
+    #[must_use]
+    pub fn frame_of(&self, side: LaneSide) -> Option<&Arc<VisibleOrderflow>> {
+        let frame = self.frame.as_ref()?;
+        let own = self.trail_frame.as_ref();
+        Some(own.filter(|_| side == LaneSide::Trail).unwrap_or(frame))
     }
 }

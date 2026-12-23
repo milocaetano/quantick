@@ -272,7 +272,7 @@ impl<'a> PaperScene<'a> {
         let (left, top) = (text_x - 3.0, chip_y - height / 2.0 - 1.0);
         let bg = [left, top, left + (width + 6.0), top + (height + 2.0)];
         self.prims.push(match border {
-            Some(border) => ScenePrim::OutlinedRect(bg, 2.0, fill.into(), border),
+            Some(border) => ScenePrim::Plate(bg, [2.0; 4], fill.into(), Some(border)),
             None => ScenePrim::Rect(bg, 2.0, fill.into()),
         });
         self.text(

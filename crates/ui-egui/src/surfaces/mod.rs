@@ -64,7 +64,6 @@ pub(crate) struct SurfaceEnv<'a> {
     pub alert_context: Option<&'a alerts::Context>,
     #[cfg(any(feature = "scenario-harness", test))]
     pub picker_pane_id: u64,
-    pub picker_scripts: &'a [quantick_stores::script_library::ScriptEntry],
     /// The frame's clock reading, passed in rather than sampled, so a surface
     /// that expires on a deadline stays as testable as the engine is.
     pub now: Instant,
@@ -121,7 +120,6 @@ impl SurfaceEnv<'static> {
             alert_error: None,
             alert_context: None,
             picker_pane_id: 0,
-            picker_scripts: &[],
             now,
             indicator_preview_area: None,
             focused_chart_area: None,

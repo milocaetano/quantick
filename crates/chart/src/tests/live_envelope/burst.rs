@@ -199,7 +199,7 @@ impl Rig {
             self.state.trades(),
         );
         self.indicators.send(partial);
-        self.book.send(BookCommand::Project(ProjectionRequest {
+        let request = ProjectionRequest {
             timeline_revision: 1,
             first_bar_index: 0,
             zoom_slots: 0,
@@ -212,7 +212,9 @@ impl Rig {
             lane_end_cap_ms: None,
             price_range: (90.0, 110.0),
             dot_zoom: None,
-        }));
+        };
+        self.book
+            .send(BookCommand::Project(Box::new(request.into())));
         self.read();
     }
 
