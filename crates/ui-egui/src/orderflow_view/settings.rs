@@ -252,9 +252,7 @@ fn draw_tick_bubbles(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, rule: TickSph
             let range = quantick_orderflow::config::controls::OPACITY_RANGE;
             ui.add(egui::Slider::new(&mut style.opacity, range).text("sphere opacity"));
         });
-        if let Err(refusal) = tune {
-            ui.small(refusal.reason());
-        }
+        _ = tune.map_err(|refusal| ui.small(refusal.reason()));
     }
     ui.small(panel.look.tick_hint());
 }
