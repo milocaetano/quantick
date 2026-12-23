@@ -95,7 +95,12 @@ fn push(
             } else if *fill == TRANSPARENT {
                 ScenePrim::RectStroke(bounds, *rounding_px, line(*stroke))
             } else {
-                ScenePrim::OutlinedRect(bounds, *rounding_px, Ink::Rgba(*fill), line(*stroke))
+                ScenePrim::Plate(
+                    bounds,
+                    [*rounding_px; 4],
+                    Ink::Rgba(*fill),
+                    Some(line(*stroke)),
+                )
             });
         }
         MarkShape::Circle {

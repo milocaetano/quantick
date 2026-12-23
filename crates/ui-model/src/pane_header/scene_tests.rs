@@ -62,7 +62,7 @@ fn mark_and_side_plate_carry_letter_spacing_and_outline() {
     let plate = side_plate([8.0, 4.0, 56.0, 22.0], CapsuleSide::Candles);
     assert_golden(
         &[plate[0].clone()],
-        &["outlined 8,4 56,22 r3 Inset*1 w1 Border*1"],
+        &["plate 8,4 56,22 r[3.0, 3.0, 3.0, 3.0] Inset*1 w1 Border*1"],
     );
     match &plate[1] {
         ScenePrim::Spans(spans) => {
