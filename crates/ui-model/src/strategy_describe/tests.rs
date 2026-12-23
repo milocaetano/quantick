@@ -94,7 +94,7 @@ fn compile_feedback_stops_after_three_repairs() {
     let mut request = submit(&mut state, "Alert me");
     let problem = Diagnostic {
         line: Some(3),
-        code: "PINE_TYPE".into(),
+        code: "JS_THROWN".into(),
         message: "Invalid type".into(),
     };
     for attempt in 0..=MAX_REPAIRS {
@@ -119,7 +119,7 @@ fn compile_feedback_stops_after_three_repairs() {
         request = next;
     }
     assert_eq!(state.status.phase, Phase::Failed);
-    assert!(state.status.message.contains("PINE_TYPE"));
+    assert!(state.status.message.contains("JS_THROWN"));
     assert!(state.status.draft.is_none());
 }
 #[test]

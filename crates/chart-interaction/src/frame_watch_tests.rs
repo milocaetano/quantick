@@ -18,6 +18,7 @@ fn frame(
     stages: &[(&'static str, u64, u64)],
     then: u64,
 ) -> Option<StalledFrame> {
+    watch.window_began(0, *at);
     let stages_ms: u64 = stages.iter().map(|(_, _, took)| took).sum();
     for (name, window, took) in stages {
         *at += ms(*took);
@@ -76,6 +77,7 @@ fn a_stalled_frame_names_what_held_it() {
 fn the_thread_time_is_the_stalled_frames_own() {
     let (mut watch, at) = (FrameWatch::new(ms(0)), Instant::now());
     watch.begin(at, after(None, Some(ms(1_000))));
+    watch.window_began(0, at);
     watch.ended("Canvas", 0, at + ms(400));
     let stall = watch
         .begin(at + ms(400), after(None, Some(ms(1_030))))
@@ -85,23 +87,25 @@ fn the_thread_time_is_the_stalled_frames_own() {
 
 #[test]
 fn a_wait_is_a_stall_only_past_a_repaint_asked_for() {
-    // How soon a frame asks for the next, whether it was shown, the wait, the
-    // paint in it, the stall.
+    // How soon a frame asks for the next, whether it was shown, its stage, the
+    // wait, the paint in it, the stall.
     let cases = [
-        ("a late frame", 16, true, 900, 5, Some(884)),
-        ("a frame on time", 16, true, 16, 5, None),
-        ("an idle window", 1_000, true, 1_050, 5, None),
-        ("a hidden window", 16, false, 60_000, 400, None),
-        ("a slow paint", 1_000, true, 1_050, 400, Some(400)),
+        ("a late frame", 16, true, 0, 900, 5, Some(884)),
+        ("a frame on time", 16, true, 0, 16, 5, None),
+        ("an idle window", 1_000, true, 0, 1_050, 5, None),
+        ("a hidden window", 16, false, 5, 60_000, 400, None),
+        ("a slow hidden tick", 16, false, 250, 100, 400, Some(250)),
+        ("a slow paint", 1_000, true, 0, 1_050, 400, Some(400)),
     ];
-    for (name, repaint, shown, wait, paint, expected) in cases {
+    for (name, repaint, shown, stage, wait, paint, expected) in cases {
         let (mut watch, at) = (FrameWatch::new(ms(repaint)), Instant::now());
         watch.begin(at, after(None, None));
         if shown {
-            watch.ended("Canvas", 0, at);
+            watch.window_began(0, at);
         }
+        watch.ended("DrainSources", 0, at + ms(stage));
         assert_eq!(watch.is_shown(), shown, "{name}");
-        let stall = watch.begin(at + ms(wait), after(Some(ms(paint)), None));
+        let stall = watch.begin(at + ms(stage + wait), after(Some(ms(paint)), None));
         assert_eq!(stall.map(|stall| stall.total), expected.map(ms), "{name}");
     }
 }

@@ -6,9 +6,8 @@ use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, Ne
 use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
-/// A library folder of Pine files; every library also lists the bundled
-/// JavaScript scripts.
-const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../pine/tests/corpus/ok");
+/// A folder with no script in it; every library also lists the bundled ones.
+const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
 
 const TAB: u64 = 31;
 const FLOW: u64 = 5;
@@ -178,8 +177,8 @@ fn arm_list_and_disarm_a_script_strategy() {
     assert_eq!(listed["library"]["folder"], BUNDLED);
     let scripts = listed["library"]["scripts"].as_array().expect("names");
     assert!(
-        scripts.contains(&json!("renko_poc_flip.js")) && !scripts.contains(&json!("switch.pine")),
-        "only scripts that arm are listed: {scripts:?}"
+        scripts.contains(&json!("renko_poc_flip.js")),
+        "the bundled scripts are listed: {scripts:?}"
     );
     let ids: Vec<_> = (listed["armed"].as_array().expect("armed").iter())
         .map(|strategy| strategy["id"].clone())

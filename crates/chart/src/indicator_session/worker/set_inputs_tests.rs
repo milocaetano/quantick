@@ -19,13 +19,8 @@ fn set_inputs_binds_a_scripts_declared_input() {
     worker.send(IndicatorCommand::Add {
         slot,
         source: IndicatorSource::Script {
-            name: "scaled.pine".to_owned(),
-            text: "//@version=5
-indicator(\"scaled\")
-k = input.int(1, \"k\")
-plot(close * k)
-"
-            .to_owned(),
+            name: "scaled.js".to_owned(),
+            text: quantick_indicators::javascript::fake::closes("scaled", 1),
         },
     });
     worker.send(IndicatorCommand::Backfilled(

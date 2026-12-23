@@ -32,6 +32,7 @@ mod risk;
 mod ticket_edit;
 mod venues;
 
+pub use auto_flatten::LockCloseNotice;
 pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, STRATEGY_ENTRY_LOCKED};
@@ -113,6 +114,9 @@ pub struct AccountResponse {
     /// an attempted write, not a persistence acknowledgement: failed writes
     /// may leave uncertain disk state, and still warrant a re-read.
     pub journal_changed: bool,
+    /// The trading lock's close that did not go through, for a popup the
+    /// trader dismisses. The newest replaces the one waiting.
+    pub lock_close: Option<LockCloseNotice>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -469,6 +473,11 @@ impl PaperAccount {
         self.outbox.toast.take()
     }
 
+    /// The lock's close that did not go through, once.
+    pub fn take_lock_close(&mut self) -> Option<LockCloseNotice> {
+        self.outbox.lock_close.take()
+    }
+
     /// Whether a close was journaled since the last ask, clearing the flag.
     /// See [`AccountResponse::journal_changed`].
     pub fn take_journal_changed(&mut self) -> bool {
@@ -809,6 +818,7 @@ impl PaperAccount {
                 broker_log::log_broker_event(&event, word, &self.symbol);
             }
             self.note_broker(&event);
+            self.note_lock_close(&event, route);
             match event {
                 VenueEvent::Rejected(reason) => {
                     let leaves = self.refusal_leaves(&reason);
