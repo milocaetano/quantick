@@ -10,10 +10,13 @@ use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{ScriptEditorAction, ScriptLibrary};
 use quantick_ui_model::Model as _;
 use quantick_ui_model::indicator_settings::{Change, Effects, Intent, Model, State};
+use quantick_ui_model::script_editor::{Effect, Intent as EditorIntent, State as EditorState};
+use quantick_ui_model::script_editor_host::{self as editor_host, EditorHost as _};
 use quantick_workspace::indicator_document::SavedIndicator;
 
 use super::*;
 use crate::indicator_ops::{apply_settings_change, focused_editor_pane, write_library_script};
+use crate::workspace_owners::ScriptEditorHost;
 
 /// `Length` 5 and `Scale` 2 over the close.
 const FIRST: &str = "indicator(\"first\");
@@ -363,6 +366,83 @@ fn a_numeric_edit_that_overtakes_the_reload_keeps_the_other_inputs() {
     assert_eq!(view(&mut desk, 0, FLOW).input_values, expected);
     assert_eq!(view(&mut desk, 0, CONTEXT).input_values, expected);
     assert_eq!(reopened(&mut desk), expected);
+}
+
+/// The script panel's Run on a script two charts run, with the draft still
+/// being typed and with the idle save already writing it: every chart moves to
+/// it by input name, and the check that ends last leaves them there.
+#[test]
+fn a_run_from_the_panel_reloads_every_chart_by_name() {
+    for idle_save_first in [false, true] {
+        let mut desk = desk_running();
+        commit_on(&mut desk, FLOW, &[7, 3]);
+        assert_eq!(drawn(&mut desk, FLOW), [37.0, 67.0, 97.0]);
+        assert_eq!(drawn(&mut desk, CONTEXT), [2107.0, 2407.0]);
+        let (mut state, mut compilation) = (EditorState::default(), None);
+        let epoch = Instant::now();
+        let mut host = ScriptEditorHost {
+            state: &mut state,
+            compilation: &mut compilation,
+            indicators: &mut desk.runtime.indicators,
+            tabs: &mut desk.runtime.tabs,
+            store: desk.runtime.workspace.files.layouts_mut(),
+        };
+        let (id, source) = ("line.js".to_owned(), REORDERED.to_owned());
+        editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
+        editor_host::apply(&mut host, ScriptEditorAction::ReplaceSource { source }).unwrap();
+        if idle_save_first {
+            for after in [0, 350] {
+                editor_host::tick(&mut host, epoch, epoch + Duration::from_millis(after));
+            }
+            assert!(host.compilation.is_some(), "saved, its check not read yet");
+        }
+        let source = REORDERED.to_owned();
+        let asked = host.update(EditorIntent::Run { source });
+        let [Effect::Hand(calls)] = &asked[..] else {
+            panic!("{asked:?}")
+        };
+        let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
+        assert_eq!(ids, ["script.save", "indicator.library.edit"]);
+        let sent = &calls[0].input;
+        let (name, draft) = (sent["name"].as_str(), sent["source"].as_str());
+        let replace = sent["replace"].as_bool().unwrap();
+        write_library_script(&mut desk.runtime, name.unwrap(), draft.unwrap(), replace).unwrap();
+
+        let expected = [3, 1000, 7].map(InputValue::Int);
+        let reads = |desk: &mut Desk| {
+            assert_eq!(view(desk, 0, FLOW).input_values, expected);
+            assert_eq!(view(desk, 0, CONTEXT).input_values, expected);
+            assert_eq!(drawn(desk, FLOW), [1037.0, 1067.0, 1097.0]);
+            assert_eq!(drawn(desk, CONTEXT), [3107.0, 3407.0]);
+        };
+        reads(&mut desk);
+
+        let mut host = ScriptEditorHost {
+            state: &mut state,
+            compilation: &mut compilation,
+            indicators: &mut desk.runtime.indicators,
+            tabs: &mut desk.runtime.tabs,
+            store: desk.runtime.workspace.files.layouts_mut(),
+        };
+        editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
+        for after in [400, 800] {
+            editor_host::tick(&mut host, epoch, epoch + Duration::from_millis(after));
+        }
+        while host.state.editor().validation_pending() {
+            assert!(epoch.elapsed() < Duration::from_secs(30), "the check ends");
+            std::thread::yield_now();
+            if let Some(intent) = editor_host::completion(host.compilation) {
+                editor_host::settle(&mut host, intent);
+            }
+        }
+        reads(&mut desk);
+        assert_eq!(reopened(&mut desk), expected);
+        let (editor, scale) = (state.editor(), NumericValue::Int(4));
+        let focused = focused_editor_pane(&desk.runtime);
+        let edited = focused.numeric_input(editor, false, "line.js", "Scale", &scale);
+        let (_, values) = edited.expect("the editor knows the version it ran");
+        assert_eq!(values, [4, 1000, 7].map(InputValue::Int));
+    }
 }
 
 /// The settings window is open with `Length` 9 only previewed when an agent
