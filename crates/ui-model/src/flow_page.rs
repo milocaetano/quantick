@@ -239,7 +239,7 @@ impl Pictured {
                 tape_sample(rect, &style.bubbles, &colors)
             }
             Self::Style(LaneSide::Trail, name) => {
-                let tick = preset(name).and_then(|preset| preset.tick_bubbles);
+                let tick = (name.as_deref()).and_then(|name| look.presets().tick_spheres(name));
                 trail_sample(rect, tick.map(|tick| (tick, config.palette)), canvas, theme)
             }
             Self::Colours(colours) => {

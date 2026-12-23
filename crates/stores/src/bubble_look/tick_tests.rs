@@ -94,3 +94,28 @@ fn a_recording_keeps_its_configured_owner_when_the_tab_does_not_offer_it() {
     );
     assert_ne!(config.bubble_asset("hyperliquid", "BTC").key, "BTCUSDT");
 }
+
+/// A presets file whose copy of a shipped look was saved before the look
+/// carried Trail spheres still offers that look to the Trail, with the
+/// shipped spheres.
+#[test]
+fn a_shipped_look_saved_without_spheres_still_offers_the_shipped_ones() {
+    const REGIONS: &str = "mini index regions";
+    let older = include_str!("../../tests/fixtures/bubbles-older-presets.toml");
+    let presets = bubble_presets::parse(older).unwrap();
+    assert_eq!(presets.own(REGIONS).unwrap().tick_bubbles, None);
+    let shipped = bubble_presets::shipped().own(REGIONS).unwrap().tick_bubbles;
+    assert!(shipped.is_some());
+    let (binding, _) = crate::bubble_asset_store::AssetBinding::bind(
+        AssetBubblesStore::default().shared(),
+        &crate::config::embedded(),
+        ("binance", "BTCUSDT"),
+        &presets,
+        false,
+    );
+    let source = bubble_presets::PresetSource::Embedded;
+    let mut look = BubbleLook::open((presets, source, None), &mut HeatmapConfig::default());
+    look.bind(binding);
+    assert!(look.tick_presets().iter().any(|name| name == REGIONS));
+    assert_eq!(look.tick_style(Some(REGIONS)), Ok(shipped));
+}
