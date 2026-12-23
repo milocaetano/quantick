@@ -147,10 +147,15 @@ fn a_copy_takes_the_first_free_name() {
     for (id, held, expected) in [
         ("ema.js", &taken[..0], "ema-copy.js"),
         ("ema.js", &taken[..], "ema-copy-3.js"),
-        ("ema.pine", &taken[..1], "ema-copy-2.js"),
+        ("ema.pine", &taken[..1], "ema-copy.pine"),
+        ("my ema.v2.é.PINE", &taken[..0], "my-ema-v2---copy.pine"),
     ] {
         assert_eq!(copy_id(id, held), expected, "{id}");
     }
+    let long = format!("{}.js", "a".repeat(200));
+    let name = copy_id(&long, &[]);
+    assert_eq!(name.len(), 128);
+    assert!(name.ends_with("-copy.js"), "{name}");
 }
 #[test]
 fn a_save_after_the_autosave_wrote_keeps_its_publish() {
@@ -172,4 +177,28 @@ fn a_save_after_the_autosave_wrote_keeps_its_publish() {
         .dispatch(&mut library, ScriptEditorAction::Save)
         .unwrap();
     assert!(state.source_edit_pending(), "validation still publishes it");
+}
+#[test]
+fn a_run_after_a_failed_autosave_checks_the_source_again() {
+    let mut library = SavePort {
+        fail: false,
+        saves: 0,
+    };
+    let mut state = ScriptEditor::default();
+    state.reset(Some(document()));
+    let edit = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.into(),
+    };
+    state.dispatch(&mut library, edit("plot(open)")).unwrap();
+    state.dispatch(&mut library, edit("plot(close)")).unwrap();
+    assert!(state.due(0).is_none());
+    let (revision, _) = state.due(DEBOUNCE_MS).unwrap();
+    state.complete(revision, Some("disk is full".into()), vec![]);
+    state.dirty = true;
+    // `script.save` wrote the file since.
+    state
+        .dispatch(&mut library, ScriptEditorAction::Save)
+        .unwrap();
+    assert_eq!(state.diagnostics, None);
+    assert!(state.validation_pending());
 }

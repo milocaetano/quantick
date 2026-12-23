@@ -22,8 +22,8 @@ pub(crate) struct View {
     source_revision: Option<u64>,
     /// The keys taken this frame, for the panel to read.
     captured: Option<(Vec<egui::Event>, std::collections::HashSet<egui::Key>)>,
-    /// Where the panel was last painted: viewport, pass, rect and source editor.
-    painted: Option<(egui::ViewportId, u64, egui::Rect, egui::Id)>,
+    /// The panel as last painted: viewport, pass, response and source editor.
+    painted: Option<(egui::ViewportId, u64, egui::Response, egui::Id)>,
 }
 impl Default for View {
     fn default() -> Self {
@@ -41,15 +41,18 @@ impl super::View<Model> for View {
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
         // Keys no panel read last frame are stale, never replayed.
         self.captured = None;
-        let Some((viewport, pass, rect, editor)) = self.painted else {
+        let Some((viewport, pass, ref panel, editor)) = self.painted else {
             return;
         };
         let on_screen = state.editor().document.is_some()
             && viewport == ctx.viewport_id()
             && pass + 1 >= ctx.cumulative_pass_nr();
         let focused = ctx.memory(|memory| memory.focused()).map(|id| id == editor);
-        let pointer = ctx.input(|input| input.pointer.latest_pos());
-        if owns_keys(on_screen, focused, pointer.is_some_and(|at| rect.contains(at))) {
+        let at = ctx.input(|input| input.pointer.latest_pos());
+        let over = at.is_some_and(|at| panel.rect.contains(at));
+        let top = at.and_then(|at| ctx.layer_id_at(at));
+        let covered = top.is_some_and(|top| top != panel.layer_id);
+        if owns_keys(on_screen, focused, over, covered) {
             self.captured = Some(ctx.input_mut(|input| {
                 let events = std::mem::take(&mut input.events).into_iter();
                 let (taken, left) = events.partition(crate::widgets::keyboard_event);
@@ -192,7 +195,7 @@ impl View {
         });
         crate::dock::note_panel(ctx, id, shown.response.rect);
         let pass = ctx.cumulative_pass_nr();
-        self.painted = Some((ctx.viewport_id(), pass, shown.response.rect, source_id));
+        self.painted = Some((ctx.viewport_id(), pass, shown.response, source_id));
         if owns {
             ctx.input_mut(|input| {
                 input

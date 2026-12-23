@@ -252,7 +252,7 @@ pub(super) trait FrameCalls: GatewayPort {
         self.alert_invokes(asked);
         let calls = self.workspace_calls();
         let asked = super::script_editor_wiring::panel(calls.surfaces, calls.runtime, ui);
-        hand_calls::run_all(self.as_window(), asked);
+        hand_calls::run_until_refused(self.as_window(), asked);
         let Ok(response) = begun else { return };
         // The strategy editor is a window of the active tab's ticket, drawn
         // whatever the dock is showing and whether it is showing at all: it

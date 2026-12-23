@@ -346,13 +346,14 @@ fn a_save_that_writes_nothing_leaves_the_file_change_to_the_watcher() {
 }
 #[test]
 fn the_panel_takes_the_keys_only_while_it_is_where_the_trader_is() {
-    for (on_screen, focus, over, owns) in [
-        (true, Some(true), false, true),
-        (true, Some(false), true, false),
-        (true, None, true, true),
-        (true, None, false, false),
-        (false, Some(true), true, false),
+    for (on_screen, focus, over, covered, owns) in [
+        (true, Some(true), false, false, true),
+        (true, Some(false), true, false, false),
+        (true, None, true, false, true),
+        (true, None, true, true, false),
+        (true, None, false, false, false),
+        (false, Some(true), true, false, false),
     ] {
-        assert_eq!(owns_keys(on_screen, focus, over), owns);
+        assert_eq!(owns_keys(on_screen, focus, over, covered), owns);
     }
 }

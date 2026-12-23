@@ -51,10 +51,16 @@ impl State {
 }
 /// Whether the script panel takes the keyboard this frame: it was on screen
 /// last frame, and its source holds the focus or, nothing being focused, the
-/// pointer rests on it. `source_focused` is `None` when nothing is focused.
+/// pointer rests on it with no dialog or popup `covered` over it there.
+/// `source_focused` is `None` when nothing is focused.
 #[must_use]
-pub fn owns_keys(on_screen: bool, source_focused: Option<bool>, pointer_over: bool) -> bool {
-    on_screen && source_focused.unwrap_or(pointer_over)
+pub fn owns_keys(
+    on_screen: bool,
+    source_focused: Option<bool>,
+    pointer_over: bool,
+    covered: bool,
+) -> bool {
+    on_screen && source_focused.unwrap_or(pointer_over && !covered)
 }
 #[derive(Debug)]
 pub enum Intent {
