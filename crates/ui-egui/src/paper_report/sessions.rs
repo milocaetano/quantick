@@ -7,7 +7,7 @@
 //! into a [`SessionPress`] — an edit leaves as the same [`JournalEdit`] the
 //! `session.journal.set` capability makes.
 
-use crate::widgets::{confirm_row, escape_pressed, hold_escape};
+use crate::widgets::confirm_row;
 use eframe::egui;
 use egui_phosphor::regular as icons;
 use quantick_appearance::Token;
@@ -402,6 +402,30 @@ pub(super) fn draw_inline(
         },
     );
     press
+}
+
+/// Keep the keyboard on `held` through Esc. egui drops the focus on Esc
+/// before any panel draws, and the chart's Esc would then act on the same
+/// press; held, the inline row answers it alone. `arrows` keeps the arrow
+/// keys a text field's.
+fn hold_escape(ui: &egui::Ui, held: &egui::Response, arrows: bool) {
+    let filter = egui::EventFilter {
+        escape: true,
+        horizontal_arrows: arrows,
+        vertical_arrows: arrows,
+        tab: false,
+    };
+    ui.memory_mut(|memory| memory.set_focus_lock_filter(held.id, filter));
+}
+
+/// Esc, taken only while `held` has the keyboard; the focus goes with it.
+fn escape_pressed(ui: &egui::Ui, held: &egui::Response) -> bool {
+    let escape = held.has_focus()
+        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    if escape {
+        held.surrender_focus();
+    }
+    escape
 }
 
 /// The line that says the current session is there, only filtered out.

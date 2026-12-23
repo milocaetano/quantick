@@ -341,8 +341,8 @@ fn confirm_pass(ctx: &egui::Context, events: Vec<egui::Event>) -> (Option<bool>,
     (answer, output)
 }
 
-/// Wiring only: the row opens holding Keep, so neither Enter nor Esc deletes,
-/// and only the deed's own button does.
+/// Wiring only: neither Enter nor Esc deletes, only the deed's own button
+/// does, and the row leaves the keyboard to the hotkeys.
 #[test]
 fn the_confirm_row_deletes_only_on_its_own_button() {
     for pressed in [egui::Key::Enter, egui::Key::Escape] {
@@ -355,6 +355,7 @@ fn the_confirm_row_deletes_only_on_its_own_button() {
     let ctx = egui::Context::default();
     let _ = confirm_pass(&ctx, Vec::new());
     let output = confirm_pass(&ctx, Vec::new()).1;
+    assert!(ctx.memory(|memory| memory.focused()).is_none());
     let pos = output.shapes.iter().find_map(|shape| match &shape.shape {
         egui::Shape::Text(text) if text.galley.text() == "Delete" => {
             Some(text.visual_bounding_rect().center())

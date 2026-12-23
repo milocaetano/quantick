@@ -350,9 +350,10 @@ pub(crate) fn ask_noting(
     }
 }
 
-/// The one inline confirm row: the question, Keep, then the `deed` in the
-/// warning ink. Keep takes the keyboard as the row opens, so Enter keeps, and
-/// Esc keeps while the row holds it. `Some(true)` only when the deed's own
+/// The one inline confirm row: the question, Keep in the accent as the
+/// modal marks Enter's answer, then the `deed` in the warning ink. Enter and
+/// Esc keep. The row takes no keyboard focus, so the chart's and the desk's
+/// hotkeys stay live while it asks. `Some(true)` only when the deed's own
 /// button was chosen, `Some(false)` to keep, `None` while unanswered.
 pub(crate) fn confirm_row(
     ui: &mut egui::Ui,
@@ -361,60 +362,24 @@ pub(crate) fn confirm_row(
     deed_hover: &str,
 ) -> Option<bool> {
     let palette = theme::get(ui.ctx());
-    let (id, pass) = (
-        ui.scope_id().with(("confirm_row", question, deed)),
-        ui.ctx().cumulative_pass_nr(),
-    );
-    // Not painted on the pass before: the row has just opened.
-    let opened = ui.data_mut(|data| {
-        let last = data.get_temp::<u64>(id);
-        data.insert_temp(id, pass);
-        last.is_none_or(|last| pass > last + 1)
-    });
+    // A focused widget answers its own keys: a field, or a button tabbed to.
+    let free = ui.memory(|memory| memory.focused().is_none());
+    let pressed = |key| free && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
+    let dismissed = pressed(egui::Key::Enter) | pressed(egui::Key::Escape);
     ui.horizontal(|ui| {
         ui.label(egui::RichText::new(question).small());
-        let keep = ui.small_button("Keep");
-        if opened {
-            keep.request_focus();
-        }
+        let keep = ui.add(accent_button(&palette, "Keep").small());
         let mut delete = ui.small_button(egui::RichText::new(deed).color(palette.warn()));
         if !deed_hover.is_empty() {
             delete = delete.on_hover_text(deed_hover);
         }
-        hold_escape(ui, &keep, false);
-        hold_escape(ui, &delete, false);
-        let escaped = escape_pressed(ui, &keep) || escape_pressed(ui, &delete);
-        if keep.clicked() || escaped {
+        if keep.clicked() || dismissed {
             Some(false)
         } else {
             delete.clicked().then_some(true)
         }
     })
     .inner
-}
-
-/// Keep the keyboard on `held` through Esc. egui drops the focus on Esc
-/// before any panel draws, and the chart's Esc would then act on the same
-/// press; held, the inline row answers it alone. `arrows` keeps the arrow
-/// keys a text field's.
-pub(crate) fn hold_escape(ui: &egui::Ui, held: &egui::Response, arrows: bool) {
-    let filter = egui::EventFilter {
-        escape: true,
-        horizontal_arrows: arrows,
-        vertical_arrows: arrows,
-        tab: false,
-    };
-    ui.memory_mut(|memory| memory.set_focus_lock_filter(held.id, filter));
-}
-
-/// Esc, taken only while `held` has the keyboard; the focus goes with it.
-pub(crate) fn escape_pressed(ui: &egui::Ui, held: &egui::Response) -> bool {
-    let escape = held.has_focus()
-        && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-    if escape {
-        held.surrender_focus();
-    }
-    escape
 }
 
 /// A button in the accent: Enter's answer, or the Save held edits wait for.
