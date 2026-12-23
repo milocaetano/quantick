@@ -41,9 +41,7 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER")
-            .is_some_and(|v| v == "1")
-        {
+        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER").is_some_and(|v| v == "1") {
             Some(Intent::Open((env.active_tab, env.picker_pane_id)))
         } else {
             None
@@ -68,13 +66,12 @@ impl super::View<Model> for View {
         }
         let escape =
             ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let mut intents = keyboard_intents(ctx);
-        let moved = intents
-            .iter()
-            .any(|intent| matches!(intent, Intent::MoveSelection(_)));
-        for intent in intents.drain(..) {
+        let mut moved = false;
+        for intent in keyboard_intents(ctx) {
+            moved |= matches!(intent, Intent::MoveSelection(_));
             session.update(intent);
         }
+        let mut intents = Vec::new();
         let mut open = true;
         let available = ctx.content_rect().size();
         let width = (available.x - 32.0).clamp(240.0, 760.0);
@@ -179,9 +176,7 @@ impl super::View<Model> for View {
         }
         // The chart paints after surfaces; it must never see this modal's keys.
         ctx.input_mut(|input| {
-            input
-                .events
-                .retain(|event| !crate::widgets::keyboard_event(event));
+            input.events.retain(|event| !crate::widgets::keyboard_event(event));
             input.keys_down.clear();
         });
         for intent in intents {
@@ -223,12 +218,7 @@ fn draw_entry(
     let hovered = ui.rect_contains_pointer(rect);
     let visuals = ui.style().interact_selectable(&row, selected);
     if selected || hovered {
-        let fill = if selected {
-            ui.visuals().selection.bg_fill
-        } else {
-            visuals.weak_bg_fill
-        };
-        ui.painter().rect_filled(rect, visuals.corner_radius, fill);
+        ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
     }
     ui.painter().text(
         rect.left_center() + egui::vec2(8.0, 0.0),
@@ -243,10 +233,7 @@ fn draw_entry(
     if let Choice::Script(index) = entry.choice
         && (selected || hovered)
     {
-        let icon = egui::Rect::from_center_size(
-            rect.right_center() - egui::vec2(20.0, 0.0),
-            egui::vec2(28.0, 28.0),
-        );
+        let icon = rect.with_min_x(rect.max.x - 40.0).shrink(2.0);
         let code = egui::Button::new(icons::BRACKETS_CURLY).frame_when_inactive(false);
         if ui.put(icon, code).on_hover_text("Source code").clicked() {
             intents.push(Intent::ViewSource(index));
