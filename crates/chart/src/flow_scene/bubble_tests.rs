@@ -1,4 +1,4 @@
-//! One bubble's dressing, its sectors and the settings preview that must draw
+//! One bubble's dressing, its sectors and the style picture that must draw
 //! it exactly as the chart does.
 
 use super::bubble::{

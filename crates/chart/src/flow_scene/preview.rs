@@ -24,8 +24,9 @@ pub struct PreviewBubble {
 
 /// One sample print exactly the way the chart would draw it.
 ///
-/// It goes through [`bubble`], the same function the live chart uses: a sample that renders its own approximation would show
-/// a look the chart never produces.
+/// It goes through [`bubble`], the same function the live chart uses: a
+/// sample that renders its own approximation would show a look the chart
+/// never produces.
 pub fn preview_bubble(
     prims: &mut Vec<ScenePrim>,
     print: PreviewBubble,

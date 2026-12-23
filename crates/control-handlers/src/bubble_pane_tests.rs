@@ -46,7 +46,7 @@ fn tick_spheres_need_a_tick_chart_and_the_asset_mode_but_anyone_may_drop_them() 
                 "{pane:?}"
             );
             assert!(pane.admit(None).is_ok(), "{pane:?}");
-            let worn = Some("Binance BTC Spot spheres");
+            let worn = Some("Crypto default");
             let bare = pane.tuning(None, false);
             assert_eq!(bare.is_some(), pane.may_choose(), "{pane:?}");
             assert!(bare.is_none_or(|tune| tune.is_err()), "nothing named");
