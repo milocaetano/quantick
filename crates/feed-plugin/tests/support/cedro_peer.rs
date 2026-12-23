@@ -36,7 +36,7 @@ pub async fn serve_winfut(port: u16, secret: String) {
             protocol: PLUGIN_PROTOCOL_VERSION_V1,
             plugin_id: "cedro-crystal".to_string(),
             version: "0.1.0".to_string(),
-            secret: secret,
+            secret,
             data_mode: PluginDataMode::Realtime,
             capabilities: PluginCapabilitiesWire {
                 book_capture: true,
