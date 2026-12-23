@@ -76,11 +76,12 @@ fn a_probe_reply_moves_the_calendar_to_where_the_data_is() {
     // first answer has to land the trader on the month that has data,
     // or every download starts with two clicks of month navigation.
     let mut panel = GetDataPanel::new(None);
-    assert_ne!(panel.month, (2026, 8));
-    if let Some((year, month, _)) = parse_day("2026-08-12") {
-        panel.month = (year, month);
-    }
-    assert_eq!(panel.month, (2026, 8));
+    assert_eq!(panel.month, PLACEHOLDER_MONTH);
+    panel.absorb(DownloadEvent::DaysAvailable {
+        symbol: "WINQ26".to_string(),
+        days: vec!["2026-07-31".to_string(), "2026-08-12".to_string()],
+    });
+    assert_eq!(panel.month, CivilDate::from_ymd(2026, 8, 1));
 }
 
 /// Opening the tab *is* the question "what can I download?". The chart's
