@@ -8,6 +8,7 @@
 //! it is being evicted, are held as they are.
 
 use super::*;
+use crate::varint::{Reader, put, put_signed};
 
 /// Runs packed together: a read unpacks from a block's first run on.
 const BLOCK: usize = 256;
@@ -17,20 +18,6 @@ const LEFT_VIEW: u8 = 1 << 1;
 const OPEN: u8 = 1 << 2;
 /// The generation or a scale differs from the run before: all three follow.
 const NEW_SHAPE: u8 = 1 << 3;
-
-/// Seven bits a byte, the lowest first; the high bit says more follow.
-fn put(bytes: &mut Vec<u8>, mut value: u128) {
-    while value > 0x7f {
-        bytes.push(value as u8 | 0x80);
-        value >>= 7;
-    }
-    bytes.push(value as u8);
-}
-
-/// A signed `value`, small either side of zero.
-fn put_signed(bytes: &mut Vec<u8>, value: i128) {
-    put(bytes, ((value << 1) ^ (value >> 127)) as u128);
-}
 
 /// [`BLOCK`] packed runs.
 #[derive(Debug, Clone, PartialEq)]
@@ -42,7 +29,7 @@ struct Block {
 
 /// Reads a block's runs in order, each from what changed since the last.
 struct Unpack<'a> {
-    bytes: std::slice::Iter<'a, u8>,
+    bytes: Reader<'a>,
     last: LiquidityRun,
 }
 
@@ -57,30 +44,11 @@ const BEFORE_FIRST: LiquidityRun = LiquidityRun {
     left_view: false,
 };
 
-impl Unpack<'_> {
-    fn number(&mut self) -> Option<u128> {
-        let (mut value, mut shift) = (0, 0);
-        loop {
-            let byte = *self.bytes.next()?;
-            value |= u128::from(byte & 0x7f) << shift;
-            if byte & 0x80 == 0 {
-                return Some(value);
-            }
-            shift += 7;
-        }
-    }
-
-    fn signed(&mut self) -> Option<i128> {
-        let value = self.number()?;
-        Some((value >> 1) as i128 ^ -((value & 1) as i128))
-    }
-}
-
 impl Iterator for Unpack<'_> {
     type Item = LiquidityRun;
 
     fn next(&mut self) -> Option<LiquidityRun> {
-        let flags = *self.bytes.next()?;
+        let [flags] = self.bytes.array()?;
         let last = self.last;
         let (mut generation, mut price_scale, mut quantity_scale) = (
             last.generation,
@@ -88,14 +56,14 @@ impl Iterator for Unpack<'_> {
             last.quantity.scale(),
         );
         if flags & NEW_SHAPE != 0 {
-            generation = self.number()? as u64;
-            price_scale = self.number()? as u32;
-            quantity_scale = self.number()? as u32;
+            generation = self.bytes.number()? as u64;
+            price_scale = self.bytes.number()? as u32;
+            quantity_scale = self.bytes.number()? as u32;
         }
-        let end_ms = (i128::from(last.end_ms?) + self.signed()?) as i64;
-        let start_ms = (i128::from(end_ms) - self.signed()?) as i64;
-        let price = last.price_bucket.mantissa() + self.signed()?;
-        let quantity = self.signed()?;
+        let end_ms = (i128::from(last.end_ms?) + self.bytes.signed()?) as i64;
+        let start_ms = (i128::from(end_ms) - self.bytes.signed()?) as i64;
+        let price = last.price_bucket.mantissa() + self.bytes.signed()?;
+        let quantity = self.bytes.signed()?;
         self.last = LiquidityRun {
             generation,
             side: if flags & ASK == 0 {
@@ -155,7 +123,7 @@ impl Block {
 
     fn runs(&self) -> Unpack<'_> {
         Unpack {
-            bytes: self.bytes.iter(),
+            bytes: Reader::new(&self.bytes),
             last: BEFORE_FIRST,
         }
     }

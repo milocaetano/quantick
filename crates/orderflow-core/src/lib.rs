@@ -23,6 +23,7 @@ pub mod lane_window;
 pub mod scale;
 pub mod tape_clock;
 pub mod timeline;
+pub mod varint;
 
 #[cfg(test)]
 mod lane_window_tests;

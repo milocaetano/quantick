@@ -25,6 +25,7 @@ pub use depth_display::{
 mod dots;
 pub mod flow_tape;
 mod fold;
+mod handed_reductions;
 mod heat_blocks;
 mod heat_cells;
 mod heat_tiles;
@@ -59,6 +60,7 @@ pub use dots::{
     DotRungMemory, DotScale, DotSizing, DotZoom, PaneGeometry, VolumeDots, candle_dot_px,
     dot_level_ticks, dot_radius_range, dot_window_ms, hold_rung, lane_bars, tape_price_range,
 };
+pub use handed_reductions::HandedReductions;
 pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use heat_tiles::HeatTile;
 pub(crate) use lane_heat::carry_state;
@@ -69,7 +71,7 @@ pub use market_transform::MarketTransform;
 pub use model::{
     AggressionPrimitive, BEFORE_CAPTURE, BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, BOOK_PENDING,
     BookSource, CellHitContext, FlowCellHit, FrameEvents, GapPrimitive, HISTORY_EVICTED,
-    HandedReductions, HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks,
+    HeatmapCell, HeatmapProjection, LiquidityEventPrimitive, LiveMarks,
     PriceWindow, SettledProjection, TapeFacts, UnbuiltMarks, normalized_area_size,
 };
 pub use native_cells::{CellRun, NativeCells};

@@ -16,7 +16,8 @@ use super::{HeatAsk, HeatBlocks, floor_ms};
 use crate::cache_epoch::CacheEpoch;
 use crate::grouping::{EffectiveGrouping, GroupingWindow, sweep_grouped_runs};
 use crate::interaction::{LiquidityEvent, liquidity_events};
-use crate::projection::model::{HandedReductions, PriceWindow};
+use crate::projection::handed_reductions::HandedReductions;
+use crate::projection::model::PriceWindow;
 
 /// Everything the log's reductions depend on besides their span.
 #[derive(Debug, Clone, Copy, PartialEq)]

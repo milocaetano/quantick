@@ -305,10 +305,9 @@ fn new_data_build_cost_by_stored_runs() {
         let (return_ms, runs, blocks) = timed(&mut session, View::FarBack, 13);
         let half = session.engine.settled_cache.half.as_ref().expect("a half");
         let handed = &half.settled.live_events;
-        let bytes = handed.iter().count() * handed.iter().next().map_or(0, size_of_val);
         println!(
             "stored_runs={stored} drag: periodic_pass_ms={wait_ms:.1} first_visit_ms={first_ms:.1}              return_ms={return_ms:.1} return_runs_swept={runs} return_blocks_built={blocks}              handed_reductions_mb={:.1}",
-            bytes as f64 / 1_048_576.0
+            handed.bytes() as f64 / 1_048_576.0
         );
     }
     assert!(
