@@ -106,8 +106,13 @@ fn tape_pane(height: f32, alone: bool, cvds: &[PaneSizing], trade: bool) -> AppH
         }
         h.step();
     }
-    let panes = h.state().active_tab().flow_pane.indicators.visible_panes();
-    assert_eq!(panes.count(), cvds.len());
+    // The view holds the fit of whichever height the first prints met: fit the
+    // settled one afresh.
+    let pane = &mut h.state_mut().active_tab_mut().flow_pane;
+    assert_eq!(pane.indicators.visible_panes().count(), cvds.len());
+    pane.price_view.reset();
+    pane.frame.auto_range = None;
+    h.step();
     h
 }
 
@@ -118,8 +123,8 @@ fn chart_of(h: &AppHarness) -> egui::Rect {
 
 /// The flow pane's working orders: side, price in cents and size.
 fn orders_of(h: &AppHarness) -> Vec<(quantick_engine::Side, i64, Decimal)> {
-    let orders = h.state().active_tab().paper.working_orders().into_iter();
-    let order = |order: quantick_trading::Order| {
+    let orders = h.state().active_tab().paper.working_orders().iter();
+    let order = |order: &quantick_trading::Order| {
         let cents = order.price.unwrap() * Decimal::from(100);
         (order.side, i64::try_from(cents).unwrap(), order.quantity)
     };
@@ -142,7 +147,7 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
             tall,
             false,
             &[OPEN, shut, OPEN],
-            [10182, 10142, 10085, 10029, 9985],
+            [10177, 10139, 10086, 10033, 9991],
         ),
         (short, false, &[OPEN], [10211, 10159, 10088, 10017, 9959]),
         (tall, true, &[], whole),
@@ -174,33 +179,26 @@ fn an_order_click_over_the_tape_rests_at_the_price_of_its_height() {
 
 /// A click whose press falls on the frame that takes the candles away, or
 /// brings them back, aims at a scale the trader has not seen: it rests nothing.
-/// The next one rests on the row it points at.
+/// The next one rests at the price its aim shows.
 #[test]
 fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
-    for (alone, together) in [(false, true), (false, false), (true, true), (true, false)] {
-        let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
-        let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
-        switch_layer(h.state_mut(), ChartLayer::TapeOnly, !alone);
-        let mut frames = vec![press_at(at, true), press_at(at, false)];
-        if together {
-            frames = vec![frames.concat()];
+    use quantick_engine::Side::Buy;
+    for (alone, cents, shown) in [(false, 10115, "101.15"), (true, 10071, "100.71")] {
+        for one_frame in [true, false] {
+            let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
+            let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
+            switch_layer(h.state_mut(), ChartLayer::TapeOnly, !alone);
+            let mut frames = vec![press_at(at, true), press_at(at, false)];
+            if one_frame {
+                frames = vec![frames.concat()];
+            }
+            step_with_modifiers(&mut h, frames, egui::Modifiers::SHIFT);
+            assert_eq!(orders_of(&h), [], "alone {alone}, {one_frame}");
+            let aim = painted_text(&move_with(&mut h, at, egui::Modifiers::SHIFT));
+            assert!(aim.iter().any(|text| text == shown), "{aim:?}");
+            click_with(&mut h, at, egui::Modifiers::SHIFT);
+            assert_eq!(orders_of(&h), [(Buy, cents, Decimal::ONE)]);
         }
-        step_with_modifiers(&mut h, frames, egui::Modifiers::SHIFT);
-        assert_eq!(
-            orders_of(&h),
-            [],
-            "from alone {alone}, one frame {together}"
-        );
-        click_with(&mut h, at, egui::Modifiers::SHIFT);
-        let [(side, cents, size)] = orders_of(&h)[..] else {
-            panic!("the next click rests one order");
-        };
-        assert_eq!((side, size), (quantick_engine::Side::Buy, Decimal::ONE));
-        let row = price_y(h.state(), PaneSide::Flow, cents as f64 / 100.0);
-        assert!(
-            (row - at.y).abs() <= 2.0,
-            "{cents} rests at {row}, not {at}"
-        );
     }
 }
 
@@ -223,12 +221,7 @@ fn shapes_in(h: &AppHarness, area: egui::Rect) -> Vec<(egui::Rect, String)> {
 #[test]
 fn the_tape_paints_the_same_with_and_without_indicators() {
     let tape_side = |height, cvds| {
-        let mut h = tape_pane(height, false, &[OPEN; 2][..cvds], false);
-        // The view holds the fit of the height it opened at: fit this one afresh.
-        let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-        pane.price_view.reset();
-        pane.frame.auto_range = None;
-        h.step();
+        let h = tape_pane(height, false, &[OPEN; 2][..cvds], false);
         let (frame, chart) = (&h.state().active_tab().flow_pane.frame, chart_of(&h));
         let left = frame.lane_divider_x.unwrap() + 2.0;
         let side = egui::Rect::from_x_y_ranges(left..=chart.right() - 2.0, chart.top()..=height);
@@ -315,23 +308,28 @@ fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
             "{sizing:?}, {down} px down"
         );
     }
-    // An order 4 px over the band's middle: near enough to grab, were it alive.
-    click_with(
-        &mut h,
-        spots[2] - egui::vec2(0.0, 4.0),
-        egui::Modifiers::SHIFT,
-    );
+    // An aim with Shift held, and a menu on a right click.
+    let answers = |h: &mut AppHarness, at| {
+        move_with(h, at, egui::Modifiers::SHIFT);
+        let aim = h.state().active_tab().paper.aiming();
+        let right = [true, false].map(|down| vec![secondary_button(at, down)]);
+        step_with(h, right.into_iter().chain([vec![]]));
+        let menu = egui::Popup::is_any_open(&h.ctx);
+        egui::Popup::close_all(&h.ctx);
+        h.step();
+        [aim, menu]
+    };
+    // 4 px over the band's middle the tape is alive, and its order stands near
+    // enough to be grabbed from inside the band.
+    let above = spots[2] - egui::vec2(0.0, 4.0);
+    assert_eq!(answers(&mut h, above), [true; 2]);
+    click_with(&mut h, above, egui::Modifiers::SHIFT);
     let rested = orders_of(&h);
     assert_eq!(rested.len(), 1);
     let bottom = chart_of(&h).bottom();
     for at in spots.into_iter().rev() {
-        move_with(&mut h, at, egui::Modifiers::SHIFT);
-        assert!(!h.state().active_tab().paper.aiming(), "{at}: an aim");
+        assert_eq!(answers(&mut h, at), [false; 2], "{at}: an aim or a menu");
         click_with(&mut h, at, egui::Modifiers::SHIFT);
-        let right = [true, false].map(|down| vec![secondary_button(at, down)]);
-        step_with(&mut h, right);
-        h.step();
-        assert!(!egui::Popup::is_any_open(&h.ctx), "{at}: a menu");
         assert_eq!(chart_of(&h).bottom(), bottom, "{at}: resized");
         drag_on(&mut h, at, at - egui::vec2(0.0, 40.0));
         h.step();
