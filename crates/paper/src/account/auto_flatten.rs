@@ -23,9 +23,9 @@ use crate::trading_lock::RouteAsset;
 /// What the lock's notice adds on a broker route.
 const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the position by hand";
 
-/// What a refused close adds while the position is still shown open.
-const STILL_OPEN: &str =
-    " - the position is still open and nothing is sent again: close it by hand";
+/// What a refused close adds while the position is shown open.
+const NOT_RESENT: &str =
+    " - this close is not sent again: if the position is still open, close it by hand";
 
 impl PaperAccount {
     /// What the toast of a refusal adds: a close the broker refused, the
@@ -39,7 +39,7 @@ impl PaperAccount {
             }
         );
         if close && self.position_summary().is_some() {
-            STILL_OPEN
+            NOT_RESENT
         } else {
             ""
         }
@@ -65,11 +65,12 @@ impl PaperAccount {
                 route = route.id(),
                 "{sentence}"
             );
-            let sent_once = if route.is_broker() && lock.flatten_due(at).is_some() {
-                SENT_ONCE
-            } else {
-                ""
-            };
+            let sent_once =
+                if route.is_broker() && !self.is_flat() && lock.flatten_due(at).is_some() {
+                    SENT_ONCE
+                } else {
+                    ""
+                };
             self.set_toast(format!("{}: {sentence}{sent_once}", route.word()));
         }
         let Some(fired) = lock.flatten_due(at) else {

@@ -205,7 +205,7 @@ fn a_broker_route_sends_exactly_one_flatten() {
 }
 
 #[test]
-fn a_close_the_broker_refused_says_the_position_is_still_open() {
+fn a_close_the_broker_refused_says_the_position_is_not_resent() {
     let dir = ScratchDir::new("account-lock-refused-close");
     let (mut account, _lock) = account_under(&dir, budget_rules(LockMode::Refuse));
     let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
@@ -222,9 +222,10 @@ fn a_close_the_broker_refused_says_the_position_is_still_open() {
         let _ = account.poll_broker(0);
         account.take_toast().unwrap_or_default()
     };
-    let still_open = "the position is still open and nothing is sent again: close it by hand";
+    let not_resent =
+        "this close is not sent again: if the position is still open, close it by hand";
     let flat = said(&mut account, quantick_trading::VenueRequest::Close);
-    assert!(!flat.contains(still_open), "nothing is held: {flat}");
+    assert!(!flat.contains(not_resent), "nothing is held: {flat}");
 
     account.seed(&print(1, 10_000));
     assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(1)));
@@ -232,10 +233,10 @@ fn a_close_the_broker_refused_says_the_position_is_still_open() {
     let held = said(&mut account, quantick_trading::VenueRequest::Close);
     assert_eq!(
         held,
-        format!("DEMO: the broker bridge refused: expired - {still_open}")
+        format!("DEMO: the broker bridge refused: expired - {not_resent}")
     );
     let stops = said(&mut account, quantick_trading::VenueRequest::Stops);
-    assert!(!stops.contains(still_open), "not a close: {stops}");
+    assert!(!stops.contains(not_resent), "not a close: {stops}");
 }
 
 #[test]
