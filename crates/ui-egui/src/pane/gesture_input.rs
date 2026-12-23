@@ -36,18 +36,29 @@ pub(super) fn over_chrome(ui: &egui::Ui, position: egui::Pos2) -> bool {
         .is_some_and(|layer| layer != ui.layer_id())
 }
 
-/// Where the primary button last went `down`, or up, in this pass.
-pub(super) fn primary_at(input: &egui::InputState, down: bool) -> Option<egui::Pos2> {
-    use egui::{Event::PointerButton, PointerButton::Primary};
-    input.events.iter().rev().find_map(|event| match event {
-        PointerButton {
+/// Where the hand is, the keys it holds and where it last pressed in this pass.
+/// On the pass that lets the button go, place and keys are the release's own.
+pub(crate) fn hand_at(
+    input: &egui::InputState,
+) -> (Option<egui::Pos2>, egui::Modifiers, Option<egui::Pos2>) {
+    let mut hand = (input.pointer.latest_pos(), input.modifiers, None);
+    for event in &input.events {
+        if let egui::Event::PointerButton {
             pos,
             button,
             pressed,
-            ..
-        } => (*button == Primary && *pressed == down).then_some(*pos),
-        _ => None,
-    })
+            modifiers,
+        } = *event
+        {
+            let primary = button == egui::PointerButton::Primary;
+            if primary && pressed {
+                hand.2 = Some(pos);
+            } else if primary && !input.pointer.primary_down() {
+                (hand.0, hand.1) = (Some(pos), modifiers);
+            }
+        }
+    }
+    hand
 }
 
 /// What the placement surface reads off egui for one frame.

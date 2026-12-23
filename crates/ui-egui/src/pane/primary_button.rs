@@ -3,10 +3,8 @@
 //! the paper simulator's lines and aim, then the pointer tool over the
 //! drawings and the mirrored marks, and only then the pan.
 //!
-//! Paper arbitration takes the pointer the frame already read and answers
-//! whether paper consumed it. `PaneGestures` then updates local and mirrored
-//! drawings in `quantick_drawings::gesture`; navigation receives both answers
-//! before pan.
+//! Paper answers whether it took the pointer, `PaneGestures` then updates the
+//! drawings, and navigation hears both answers before the pan.
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::toolrail::ToolRailExt as _;
@@ -20,7 +18,7 @@ use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
 use crate::toolrail::Tool;
 
-use super::gesture_input::primary_at;
+use super::gesture_input::hand_at;
 use super::{PaneChrome, SharedPointer};
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
@@ -47,10 +45,7 @@ impl PaperArbitration<'_> {
     /// Who owns the primary button before the drawings are asked: the paper
     /// simulator's grabbed lines, its cancel targets and the cmd-trading aim.
     ///
-    /// One arm of [`super::ChartPane::handle_navigation`], called once per
-    /// frame with the pointer the frame already read. Returns whether paper
-    /// took the gesture, which is what keeps the chart from panning under a
-    /// held line.
+    /// Returns whether paper took the gesture: the chart then does not pan.
     pub(super) fn handle(
         &self,
         ui: &egui::Ui,
@@ -77,7 +72,7 @@ impl PaperArbitration<'_> {
         // Order lines take the pointer before the drawings: they sit higher in
         // the draw stack. Not while a drawing tool is armed: a click meant to
         // drop an anchor must not also cancel the order under it.
-        let modifiers = ui.input(|input| input.modifiers);
+        let (_, modifiers, pressed_at) = ui.input(hand_at);
         let press = PanePointer {
             over_floating: over_chrome,
             on_pane_chrome: pointer_position
@@ -112,7 +107,7 @@ impl PaperArbitration<'_> {
             });
         let click = quantick_paper::desk::ClickPass {
             pass: ui.ctx().cumulative_pass_nr(),
-            pressed_at: ui.input(|input| primary_at(input, true)).map(point),
+            pressed_at: pressed_at.map(point),
             lost: range_held || !ui.input(|input| input.focused),
         };
         // The wheel over the plot: with an aim up it belongs to the ruler, and the

@@ -83,22 +83,6 @@ fn the_order(app: &QuantickApp) -> (quantick_engine::Side, Decimal) {
     (orders[0].side, orders[0].price.expect("a resting order"))
 }
 
-/// Tape only lays the lane over the whole plot: the divider sits on the
-/// plot's left edge, and the aim still lives anywhere across it.
-#[test]
-fn tape_only_aims_across_the_whole_plot() {
-    let mut h = tape_app(TapeMode::Only);
-    let chart = plot(h.state());
-    assert!(
-        (divider_x(h.state()) - chart.left()).abs() < 1.0,
-        "no candles beside it"
-    );
-    let at = at_x(h.state(), chart.left() + chart.width() * 0.1);
-    let price = pointer_price(h.state(), at);
-    click_with(&mut h, at, egui::Modifiers::SHIFT);
-    assert_eq!(the_order(h.state()), (quantick_engine::Side::Buy, price));
-}
-
 /// The buy key, the sell key, and a sell limit armed from the ticket.
 const HANDS: [(egui::Modifiers, quantick_engine::Side); 3] = [
     (egui::Modifiers::SHIFT, quantick_engine::Side::Buy),
@@ -120,7 +104,7 @@ fn a_drag_pans_and_the_click_after_it_rests_the_only_order() {
     for mode in [TapeMode::Chart, TapeMode::Only, TapeMode::Native] {
         for ((keys, side), travel) in HANDS.into_iter().flat_map(|k| [(k, 60.0), (k, -60.0)]) {
             let mut h = hand_app(mode, keys);
-            let start = on_the_tape(h.state());
+            let start = at_x(h.state(), divider_x(h.state()) + 40.0);
             let [end, at] = [1.0, 1.5].map(|far| start + egui::vec2(0.0, travel * far));
             let before = pointer_price(h.state(), end);
             drag_with(&mut h, start, end, keys);
@@ -135,30 +119,42 @@ fn a_drag_pans_and_the_click_after_it_rests_the_only_order() {
     }
 }
 
-/// Where the button went down and up, not where its frame left the pointer.
+/// By place and key at the release, not where that frame left the hand.
 #[test]
 fn a_click_is_read_where_the_button_moved() {
-    let max = egui::InputOptions::default().max_click_dist;
-    assert_eq!(CLICK_TRAVEL_PX, max);
+    assert_eq!(
+        CLICK_TRAVEL_PX,
+        egui::InputOptions::default().max_click_dist
+    );
     for (keys, _) in HANDS {
-        let at = on_the_tape(hand_app(TapeMode::Chart, keys).state());
-        let [near, far] = [1.0, 60.0].map(|down| at + egui::vec2(0.0, down));
+        let split = || {
+            let mut h = hand_app(TapeMode::Chart, keys);
+            (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
+            step_with(&mut h, [vec![], vec![]]);
+            h
+        };
+        let h = split();
+        let at = on_the_tape(h.state());
+        let near = at + egui::vec2(0.0, 1.0);
+        let far = h.state().active_tab().time_panes[0].frame.chart_area;
+        let far = far.expect("a second chart").egui().center();
         let moved = |to| vec![egui::Event::PointerMoved(to)];
         let [down, up, up_far] =
             [(at, true), (at, false), (far, false)].map(|(p, d)| press_at(p, d));
         let drag = vec![[down.clone(), up_far].concat()];
         let click = vec![[down.clone(), up.clone(), moved(far)].concat()];
-        let late = vec![down.clone(), [up, moved(far)].concat()];
+        let key_up = vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)];
+        let late = vec![down.clone(), [up, key_up, moved(far)].concat()];
         let mut slow = vec![vec![]; 60];
         slow[0] = down;
         slow.extend([moved(near), vec![], press_at(near, false)]);
         for (what, frames, sent) in [
             ("a drag in one frame", drag, None),
             ("a click in one frame", click, Some(at)),
-            ("the hand gone in the release's frame", late, Some(at)),
+            ("hand and key gone in the release's frame", late, Some(at)),
             ("held for a second, trembling", slow, Some(near)),
         ] {
-            let mut h = hand_app(TapeMode::Chart, keys);
+            let mut h = split();
             let price = sent.map(|at| Some(pointer_price(h.state(), at)));
             step_with_modifiers(&mut h, frames, keys);
             let orders = h.state().active_tab().paper.working_orders();

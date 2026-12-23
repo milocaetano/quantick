@@ -632,7 +632,7 @@ fn draw_panes(
         .filter_map(|(slot, areas)| areas.map(|(chart, _)| (slot + 1, chart)))
         .chain(rects.flow_areas.map(|areas| (0 as PaneIndex, areas.body)))
         .collect();
-    let pointer = ui.ctx().pointer_latest_pos();
+    let (pointer, ..) = ui.input(crate::pane::gesture_input::hand_at);
     let hovered = pointer.and_then(|at| addressed.iter().find(|(_, rect)| rect.contains(at)));
     let trading_pane = aim(AimFacts {
         hovered: hovered.map(|(side, _)| *side),

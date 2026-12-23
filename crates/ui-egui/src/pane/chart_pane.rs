@@ -424,18 +424,12 @@ impl ChartPane {
             chrome,
         );
         self.handle_context_menu(&chart, &areas, &bands, chrome);
-        let (primary, pointer_position, modifiers) = ui.input(|input| {
-            let hand = &input.pointer;
-            let primary = [
-                hand.primary_pressed(),
-                hand.primary_down(),
-                hand.primary_released(),
-            ];
-            // Let go: where that was, not where the hand went since.
-            let let_go = gesture_input::primary_at(input, false).filter(|_| !hand.primary_down());
-            (primary, let_go.or(hand.latest_pos()), input.modifiers)
-        });
-        let [primary_pressed, primary_down, primary_released] = primary;
+        let (pointer_position, ..) = ui.input(gesture_input::hand_at);
+        let modifiers = ui.input(|input| input.modifiers);
+        let button = |read: fn(&egui::PointerState) -> bool| ui.input(|input| read(&input.pointer));
+        let primary_pressed = button(egui::PointerState::primary_pressed);
+        let primary_down = button(egui::PointerState::primary_down);
+        let primary_released = button(egui::PointerState::primary_released);
         // Floating chrome is opaque to the pointer: over it the chart sets no cursor, selects
         // nothing and starts no drag. A drag begun on the canvas keeps running across it.
         let over_chrome =

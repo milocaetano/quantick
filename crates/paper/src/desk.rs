@@ -327,10 +327,8 @@ impl Desk {
     }
 
     /// The hand `panned` `pane`, taking its axis along: the aim over it starts
-    /// again under the pointer, or the pan's travel would count twice. The press
-    /// that panned sends no entry.
+    /// again under the pointer, or the pan's travel would count twice.
     pub fn follow_pan(&mut self, pane: usize, panned: bool) {
-        (self.gesture.entry_press).take_if(|press| panned && press.pane == pane);
         (self.gesture.aim_hold).take_if(|held| panned && held.pane == pane);
     }
 
@@ -715,7 +713,8 @@ impl Desk {
             return Some(InputOutcome::claimed(sent));
         }
         let press = (self.gesture.entry_press).take_if(|press| press.pane == frame.pane)?;
-        let held = still(press.at) && click.pass.saturating_sub(press.pass) <= 1;
+        let unbroken = (click.pass.checked_sub(press.pass)).is_some_and(|gap| gap <= 1);
+        let held = unbroken && still(press.at);
         let (_, command) = here.filter(|(entry, _)| held && *entry == press.entry)?;
         if frame.primary_released {
             // The release stays the canvas's too, as any click's does.

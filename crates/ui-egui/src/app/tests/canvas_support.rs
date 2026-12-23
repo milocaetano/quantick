@@ -301,7 +301,14 @@ pub(super) fn step_with_modifiers(
     frames: impl IntoIterator<Item = Vec<egui::Event>>,
     modifiers: egui::Modifiers,
 ) {
-    let held = |events| [vec![egui::Event::ModifiersChanged(modifiers)], events].concat();
+    let held = |mut events: Vec<egui::Event>| {
+        for event in &mut events {
+            if let egui::Event::PointerButton { modifiers: on, .. } = event {
+                *on = modifiers;
+            }
+        }
+        [vec![egui::Event::ModifiersChanged(modifiers)], events].concat()
+    };
     step_with(harness, frames.into_iter().map(held));
     let released = egui::Event::ModifiersChanged(egui::Modifiers::NONE);
     harness.input_mut().events.push(released);

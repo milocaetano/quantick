@@ -277,9 +277,12 @@ fn the_pass_of_a_covered_pane_leaves_the_press_alone() {
 #[test]
 fn a_pan_escape_and_a_new_timeline_end_the_press() {
     type Told = fn(&mut Desk);
-    let rows: [(&str, Told, usize); 4] = [
-        ("pan", |desk| desk.follow_pan(0, true), 0),
-        ("another pane's pan", |desk| desk.follow_pan(7, true), 1),
+    let rows: [(&str, Told, usize); 3] = [
+        (
+            "the pan before the press",
+            |desk| desk.follow_pan(0, true),
+            1,
+        ),
         ("escape", |desk| assert!(desk.cancel_gesture()), 0),
         ("timeline", Desk::reset_timeline, 0),
     ];
