@@ -7,22 +7,21 @@ use quantick_orderflow::{HeatModel, HeatmapConfig};
 pub const PRESET_PAGE_MAX: usize = 64;
 
 impl BubbleLook {
-    /// File order is preserved; a reload may change it between pages.
+    /// File order, then the shipped looks the file lacks; a reload may change it between pages.
     pub fn preset_page(&self, offset: usize, limit: usize) -> Result<Vec<String>, StoreError> {
         if !(1..=PRESET_PAGE_MAX).contains(&limit) {
             return Err(StoreError::invalid(format!(
                 "Preset page limit must be 1..={PRESET_PAGE_MAX}"
             )));
         }
-        if offset > self.presets.presets.len() {
+        if offset > self.presets.looks().count() {
             return Err(StoreError::invalid(
                 "Preset page offset exceeds the available count",
             ));
         }
         Ok(self
             .presets
-            .presets
-            .iter()
+            .looks()
             .skip(offset)
             .take(limit)
             .map(|preset| preset.name.clone())
@@ -49,9 +48,14 @@ impl BubbleLook {
         config: &mut HeatmapConfig,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
-        let preset = match self.presets.pick(name) {
+        let preset = match self.presets.get(name) {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
-            _ => return Err(StoreError::invalid("Unknown or empty bubble preset name")),
+            _ => {
+                return Err(StoreError::invalid(format!(
+                    "Unknown bubble preset '{name}'; list names with \
+                     orderflow.bubbles.presets.list, or reset with orderflow.bubbles.reset"
+                )));
+            }
         };
         // Dressed as the pick does, so a look worn over another Trail reads as itself.
         let mut desired = config.clone();

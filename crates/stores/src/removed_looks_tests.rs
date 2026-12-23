@@ -8,7 +8,12 @@ mod scratch {
 }
 
 const ORIGINAL: &str = "active = 'dense tape'";
-const SAVED_OVER: &str = "active = 'mini index regions'";
+/// What another program's save leaves: nothing removed, or a removed look it
+/// kept in the file.
+const SAVED_OVER: [&str; 2] = [
+    "active = 'mini index regions'",
+    "active = 'dense tape' # saved",
+];
 
 fn holds(text: &str) -> bool {
     text.contains("dense tape")
@@ -18,14 +23,16 @@ fn holds(text: &str) -> bool {
 /// saved over the original: its good copy stays.
 #[test]
 fn a_copy_made_meanwhile_is_never_replaced_by_the_save() {
-    let dir = scratch::ScratchDir::new("copy-race");
-    let path = dir.path().join("bubbles.toml");
-    let copy = backup_path(&path);
-    std::fs::write(&path, ORIGINAL).unwrap();
-    copy_aside(&path, &copy, holds).unwrap();
-    std::fs::write(&path, SAVED_OVER).unwrap();
-    copy_aside(&path, &copy, holds).unwrap();
-    assert_eq!(std::fs::read_to_string(&copy).unwrap(), ORIGINAL);
+    for saved in SAVED_OVER {
+        let dir = scratch::ScratchDir::new("copy-race");
+        let path = dir.path().join("bubbles.toml");
+        let copy = backup_path(&path);
+        std::fs::write(&path, ORIGINAL).unwrap();
+        copy_aside(&path, &copy, holds).unwrap();
+        std::fs::write(&path, saved).unwrap();
+        copy_aside(&path, &copy, holds).unwrap();
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), ORIGINAL, "{saved}");
+    }
 }
 
 /// Many programs at once, each saving over the original as soon as its copy is
@@ -41,7 +48,7 @@ fn programs_starting_together_keep_the_original() {
             start.wait();
             let made = back_up(&path, holds).is_ok();
             // One whose copy failed leaves the file alone, and tries again later.
-            made && crate::atomic_write::atomic_write(&path, SAVED_OVER).is_ok()
+            made && crate::atomic_write::atomic_write(&path, SAVED_OVER[1]).is_ok()
         };
         let programs: Vec<_> = (0..8).map(|_| scope.spawn(program)).collect();
         let ended = programs.into_iter().map(|program| program.join().unwrap());
