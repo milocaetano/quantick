@@ -781,7 +781,7 @@ impl BrokerCore {
     /// the silent socket may still wake, but it refuses each of them as
     /// expired (see [`Self::expiry`]).
     pub fn on_clock(&mut self, now_ms: i64) -> Vec<VenueEvent> {
-        self.silence.clock = Some(now_ms);
+        self.tell_time(now_ms);
         if self.link != LinkState::Up {
             self.silence.alive_at = None;
             return Vec::new();
@@ -807,6 +807,11 @@ impl BrokerCore {
         let mut events = vec![VenueEvent::Notice(VenueNotice::LinkLost)];
         self.abandon_unanswered(&mut events);
         events
+    }
+
+    /// The time alone: what a request sent next expires by ([`Self::expiry`]).
+    pub fn tell_time(&mut self, now_ms: i64) {
+        self.silence.clock = Some(now_ms);
     }
 
     /// When a request sent now stops being waited for: the earliest moment

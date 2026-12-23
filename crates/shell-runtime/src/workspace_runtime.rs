@@ -157,7 +157,9 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             let policy = self.history.policy(self.tz, tab_id == active);
             // Told when its own drain begins, not at the tick's start: the
             // stamp its prints and depth take, and what its ages are judged at.
-            tab.core.now.wall_ms = wall_clock_ms();
+            let now_ms = wall_clock_ms();
+            tab.core.now.wall_ms = now_ms;
+            BorrowMut::<PaperAccount>::borrow_mut(tab.paper.account_mut()).tell_broker_time(now_ms);
             tab.tell_feed();
             tab.drain_frame_observed(tab_id, config, policy, &mut self.alerts);
             // The drain's end, read once: each live print it carried records
