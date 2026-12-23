@@ -111,23 +111,14 @@ impl VenueQuote {
     }
 
     /// Fold one price into [`Self::tape_decimals`]: each is folded once, as
-    /// it arrives.
+    /// it arrives. One modulo on the settled path: a price padded past the
+    /// decimals already seen (Binance's `76200.01000000`) normalizes only when
+    /// the padding hides a new digit.
     pub fn observe_price(&mut self, price: Decimal) {
-        self.tape_decimals = self.tape_decimals_with(price);
-    }
-
-    /// [`Self::tape_decimals`] had `price` been folded too. One modulo on
-    /// the settled path: a price padded past the decimals already seen
-    /// (Binance's `76200.01000000`) normalizes only when the padding hides a
-    /// new digit.
-    #[must_use]
-    fn tape_decimals_with(&self, price: Decimal) -> u32 {
         let (scale, seen) = (price.scale(), self.tape_decimals);
         let unit = 10_i128.checked_pow(scale.saturating_sub(seen));
         if scale > seen && unit.is_some_and(|unit| price.mantissa() % unit != 0) {
-            price.normalize().scale()
-        } else {
-            seen
+            self.tape_decimals = price.normalize().scale();
         }
     }
 }
