@@ -175,6 +175,12 @@ fn sample_drag_is_scoped_and_reuses_the_press_origin() {
         Model::update(&mut second, gesture(2.0, true, 40.0, false)).request,
         Some(HeaderIntent::SetSample(BubbleSample::Candle, 3.0))
     );
+    // A drag whose start this model never saw sizes nothing, however long it runs.
+    let mut unseen = State::default();
+    for _ in 0..2 {
+        let effects = Model::update(&mut unseen, gesture(1.0, false, 40.0, false));
+        assert_eq!(effects.request, None);
+    }
     // Letting go writes nothing more and forgets the press.
     assert_eq!(
         Model::update(&mut first, gesture(3.0, false, 80.0, true)).request,

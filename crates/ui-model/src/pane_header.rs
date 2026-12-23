@@ -165,11 +165,12 @@ impl State {
         up_px: f32,
         started: bool,
     ) -> f32 {
-        let start = self
-            .drag
-            .filter(|(which, _)| !started && *which == sample)
-            .map_or(fallback, |(_, start)| start);
-        dragged_scale(start, up_px)
+        if started {
+            return dragged_scale(fallback, up_px);
+        }
+        // A drag this model never saw start (another button began it) sizes nothing.
+        let pressed = self.drag.filter(|(which, _)| *which == sample);
+        pressed.map_or(fallback, |(_, start)| dragged_scale(start, up_px))
     }
 
     pub fn side(&self, side: LaneSide) -> Option<SideSegment> {

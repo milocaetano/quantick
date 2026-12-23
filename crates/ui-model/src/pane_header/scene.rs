@@ -44,7 +44,7 @@ pub const DOT_GLOW_HOVERED: [(f32, f32); 2] = [(3.0, 0.2), (1.5, 0.45)];
 pub const KEY_PRESSED_OPACITY: f32 = 0.6;
 /// The rule after the mark, in the band's ink this strong.
 const MARK_RULE_OPACITY: f32 = 0.35;
-/// How high the sample's value floats over the chart below it.
+/// How high the size's value floats over the chart below it.
 const VALUE_GAP_PX: f32 = 4.0;
 /// Sample value pill text size in reference points.
 const VALUE_FONT_SIZE: f32 = 11.0;

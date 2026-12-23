@@ -509,7 +509,7 @@ fn capsule_slots(
     }
 }
 
-/// The sample's value, floating just below its slot so nothing shifts.
+/// The size's value, floating just below its glyph so nothing shifts.
 fn paint_value(ui: &egui::Ui, id: egui::Id, rect: egui::Rect, scale: f32) {
     let palette = theme::get(ui.ctx());
     let painter = ui
