@@ -6,7 +6,7 @@ use quantick_indicators::InputValue;
 use quantick_indicators::javascript::{Declaration, JsScript, ScriptKind};
 
 use super::js::fault_of;
-use crate::script_runtime::{ScriptRuntime, is_javascript};
+use crate::script_runtime::{NOT_JAVASCRIPT, ScriptRuntime, is_javascript};
 
 /// A script failure as the trader reads it: `<CODE> line N: <message>`, or
 /// `<CODE>: <message>` when the engine names no line.
@@ -38,14 +38,10 @@ pub enum ArmRefusal {
     /// A JavaScript script, and no engine to run it.
     #[error("this build runs no JavaScript")]
     NoRuntime,
-    /// A `.pine` or any other non-`.js` file.
+    /// Any file that is not `.js`.
     #[error("{NOT_JAVASCRIPT}")]
     NotJavaScript,
 }
-
-/// Why a `.pine` or other non-`.js` file is not armed.
-pub const NOT_JAVASCRIPT: &str =
-    "alarms and strategies are written in JavaScript (.js); Pine is for indicators";
 
 /// A JavaScript script that loaded and declared itself, ready to arm.
 #[derive(Clone)]

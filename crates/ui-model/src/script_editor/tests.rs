@@ -230,7 +230,7 @@ fn manual_save_and_failure_recovery_preserve_publication_boundary() {
     assert!(!state.editor().dirty);
     let (revision, document, save) = due(&mut state, 1000);
     assert!(!save);
-    assert!(complete(&mut state, revision, document, Some("PINE_UNKNOWN_NAME")).is_empty());
+    assert!(complete(&mut state, revision, document, Some("JS_THROWN")).is_empty());
     assert!(!state.editor().inputs_ready(&[spec("length")]));
     action(
         &mut state,

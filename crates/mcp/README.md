@@ -47,7 +47,7 @@ the half of the loop that answers on the chart:
 | `quantick_annotate` | `annotate.label.create`, `annotate.arrow.create`, `annotate.zone.create` — routed by `object` | Places a label, arrow or zone at market-time and price coordinates. Visibly attributed to this client wherever the trader sees it. |
 | `quantick_remove_annotation` | `annotate.remove` | Removes one object *an operator* placed. An object the trader drew by hand is refused, whatever ID is asked for. |
 | `quantick_notify` | `notify.popup`, `notify.toast`, `notify.sound` — routed by `channel` | Raises one attributed, rate-limited notification. `sound` needs a scope of its own, off by default. None of them can be taken back. |
-| `quantick_attach_script` | `indicator.script.attach` | Compiles Quantick Pine and attaches the indicator to the focused pane. A script that does not compile is refused with structured diagnostics — code, byte span, line, column, message, notes — so the next attempt can fix the exact span. |
+| `quantick_attach_script` | `indicator.script.attach` | Loads a JavaScript indicator and attaches it to the focused pane. A script that does not load is refused with structured diagnostics: code, byte span, line, column, message, notes. |
 | `quantick_detach_script` | `indicator.script.detach` | Removes one slot this client attached, leaving the pane as it was. |
 
 The **cockpit** profile is a superset of the annotator's: the same tools, plus

@@ -294,6 +294,17 @@ pub(super) fn frame_with(harness: &mut AppHarness, events: Vec<egui::Event>) -> 
     harness.output().clone()
 }
 
+/// One frame's `events` with `keys` held, as the window stamps them.
+pub(super) fn held(keys: egui::Modifiers, mut events: Vec<egui::Event>) -> Vec<egui::Event> {
+    for event in &mut events {
+        if let egui::Event::PointerButton { modifiers, .. } = event {
+            *modifiers = keys;
+        }
+    }
+    events.insert(0, egui::Event::ModifiersChanged(keys));
+    events
+}
+
 /// [`step_with`] with `modifiers` held through its frames and released on
 /// the frame after, as the shared drivers' next frame does.
 pub(super) fn step_with_modifiers(
@@ -301,8 +312,8 @@ pub(super) fn step_with_modifiers(
     frames: impl IntoIterator<Item = Vec<egui::Event>>,
     modifiers: egui::Modifiers,
 ) {
-    let held = |events| [vec![egui::Event::ModifiersChanged(modifiers)], events].concat();
-    step_with(harness, frames.into_iter().map(held));
+    let frames = frames.into_iter().map(|events| held(modifiers, events));
+    step_with(harness, frames);
     let released = egui::Event::ModifiersChanged(egui::Modifiers::NONE);
     harness.input_mut().events.push(released);
 }

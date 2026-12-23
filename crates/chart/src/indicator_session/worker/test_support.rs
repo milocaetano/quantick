@@ -5,6 +5,7 @@
 
 use super::{IndicatorWorker, WorkerCommand, WorkerProgress};
 use quantick_backpressure::envelope::INDICATOR_EVENT_QUEUE;
+use quantick_indicators::javascript::fake::FAKE_RUNTIME;
 use std::sync::mpsc::Receiver;
 
 /// What the worker thread reports about its forming run and its own work.
@@ -24,9 +25,15 @@ pub struct LaneProbe {
 impl IndicatorWorker {
     /// The ordinary endpoint and its loop, unstarted, so a fixture can
     /// finish its initial send/sample before starting admission. It skips
-    /// the host's catalog titles: every title passes through verbatim.
+    /// the host's catalog titles: every title passes through verbatim. Scripts
+    /// run on the fake engine.
     pub fn prepared_for_test(progress: WorkerProgress) -> (Self, impl FnOnce() + Send + 'static) {
-        Self::prepared(progress, INDICATOR_EVENT_QUEUE, str::to_owned)
+        Self::prepared(
+            progress,
+            INDICATOR_EVENT_QUEUE,
+            str::to_owned,
+            Some(&FAKE_RUNTIME),
+        )
     }
 
     /// How many forming-bar updates have been sent down this channel.

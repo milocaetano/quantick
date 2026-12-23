@@ -71,7 +71,7 @@ fn registered_contracts_are_inert() {
         (wire::CANCEL_CAPABILITY_ID, json!({"revision":"0"})),
         (
             wire::SAVE_CAPABILITY_ID,
-            json!({"revision":"0","id":"reversal.pine"}),
+            json!({"revision":"0","id":"reversal.js"}),
         ),
     ] {
         let action = registry.lookup(id, 1).unwrap();
