@@ -164,16 +164,6 @@ fn run_unpainted_stage(
         }
         FrameStage::RequestRepaint => ctx.request_repaint_after(REPAINT_INTERVAL),
         FrameStage::BackgroundStrategyCleanup => {
-            if !painted {
-                let now_ms = app.active_tab().core.now.wall_ms;
-                let every = |_| true;
-                frame_upkeep::observe_connections(
-                    &mut app.runtime.tabs,
-                    &app.config,
-                    now_ms,
-                    every,
-                );
-            }
             frame_upkeep::clean_up_unshown_strategies(&mut app.runtime.tabs, painted);
         }
         FrameStage::PlayAlerts => app.play_alerts(),

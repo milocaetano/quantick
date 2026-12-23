@@ -123,9 +123,13 @@ pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
         }
     }
     answer_close(app, ctx, WindowId::ROOT, egui::ViewportId::ROOT);
-    // While nothing paints, no child answers for itself.
+    // While nothing paints, no status line watches the connections and no
+    // child answers for itself.
     if hidden {
         control::observe_hidden(&mut app.presentation.native, ctx);
+        let now_ms = app.active_tab().core.now.wall_ms;
+        let (tabs, config) = (&mut app.runtime.tabs, &app.config);
+        quantick_shell_runtime::frame_upkeep::observe_connections(tabs, config, now_ms, |_| true);
         for window in windows.into_iter().filter(|id| *id != WindowId::ROOT) {
             if app.runtime.tabs.windows().window(window).is_some() {
                 answer_close(app, ctx, window, viewport(window));

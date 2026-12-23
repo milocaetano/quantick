@@ -7,7 +7,6 @@
 use std::borrow::Borrow;
 
 use quantick_paper::PaperAccount;
-use quantick_session::pane_live_trade::PrintPaper;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_sources::feed_event::{FeedConnectionState, FeedNotice};
