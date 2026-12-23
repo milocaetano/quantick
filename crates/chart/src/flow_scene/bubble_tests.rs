@@ -11,9 +11,7 @@ use quantick_appearance::PremultipliedRgba;
 use quantick_appearance::scene::{Ink, Mesh, ScenePrim};
 use quantick_engine::Side;
 use quantick_orderflow::config::DEFAULT_READABLE_MIN_RADIUS;
-use quantick_orderflow::config::painting::{
-    PIE_START_ANGLE, PREVIEW_LARGE_PRINT_SIZE, PREVIEW_MATCHED_FRACTION,
-};
+use quantick_orderflow::config::painting::{PIE_START_ANGLE, PREVIEW_MATCHED_FRACTION};
 use quantick_orderflow::{BubbleRenderMode, BubbleStyle, ConsumptionMark, side_offset_y};
 
 fn luminance(color: PremultipliedRgba) -> f32 {
@@ -76,6 +74,9 @@ fn buy_mark(center: [f32; 2], radius: f32, size: f32) -> BubbleMark {
 /// `min_radius`. Anchoring the readability floor there made both the dust
 /// merge and the hollow ring inert on exactly the look the project opens
 /// with, which is the regression this guards.
+/// The normalized size of the test's large sample print.
+const LARGE_PRINT_SIZE: f32 = 0.85;
+
 #[test]
 fn a_low_detail_radius_does_not_disarm_the_readability_floor() {
     let dense_tape_btc = BubbleStyle {
@@ -160,16 +161,12 @@ fn the_preview_draws_a_bubble_exactly_the_way_the_chart_does() {
         };
         let colors = bookmap_colors(&bubbles);
         let at = [120.0, 80.0];
-        let radius = bubble_radius(
-            PREVIEW_LARGE_PRINT_SIZE,
-            bubbles.min_radius,
-            bubbles.max_radius,
-        );
+        let radius = bubble_radius(LARGE_PRINT_SIZE, bubbles.min_radius, bubbles.max_radius);
         let offset = side_offset_y(Side::Buy, bubbles.side_offset, false);
         let live = drawn(
             BubbleMark {
                 matched: Some(PREVIEW_MATCHED_FRACTION),
-                ..buy_mark([at[0], at[1] + offset], radius, PREVIEW_LARGE_PRINT_SIZE)
+                ..buy_mark([at[0], at[1] + offset], radius, LARGE_PRINT_SIZE)
             },
             &bubbles,
             &colors,
@@ -177,7 +174,7 @@ fn the_preview_draws_a_bubble_exactly_the_way_the_chart_does() {
         let mut preview = vec![];
         let print = PreviewBubble {
             center: at,
-            size: PREVIEW_LARGE_PRINT_SIZE,
+            size: LARGE_PRINT_SIZE,
             side: Side::Buy,
             linked_reduction: true,
             buy_share: 1.0,

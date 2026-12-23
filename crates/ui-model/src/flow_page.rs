@@ -15,6 +15,7 @@ use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::flow_scene::bubble::bubble_colors;
 use quantick_chart::flow_scene::heatmap::palette_of;
 use quantick_chart::flow_scene::style_sample::{tape_sample, trail_sample};
+use quantick_chart::pane_header::FlowHeaderState;
 use quantick_control::wire::{WireU64, canonical_f32};
 use quantick_control_wire::bubble_preset::{ApplyInput, BUBBLE_PRESET_APPLY};
 use quantick_control_wire::bubble_scale::{BUBBLE_SCALE, BubbleScaleInput, BubbleScaleTarget};
@@ -27,7 +28,7 @@ use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::{HeatmapConfig, LaneSide, LaneView, TickBubbleStyle};
 use quantick_stores::bubble_look::BubbleLook;
 
-/// The step a size slider moves by, so a drag sends few calls.
+/// The grid a dragged size lands on, so a drag sends few calls.
 pub const SIZE_STEP: f32 = 0.05;
 
 const TICK_BARS_ONLY: &str = "tick bars only";
@@ -35,6 +36,8 @@ const NOT_ON_THIS_FEED: &str = "not on this feed";
 const HIDDEN_SIDE: &str = "this side is hidden";
 const LAST_SIDE: &str = "the only side shown";
 const BUBBLES_OFF: &str = "bubbles are off";
+const MARKET_HOLDS_TAPE: &str = "the market holds the Tape away";
+const CUSTOM_SPHERES: &str = "Custom spheres";
 
 /// One layer's switch as the pane reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -77,20 +80,25 @@ pub struct SideFacts {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Facts {
     pub tick_chart: bool,
+    /// The stored view, which Show Trail switches.
     pub view: LaneView,
+    /// The sides on screen, the market's hold included.
+    pub shown: LaneView,
+    /// The market holds the Tape away: its rows and Show Trail wait.
+    pub held: bool,
     pub tape: SideFacts,
     pub trail: SideFacts,
     /// The asset whose looks and sizes are saved, when saving is on.
     pub saved_for: Option<String>,
 }
 
-/// What the pane hands [`Facts::read`]: its view, each side's bubbles and L2
-/// switches and bubble size, and the looks its asset may wear.
+/// What the pane hands [`Facts::read`]: its header's state, each side's
+/// bubbles and L2 switches, and the looks its asset may wear.
 pub struct Reading<'a> {
     pub tick_chart: bool,
-    pub view: LaneView,
-    /// Bubbles, L2 and bubble size of the Tape, then of the Trail.
-    pub sides: [(Layer, Layer, Option<f32>); 2],
+    pub header: FlowHeaderState,
+    /// Bubbles and L2 of the Tape, then of the Trail.
+    pub layers: [(Layer, Layer); 2],
     pub look: &'a BubbleLook,
     /// The Trail's own style, when it wears one.
     pub tick: Option<TickBubbleStyle>,
@@ -102,7 +110,7 @@ impl Facts {
     #[must_use]
     pub fn read(reading: Reading<'_>) -> Self {
         let Reading {
-            look, tick, sides, ..
+            look, tick, header, ..
         } = reading;
         let asset = look.asset();
         let worn_tick = look.tick_preset_worn(tick);
@@ -120,8 +128,13 @@ impl Facts {
             worn: preset.name == look.look_name(),
             name: Some(preset.name.clone()),
         });
-        let [tape, trail] = sides;
-        let side = |(bubbles, l2, size), looks, look_worn| SideFacts {
+        let [tape, trail] = reading.layers;
+        let (tape, trail) = ((tape, header.tape_sample), (trail, header.candle_sample));
+        // Spheres no stored look carries still have a name to show.
+        let trail_worn = worn_tick
+            .clone()
+            .or(tick.map(|_| CUSTOM_SPHERES.to_owned()));
+        let side = |((bubbles, l2), size), looks, look_worn| SideFacts {
             bubbles,
             l2,
             size,
@@ -130,12 +143,14 @@ impl Facts {
         };
         Self {
             tick_chart: reading.tick_chart,
-            view: reading.view,
+            view: header.view,
+            shown: header.shown_view,
+            held: header.market_held,
             tape: side(tape, tape_looks.collect(), look.look_name().to_owned()),
             trail: side(
                 trail,
                 std::iter::once(plain).chain(spheres).collect(),
-                worn_tick.clone().unwrap_or_default(),
+                trail_worn.unwrap_or_default(),
             ),
             saved_for: asset
                 .filter(|asset| asset.saves_changes())
@@ -168,6 +183,15 @@ pub fn sample(
             trail_sample(rect, tick.map(|tick| (tick, config.palette)), canvas, theme)
         }
     })
+}
+
+/// The press of a size slider dragged from `from` to `to`: the size on the
+/// step grid, or none when that is the size the side already has.
+#[must_use]
+pub fn sized(side: LaneSide, from: f32, to: f32) -> Option<Act> {
+    let step = (to / SIZE_STEP).round() * SIZE_STEP;
+    let moved = |to: f32| canonical_f32(to, 2) != canonical_f32(from, 2);
+    (moved(to) && moved(step)).then_some(Act::Size(side, step))
 }
 
 /// A press on a row.
@@ -320,10 +344,17 @@ pub struct Page {
 
 /// One side's rows: the same four on the Tape and on the Trail.
 fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
-    let (own, hidden) = match side {
-        LaneSide::Tape => (&facts.tape, !facts.view.shows(LaneSide::Tape)),
-        LaneSide::Trail => (&facts.trail, !facts.view.shows(LaneSide::Trail)),
+    let own = match side {
+        LaneSide::Tape => &facts.tape,
+        LaneSide::Trail => &facts.trail,
     };
+    let hidden = (!facts.shown.shows(side)).then(|| {
+        if facts.held && side == LaneSide::Tape {
+            MARKET_HOLDS_TAPE
+        } else {
+            HIDDEN_SIDE
+        }
+    });
     let (bubbles, l2, _) = side_parts(side);
     let row = |label, control, off| Row {
         label,
@@ -335,14 +366,14 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
         let off = if layer.blocked {
             Some(NOT_ON_THIS_FEED)
         } else {
-            hidden.then_some(HIDDEN_SIDE)
+            hidden
         };
         let (on, turns) = (layer.on, Turn::Layer(to));
         row(label, Control::Switch { on, turns }, off)
     };
     // The Trail has a size and a style of its own on tick bars only.
     let waits = (side == LaneSide::Trail && !facts.tick_chart).then_some(TICK_BARS_ONLY);
-    let waits = waits.or(hidden.then_some(HIDDEN_SIDE));
+    let waits = waits.or(hidden);
     let scale = own.size.unwrap_or(1.0);
     let size_off = waits.or(own.size.is_none().then_some(BUBBLES_OFF));
     let current = (!own.looks.iter().any(|look| look.worn) && !own.look_worn.is_empty())
@@ -373,7 +404,11 @@ pub fn page(facts: &Facts) -> Page {
             on: facts.view.shows(LaneSide::Trail),
             turns: Turn::Trail,
         },
-        off: (facts.view == LaneView::CandlesOnly).then_some(LAST_SIDE),
+        off: if facts.held {
+            Some(MARKET_HOLDS_TAPE)
+        } else {
+            (facts.view == LaneView::CandlesOnly).then_some(LAST_SIDE)
+        },
         note: None,
     };
     let mut trail = vec![show_trail];

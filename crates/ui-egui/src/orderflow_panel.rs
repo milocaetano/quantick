@@ -65,6 +65,8 @@ pub(crate) fn draw(
             .id_salt(("orderflow_panel_seat", id))
             .max_rect(chart),
     );
+    // An ask for the page ends a section's landing, as a hand on the panel does.
+    view.settings_panel.hand_moved(to_page);
     let landing = view.settings_panel.take_request(symbol, folds);
     let mut close = false;
     let mut restart_capture = false;

@@ -33,21 +33,15 @@ pub(super) fn facts(
             blocked,
         }
     };
-    let side = |bubbles, l2, size| (layer(bubbles), layer(l2), size);
     Some(Facts::read(Reading {
         tick_chart: pane.series.state.tick_membership().is_some(),
-        view: header.view,
-        sides: [
-            side(
-                LayerToggle::TapeBubbles,
-                LayerToggle::TapeHeatmap,
-                header.tape_sample,
+        header,
+        layers: [
+            (
+                layer(LayerToggle::TapeBubbles),
+                layer(LayerToggle::TapeHeatmap),
             ),
-            side(
-                LayerToggle::Bubbles,
-                LayerToggle::Heatmap,
-                header.candle_sample,
-            ),
+            (layer(LayerToggle::Bubbles), layer(LayerToggle::Heatmap)),
         ],
         look: view.look(),
         tick: view.cached_config().volume_dots.tick_bubbles,
@@ -100,6 +94,7 @@ fn label(ui: &mut egui::Ui, row: &Row) {
 
 fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<Act>) {
     let right = egui::Layout::right_to_left(egui::Align::Center);
+    let wrap = egui::Layout::left_to_right(egui::Align::TOP).with_main_wrap(true);
     match &row.control {
         Control::Switch { on, turns } => {
             ui.horizontal(|ui| {
@@ -114,11 +109,9 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
                 label(ui, row);
                 let mut value = *scale;
                 let range = MIN_BUBBLE_DISPLAY_SCALE..=MAX_BUBBLE_DISPLAY_SCALE;
-                let slider = egui::Slider::new(&mut value, range)
-                    .step_by(f64::from(flow_page::SIZE_STEP))
-                    .suffix("×");
+                let slider = egui::Slider::new(&mut value, range).suffix("×");
                 if ui.with_layout(right, |ui| ui.add(slider)).inner.changed() {
-                    acts.push(Act::Size(*side, value));
+                    acts.extend(flow_page::sized(*side, *scale, value));
                 }
             });
         }
@@ -128,7 +121,8 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
             current,
         } => {
             ui.horizontal(|ui| label(ui, row));
-            ui.horizontal_wrapped(|ui| {
+            let room = egui::vec2(ui.available_width(), PICTURE.y);
+            ui.allocate_ui_with_layout(room, wrap, |ui| {
                 for look in looks {
                     if picture(ui, *side, look, samples) {
                         acts.push(Act::Look(*side, look.name.clone()));

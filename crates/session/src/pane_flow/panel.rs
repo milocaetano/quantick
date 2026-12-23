@@ -40,18 +40,6 @@ impl PanelEdit<'_> {
         self.config.set_heat_model(self.look.factory_heat_model());
         self.capture_grouping.follow(self.config.price_grouping);
     }
-
-    /// Wear the tick-sphere preset `name`, or regional FLOW for `None`; a
-    /// refused pick changes nothing.
-    pub fn wear_tick(&mut self, name: Option<&str>) {
-        let worn = self.config.volume_dots.tick_bubbles;
-        if let Ok(style) = self
-            .look
-            .tick_style_tuned(name, TickTuning::default(), worn)
-        {
-            self.config.volume_dots.tick_bubbles = style;
-        }
-    }
 }
 
 impl<T: WorkerThreads> OrderflowPane<T> {

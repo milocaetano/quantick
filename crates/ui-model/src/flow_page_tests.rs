@@ -32,6 +32,8 @@ fn facts(tick_chart: bool, view: LaneView) -> Facts {
     Facts {
         tick_chart,
         view,
+        shown: view,
+        held: false,
         tape: side(vec![look(Some("wide"), true), look(Some("dense"), false)]),
         trail: side(vec![look(None, true), look(Some("spheres"), false)]),
         saved_for: Some("ASSET".to_owned()),
@@ -208,4 +210,39 @@ fn both_sides_have_the_same_rows_and_a_tape_pick_needs_a_name() {
         Act::Look(LaneSide::Tape, None).call(AT, LaneView::Beside),
         None
     );
+}
+
+/// A size the slider only shows is never sent: off the grid or on it, the
+/// page open sends nothing until a drag lands on another step.
+#[test]
+fn a_size_is_sent_only_when_a_drag_lands_on_another_step() {
+    for from in [1.37_f32, 0.9, 1.3, 1.55, 2.85, 1.0] {
+        assert_eq!(sized(LaneSide::Tape, from, from), None, "{from}");
+    }
+    assert_eq!(
+        sized(LaneSide::Tape, 1.37, 1.36),
+        Some(Act::Size(LaneSide::Tape, 1.35))
+    );
+    assert_eq!(
+        sized(LaneSide::Trail, 1.0, 1.012),
+        None,
+        "the step it is on"
+    );
+    let Some(Act::Size(_, to)) = sized(LaneSide::Trail, 1.0, 1.56) else {
+        panic!("a new step is a press");
+    };
+    assert_eq!(sized(LaneSide::Trail, to, to), None, "and it settles there");
+}
+
+/// While the market holds the Tape away only the Trail shows: the Tape's
+/// rows and Show Trail wait, as the header's own switches do.
+#[test]
+fn a_market_hold_greys_the_tapes_rows_and_the_trail_switch() {
+    let mut facts = facts(true, LaneView::Beside);
+    (facts.shown, facts.held) = (LaneView::CandlesOnly, true);
+    let page = page(&facts);
+    for (title, row) in rows(&page) {
+        let waits = title == "TAPE" || row.label == "Show Trail (candles)";
+        assert_eq!(row.off.is_some(), waits, "{title} {}", row.label);
+    }
 }
