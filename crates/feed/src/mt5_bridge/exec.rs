@@ -106,6 +106,10 @@ impl Mt5Connector {
 }
 
 impl BrokerConnector for Mt5Connector {
+    fn label(&self) -> &'static str {
+        "MetaTrader 5"
+    }
+
     fn connect(&mut self, symbol: &str) -> Option<Box<dyn BrokerVenue>> {
         if self.auth.is_none() {
             self.auth = ExecAuth::publish();

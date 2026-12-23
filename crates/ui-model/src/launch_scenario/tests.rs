@@ -188,16 +188,18 @@ fn layer_hooks_switch_the_flow_pane_through_the_layer_call() {
 }
 
 #[test]
-fn a_dock_tab_naming_a_panel_section_opens_it_through_the_panel_call() {
-    let mut window = Window::default();
-    Scenario(&captured(&[("QUANTICK_DOCK_TAB", "bubbles")])).after_replay(&mut window);
-    let [Op::Call(call)] = window.ops.as_slice() else {
-        panic!("expected a single registered call");
-    };
-    assert_eq!(
-        call.id,
-        quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID
-    );
-    assert_eq!(call.input["tab_id"], "13");
-    assert_eq!(call.input["section"], "bubbles");
+fn a_dock_tab_naming_the_flow_panel_or_a_section_opens_it_through_the_panel_call() {
+    for (name, section) in [("bubbles", Some("bubbles")), ("flow", None)] {
+        let mut window = Window::default();
+        Scenario(&captured(&[("QUANTICK_DOCK_TAB", name)])).after_replay(&mut window);
+        let [Op::Call(call)] = window.ops.as_slice() else {
+            panic!("expected a single registered call");
+        };
+        assert_eq!(
+            call.id,
+            quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID
+        );
+        assert_eq!(call.input["tab_id"], "13");
+        assert_eq!(call.input["section"].as_str(), section, "{name}");
+    }
 }

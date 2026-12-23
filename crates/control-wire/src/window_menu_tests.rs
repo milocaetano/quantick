@@ -237,19 +237,16 @@ fn a_panel_row_reads_selected_while_the_open_panel_shows_its_section() {
     let l2 = PanelSection::L2;
     assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", l2), "closed");
     panel.open_on(Some(l2));
+    panel.take_request("BTCUSDT", &mut folds);
     assert!(panel_row_selected(&panel, &folds, "BTCUSDT", l2));
-    folds.set("BTCUSDT", l2, false);
-    assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", l2), "folded");
-    assert!(panel_row_selected(
-        &panel,
-        &folds,
-        "BTCUSDT",
-        PanelSection::Bubbles
-    ));
+    let bubbles = PanelSection::Bubbles;
+    assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", bubbles));
     assert!(
-        panel_row_selected(&panel, &folds, "ETHUSDT", l2),
+        !panel_row_selected(&panel, &folds, "ETHUSDT", l2),
         "per asset"
     );
+    folds.set("BTCUSDT", l2, false);
+    assert!(!panel_row_selected(&panel, &folds, "BTCUSDT", l2), "folded");
 }
 
 #[test]

@@ -6,7 +6,6 @@ use crate::panel_test_support::TestPass as _;
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use quantick_stores::candle_settings::ChartSettingsTab;
-use quantick_stores::ui_state::PanelSection;
 
 const SCREEN: egui::Rect = egui::Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(400.0, 700.0));
 
@@ -76,12 +75,9 @@ fn the_flow_menu_groups_its_settings_doors() {
 }
 
 #[test]
-fn the_l2_and_bubbles_entries_open_the_gears_panel_on_their_section() {
+fn the_l2_and_bubbles_entries_open_the_gears_panel_on_its_page() {
     let menu = egui::Context::default();
-    for (label, section) in [
-        ("configure L2", PanelSection::L2),
-        ("configure bubbles", PanelSection::Bubbles),
-    ] {
+    for label in ["configure L2", "configure bubbles"] {
         let (mut app, _events, _commands, _book) = test_app();
         assert!(!app.active_tab().tape().settings_panel.is_open());
         click(&mut app, &menu, label);
@@ -91,8 +87,8 @@ fn the_l2_and_bubbles_entries_open_the_gears_panel_on_their_section() {
         assert!(panel.is_open(), "{label} opens the panel");
         assert_eq!(
             panel.take_request(&symbol, &mut folds),
-            Some(section),
-            "{label} lands on its own section"
+            None,
+            "{label} lands on the page at the top, on no section"
         );
     }
 }
