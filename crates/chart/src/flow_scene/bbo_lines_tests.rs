@@ -136,6 +136,7 @@ fn quotes_never_show_or_hide_the_lines_at_an_unchanged_zoom() {
         let kept = KeptFlow {
             bbo_fade: Some(&fade),
             now_ms: None,
+            strip: None,
             ..kept_only(&screen)
         };
         let frames: Vec<Drawn> = (0..1_200)
@@ -158,6 +159,7 @@ fn zooming_across_the_threshold_fades_the_lines_over_the_crossfade() {
     let kept = KeptFlow {
         bbo_fade: Some(&fade),
         now_ms: None,
+        strip: None,
         ..kept_only(&screen)
     };
     let draw = |window_ms| paint(kept, &quotes, 60_000, window_ms, true);

@@ -188,6 +188,7 @@ impl<'a> RenderContext<'a> {
             style: self.style,
             current_book_live: self.current_book_live,
             now_ms: self.now_ms,
+            strip: None,
         }
     }
 

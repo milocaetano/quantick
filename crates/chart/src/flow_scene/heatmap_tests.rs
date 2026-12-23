@@ -49,6 +49,7 @@ fn frame<'a>(
         style,
         current_book_live,
         now_ms: None,
+        strip: None,
     }
 }
 
@@ -271,6 +272,36 @@ fn a_kept_strip_says_how_old_its_book_is() {
         assert!(lines().any(|line| line.contains("Current book preview")));
         let age = lines().find(|line| line.starts_with("Book "));
         assert_eq!(age, said, "clock {now_ms:?}");
+    }
+}
+
+/// The pane's glide changes nothing of a book at rest: frame after frame it
+/// paints the strip a pane without one paints.
+#[test]
+fn a_gliding_strip_paints_a_resting_book_as_it_is() {
+    let mut style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        edge_glow: 0.0,
+        ..OrderflowRenderStyle::default()
+    };
+    style.live_lane.forward_book_preview = true;
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-160.0, 60);
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 60, 56, 5, 300.0);
+    let mut projection = projection();
+    projection.cells = Arc::new(vec![cell([1.0, 1.0], [0.2, 0.3], true)]);
+    let plain = heatmap_background(frame(&projection, layout, &style, true), None)
+        .expect("a pane draws a layer");
+    assert!(!quad_rects(&plain).is_empty());
+    let glide = super::strip_glide::StripGlide::default();
+    for pass in 0..3 {
+        let asked = FlowFrame {
+            strip: Some(&glide),
+            ..frame(&projection, layout, &style, true)
+        };
+        let glided = heatmap_background(asked, None).expect("a pane draws a layer");
+        assert_eq!(quad_rects(&glided), quad_rects(&plain), "pass {pass}");
     }
 }
 

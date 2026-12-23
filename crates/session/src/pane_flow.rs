@@ -169,6 +169,8 @@ macro_rules! orderflow_pane {
             pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
             /// How far the best bid and ask lines have faded in.
             pub(crate) bbo_fade: quantick_chart::flow_scene::bbo_lines::BboFade,
+            /// The colours the current book's strip had last frame.
+            pub(crate) strip_glide: quantick_chart::flow_scene::strip_glide::StripGlide,
             /// The lane divider's drag in progress, from press to release.
             pub(crate) lane_drag: Option<quantick_orderflow::LaneDividerDrag>,
             /// The live strip's width left of the divider, as the pane's last
@@ -226,6 +228,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             kept: Default::default(),
             depth_only_zoom: Default::default(),
             bbo_fade: Default::default(),
+            strip_glide: Default::default(),
             lane_drag: None,
             trail_strip_px: 0.0,
             prefix_len: 0,
