@@ -6,7 +6,7 @@
 //! Tape only is the tape across the whole canvas.
 use eframe::egui;
 use quantick_chart::pane_split::side_at;
-use quantick_chart_interaction::pane::{CanvasRepeat, WindowClick};
+use quantick_chart_interaction::pane::{CanvasRepeat, Intent, WindowClick};
 use quantick_orderflow::LaneSide;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_session::pane_core::PaneHand;
@@ -95,7 +95,6 @@ impl ChartPane {
             let at = area.clamp(at).into();
             side_at(flow_rect(area), tape_only, divider, at) == Some(LaneSide::Tape)
         };
-        let over_tape = |at: egui::Pos2| native_tape && over_lane(at);
         let (press, pressed_at, travel, middle_down, delta, scroll, any_click) = ui.input(|i| {
             let p = &i.pointer;
             let travel = p.latest_pos().zip(p.press_origin());
@@ -109,14 +108,12 @@ impl ChartPane {
                 p.any_click(),
             )
         });
-        let mut moves = |tape| (self.model).drag_moves_time(pressed_at, travel.into(), tape);
-        let (candles_time, tape_time) = (moves(false), moves(true));
-        let side = |delta: egui::Vec2, tape: bool| {
-            if tape_time || (candles_time && !tape) {
-                delta
-            } else {
-                egui::vec2(0.0, delta.y)
-            }
+        let moves_time =
+            [false, true].map(|tape| (self.model).drag_moves_time(pressed_at, travel.into(), tape));
+        let pan = |pane: &mut Self, mut delta: egui::Vec2, lane: bool| {
+            let tape = native_tape && lane;
+            delta.x *= f32::from(moves_time[usize::from(tape)]);
+            pane.pan_canvas(delta, total, [tape, lane]);
         };
         // Primary only: the secondary drag is the quick range's
         // (`pane/quick_range.rs`), and the middle button pans below.
@@ -125,8 +122,7 @@ impl ChartPane {
             && chart.dragged_by(egui::PointerButton::Primary)
             && !chart.interact_pointer_pos().is_some_and(on_divider)
         {
-            let tape = press.is_some_and(over_tape);
-            self.pan_canvas(side(chart.drag_delta(), tape), total, tape);
+            pan(self, chart.drag_delta(), press.is_some_and(over_lane));
         }
         // The middle button pans always, mid-placement included: a trader who
         // drops one end of a trend line must be able to go find the other.
@@ -138,8 +134,7 @@ impl ChartPane {
             && middle_down
             && let Some(position) = hover
         {
-            let tape = over_tape(press.unwrap_or(position));
-            self.pan_canvas(side(delta, tape), total, tape);
+            pan(self, delta, over_lane(press.unwrap_or(position)));
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
         }
         // Not with a tool armed: two placement clicks are two anchors. Only a pair of canvas clicks
@@ -163,27 +158,25 @@ impl ChartPane {
             let canvas = at
                 .filter(|at| !tape && overlay.is_none() && !on_divider(*at))
                 .and_then(|at| self.hit_test().canvas_hit(at));
-            self.core
-                .navigate(quantick_chart_interaction::pane::Intent::ReturnToLive {
-                    tape,
-                    tape_live: self
-                        .orderflow
-                        .as_ref()
-                        .is_some_and(|t| t.tape_end().is_live()),
-                    overlay,
-                    canvas,
-                    repeat: Some(repeat),
-                });
+            self.core.navigate(Intent::ReturnToLive {
+                tape,
+                tape_live: self
+                    .orderflow
+                    .as_ref()
+                    .is_some_and(|t| t.tape_end().is_live()),
+                overlay,
+                canvas,
+                repeat: Some(repeat),
+            });
         }
         if chart.hovered() && !scroll_taken && scroll.abs() > 0.0 {
             // Scroll up (positive) zooms in.
             let factor = quantick_chart_interaction::pane_axis::wheel_zoom(scroll);
             let tape = chart.hover_pos().is_some_and(over_lane);
-            self.core
-                .navigate(quantick_chart_interaction::pane::Intent::Zoom {
-                    factor,
-                    tape: tape && self.orderflow.is_some(),
-                });
+            self.core.navigate(Intent::Zoom {
+                factor,
+                tape: tape && self.orderflow.is_some(),
+            });
         }
     }
 
@@ -194,9 +187,9 @@ impl ChartPane {
         !tape || (self.orderflow.is_some() && self.frame.lane_time_strip.is_some())
     }
 
-    /// Up and down pans the shared price axis; sideways, where `Model::drag_moves_time`
-    /// lets it, the candles or the tape's own time: rightward reveals older prints.
-    fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, tape: bool) {
+    /// Up and down pans the pressed side's price axis; sideways, the candles or the
+    /// tape's own time: rightward reveals older prints.
+    fn pan_canvas(&mut self, delta: egui::Vec2, total: usize, [tape, tape_price]: [bool; 2]) {
         let height = self.frame.chart_height;
         let span_px = self
             .frame
@@ -211,14 +204,14 @@ impl ChartPane {
                 )
                 .span_px
             });
-        self.core
-            .navigate(quantick_chart_interaction::pane::Intent::Pan {
-                delta: [delta.x, delta.y],
-                total,
-                tape,
-                span_px,
-                height,
-                auto: self.frame.auto_range,
-            });
+        self.core.navigate(Intent::Pan {
+            delta: [delta.x, delta.y],
+            total,
+            tape,
+            tape_price,
+            span_px,
+            height,
+            auto: self.frame.auto_range,
+        });
     }
 }

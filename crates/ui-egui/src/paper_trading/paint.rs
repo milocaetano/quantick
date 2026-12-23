@@ -54,7 +54,7 @@ impl PaperTrading {
         chart_rect: egui::Rect,
         tag_right: f32,
         axis_x: f32,
-        scale: &PriceScale,
+        [scale, aim_scale]: [&PriceScale; 2],
         reserved_chip_y: Option<f32>,
         pointer: Option<egui::Pos2>,
         aimed_here: bool,
@@ -201,8 +201,8 @@ impl PaperTrading {
             ctx.scene.armed_hint(&hint);
         }
 
-        // On top of every order line: the cmd preview is the thing being
-        // aimed right now.
+        // On top of every order line: the live aim, on the axis it was priced on.
+        ctx.scale = aim_scale;
         self.draw_cmd_preview(&mut ctx, aimed_here);
         let prims = ctx.scene.finish();
         scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);

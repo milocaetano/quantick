@@ -72,6 +72,7 @@ fn marked_account(dir: &ScratchDir) -> PaperAccount {
 fn frame(pointer: Option<Point>, keys: HeldKeys) -> ChartFrame {
     ChartFrame {
         pane: 0,
+        tape: false,
         chart: aimed_band(),
         aim_area: aimed_band(),
         pointer,

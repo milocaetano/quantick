@@ -367,6 +367,7 @@ mod cases {
         for pressed in [true, false] {
             paper.handle_chart_input(&crate::paper_trading::ChartInput {
                 pane: 0,
+                tape: false,
                 chart,
                 aim_area: chart,
                 scale: Some(&scale),
