@@ -68,3 +68,19 @@ fn an_entry_that_does_not_read_is_refused() {
         assert!(error.contains(named), "{entry}: {error}");
     }
 }
+
+#[test]
+fn an_until_without_a_four_digit_year_is_refused() {
+    for until in [
+        "20261-12-16",
+        "9223372036854775807-01-01",
+        "999-12-16",
+        "+2026-12-16",
+        "-2026-12-16",
+    ] {
+        let entry = format!("A = {{ symbol = 'B', tick = '1', until = '{until}' }}");
+        let error = toml::from_str::<SymbolMap>(&entry).expect_err(until);
+        let expected = format!("until is '{until}', which is not a date written \"YYYY-MM-DD\"");
+        assert!(error.message().contains(&expected), "{error}");
+    }
+}
