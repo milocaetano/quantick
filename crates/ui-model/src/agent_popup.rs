@@ -1,15 +1,23 @@
 //! Assistant notification presentation state; notification policy stays in control-handlers' wire module.
+use std::collections::BTreeSet;
+
 use quantick_control_wire::notify::AgentPopup;
+use quantick_stores::alerts::{HeldKind, HeldNotice};
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct State {
     /// Shown first, and only a newer one replaces it.
     held: Option<AgentPopup>,
+    /// The positions the lock no longer watches; shown next.
+    unwatched: Option<(AgentPopup, Vec<String>)>,
+    /// The positions the trader dismissed there: not raised again.
+    dismissed: BTreeSet<String>,
     pending: Option<AgentPopup>,
 }
 impl State {
     pub fn pending(&self) -> Option<&AgentPopup> {
-        self.held.as_ref().or(self.pending.as_ref())
+        let unwatched = self.unwatched.as_ref().map(|(popup, _)| popup);
+        (self.held.as_ref()).or(unwatched).or(self.pending.as_ref())
     }
 }
 
@@ -20,6 +28,8 @@ pub enum Intent {
     Hold(AgentPopup),
     /// Change the held popup; nothing once the trader dismissed it.
     UpdateHeld(AgentPopup),
+    /// The positions the lock no longer watches, by key; none takes it away.
+    Unwatched(AgentPopup, Vec<String>),
     Dismiss,
     WindowClosed,
 }
@@ -34,6 +44,28 @@ impl Intent {
             message,
             author,
         })
+    }
+
+    /// The popup a held notice asks for.
+    #[must_use]
+    pub fn held(notice: HeldNotice) -> Self {
+        let HeldNotice {
+            title,
+            message,
+            kind,
+        } = notice;
+        match kind {
+            HeldKind::LockClose { update } => Self::lock(title, message, update),
+            HeldKind::Unwatched { positions } => {
+                let author = "Trading lock".to_owned();
+                let popup = AgentPopup {
+                    title,
+                    message,
+                    author,
+                };
+                Self::Unwatched(popup, positions)
+            }
+        }
     }
 
     /// The trading lock's popup, held until it is dismissed; an `update` only
@@ -68,9 +100,17 @@ impl crate::Model for Model {
                     *held = popup;
                 }
             }
+            Intent::Unwatched(popup, positions) => {
+                let new = positions.iter().any(|key| !state.dismissed.contains(key));
+                state.unwatched = new.then_some((popup, positions));
+            }
             Intent::Dismiss | Intent::WindowClosed => {
-                if state.held.take().is_none() {
-                    state.pending = None;
+                if state.held.take().is_some() {
+                    return;
+                }
+                match state.unwatched.take() {
+                    Some((_, positions)) => state.dismissed.extend(positions),
+                    None => state.pending = None,
                 }
             }
         }

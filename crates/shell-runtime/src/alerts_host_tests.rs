@@ -291,7 +291,8 @@ fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
     };
     assert!(popup.title.ends_with("TESTUSDT is still open"), "{popup:?}");
     assert!(popup.message.contains("Market closed"), "{popup:?}");
-    assert!(!popup.update, "raised, not an update");
+    let raised = quantick_stores::alerts::HeldKind::LockClose { update: false };
+    assert_eq!(popup.kind, raised, "not an update");
     assert!(alerts.deliver(&mut tabs, &mut audio).notices.is_empty());
 }
 

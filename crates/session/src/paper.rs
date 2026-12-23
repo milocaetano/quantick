@@ -218,6 +218,11 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
         self.core_mut().take_lock_close()
     }
 
+    /// The broker positions no lock watches now, once per change.
+    pub fn take_unwatched(&mut self) -> Option<quantick_paper::route::UnwatchedNotice> {
+        self.core_mut().take_unwatched()
+    }
+
     /// Take the acknowledgement waiting to be shown, once.
     pub fn take_toast(&mut self) -> Option<String> {
         self.core_mut().take_toast()

@@ -201,12 +201,14 @@ const ARMED_ELSEWHERE: &str = "armed on another chart - orders refused here";
 
 /// The toast as an armed route loses its link or gets it back:
 /// `REAL: no link with the broker - reconnecting, orders refused for up to
-/// 30 s` and `REAL: reconnected to the broker, orders go there again`.
-pub(super) fn reconnect_toast(route: Route, reconnecting: bool) -> String {
+/// 30 s` and `REAL: reconnected to the broker, orders go there again`. With
+/// the link up, it is the terminal that is logged out.
+pub(super) fn reconnect_toast(route: Route, reconnecting: bool, link_up: bool) -> String {
     if reconnecting {
         format!(
-            "{}: no link with the broker - reconnecting, orders refused for up to {} s",
+            "{}: {} - reconnecting, orders refused for up to {} s",
             route.word(),
+            no_broker(link_up),
             super::RECONNECT_GRACE_MS / 1_000
         )
     } else {
@@ -333,7 +335,7 @@ impl BrokerDesk {
             ),
         };
         let status = match reconnecting {
-            Some(since) => Some(reconnecting_status(since, now_ms)),
+            Some(since) => Some(reconnecting_status(since, facts.link_up, now_ms)),
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
@@ -380,10 +382,20 @@ fn tone_of(route: Route) -> RouteTone {
     }
 }
 
-fn reconnecting_status(since_ms: i64, now_ms: i64) -> String {
+/// Why orders cannot reach the broker's account.
+const fn no_broker(link_up: bool) -> &'static str {
+    if link_up {
+        "the terminal is logged out"
+    } else {
+        "no link with the broker"
+    }
+}
+
+fn reconnecting_status(since_ms: i64, link_up: bool, now_ms: i64) -> String {
+    let what = no_broker(link_up);
     let seconds = now_ms.saturating_sub(since_ms).max(0) / 1_000;
     format!(
-        "no link with the broker for {seconds} s · {RECONNECTING} · orders refused · stop and target stay at the broker"
+        "{what} for {seconds} s · {RECONNECTING} · orders refused · stop and target stay at the broker"
     )
 }
 

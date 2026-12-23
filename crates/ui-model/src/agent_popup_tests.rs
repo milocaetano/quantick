@@ -68,3 +68,41 @@ fn a_held_popup_is_covered_only_by_a_newer_one() {
     Model::update(&mut state, Intent::lock("Lock".into(), "late".into(), true));
     assert_eq!(shown(&state), None, "an update raises nothing");
 }
+
+/// The unwatched positions keep their own place behind the lock's popup. A
+/// dismissed position stays quiet however often it leaves and returns; a new
+/// one is shown.
+#[test]
+fn an_unwatched_position_is_shown_until_it_is_dismissed_or_watched_again() {
+    let mut state = State::default();
+    let shown = |state: &State| state.pending().map(|popup| popup.message.clone());
+    let left = |message: &str, positions: &[&str]| {
+        Intent::held(HeldNotice {
+            title: "Lock".into(),
+            message: message.into(),
+            kind: HeldKind::Unwatched {
+                positions: positions.iter().map(|key| (*key).to_owned()).collect(),
+            },
+        })
+    };
+    Model::update(&mut state, left("WIN", &["win"]));
+    Model::update(
+        &mut state,
+        Intent::lock("Lock".into(), "refused".into(), false),
+    );
+    assert_eq!(shown(&state).as_deref(), Some("refused"), "never replaced");
+    Model::update(&mut state, Intent::Dismiss);
+    assert_eq!(shown(&state).as_deref(), Some("WIN"), "nor lost behind it");
+    Model::update(&mut state, left("", &[]));
+    assert_eq!(shown(&state), None, "watched again");
+    Model::update(&mut state, left("WIN", &["win"]));
+    assert_eq!(shown(&state).as_deref(), Some("WIN"), "not dismissed yet");
+    Model::update(&mut state, Intent::Dismiss);
+    for _ in 0..3 {
+        Model::update(&mut state, left("", &[]));
+        Model::update(&mut state, left("WIN", &["win"]));
+        assert_eq!(shown(&state), None, "dismissed");
+    }
+    Model::update(&mut state, left("both", &["win", "wdo"]));
+    assert_eq!(shown(&state).as_deref(), Some("both"), "a new position");
+}

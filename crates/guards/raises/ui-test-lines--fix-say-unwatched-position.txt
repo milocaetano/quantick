@@ -1,0 +1,2 @@
+# One widget test: a double click on Dismiss or the X closes one popup only.
+crates/ui-egui +31
