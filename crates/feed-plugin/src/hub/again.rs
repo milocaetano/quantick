@@ -4,6 +4,7 @@
 //! starts; its tabs keep what they hold, hear no print twice, and see the
 //! stretch no session covered as a gap.
 
+use std::collections::BTreeSet;
 use std::time::{Duration, Instant};
 
 use quantick_orderbook::{DepthEvent, DepthStatus};
@@ -13,7 +14,7 @@ use quantick_sources::plugin::{HostToPluginMsg, PluginTradeWire};
 use tracing::{debug, warn};
 
 use super::{HubActor, Link, PluginNotice};
-use crate::restart::may_pass;
+use crate::restart::{held_step, may_pass, seconds_left};
 
 /// A symbol's seam across a restart: prints at or before `floor_ms` were
 /// delivered by the session that ended.
@@ -29,13 +30,14 @@ impl HubActor {
     /// The trader pressed for the plugin: at once when none runs, and in
     /// place of one that is quiet or asked for the trader. One that delivers
     /// is left alone, and so is a press older than the last start, which
-    /// answered it: each start may be a login a venue counts.
+    /// answered it: each start may be a login a venue counts. After one that
+    /// may have been refused, a press starts nothing during the hold.
     pub(super) async fn restart_asked(&mut self, sub_id: u64, pressed_at: Instant) {
         let answered = self.tried_at.is_some_and(|tried_at| pressed_at <= tried_at);
-        if self.launch.is_none() || answered {
+        if self.launch.is_none() || answered || self.hold_left().is_some() {
             return;
         }
-        if let Some(link) = &self.link {
+        if let Some(link) = &mut self.link {
             if link.heard.elapsed() < self.restarts.policy.quiet && self.asked.is_none() {
                 let sub = self.subscribers.get(&sub_id).filter(|_| !link.delivered);
                 if let Some(sub) = sub {
@@ -45,17 +47,86 @@ impl HubActor {
                             self.plugin_id
                         ),
                     });
+                    link.waiting.insert(sub_id);
                 }
                 return;
             }
             self.lose_session("starting it again was asked").await;
         }
-        self.restarts.asked();
-        self.asked = None;
-        self.retry_at = Some(Instant::now());
+        self.start_as_asked();
         self.say_down(PluginNotice::Working {
             headline: format!("starting plugin '{}' again", self.plugin_id),
         });
+    }
+
+    /// Start the plugin at once, as the trader's own start.
+    fn start_as_asked(&mut self) {
+        self.restarts.asked();
+        self.asked = None;
+        self.told_left = None;
+        self.retry_at = Some(Instant::now());
+    }
+
+    /// Let no press start the plugin for a while.
+    pub(super) fn hold(&mut self) {
+        let hold = self.restarts.policy.hold;
+        if self.launch.is_some() && !hold.is_zero() {
+            self.held_until.send_replace(Some(Instant::now() + hold));
+            self.told_left = Some(0);
+        }
+    }
+
+    fn hold_left(&self) -> Option<u64> {
+        let until = *self.held_until.borrow();
+        until.and_then(seconds_left)
+    }
+
+    /// Count a hold down in the words beside Reconnect, each second once.
+    pub(super) fn tell_hold(&mut self) {
+        let left = self.hold_left();
+        if self.told_left.is_none() || self.told_left == left {
+            return;
+        }
+        self.told_left = left;
+        let stopped = match &self.down {
+            Some(PluginNotice::Attention {
+                headline,
+                next_step,
+                ..
+            }) => Some((headline.clone(), next_step.clone())),
+            _ => self.asked.clone(),
+        };
+        let Some((headline, next_step)) = stopped else {
+            return;
+        };
+        let notice = PluginNotice::Attention {
+            headline,
+            next_step: match left {
+                Some(left) => held_step(&next_step, left),
+                None => next_step,
+            },
+            unlisted: None,
+        };
+        for sub in self.subscribers.values() {
+            let _ = sub.notices_tx.try_send(notice.clone());
+        }
+    }
+
+    /// Live market data proves the login: the hold ends, and the words that
+    /// told the tabs, or those `waiting` for this, to wait go.
+    pub(super) fn first_data_came(&mut self, waiting: &BTreeSet<u64>) {
+        if self.told_left.is_some() {
+            self.held_until.send_replace(None);
+            // A warning may come amid live data: its own words stay.
+            if self.told_left == Some(0) {
+                self.told_left = None;
+            }
+            self.tell_hold();
+        }
+        self.asked = None;
+        for sub in waiting.iter().filter_map(|id| self.subscribers.get(id)) {
+            let _ = sub.notices_tx.try_send(PluginNotice::Clear);
+        }
     }
 
     /// Tell a tab that joined what the others heard of the plugin's state.
@@ -79,7 +150,13 @@ impl HubActor {
             }
         } else if self.retry_at.is_none() {
             // The last tab left, which ended the plugin, and this one came.
-            self.retry_at = Some(Instant::now());
+            if self.hold_left().is_some() {
+                let reason = "its last chart was closed";
+                self.say_down(self.dropped(reason));
+                self.plan_restart(reason, false);
+            } else {
+                self.start_as_asked();
+            }
         }
     }
 
@@ -139,6 +216,9 @@ impl HubActor {
         };
         warn!(plugin_id = %id, reason, wait = ?wait, "plugin session ended");
         self.say_down(notice);
+        if self.restarts.is_barren() {
+            self.hold();
+        }
     }
 
     /// Start the plugin and ask it for all the tabs still want.

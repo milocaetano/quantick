@@ -29,7 +29,7 @@ pub use quantick_sources::plugin::{
     PluginNoticeLevel, PluginSymbolInfoWire, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
     validate_plugin_id,
 };
-pub use restart::{Launch, Launched, RestartPolicy};
+pub use restart::{Launch, Launched, REFUSED_HOLD, RestartPolicy, held_step, seconds_left};
 pub use supervisor::{
     HANDSHAKE_TIMEOUT, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT, SessionReader,
     SessionTransport, SessionWriter, SupervisedProcess, connect_accepted_stream,

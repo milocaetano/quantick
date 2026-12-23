@@ -10,11 +10,11 @@ use crate::invariant::Invariant;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use quantick_feed_plugin::{
-    PluginError, PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription,
-    SubscriberCommand,
+    PluginError, PluginManifest, PluginNotice, PluginSessionHub, PluginSubscription, REFUSED_HOLD,
+    SubscriberCommand, held_step, seconds_left,
 };
 use quantick_sources::feed_event::FeedEvent;
 use tokio::runtime::{Builder, Runtime};
@@ -126,11 +126,12 @@ pub fn spawn(
 
     plugin_runtime().spawn(async move {
         let start = PluginSessionHub::spawn_process(&manifest_owned, &install_dir_owned);
-        let subscription = match join(&slot, asked_at, &symbol_owned, backfill, start).await {
+        let asked = (asked_at, REFUSED_HOLD);
+        let subscription = match join(&slot, asked, &symbol_owned, backfill, start).await {
             Ok(subscription) => subscription,
-            Err(reason) => {
-                let headline = format!("Plugin '{}' failed to start", manifest_owned.name);
-                let _ = (notices_tx.send(FeedNotice::attention(headline, reason))).await;
+            Err(refusal) => {
+                let headline = format!("Plugin '{}' is not running", manifest_owned.name);
+                refusal.tell(headline, &notices_tx).await;
                 return;
             }
         };
@@ -157,24 +158,56 @@ pub fn spawn(
     }
 }
 
+/// Why a tab got no plugin, and until when a press starts none.
+struct Refusal {
+    reason: String,
+    until: Instant,
+}
+
+impl Refusal {
+    /// Say it, counting the wait down beside Reconnect.
+    async fn tell(self, headline: String, notices_tx: &mpsc::Sender<FeedNotice>) {
+        loop {
+            let left = seconds_left(self.until);
+            let step =
+                left.map_or_else(|| self.reason.clone(), |left| held_step(&self.reason, left));
+            let notice = FeedNotice::attention(headline.clone(), step);
+            if notices_tx.send(notice).await.is_err() || left.is_none() {
+                return;
+            }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+        }
+    }
+}
+
 /// Subscribe to the plugin's hub, started by `start` when none runs.
 ///
 /// A start may be a login a venue counts, so tabs that asked for the plugin
-/// at `asked_at`, before a start failed, share that failure.
+/// at `asked_at`, before a start failed, share that failure, and none starts
+/// it again within `hold` of one that may have been refused.
 async fn join(
     slot: &HubSlot,
-    asked_at: Instant,
+    (asked_at, hold): (Instant, Duration),
     symbol: &str,
     backfill: usize,
     start: impl Future<Output = Result<PluginSessionHub, PluginError>>,
-) -> Result<PluginSubscription, String> {
+) -> Result<PluginSubscription, Refusal> {
     let mut slot = slot.lock().await;
     let running = slot.hub.as_ref().filter(|hub| !hub.is_closed());
     if let Some(sub) = running.and_then(|hub| hub.subscribe(symbol, Some(backfill)).ok()) {
         return Ok(sub);
     }
-    if let Some((_, reason)) = slot.failed.as_ref().filter(|(at, _)| asked_at <= *at) {
-        return Err(reason.clone());
+    if let Some((at, reason)) = &slot.failed {
+        let until = *at + hold;
+        if asked_at <= *at || seconds_left(until).is_some() {
+            let reason = reason.clone();
+            return Err(Refusal { reason, until });
+        }
+    }
+    let held_until = slot.hub.as_ref().and_then(PluginSessionHub::held_until);
+    if let Some(until) = held_until.filter(|until| seconds_left(*until).is_some()) {
+        let reason = "Its login may have been refused.".to_owned();
+        return Err(Refusal { reason, until });
     }
     let started = match start.await {
         Ok(hub) => hub.subscribe(symbol, Some(backfill)).map(|sub| (hub, sub)),
@@ -187,8 +220,10 @@ async fn join(
         }
         Err(error) => {
             let reason = error.to_string();
-            slot.failed = Some((Instant::now(), reason.clone()));
-            Err(reason)
+            let failed_at = Instant::now();
+            slot.failed = Some((failed_at, reason.clone()));
+            let until = failed_at + hold;
+            Err(Refusal { reason, until })
         }
     }
 }

@@ -3,7 +3,7 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_feed_plugin::{
@@ -48,6 +48,8 @@ async fn within<T>(what: impl Future<Output = T>) -> T {
 struct Starts {
     count: Arc<AtomicUsize>,
     failing: Arc<AtomicUsize>,
+    /// Each start takes a second.
+    slow: Arc<AtomicBool>,
     peers: mpsc::UnboundedReceiver<Peer>,
 }
 
@@ -63,6 +65,8 @@ impl Starts {
 
 fn starts() -> (Launch, Starts) {
     let (count, failing) = (Arc::new(AtomicUsize::new(0)), Arc::new(AtomicUsize::new(0)));
+    let slow = Arc::new(AtomicBool::new(false));
+    let slowed = Arc::clone(&slow);
     let (peers_tx, peers) = mpsc::unbounded_channel();
     let (counted, fails) = (Arc::clone(&count), Arc::clone(&failing));
     let launch: Launch = Box::new(move || {
@@ -72,7 +76,9 @@ fn starts() -> (Launch, Starts) {
             fails.fetch_sub(1, Ordering::SeqCst);
         }
         let peers_tx = peers_tx.clone();
+        let wait = Duration::from_secs(u64::from(slowed.load(Ordering::SeqCst)));
         Box::pin(async move {
+            sleep(wait).await;
             let plugin_id = "fake".to_owned();
             if fail {
                 let status = "exit code: 1".to_owned();
@@ -101,6 +107,7 @@ fn starts() -> (Launch, Starts) {
     let starts = Starts {
         count,
         failing,
+        slow,
         peers,
     };
     (launch, starts)
@@ -111,6 +118,7 @@ fn policy(tries: usize, wait: Duration, quiet: Duration) -> RestartPolicy {
         waits: vec![wait; tries],
         settled: LONG,
         quiet,
+        hold: Duration::ZERO,
     }
 }
 
@@ -445,6 +453,119 @@ async fn a_running_plugin_that_asks_for_the_trader_starts_again_on_a_press() {
     press(&late).await;
     assert_eq!(peer.told().await, HostToPluginMsg::Shutdown);
     assert_asked_for_all(&mut starts.peer().await).await;
+}
+
+/// Quick presses must not add up to many refused logins: the words beside
+/// the button say how long is left, and a press before that starts nothing.
+#[tokio::test]
+async fn after_a_refused_login_a_press_waits() {
+    let hold = Duration::from_secs(3);
+    for dies in [false, true] {
+        let waiting = RestartPolicy {
+            hold,
+            ..policy(3, LONG, LONG)
+        };
+        let (hub, mut tab, mut peer, mut starts) = opened(waiting).await;
+        peer.send(&refused_login()).await;
+        let _running = (!dies).then_some(peer);
+        let said = asks_the_trader(&mut tab).await;
+        assert!(said.contains("the login was refused"), "{said}");
+        for _ in 0..3 {
+            press(&tab).await;
+        }
+        while !asks_the_trader(&mut tab).await.contains("in 1 s") {}
+        assert_eq!(starts.count(), 1);
+        assert!(hub.held_until().is_some());
+
+        sleep(hold).await;
+        press(&tab).await;
+        assert_asked_for_all(&mut starts.peer().await).await;
+        assert_eq!(starts.count(), 2);
+    }
+}
+
+/// Closing the tab and opening another is no way round the wait.
+#[tokio::test]
+async fn the_wait_outlives_the_last_tab() {
+    let waiting = RestartPolicy {
+        hold: LONG,
+        ..policy(3, LONG, LONG)
+    };
+    let (hub, mut tab, peer, starts) = opened(waiting).await;
+    drop(peer);
+    asks_the_trader(&mut tab).await;
+    drop(tab);
+    sleep(Duration::from_millis(100)).await;
+    assert!(hub.is_closed());
+    assert!(hub.held_until().is_some());
+    assert_eq!(starts.count(), 1);
+}
+
+/// The press that opened the hub is answered by its first start.
+#[tokio::test]
+async fn a_press_older_than_the_first_start_does_not_repeat_it() {
+    let pressed_at = Instant::now();
+    let (_hub, mut tab, mut peer, starts) = opened(policy(3, LONG, LONG)).await;
+    peer.send(&refused_login()).await;
+    within(tab.notices.recv()).await.unwrap();
+    let pressed = SubscriberCommand::Restart { pressed_at };
+    tab.commands.send(pressed).await.unwrap();
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 1);
+}
+
+/// A lone tab that reconnects starts the plugin as the trader, whose starts
+/// are not tried again before they deliver.
+#[tokio::test]
+async fn a_start_for_a_tab_that_joined_again_is_the_traders() {
+    let (hub, mut tab, peer, mut starts) = opened(policy(5, Duration::ZERO, LONG)).await;
+    starts.slow.store(true, Ordering::SeqCst);
+    deliver_and_die(peer, &mut tab).await;
+    // Both wait in the queue while the hub starts the plugin by itself.
+    drop(tab);
+    sleep(Duration::from_millis(50)).await;
+    let mut tab = hub.subscribe(SYMBOL, Some(100)).unwrap();
+    let _left = starts.peer().await;
+    starts.slow.store(false, Ordering::SeqCst);
+    drop(starts.peer().await);
+    asks_the_trader(&mut tab).await;
+    sleep(Duration::from_millis(100)).await;
+    assert_eq!(starts.count(), 3);
+}
+
+/// A warning amid live data keeps its words, without the wait.
+#[tokio::test]
+async fn market_data_after_a_warning_ends_the_wait() {
+    let waiting = RestartPolicy {
+        hold: LONG,
+        ..policy(3, LONG, LONG)
+    };
+    let (hub, mut tab, mut peer, _starts) = opened(waiting).await;
+    peer.send(&refused_login()).await;
+    let said = asks_the_trader(&mut tab).await;
+    assert!(said.contains("You can press Reconnect in"), "{said}");
+    peer.send(&snapshot(1_000)).await;
+    let own_words = loop {
+        let notice = within(tab.notices.recv()).await.unwrap();
+        if let PluginNotice::Attention { next_step, .. } = notice
+            && !next_step.contains("Reconnect")
+        {
+            break next_step;
+        }
+    };
+    assert_eq!(own_words, "Check the user and password.");
+    assert!(hub.held_until().is_none());
+}
+
+#[tokio::test]
+async fn the_word_to_wait_goes_when_market_data_comes() {
+    let (_hub, mut tab, mut peer, _starts) = opened(policy(3, LONG, LONG)).await;
+    press(&tab).await;
+    let word = within(tab.notices.recv()).await.unwrap();
+    assert!(matches!(word, PluginNotice::Working { .. }), "{word:?}");
+    peer.send(&snapshot(1_000)).await;
+    let then = within(tab.notices.recv()).await.unwrap();
+    assert_eq!(then, PluginNotice::Clear);
 }
 
 #[tokio::test]

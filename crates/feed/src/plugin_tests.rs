@@ -1,7 +1,5 @@
 //! Tests for [`crate::plugin`].
 
-use std::time::Duration;
-
 use quantick_feed_plugin::{
     HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire, PluginDataMode,
     PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide, PluginTradeWire,
@@ -199,11 +197,11 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
 }
 
 /// A workspace restores every tab at once: a plugin that fails its start is
-/// started once for all of them, and again for one that asks later.
+/// started once for all of them, and again for one that asks after the wait.
 #[tokio::test]
 async fn tabs_that_asked_together_share_a_failed_start() {
     let (slot, starts) = (&HubSlot::default(), &std::cell::Cell::new(0));
-    let ask = |asked_at| {
+    let ask = |asked_at, hold| {
         let start = async move {
             starts.set(starts.get() + 1);
             tokio::task::yield_now().await;
@@ -212,14 +210,25 @@ async fn tabs_that_asked_together_share_a_failed_start() {
                 status: "exit code: 1".to_owned(),
             })
         };
-        async move { join(slot, asked_at, "WINFUT", 10, start).await.err() }
+        async move {
+            let joined = join(slot, (asked_at, hold), "WINFUT", 10, start).await;
+            joined.err().map(|refusal| refusal.reason)
+        }
     };
     let together = Instant::now();
-    let (first, second, third) = tokio::join!(ask(together), ask(together), ask(together));
+    let long = Duration::from_secs(60);
+    let (first, second, third) = tokio::join!(
+        ask(together, long),
+        ask(together, long),
+        ask(together, long)
+    );
     assert!(first.is_some_and(|reason| reason.contains("exit code: 1")));
     assert!(second.is_some() && third.is_some());
     assert_eq!(starts.get(), 1);
-    assert!(ask(Instant::now() + Duration::from_secs(1)).await.is_some());
+    let later = Instant::now() + Duration::from_secs(1);
+    assert!(ask(later, long).await.is_some());
+    assert_eq!(starts.get(), 1, "a press too soon starts nothing");
+    assert!(ask(later, Duration::ZERO).await.is_some());
     assert_eq!(starts.get(), 2);
 }
 

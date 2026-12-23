@@ -18,8 +18,8 @@
 //! - A plugin that ends is started again ([`crate::restart`]); its subscribers
 //!   keep what they hold, with the silence marked as a gap.
 
-use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -118,6 +118,8 @@ pub struct PluginSessionHub {
     plugin_id: String,
     initial_caps: FeedCapabilities,
     control_tx: mpsc::Sender<HubControl>,
+    /// Outlives the hub's task, whose last tab may leave during a hold.
+    held_until: watch::Receiver<Option<Instant>>,
 }
 
 static NEXT_SUBSCRIBER_ID: AtomicU64 = AtomicU64::new(1);
@@ -302,6 +304,8 @@ struct Link {
     heard: Instant,
     /// Live market data came: the login holds.
     delivered: bool,
+    /// Tabs told to wait for the first market data.
+    waiting: BTreeSet<u64>,
 }
 
 impl Link {
@@ -315,6 +319,7 @@ impl Link {
             since,
             heard: since,
             delivered: false,
+            waiting: BTreeSet::new(),
         }
     }
 }
@@ -341,12 +346,16 @@ struct HubActor {
     launch: Option<Launch>,
     restarts: Restarts,
     retry_at: Option<Instant>,
-    /// When the last start again ended, well or not.
+    /// When the last start ended, well or not.
     tried_at: Option<Instant>,
     /// Why no session runs, for a tab that joins meanwhile.
     down: Option<PluginNotice>,
     /// What the plugin last asked of the trader, a refused login say.
     asked: Option<(String, String)>,
+    /// Until when a press starts nothing: a login may have been refused.
+    held_until: watch::Sender<Option<Instant>>,
+    /// The seconds of the hold the tabs were last told; `None` without one.
+    told_left: Option<u64>,
     outages: BTreeMap<String, Outage>,
     session_caps: FeedCapabilities,
     symbol_caps: BTreeMap<String, FeedCapabilities>,
@@ -419,6 +428,7 @@ impl PluginSessionHub {
         let initial_caps = hello.capabilities.to_feed_capabilities();
         let plugin_id = hello.plugin_id.clone();
         let (control_tx, control_rx) = mpsc::channel(CONTROL_CHANNEL_CAPACITY);
+        let (held_tx, held_until) = watch::channel(None);
 
         let actor = HubActor {
             plugin_id: plugin_id.clone(),
@@ -426,9 +436,11 @@ impl PluginSessionHub {
             launch,
             restarts: Restarts::new(policy),
             retry_at: None,
-            tried_at: None,
+            tried_at: Some(Instant::now()),
             down: None,
             asked: None,
+            held_until: held_tx,
+            told_left: None,
             outages: BTreeMap::new(),
             session_caps: initial_caps,
             symbol_caps: BTreeMap::new(),
@@ -455,7 +467,15 @@ impl PluginSessionHub {
             plugin_id,
             initial_caps,
             control_tx,
+            held_until,
         }
+    }
+
+    /// Until when the plugin must not be started, after a login that may
+    /// have been refused; told also once the hub has closed.
+    #[must_use]
+    pub fn held_until(&self) -> Option<Instant> {
+        *self.held_until.borrow()
     }
 
     /// The plugin identifier served by this hub.
@@ -538,6 +558,7 @@ impl HubActor {
             tokio::select! {
                 _ = catch_up.tick() => {
                     self.retry_book_images();
+                    self.tell_hold();
                     for sub in self.subscribers.values_mut() {
                         sub.tape.mark_gap();
                     }
@@ -838,7 +859,8 @@ impl HubActor {
         {
             link.heard = Instant::now();
             link.delivered = true;
-            self.asked = None;
+            let waiting = std::mem::take(&mut link.waiting);
+            self.first_data_came(&waiting);
         }
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
@@ -887,8 +909,8 @@ impl HubActor {
                 // A resent backfill repeats the gaps the tabs were told, and
                 // may lack prints they hold.
                 let floor = self.outages.get(&symbol).map(|outage| outage.floor_ms);
-                let from_ms = floor.map_or(from_ms, |floor| from_ms.max(floor));
-                if from_ms < to_ms || floor.is_none() {
+                if floor.is_none_or(|floor| to_ms > floor) {
+                    let from_ms = floor.map_or(from_ms, |floor| from_ms.max(floor));
                     self.mark_gap(&symbol, FeedGap { from_ms, to_ms });
                 }
             }
@@ -1039,6 +1061,7 @@ impl HubActor {
                     _ => {}
                 }
                 let notice = convert_notice(level, headline, next_step, unlisted);
+                let was_asked = self.asked.is_some();
                 self.asked = match &notice {
                     PluginNotice::Attention {
                         headline,
@@ -1048,6 +1071,10 @@ impl HubActor {
                     PluginNotice::Attention { .. } => self.asked.take(),
                     _ => None,
                 };
+                // A login is the session's, never one symbol's.
+                if symbol.is_none() && self.asked.is_some() && !was_asked {
+                    self.hold();
+                }
                 for sub in self.subscribers.values() {
                     if symbol.as_deref().is_none_or(|sym| sym == sub.symbol) {
                         let _ = sub.notices_tx.try_send(notice.clone());
