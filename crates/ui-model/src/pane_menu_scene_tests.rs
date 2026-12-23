@@ -126,3 +126,37 @@ fn the_list_hangs_into_the_canvas_from_every_edge() {
         assert_eq!(fold_list_at(handle, canvas, 160.0), (at, align));
     }
 }
+
+/// The corner button stands in the pane's own bottom-right cell, only under
+/// the pointer, and presses the row that changes the chart's size.
+#[test]
+fn the_corner_button_is_offered_under_the_pointer_in_the_panes_last_cell() {
+    let preset = quantick_workspace::canvas::preset("time+flow").expect("a shipped preset");
+    let mut state = CanvasState::from_preset(preset);
+    let slot = state.panes()[0].0;
+    let (roomy, small) = ([10.0, 20.0, 810.0, 620.0], [10.0, 20.0, 50.0, 30.0]);
+    let axes = AxisMetrics {
+        gutter: 64.0,
+        strip: 22.0,
+        ..AxisMetrics::default()
+    };
+    let offered = |pane, over, state: &CanvasState| {
+        let corner = corner_button(pane, axes, over, slot, state);
+        corner.map(|(cell, item, _)| (cell, item))
+    };
+    let cell = [[746.0, 598.0], [810.0, 620.0]];
+    let clamped = [[10.0, 20.0], [50.0, 30.0]];
+    let maximize = PaneMenuItem::Maximize;
+    for (name, pane, over, want) in [
+        ("pointer elsewhere", roomy, false, None),
+        ("roomy", roomy, true, Some((cell, maximize))),
+        ("too small", small, true, Some((clamped, maximize))),
+    ] {
+        assert_eq!(offered(pane, over, &state), want, "{name}");
+    }
+    state
+        .maximize(slot)
+        .expect("a docked chart fills the canvas");
+    let restore = Some((cell, PaneMenuItem::Restore));
+    assert_eq!(offered(roomy, true, &state), restore, "maximized");
+}

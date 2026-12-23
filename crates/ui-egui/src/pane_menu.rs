@@ -1,6 +1,5 @@
-//! Paints a chart's ⋯ at its header's right end, the menu it hangs, the
-//! maximize button in its bottom-right corner, and the strip a minimized chart
-//! folds to. What the rows say and do is
+//! Paints a chart's ⋯ at its header's right end, the menu it hangs, its
+//! corner button and the strip it folds to. What the rows say and do is
 //! `quantick_workspace::canvas::menu`'s and `quantick_control_wire::canvas`'s;
 //! a press is only recorded here, for the window to carry out.
 
@@ -172,39 +171,35 @@ pub(crate) fn button(
     }
 }
 
-/// The maximize button in `cell`, the chart's bottom-right corner: the ⋯
-/// menu's Maximize or Restore row as one press, there only while the pointer
-/// is over the chart's `area`.
+/// Paints the corner button of the chart drawn in `area`, while
+/// [`pane_menu_scene::corner_button`] offers one; a press is the row's.
 pub(crate) fn corner_button(
     ui: &egui::Ui,
-    (area, cell): (Rect, Rect),
+    area: Rect,
     (slot, state): (PaneSlot, &CanvasState),
     menus: &mut PaneMenus,
     session: &mut UpdateSession<'_, Model>,
 ) {
-    if !ui.rect_contains_pointer(area) {
-        return;
-    }
-    let mut rows = pane_menu(state, slot).into_iter();
-    let Some(item) = rows.find(|item| matches!(item, Item::Maximize | Item::Restore)) else {
+    let palette = theme::get(ui.ctx());
+    let (axes, over) = (
+        palette.resolved.axis_metrics(),
+        ui.rect_contains_pointer(area),
+    );
+    let offer = pane_menu_scene::corner_button(boxed(area), axes, over, slot, state);
+    let Some(([from, to], item, name)) = offer else {
         return;
     };
+    let cell = Rect::from_min_max(from.into(), to.into());
     let id = ui.scope_id().with(("pane_corner", slot));
     // Senses drags too, so one begun here never falls to the axis beside it.
     let response = ui.interact(cell, id, Sense::click_and_drag());
     if response.clicked() {
         session.update(Intent::Pick(slot, item));
     }
-    let palette = theme::get(ui.ctx());
-    let prims = pane_menu_scene::menu_button(
-        boxed(cell),
-        response.hovered(),
-        glyph(item),
-        premultiplied(palette.text_muted()).into(),
-    );
+    let ink = premultiplied(palette.text_muted()).into();
+    let prims = pane_menu_scene::menu_button(boxed(cell), response.hovered(), glyph(item), ink);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-    let (id, cap) = (format!("pane_corner.{slot}"), item_capability(item));
-    menus.publish(id, item.label(), cell, Some(cap));
+    menus.publish(name, item.label(), cell, Some(item_capability(item)));
     response
         .on_hover_cursor(egui::CursorIcon::PointingHand)
         .on_hover_text(item.label());

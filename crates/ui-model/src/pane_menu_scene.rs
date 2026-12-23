@@ -1,9 +1,10 @@
 //! A chart pane's ⋯ button, its dropdown menu rows and separator, and the
 //! minimized strip a folded chart collapses into, as scene prims in window
-//! points. Icon glyph strings come from the caller's icon font.
+//! points; and where and when its corner button stands. Icon glyph strings come
+//! from the caller's icon font.
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
-use quantick_appearance::{FontFamily, FontRole, Token};
-use quantick_workspace::canvas::{PaneMenuItem, PaneSlot};
+use quantick_appearance::{AxisMetrics, FontFamily, FontRole, Token};
+use quantick_workspace::canvas::{CanvasState, PaneMenuItem, PaneSlot, pane_menu};
 
 /// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
 const HOVER_ROUNDING_PX: f32 = 4.0;
@@ -58,6 +59,34 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
         wrap: None,
     }));
     prims
+}
+
+/// The corner button of the chart drawn in `pane` (`[left, top, right,
+/// bottom]`): its cell as two corners, the menu row it presses and its control
+/// id, only while the pointer is over the chart. The cell is the bottom-right
+/// one, a price gutter wide and a time strip tall by `axes`, cut from the pane
+/// itself, so it stays one
+/// however many gutters the pane holds. A chart whose menu offers neither
+/// Maximize nor Restore has none.
+#[must_use]
+pub fn corner_button(
+    [left, top, right, bottom]: [f32; 4],
+    axes: AxisMetrics,
+    pointer_over: bool,
+    slot: PaneSlot,
+    state: &CanvasState,
+) -> Option<([[f32; 2]; 2], PaneMenuItem, String)> {
+    if !pointer_over {
+        return None;
+    }
+    let item = pane_menu(state, slot)
+        .into_iter()
+        .find(|item| matches!(item, PaneMenuItem::Maximize | PaneMenuItem::Restore))?;
+    let from = [
+        (right - axes.gutter).max(left),
+        (bottom - axes.strip).max(top),
+    ];
+    Some(([from, [right, bottom]], item, format!("pane_corner.{slot}")))
 }
 
 /// The thin horizontal rule above the destructive Remove row.

@@ -33,9 +33,7 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::Surfaces;
 use crate::theme;
-use quantick_chart::pane_bands::{
-    corner_cell, split_flow_pane, split_pane_header, split_pane_layout_strip,
-};
+use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::canvas_chrome_scene;
@@ -415,7 +413,7 @@ fn draw_flow_header(
         ui,
         strip,
         None,
-        theme::get(ui.ctx()).flow_gear_ink(),
+        Some(theme::get(ui.ctx()).flow_gear_ink()),
         (tab_id, chrome.surfaces),
     );
     apply_flow_intent(tab, intent, chrome);
@@ -527,7 +525,7 @@ fn draw_time_header(
         ui,
         strip,
         Some(slot),
-        theme::get(ui.ctx()).text_muted(),
+        Some(theme::get(ui.ctx()).text_muted()),
         (tab_id, surfaces),
     );
     if indicators {
@@ -543,13 +541,14 @@ fn header_drag(tab: &mut Tab, ui: &egui::Ui, strip: egui::Rect, seat: Option<usi
 }
 
 /// The ⋯ at `strip`'s right end for the chart `seat` shows (`None`: the
-/// flow), while the canvas holds it.
+/// flow), while the canvas holds it. With no `ink`, `strip` is the chart's
+/// whole area and its corner button is painted.
 fn menu_button(
     tab: &mut Tab,
     ui: &egui::Ui,
     strip: egui::Rect,
     seat: Option<usize>,
-    ink: egui::Color32,
+    ink: Option<egui::Color32>,
     (tab_id, surfaces): (u64, &mut crate::surfaces::Surfaces),
 ) {
     let canvas = &mut tab.canvas;
@@ -558,65 +557,12 @@ fn menu_button(
             tab_id,
             |_| {},
             |_, session| {
-                crate::pane_menu::button(
-                    ui,
-                    strip,
-                    (slot, &canvas.model.state),
-                    &mut tab.ui.menus,
-                    ink,
-                    session,
-                );
-            },
-        );
-    }
-}
-
-/// Every visible pane's pass, then the corner button over what it painted.
-fn draw_panes(
-    tab: &mut Tab,
-    tab_id: u64,
-    ui: &mut egui::Ui,
-    chrome: &mut CanvasChrome<'_>,
-    rects: &PaneRects,
-    picks: &[Option<SharedPick>],
-) -> SmallVec<[(PaneIndex, SharedInteraction); MAX_CANVAS_PANES]> {
-    let edits = pane_pass(tab, tab_id, ui, chrome, rects, picks);
-    draw_corner_buttons(tab, ui, (tab_id, &mut *chrome.surfaces), |side| {
-        !rects.kept.contains(&side.index())
-    });
-    edits
-}
-
-/// Each drawn chart's corner button, over what its pane painted.
-fn draw_corner_buttons(
-    tab: &mut Tab,
-    ui: &egui::Ui,
-    (tab_id, surfaces): (u64, &mut crate::surfaces::Surfaces),
-    drawn: impl Fn(PaneSide) -> bool,
-) {
-    let corners: SmallVec<[_; MAX_CANVAS_PANES]> = tab
-        .panes_with_sides_mut()
-        .filter(|(_, side)| drawn(*side))
-        .filter_map(|(pane, side)| Some((side, pane.frame.area?.egui(), pane.frame.axis_metrics)))
-        .collect();
-    for (side, area, metrics) in corners {
-        let cell = corner_cell(flow_rect(area), metrics.gutter, metrics.strip).egui();
-        let canvas = &mut tab.canvas;
-        let seat = side.index().checked_sub(1);
-        let Some(slot) = seat_slot(&canvas.model.state, &mut canvas.model.seats, seat) else {
-            continue;
-        };
-        surfaces.remove_chart.with_scoped_updates(
-            tab_id,
-            |_| {},
-            |_, session| {
-                crate::pane_menu::corner_button(
-                    ui,
-                    (area, cell),
-                    (slot, &canvas.model.state),
-                    &mut tab.ui.menus,
-                    session,
-                );
+                let chart = (slot, &canvas.model.state);
+                let menus = &mut tab.ui.menus;
+                match ink {
+                    Some(ink) => crate::pane_menu::button(ui, strip, chart, menus, ink, session),
+                    None => crate::pane_menu::corner_button(ui, strip, chart, menus, session),
+                }
             },
         );
     }
@@ -625,11 +571,11 @@ fn draw_corner_buttons(
 /// The pane pass: every visible pane handles its input and draws, time
 /// panes first, then flow. Returns what each pane did to the *other*
 /// panes' shared marks, for the caller to apply once nothing is borrowed.
-fn pane_pass(
+fn draw_panes(
     tab: &mut Tab,
     tab_id: u64,
     ui: &mut egui::Ui,
-    chrome: &mut CanvasChrome<'_>,
+    window: &mut CanvasChrome<'_>,
     rects: &PaneRects,
     picks: &[Option<SharedPick>],
 ) -> SmallVec<[(PaneIndex, SharedInteraction); MAX_CANVAS_PANES]> {
@@ -693,17 +639,17 @@ fn pane_pass(
         focused,
         focus_kept: rects.kept.contains(&focused),
     });
-    let chart_style = chrome.style;
+    let chart_style = window.style;
     let mut chrome = PaneChrome {
-        market: chrome.settings.0,
+        market: window.settings.0,
         tab: tab_id,
         side: PaneSide::Flow,
-        toolrail: &mut chrome.surfaces.toolrail,
-        presets: chrome.presets,
-        drawing_chrome: &mut chrome.surfaces.drawing_chrome,
-        begin_text_edit: chrome.begin_text_edit,
-        style: chrome.style,
-        tz: chrome.tz,
+        toolrail: &mut window.surfaces.toolrail,
+        presets: window.presets,
+        drawing_chrome: &mut window.surfaces.drawing_chrome,
+        begin_text_edit: window.begin_text_edit,
+        style: window.style,
+        tz: window.tz,
         paper,
         strategies,
         paper_takes_input: false,
@@ -711,14 +657,14 @@ fn pane_pass(
         shared_pick: None,
         shared: SharedInteraction::default(),
         feed_gaps: link.seams.gaps(),
-        capabilities: chrome.capabilities,
-        side_inferred: chrome.side_inferred,
+        capabilities: window.capabilities,
+        side_inferred: window.side_inferred,
         price_tag: quantick_chart::bar_progress::TagProgress {
-            on: chrome.bar_progress,
+            on: window.bar_progress,
             clock_ms,
         },
-        footprint: chrome.footprint,
-        layers: chrome.settings.1,
+        footprint: window.footprint,
+        layers: window.settings.1,
     };
     // The paper input pane first, then time panes, then flow. Every pane
     // takes the same two steps in the same order — which is what keeps
@@ -787,6 +733,13 @@ fn pane_pass(
     let pass = if rects.solo { solo } else { Pass::Canvas };
     let dragging = paper.gesture_active();
     canvas_ui.paper_drag_pane = pin_after(canvas_ui.paper_drag_pane, trading_pane, dragging, pass);
+    // Each drawn chart's corner button, over what its pane painted.
+    for side in (0..tab.pane_count()).filter(|side| !rects.kept.contains(side)) {
+        if let Some(area) = tab.pane_at(side).and_then(|pane| pane.frame.area) {
+            let (area, seat) = (area.egui(), side.checked_sub(1));
+            menu_button(tab, ui, area, seat, None, (tab_id, &mut *window.surfaces));
+        }
+    }
     edits
 }
 
