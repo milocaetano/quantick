@@ -158,6 +158,13 @@ pub trait BrokerVenue: TradingVenue {
     /// The broker's ticket for a working order, once it has one.
     fn order_ref(&self, id: OrderId) -> Option<u64>;
 
+    /// Closes sent and not done: unanswered, or accepted and not filled.
+    fn closes_in_flight(&self) -> usize;
+
+    /// How many states of the watched symbol the broker sent so far: another
+    /// number means that the position was read again.
+    fn state_reads(&self) -> u64;
+
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;
 

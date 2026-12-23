@@ -37,6 +37,9 @@ pub struct Script {
     pub flattens: u32,
     /// A flatten is counted and goes no further: the broker will refuse it.
     pub loses_flattens: bool,
+    /// Polls bring no state while set; otherwise each brings one.
+    pub silent: bool,
+    pub state_reads: u64,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
@@ -131,6 +134,10 @@ impl TradingVenue for FakeBroker {
 
 impl BrokerVenue for FakeBroker {
     fn poll(&mut self) -> Vec<VenueEvent> {
+        {
+            let mut script = self.script.borrow_mut();
+            script.state_reads += u64::from(!script.silent);
+        }
         let print = self.script.borrow_mut().poll_print.take();
         let mut events = print.map_or_else(Vec::new, |print| self.fill_print(&print));
         events.append(&mut self.script.borrow_mut().said);
@@ -168,6 +175,14 @@ impl BrokerVenue for FakeBroker {
     }
     fn order_ref(&self, id: OrderId) -> Option<u64> {
         self.script.borrow().tickets.get(&id).copied()
+    }
+    fn closes_in_flight(&self) -> usize {
+        let mut entries = Vec::new();
+        self.sim.in_flight_entries(&mut entries);
+        self.sim.in_flight() - entries.len()
+    }
+    fn state_reads(&self) -> u64 {
+        self.script.borrow().state_reads
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)

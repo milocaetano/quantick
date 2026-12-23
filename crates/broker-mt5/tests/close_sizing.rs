@@ -254,3 +254,35 @@ fn a_partly_filled_close_that_ends_frees_its_remainder() {
     assert!(venue.close(CloseAmount::All).is_empty());
     assert_eq!(closes(&bridge.take_sent())[0]["volume"], "2");
 }
+
+/// What tells a close that failed from one still going: it stays in flight
+/// from the request to its fill or refusal, and a state read is counted only
+/// for the watched symbol.
+#[test]
+fn a_close_is_in_flight_until_it_is_refused_or_filled_and_state_reads_count() {
+    use quantick_trading::BrokerVenue;
+    let (mut venue, bridge) = holding(2);
+    let reads = venue.state_reads();
+    venue.close(CloseAmount::All);
+    assert_eq!(venue.closes_in_flight(), 1, "unanswered");
+    let id = closes(&bridge.take_sent())[0]["id"].clone();
+    bridge.push(&reply(id.as_str().unwrap(), 10018, "Market closed", 0));
+    venue.poll();
+    assert_eq!(venue.closes_in_flight(), 0, "refused");
+
+    venue.close(CloseAmount::All);
+    let id = closes(&bridge.take_sent())[0]["id"].clone();
+    bridge.push(&reply(id.as_str().unwrap(), 10009, "Request executed", 900));
+    venue.poll();
+    assert_eq!(venue.closes_in_flight(), 1, "accepted, not filled");
+    assert_eq!(venue.state_reads(), reads, "a reply is no state");
+    bridge.push(&Snapshot::new().closed(900, "filled").line());
+    venue.poll();
+    assert_eq!(venue.closes_in_flight(), 0, "filled");
+    assert_eq!(venue.state_reads(), reads + 1);
+    let mut other = Snapshot::new().line();
+    other["symbol"] = "WDOZ26".into();
+    bridge.push(&other);
+    venue.poll();
+    assert_eq!(venue.state_reads(), reads + 1, "another symbol's state");
+}

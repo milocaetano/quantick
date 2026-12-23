@@ -3,6 +3,7 @@
 // reversal keeps its close whole, and an open loss 100 past the limit
 // flattens the account once — on SIM and through a broker route alike.
 
+use super::super::auto_flatten::{LONGEST_STEP_MS, LockCloseNotice, RESULT_WAIT_MS};
 use super::*;
 use crate::route::Route;
 use crate::trading_lock::LockRule;
@@ -202,6 +203,8 @@ fn a_broker_route_sends_exactly_one_flatten() {
         account.on_trade(&print(id, price));
     }
     assert!(account.position_summary().is_none(), "flat at the broker");
+    let _ = account.poll_broker(3);
+    let _ = account.poll_broker(4);
     let closed = account.take_lock_close().expect("it no longer says open");
     assert_eq!(closed.title, "DEMO: LOCKX is closed");
     assert!(closed.update, "never a second popup");
@@ -259,15 +262,6 @@ fn close_refused() -> VenueEvent {
     })
 }
 
-/// The lock's close of LOCKX, sent and not answered.
-fn on_its_way() -> crate::trading_lock::FollowedClose {
-    crate::trading_lock::FollowedClose {
-        symbol: "LOCKX".to_owned(),
-        on_its_way: true,
-        said: false,
-    }
-}
-
 /// Long 1 on DEMO at 10000 under the lock.
 fn long_on_demo(
     dir: &ScratchDir,
@@ -285,85 +279,152 @@ fn long_on_demo(
     (account, lock, script)
 }
 
+/// One frame at `now_ms`: what the lock's popup shows after it, if new.
+fn frame(account: &mut PaperAccount, now_ms: i64) -> Option<LockCloseNotice> {
+    let _ = account.poll_broker(now_ms);
+    account.take_lock_close()
+}
+
 #[test]
 fn a_lock_close_the_broker_refuses_raises_its_notice_once() {
     let dir = ScratchDir::new("account-lock-close-notice");
     let (mut account, _lock, script) = long_on_demo(&dir);
     script.borrow_mut().loses_flattens = true;
-    let hear = |account: &mut PaperAccount, event| {
-        script.borrow_mut().said.push(event);
-        let _ = account.poll_broker(0);
-        account.take_lock_close()
-    };
-    assert_eq!(
-        hear(&mut account, close_refused()),
-        None,
-        "the trader's own"
-    );
+    script.borrow_mut().said.push(close_refused());
+    assert_eq!(frame(&mut account, 0), None, "the trader's own close");
 
     account.on_trade(&print(3, 8900));
     assert_eq!(script.borrow().flattens, 1, "the lock sent its close");
-    assert_eq!(account.take_lock_close(), None, "on its way: no popup");
-    let notice = hear(&mut account, close_refused()).expect("raised");
-    assert_eq!(notice.title, "DEMO: LOCKX may still be open");
+    script.borrow_mut().said.push(close_refused());
+    script.borrow_mut().silent = true;
+    assert_eq!(frame(&mut account, 100), None);
+    assert_eq!(frame(&mut account, 200), None, "no state read since");
+    script.borrow_mut().silent = false;
+    let notice = frame(&mut account, 300).expect("raised");
+    assert_eq!(notice.title, "DEMO: LOCKX is still open");
+    assert!(!notice.update);
     for part in ["LOCKX", "Market closed", "close it by hand"] {
         assert!(notice.message.contains(part), "{}", notice.message);
     }
-    assert_eq!(hear(&mut account, close_refused()), None, "once");
+    for now_ms in (400..30_000).step_by(100) {
+        assert_eq!(frame(&mut account, now_ms), None, "once");
+    }
+    assert_eq!(script.borrow().flattens, 1, "it sends nothing");
+}
+
+/// The lock's close is refused while the trader's close of a part is on its
+/// way: the part fills, the rest stays open and nothing else will say so.
+#[test]
+fn a_refusal_heard_while_a_part_closes_is_raised_once_the_rest_stays_open() {
+    let dir = ScratchDir::new("account-lock-close-part");
+    let (mut account, lock) = account_under(&dir, budget_rules(LockMode::Refuse));
+    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+    account.attach_broker(venue);
+    account.seed(&print(1, 10_000));
+    assert!(account.market(Side::Buy, Decimal::from(10_000), Bracket::none(), &env(2)));
+    account.on_trade(&print(2, 10_000));
+    script.borrow_mut().loses_flattens = true;
+    account.on_trade(&print(3, 9_400));
+    assert_eq!(script.borrow().flattens, 1, "2 contracts, 1200 down");
+    let events = account.dispatch(Command::ClosePartial {
+        quantity: Decimal::ONE,
+    });
+    account.handle_events(events);
+    script.borrow_mut().said.push(close_refused());
+    for now_ms in [0, 100, 200] {
+        assert_eq!(frame(&mut account, now_ms), None, "the part is on its way");
+    }
+    assert!(lock.followed_close(Route::Demo).is_some(), "still followed");
+    account.on_trade(&print(4, 9_400));
+    assert_eq!(held(&account), Decimal::ONE);
+    let said: Vec<_> = (3..20)
+        .filter_map(|tick| frame(&mut account, tick * 100))
+        .collect();
+    let [notice] = said.as_slice() else {
+        panic!("exactly one popup: {said:?}");
+    };
+    assert_eq!(notice.title, "DEMO: LOCKX is still open");
     assert_eq!(script.borrow().flattens, 1, "it sends nothing");
 }
 
 #[test]
-fn a_close_refused_while_the_locks_is_on_its_way_is_not_the_locks() {
-    let dir = ScratchDir::new("account-lock-close-manual");
-    let (mut account, lock, script) = long_on_demo(&dir);
+fn a_lock_close_that_simply_fills_shows_nothing_however_slow_up_to_the_wait() {
+    let dir = ScratchDir::new("account-lock-close-slow");
+    let (mut account, lock, _script) = long_on_demo(&dir);
     account.on_trade(&print(3, 8900));
-    assert_eq!(account.closes_in_flight(), 1, "the lock's close");
-    script.borrow_mut().said.push(close_refused());
-    let _ = account.poll_broker(0);
-    assert_eq!(account.take_lock_close(), None, "the lock's may still fill");
-    let close = lock.followed_close(Route::Demo).expect("still followed");
-    assert!(close.on_its_way && !close.said, "{close:?}");
+    for now_ms in (0..RESULT_WAIT_MS).step_by(100) {
+        assert_eq!(frame(&mut account, now_ms), None, "at {now_ms}");
+    }
     account.on_trade(&print(4, 8900));
     assert!(account.position_summary().is_none(), "filled");
+    for now_ms in [RESULT_WAIT_MS, RESULT_WAIT_MS + 100, RESULT_WAIT_MS + 200] {
+        assert_eq!(frame(&mut account, now_ms), None);
+    }
     assert_eq!(lock.followed_close(Route::Demo), None, "seen through");
-    assert_eq!(account.take_lock_close(), None);
 }
 
 #[test]
-fn a_lost_answer_heard_on_another_symbol_names_the_locks_and_only_the_locks() {
+fn a_lock_close_without_a_result_is_said_after_the_wait_and_a_jump_is_no_wait() {
+    let dir = ScratchDir::new("account-lock-close-overdue");
+    let (mut account, _lock, script) = long_on_demo(&dir);
+    account.on_trade(&print(3, 8900));
+    assert_eq!(frame(&mut account, 1_000), None);
+    let restored = 21 * 60_000;
+    assert_eq!(frame(&mut account, restored), None, "a stall is one step");
+    let waited = LONGEST_STEP_MS;
+    for past in (100..RESULT_WAIT_MS - waited).step_by(100) {
+        assert_eq!(frame(&mut account, restored + past), None, "at {past}");
+    }
+    let notice = frame(&mut account, restored + RESULT_WAIT_MS - waited).expect("overdue");
+    assert_eq!(notice.title, "DEMO: close of LOCKX not confirmed");
+    assert_eq!(frame(&mut account, restored + RESULT_WAIT_MS), None, "once");
+
+    account.on_trade(&print(4, 8900));
+    let at = restored + RESULT_WAIT_MS + 100;
+    let said: Vec<_> = (0..5)
+        .filter_map(|tick| frame(&mut account, at + tick * 100))
+        .collect();
+    let [closed] = said.as_slice() else {
+        panic!("one update: {said:?}");
+    };
+    assert_eq!(closed.title, "DEMO: LOCKX is closed");
+    assert!(closed.update, "never a second popup");
+    assert_eq!(script.borrow().flattens, 1, "it sends nothing");
+}
+
+/// The refusal comes while the venue is at another symbol: the wait says that
+/// the result is unknown, and the check on the way back says the rest.
+#[test]
+fn a_lock_close_refused_while_another_symbol_is_watched_is_said_by_its_own_name() {
     let dir = ScratchDir::new("account-lock-close-other-symbol");
-    let (first, lock, _script) = long_on_demo(&dir);
+    let (mut first, lock, script) = long_on_demo(&dir);
     let mut second = PaperAccount::with_trades_dir(dir.path().join("second"));
     second.set_symbol("OTHER");
     second.set_trading_lock(lock.clone());
-    let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
-    second.attach_broker(venue);
-    let hear = |second: &mut PaperAccount, event| {
-        script.borrow_mut().said.push(event);
-        let _ = second.poll_broker(0);
-        second.take_lock_close()
-    };
-    let unknown = || VenueEvent::Notice(quantick_trading::VenueNotice::OutcomeUnknown { id: None });
-    lock.follow_close(Route::Demo, Some(on_its_way()));
-    let lost = VenueEvent::Notice(quantick_trading::VenueNotice::LinkLost);
-    assert_eq!(
-        hear(&mut second, lost),
-        None,
-        "the link is not one symbol's"
-    );
-    let notice = hear(&mut second, unknown()).expect("nothing is held here: the lock's");
-    assert_eq!(notice.title, "DEMO: LOCKX may still be open");
+    script.borrow_mut().loses_flattens = true;
+    first.on_trade(&print(3, 8900));
+    assert_eq!(frame(&mut first, 0), None);
 
-    second.seed(&print(1, 10_000));
-    let buy = OrderIntent::market(Side::Buy, Decimal::ONE);
-    assert!(second.try_place_intent(buy).is_ok());
-    second.on_trade(&print(2, 10_000));
-    assert!(second.position_summary().is_some());
-    lock.follow_close(Route::Demo, Some(on_its_way()));
-    assert_eq!(hear(&mut second, close_refused()), None, "its own close");
-    assert_eq!(hear(&mut second, unknown()), None, "its own request");
-    drop(first);
+    // The double keeps its position, so OTHER shows one of its own.
+    second.attach_broker(first.detach_broker().expect("attached"));
+    script.borrow_mut().said.push(close_refused());
+    let said: Vec<_> = (0..200)
+        .filter_map(|tick| frame(&mut second, tick * 100))
+        .collect();
+    let [unknown] = said.as_slice() else {
+        panic!("one popup while away: {said:?}");
+    };
+    assert_eq!(unknown.title, "DEMO: close of LOCKX not confirmed");
+
+    first.attach_broker(second.detach_broker().expect("attached"));
+    let said: Vec<_> = (200..400)
+        .filter_map(|tick| frame(&mut first, tick * 100))
+        .collect();
+    let [open] = said.as_slice() else {
+        panic!("one popup on the way back: {said:?}");
+    };
+    assert_eq!(open.title, "DEMO: LOCKX is still open");
+    assert_eq!(script.borrow().flattens, 1, "it sends nothing");
 }
 
 #[test]

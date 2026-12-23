@@ -271,7 +271,9 @@ fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
         request: Some(VenueRequest::Close),
     });
     script.borrow_mut().said.push(refused);
-    let _ = account.poll_broker(0);
+    for now_ms in [0, 100] {
+        let _ = account.poll_broker(now_ms);
+    }
 
     let Desk {
         _dir,
@@ -287,10 +289,7 @@ fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
     let [Notice::Held(popup)] = held.as_slice() else {
         panic!("one held popup: {held:?}");
     };
-    assert!(
-        popup.title.ends_with("TESTUSDT may still be open"),
-        "{popup:?}"
-    );
+    assert!(popup.title.ends_with("TESTUSDT is still open"), "{popup:?}");
     assert!(popup.message.contains("Market closed"), "{popup:?}");
     assert!(!popup.update, "raised, not an update");
     assert!(alerts.deliver(&mut tabs, &mut audio).notices.is_empty());

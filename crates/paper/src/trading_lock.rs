@@ -509,14 +509,25 @@ impl LockDay {
     }
 }
 
-/// The lock's own close on a broker route ([`TradingLock::followed_close`]).
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The lock's own close on a broker route ([`TradingLock::followed_close`]),
+/// and what `account/auto_flatten.rs` saw of it so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct FollowedClose {
     pub symbol: String,
-    /// It was sent, and neither filled nor failed yet.
+    /// It was sent, and is neither done nor known to have failed.
     pub on_its_way: bool,
     /// The trader was told that the position is open.
     pub said: bool,
+    /// The trader was told that no result came in time.
+    pub overdue: bool,
+    /// The last refusal or lost answer heard.
+    pub why: Option<String>,
+    /// The state count when nothing was in flight any more; the position
+    /// counts from the next state on.
+    pub quiet_at: Option<u64>,
+    /// The time told last, and how long the result was waited for.
+    pub told_ms: Option<i64>,
+    pub waited_ms: i64,
 }
 
 /// The rules wanted, the day in force and the time told. See the module docs.
