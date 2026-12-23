@@ -38,7 +38,8 @@ const PRESET_NAME_FIELD_WIDTH_PX: f32 = 110.0;
 
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::indicator_settings::{
-    DEFAULT_PRESET, Intent, Model, NumericControl, NumericInput, SettingsOutcome, row_order,
+    DEFAULT_PRESET, Intent, Model, NumericControl, NumericInput, SettingsOutcome, close_words,
+    row_order,
 };
 pub(crate) use quantick_ui_model::indicator_settings::{
     DISPLAY_SECTION, SettingsTab, split_section,
@@ -189,16 +190,7 @@ fn draw_buttons(ui: &mut egui::Ui, previewed: bool, outcome: &mut SettingsOutcom
         {
             *outcome = SettingsOutcome::Apply;
         }
-        // While a preview is pending the same button destroys work, and its
-        // name must say so (trader-ux review).
-        let (close_label, close_hover) = if previewed {
-            (
-                "Discard",
-                "close and revert the chart to the applied values",
-            )
-        } else {
-            ("Close", "close without applying the current edits")
-        };
+        let (close_label, close_hover) = close_words(previewed);
         if ui.button(close_label).on_hover_text(close_hover).clicked() {
             *outcome = SettingsOutcome::Close;
         }
@@ -412,6 +404,7 @@ fn preset_row(
     preset_name_draft: &mut String,
     outcome: &mut SettingsOutcome,
 ) {
+    let asking = egui::Id::unique(("indicator-preset-delete", slot_id));
     let palette = theme::get(ui.ctx());
     ui.horizontal(|ui| {
         ui.label(
@@ -440,7 +433,7 @@ fn preset_row(
                         *outcome = SettingsOutcome::LoadPreset(Some(name.clone()));
                     }
                     if row.secondary_clicked() {
-                        *outcome = SettingsOutcome::DeletePreset(name.clone());
+                        crate::widgets::ask_delete(ui, asking.with(name), name);
                     }
                 }
             });
@@ -458,6 +451,11 @@ fn preset_row(
             *outcome = SettingsOutcome::SavePreset(preset_name_draft.trim().to_owned());
         }
     });
+    for name in names {
+        if crate::widgets::asked_delete(ui, asking.with(name), name) {
+            *outcome = SettingsOutcome::DeletePreset(name.clone());
+        }
+    }
 }
 
 /// One label + widget row. The value enum always matches its spec variant

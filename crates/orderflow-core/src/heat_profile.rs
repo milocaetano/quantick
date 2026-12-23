@@ -6,6 +6,16 @@
 //! a band reads its largest level's rank, whatever the display grouping
 //! ([`HeatScale::band`](crate::history::HeatScale::band)).
 
+mod black_and_white;
+mod bluish;
+mod classic;
+mod colourful;
+
+pub use bluish::BLUISH_HEAT_PROFILE;
+pub use colourful::COLOURFUL_HEAT_PROFILE;
+
+use serde::{Deserialize, Serialize};
+
 /// One whole rank in the units [`BandRanks`] counts: ten-thousandths.
 const RANK_UNIT: f64 = 10_000.0;
 
@@ -91,66 +101,126 @@ pub struct HeatProfile {
     /// The nine ramp colours at the legacy ramp stops; `None` paints the
     /// palette's own ramp.
     pub ramp: Option<[[u8; 3]; 9]>,
+    /// The same for a white ground, ground colour first and darker as size
+    /// grows; `None` paints the lit palette's own ramp there.
+    pub lit_ramp: Option<[[u8; 3]; 9]>,
 }
 
-/// The look every asset reads unless its config picks another: about two
-/// thirds of the book in the blue half (bands 1-9), a fifth in the green
-/// (10-11), a tenth in the yellow and orange (12-14), and the largest two in
-/// a hundred at the white top (15-16), on the palette's own ramp.
-pub const DEFAULT_HEAT_PROFILE: HeatProfile = HeatProfile {
-    band_ranks: BandRanks([
-        700, 1400, 2200, 2900, 3600, 4300, 5100, 5800, 6500, 7600, 8600, 9100, 9500, 9800, 9950,
-    ]),
-    once_per_level: false,
-    rank_rows: false,
-    ramp: None,
-};
+/// One heat look the settings offer, a file each.
+#[derive(Debug, Clone, Copy)]
+struct HeatLook {
+    /// What a saved asset and the control plane call it.
+    name: &'static str,
+    /// What `symbol_heat_profiles` calls it, as files in use do.
+    config_name: &'static str,
+    label: &'static str,
+    profile: HeatProfile,
+}
 
-/// A calm book for a deep venue whose tape rows group several levels (BTC:
-/// about six at the default zoom): nine levels in ten in the two bands
-/// nearest the ground, the next one in forty in the dim blues (3-5), the
-/// largest two and a half in a hundred lit (6-16) and the largest one in
-/// two hundred at the cream top (15-16), on a navy-to-cream ramp. On the
-/// real BTCUSDT book a tape of six-level rows reads about three fifths dark,
-/// an eighth lit and a fiftieth white.
-pub const CALM_HEAT_PROFILE: HeatProfile = HeatProfile {
-    band_ranks: BandRanks([
-        6000, 9000, 9350, 9550, 9750, 9800, 9840, 9870, 9890, 9910, 9920, 9935, 9945, 9950, 9975,
-    ]),
-    once_per_level: true,
-    rank_rows: true,
-    ramp: Some([
-        [0x15, 0x11, 0x42],
-        [0x20, 0x2a, 0x65],
-        [0x15, 0x49, 0x88],
-        [0x0a, 0x6c, 0x97],
-        [0x05, 0x8e, 0xa2],
-        [0x03, 0xb3, 0xa5],
-        [0x6f, 0xd0, 0x95],
-        [0xca, 0xe1, 0x99],
-        [0xff, 0xf4, 0xdb],
-    ]),
-};
+/// The heat's colours an asset may choose. A look leaves with its file and
+/// its names in this one: a saved choice or a config naming it then reads as none.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(into = "&'static str", try_from = "String")]
+pub enum HeatColours {
+    #[default]
+    Bluish,
+    Colourful,
+    Classic,
+    BlackAndWhite,
+}
 
-/// The profiles every config may name without defining them.
-pub const BUILT_IN_HEAT_PROFILES: [(&str, HeatProfile); 2] = [
-    ("default", DEFAULT_HEAT_PROFILE),
-    ("calm", CALM_HEAT_PROFILE),
-];
+impl HeatColours {
+    pub const ALL: &[Self] = &[
+        Self::Bluish,
+        Self::Colourful,
+        Self::Classic,
+        Self::BlackAndWhite,
+    ];
+
+    const fn look(self) -> HeatLook {
+        match self {
+            Self::Bluish => bluish::LOOK,
+            Self::Colourful => colourful::LOOK,
+            Self::Classic => classic::LOOK,
+            Self::BlackAndWhite => black_and_white::LOOK,
+        }
+    }
+
+    #[must_use]
+    pub const fn profile(self) -> HeatProfile {
+        self.look().profile
+    }
+
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        self.look().label
+    }
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        self.look().name
+    }
+
+    #[must_use]
+    pub const fn config_name(self) -> &'static str {
+        self.look().config_name
+    }
+
+    #[must_use]
+    pub fn named(name: &str) -> Option<Self> {
+        Self::ALL.iter().copied().find(|look| look.name() == name)
+    }
+
+    /// The colours `profile` paints; `None` for one the app config defines.
+    #[must_use]
+    pub fn of(profile: HeatProfile) -> Option<Self> {
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|look| look.profile() == profile)
+    }
+}
+
+impl From<HeatColours> for &'static str {
+    fn from(colours: HeatColours) -> Self {
+        colours.name()
+    }
+}
+
+/// The name asked for is none of the [`HeatColours`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnknownHeatColours(pub String);
+
+impl std::fmt::Display for UnknownHeatColours {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "no heat colours are called '{}'", self.0)
+    }
+}
+
+impl std::error::Error for UnknownHeatColours {}
+
+impl TryFrom<String> for HeatColours {
+    type Error = UnknownHeatColours;
+
+    fn try_from(name: String) -> Result<Self, UnknownHeatColours> {
+        Self::named(&name).ok_or(UnknownHeatColours(name))
+    }
+}
 
 impl Default for HeatProfile {
     fn default() -> Self {
-        DEFAULT_HEAT_PROFILE
+        HeatColours::default().profile()
     }
 }
 
 impl HeatProfile {
-    /// The built-in profile called `name`, if there is one.
+    /// The built-in profile a config calls `name`, if there is one.
     #[must_use]
     pub fn built_in(name: &str) -> Option<Self> {
-        BUILT_IN_HEAT_PROFILES
-            .into_iter()
-            .find_map(|(built_in, profile)| (built_in == name).then_some(profile))
+        HeatColours::ALL
+            .iter()
+            .find(|look| look.config_name() == name)
+            .map(|look| look.profile())
     }
 }
 
