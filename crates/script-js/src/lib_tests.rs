@@ -219,12 +219,9 @@ fn the_hosts_stop_check_ends_a_call_out_of_time_inside_a_builtin() {
 #[test]
 fn a_fault_names_the_lines_of_the_loaded_source_its_stack_ran_through() {
     let mut script = load(
-        "function outer() {\n  return inner();\n}\nfunction inner() {\n  throw new TypeError('bad');\n}\nfunction built() {\n  return Function('\\n\\nnull.x')();\n}",
+        "function outer() {\n  return inner();\n}\nfunction inner() {\n  throw new TypeError('bad');\n}",
     );
-    let rows = [
-        ("a throw two calls deep", "outer", vec![5, 2]),
-        ("code the script built itself is left out", "built", vec![8]),
-    ];
+    let rows = [("a throw two calls deep", "outer", vec![5, 2])];
     for (row, hook, expected) in rows {
         let fault = script.call(hook, &Value::Null, LIMITS.fuel).expect_err(row);
         assert_eq!(fault.lines(), expected.as_slice(), "{row}: {fault:?}");
@@ -235,6 +232,64 @@ fn a_fault_names_the_lines_of_the_loaded_source_its_stack_ran_through() {
         .expect("syntax");
     assert!(matches!(fault, ScriptFault::Syntax { .. }), "{fault:?}");
     assert_eq!(fault.lines(), [2], "the line a syntax error stopped at");
+}
+
+/// Promise code outlives its limits, and without the promise type it ends the
+/// process: the source is refused at its line and never run.
+#[test]
+fn a_source_that_would_make_a_promise_is_refused_at_its_line() {
+    for source in [
+        "import('x');",
+        "async function f() {} f();",
+        "(async () => { await 1; })();",
+        "async function* g() { for (;;) {} } for (;;) { g().next(); }",
+        "for (;;) { import({ toString() { for (;;) {} } }); }",
+    ] {
+        let fault = QuickJs
+            .load(&format!("const a = 1;\n{source}"), LIMITS)
+            .err();
+        assert!(
+            matches!(&fault, Some(ScriptFault::Syntax { lines, .. }) if lines == &[2]),
+            "{source}: {fault:?}"
+        );
+    }
+    assert_eq!(
+        call("function f() { return 'await'; }", "f", Value::Null),
+        Ok(json!("await"))
+    );
+}
+
+/// Nothing is left to build code with, past the check of the source, or to
+/// make a promise with.
+#[test]
+fn a_script_cannot_build_code_or_reach_a_promise() {
+    let source = "function reach() {
+        return [typeof eval, typeof Function, typeof Promise, typeof Array.fromAsync,
+            typeof Atomics.waitAsync, typeof AsyncDisposableStack,
+            typeof (() => {}).constructor, typeof (function* () {}).constructor,
+            typeof Object.getPrototypeOf(function* () {}).constructor,
+            typeof Math.max.constructor, typeof (class {}).constructor];
+    }";
+    assert_eq!(
+        call(source, "reach", Value::Null),
+        Ok(json!(vec!["undefined"; 11]))
+    );
+    for built in [
+        "(() => {}).constructor('return 1')();",
+        "(function* () {}).constructor('yield 1')().next();",
+        "Object.getPrototypeOf(function* () {}).constructor('yield 1')().next();",
+        "Math.max.constructor('return 1')();",
+    ] {
+        let fault = QuickJs.load(built, LIMITS).err();
+        assert!(
+            matches!(&fault, Some(ScriptFault::Thrown { message, .. }) if message.contains("TypeError")),
+            "{built}: {fault:?}"
+        );
+    }
+    // Pinned: a script cannot give the constructors back.
+    let restore =
+        "Object.defineProperty(Object.getPrototypeOf(() => {}), 'constructor', { value: Object });";
+    assert!(QuickJs.load(restore, LIMITS).is_err());
 }
 
 /// The names `script-lint` accepts beyond the script model's are exactly the

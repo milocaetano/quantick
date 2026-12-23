@@ -234,3 +234,21 @@ fn a_duration_counts_whole_seconds_and_grows_an_hour_field() {
         assert_eq!(fmt_duration(ms), text);
     }
 }
+
+#[test]
+fn an_iso_date_is_read_only_with_a_four_digit_year() {
+    for text in ["2026-12-16", "0999-12-16", "9999-12-31"] {
+        let read = parse_iso_date(text).map(CivilDate::iso);
+        assert_eq!(read.as_deref(), Some(text));
+    }
+    for text in [
+        "20261-12-16",
+        "9223372036854775807-01-01",
+        "999-12-16",
+        "+2026-12-16",
+        "-2026-12-16",
+        "+999-12-16",
+    ] {
+        assert_eq!(parse_iso_date(text), None, "{text}");
+    }
+}

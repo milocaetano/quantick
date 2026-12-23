@@ -13,7 +13,8 @@
 //   plot(ta.sma(close, length), "SMA");
 //
 // The sandbox has no clock, no randomness, no timers and no I/O; the body
-// runs in strict mode. Each bar has a fixed work and memory budget. A script
+// runs in strict mode. There is no `async`, `await` or `import`, and no `eval`
+// or `Function`. Each bar has a fixed work and memory budget. A script
 // that throws, or calls something this file does not allow, stops with
 // `CODE line N: why`; one that spends its budget stops with `JS_OUT_OF_FUEL`
 // or `JS_OUT_OF_TIME`, which name no line. The chart keeps running.

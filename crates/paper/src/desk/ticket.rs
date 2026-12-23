@@ -271,12 +271,12 @@ pub fn context_entries(
 ) -> [ContextEntry; 4] {
     let quantity = quantity.map_or_else(|| "?".to_owned(), display_decimal);
     [
-        (Side::Buy, EntryKind::Limit, price < mark),
-        (Side::Buy, EntryKind::Stop, price > mark),
-        (Side::Sell, EntryKind::Limit, price > mark),
-        (Side::Sell, EntryKind::Stop, price < mark),
+        (Side::Buy, EntryKind::Limit),
+        (Side::Buy, EntryKind::Stop),
+        (Side::Sell, EntryKind::Limit),
+        (Side::Sell, EntryKind::Stop),
     ]
-    .map(|(side, kind, valid)| ContextEntry {
+    .map(|(side, kind)| ContextEntry {
         side,
         kind,
         label: format!(
@@ -285,13 +285,8 @@ pub fn context_entries(
             kind_word(kind),
             display_decimal(price),
         ),
-        refusal: (!valid).then(|| {
-            match kind {
-                EntryKind::Limit => RejectReason::LimitOnWrongSide(side),
-                _ => RejectReason::StopOnWrongSide(side),
-            }
-            .to_string()
-        }),
+        refusal: RejectReason::of_resting(side, kind, price, Some(mark))
+            .map(|reason| reason.to_string()),
     })
 }
 
