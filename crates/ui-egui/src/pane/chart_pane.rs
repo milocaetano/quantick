@@ -394,8 +394,8 @@ impl ChartPane {
         self.frame.plot_area = Some(pixel_rect(area));
         let areas = self.plot_areas(area, chrome.capabilities);
         self.frame.chart_area = Some(pixel_rect(areas.chart));
-        let candles_right = self.frame.candles_right.unwrap_or(areas.chart.right());
-        self.core.model.candles_px = candles_right - areas.chart.left();
+        let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
+        self.core.model.candles_px = history_right - areas.chart.left();
         // One carve, consumed by placement, hit-testing, dragging and — after
         // the panes have drawn — painting.
         let bands = crate::bands::BandGeometry {
@@ -426,7 +426,6 @@ impl ChartPane {
                 .filter(|_| ui.rect_contains_pointer(areas.chart))
                 .map(drawings::px);
         }
-        let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.quick_range_view(chrome.tab, chrome.side).handle(
             ui,
             (&bands, &areas),
@@ -700,7 +699,6 @@ impl ChartPane {
                 .edit()
                 .ask_from_menu(self.core.id, Default::default());
         }
-        let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         // The price under a right-click, remembered before the menu eats
         // the pointer: the trade section places orders at it.
         if menu
@@ -714,7 +712,7 @@ impl ChartPane {
                 bands,
                 &self.drawing_projection(),
                 &self.core.drawings,
-                history_right,
+                self.frame.candles_right.unwrap_or(areas.chart.right()),
             )
         {
             let select =
