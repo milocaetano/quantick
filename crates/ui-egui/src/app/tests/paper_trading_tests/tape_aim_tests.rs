@@ -38,11 +38,7 @@ fn tape_app(mode: TapeMode) -> AppHarness {
         .ingest_live_trade_at(&live, live.timestamp_ms);
     let h = app_harness(app, TEST_WINDOW);
     let mark = h.state().active_tab().paper.mark_price();
-    assert_eq!(
-        mark,
-        Some(Decimal::new(10005, 2)),
-        "{mode:?}: the live mark"
-    );
+    assert_eq!(mark, Some(live.price), "{mode:?}: the live mark");
     h
 }
 
@@ -76,11 +72,16 @@ fn row_of(app: &QuantickApp, price: Decimal) -> f32 {
     price_y(app, PaneSide::Flow, price)
 }
 
-/// The one working order, as (side, price).
+/// The working orders, as (side, price).
+fn resting(app: &QuantickApp) -> Vec<(quantick_engine::Side, Decimal)> {
+    let orders = app.active_tab().paper.working_orders().iter();
+    Vec::from_iter(orders.map(|order| (order.side, order.price.expect("a resting order"))))
+}
+
 fn the_order(app: &QuantickApp) -> (quantick_engine::Side, Decimal) {
-    let orders = app.active_tab().paper.working_orders();
+    let orders = resting(app);
     assert_eq!(orders.len(), 1, "one press, one order: {orders:?}");
-    (orders[0].side, orders[0].price.expect("a resting order"))
+    orders[0]
 }
 
 /// The buy key, the sell key, and a sell limit armed from the ticket.
@@ -101,6 +102,7 @@ fn hand_app(mode: TapeMode, keys: egui::Modifiers) -> AppHarness {
 /// A drag pans and sends nothing; the click after it rests the only order.
 #[test]
 fn a_drag_pans_and_the_click_after_it_rests_the_only_order() {
+    let mut wrong = vec![];
     for mode in [TapeMode::Chart, TapeMode::Only, TapeMode::Native] {
         for ((keys, side), travel) in HANDS.into_iter().flat_map(|k| [(k, 60.0), (k, -60.0)]) {
             let mut h = hand_app(mode, keys);
@@ -108,22 +110,26 @@ fn a_drag_pans_and_the_click_after_it_rests_the_only_order() {
             let [end, at] = [1.0, 1.5].map(|far| start + egui::vec2(0.0, travel * far));
             let before = pointer_price(h.state(), end);
             drag_with(&mut h, start, end, keys);
-            assert_ne!(pointer_price(h.state(), end), before, "{mode:?}: it pans");
-            let orders = h.state().active_tab().paper.working_orders();
-            assert_eq!(orders, [], "{mode:?} {side:?} {travel}: the drag");
+            let pans = pointer_price(h.state(), end) != before;
+            let dragged = resting(h.state());
             move_with(&mut h, at, keys);
             let price = pointer_price(h.state(), at);
             click_with(&mut h, at, keys);
-            assert_eq!(the_order(h.state()), (side, price), "{mode:?} {travel}");
+            let got = (pans, dragged, resting(h.state()));
+            if got != (true, vec![], vec![(side, price)]) {
+                wrong.push(format!("{mode:?} {keys:?} {travel}: {got:?}"));
+            }
         }
     }
+    assert_eq!(wrong, [""; 0]);
 }
 
 #[test]
 fn a_click_is_read_where_the_button_moved() {
     let max = egui::InputOptions::default().max_click_dist;
     assert_eq!(CLICK_TRAVEL_PX, max);
-    for (keys, _) in HANDS {
+    let mut wrong = vec![];
+    for (keys, side) in HANDS {
         let split = || {
             let mut h = hand_app(TapeMode::Chart, keys);
             (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
@@ -151,34 +157,40 @@ fn a_click_is_read_where_the_button_moved() {
             ("held for a second, trembling", slow, Some(near)),
         ] {
             let mut h = split();
-            let price = sent.map(|at| Some(pointer_price(h.state(), at)));
+            let want = sent.map(|at| (side, pointer_price(h.state(), at)));
             step_with_modifiers(&mut h, frames, keys);
-            let orders = h.state().active_tab().paper.working_orders();
-            let prices = orders.iter().map(|order| order.price);
-            assert!(prices.eq(price), "{keys:?}: {what}: {orders:?}");
+            let got = resting(h.state());
+            if got != Vec::from_iter(want) {
+                wrong.push(format!("{keys:?}: {what}: {got:?}"));
+            }
         }
     }
+    assert_eq!(wrong, [""; 0]);
 }
 
-/// Both are back for the release, which still sends nothing.
+/// Both are back for the release, the key held all along: still nothing.
 #[test]
 fn a_press_that_lost_the_focus_or_the_screen_sends_nothing() {
     use quantick_control_handlers::home_tab::{leave_home, show_home};
+    let mut wrong = vec![];
     for ((keys, _), home) in HANDS.into_iter().flat_map(|k| [(k, false), (k, true)]) {
         let mut h = hand_app(TapeMode::Chart, keys);
         let at = on_the_tape(h.state());
-        step_with_modifiers(&mut h, [press_at(at, true)], keys);
+        step_with(&mut h, [held(keys, press_at(at, true))]);
         if home {
             show_home(h.state_mut().as_window()).unwrap();
         }
         h.input_mut().focused = home;
-        step_with_modifiers(&mut h, [vec![], vec![]], keys);
+        step_with(&mut h, [held(keys, vec![]), held(keys, vec![])]);
         leave_home(h.state_mut().as_window()).unwrap();
         h.input_mut().focused = true;
-        step_with_modifiers(&mut h, [press_at(at, false)], keys);
-        let orders = h.state().active_tab().paper.working_orders();
-        assert_eq!(orders, [], "{keys:?}, home: {home}");
+        step_with(&mut h, [held(keys, press_at(at, false))]);
+        let got = resting(h.state());
+        if !got.is_empty() {
+            wrong.push(format!("{keys:?}, home: {home}: {got:?}"));
+        }
     }
+    assert_eq!(wrong, [""; 0]);
 }
 
 /// The header's side switch is chrome, not a price: with the buy key down or a
@@ -189,23 +201,17 @@ fn the_view_button_keeps_its_press_with_shift_down_and_under_an_armed_ticket() {
     use quantick_orderflow::LaneView;
     let view_button = |app: &QuantickApp| {
         let controls = &app.active_tab().flow_pane.frame.header_controls;
-        controls
-            .iter()
-            .find_map(|(control, rect)| {
-                (*control == HeaderControl::Side(quantick_orderflow::LaneSide::Tape))
-                    .then_some(rect.center())
-            })
-            .expect("the header painted its side switch")
+        let side = HeaderControl::Side(quantick_orderflow::LaneSide::Tape);
+        let painted = controls.iter().find(|(control, _)| *control == side);
+        painted.expect("the header painted it").1.center()
     };
     let view = |app: &QuantickApp| app.active_tab().tape().cached_config().live_lane.view();
 
     let mut h = tape_app(TapeMode::Chart);
     let at = view_button(h.state());
     move_with(&mut h, at, egui::Modifiers::SHIFT);
-    assert!(
-        !h.state().active_tab().paper.aiming(),
-        "Shift on it aims nowhere"
-    );
+    let aiming = h.state().active_tab().paper.aiming();
+    assert!(!aiming, "Shift on it aims nowhere");
     click_with(&mut h, at, egui::Modifiers::SHIFT);
     assert!(h.state().active_tab().paper.working_orders().is_empty());
     assert_eq!(view(h.state()), LaneView::CandlesOnly);
@@ -228,10 +234,7 @@ fn the_lane_divider_keeps_its_press_with_shift_down() {
         for x in [divider - 2.0, divider + 2.0] {
             let at = at_x(h.state(), x);
             click_with(&mut h, at, egui::Modifiers::SHIFT);
-            assert!(
-                h.state().active_tab().paper.working_orders().is_empty(),
-                "{mode:?}: the divider at {x} is chrome, not a price"
-            );
+            assert_eq!(resting(h.state()), [], "{mode:?}: the divider at {x}");
         }
     }
 }
@@ -250,15 +253,9 @@ fn an_order_line_drags_over_the_tape() {
         let lower = line + egui::vec2(0.0, 30.0);
         drag_on(&mut h, line, lower);
         let (_, moved) = the_order(h.state());
-        assert_eq!(
-            moved,
-            // Less the travel that told the pull from a click.
-            pointer_price(
-                h.state(),
-                lower - egui::vec2(0.0, CREATE_DECIDE_THRESHOLD_PX)
-            ),
-            "{mode:?}: the drag over the tape repriced the order"
-        );
+        // Less the travel that told the pull from a click.
+        let end = lower - egui::vec2(0.0, CREATE_DECIDE_THRESHOLD_PX);
+        assert_eq!(moved, pointer_price(h.state(), end), "{mode:?}: repriced");
     }
 }
 
@@ -278,10 +275,7 @@ fn tape_only_cancels_from_the_tag_inside_the_plot() {
     assert!(chart.contains(cross), "the ✕ sits on the plot");
     move_with(&mut h, cross, egui::Modifiers::NONE);
     click_with(&mut h, cross, egui::Modifiers::NONE);
-    assert!(
-        h.state().active_tab().paper.working_orders().is_empty(),
-        "the ✕ where it is painted cancels the order"
-    );
+    assert_eq!(resting(h.state()), [], "the ✕ where it is painted cancels");
 }
 
 /// The lane divider's x on the flow pane.

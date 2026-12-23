@@ -87,8 +87,26 @@ fn sent(desk: &mut Desk, frames: impl IntoIterator<Item = ChartFrame>) -> Vec<Ch
     commands.collect()
 }
 
+/// The rows that went wrong, all of them: one failing row hides no other.
+#[derive(Default)]
+struct Wrong(Vec<String>);
+
+impl Wrong {
+    fn check<T: PartialEq + std::fmt::Debug>(&mut self, got: &T, want: &T, row: &str) {
+        if got != want {
+            self.0.push(format!("{row}: got {got:?}, want {want:?}"));
+        }
+    }
+
+    #[track_caller]
+    fn none(self) {
+        assert!(self.0.is_empty(), "{:#?}", self.0);
+    }
+}
+
 #[test]
 fn only_the_release_of_a_click_sends_and_at_its_own_price() {
+    let mut wrong = Wrong::default();
     for entry in ENTRIES {
         let f = |at, button| entry.frame(at, button);
         let far = below(CLICK_TRAVEL_PX + 0.5);
@@ -143,15 +161,17 @@ fn only_the_release_of_a_click_sends_and_at_its_own_price() {
         ];
         for (what, frames, want) in rows {
             let got = sent(&mut entry.desk(), frames);
-            assert_eq!(got, want, "{entry:?}: {what}");
+            wrong.check(&got, &want, &format!("{entry:?}: {what}"));
         }
     }
+    wrong.none();
 }
 
 /// The press counts from where the button went down, not from where its frame
 /// left the pointer, and only while the pane's own passes follow one another.
 #[test]
 fn the_press_counts_from_its_own_point_and_through_every_pass() {
+    let mut wrong = Wrong::default();
     let pass = |frame: ChartFrame, pass, pressed_at| ChartFrame {
         click: ClickPass {
             pass,
@@ -189,14 +209,16 @@ fn the_press_counts_from_its_own_point_and_through_every_pass() {
         ];
         for (what, frames, orders) in rows {
             let got = sent(&mut entry.desk(), frames);
-            assert_eq!(got.len(), orders, "{entry:?}: {what}");
+            wrong.check(&got.len(), &orders, &format!("{entry:?}: {what}"));
         }
     }
+    wrong.none();
 }
 
 /// A slow click never pans: the press holds the chart until the hand travels.
 #[test]
 fn the_press_holds_the_chart_until_the_hand_travels() {
+    let mut wrong = Wrong::default();
     let dir = ScratchDir::new("entry-click-owned");
     let account = marked_account(&dir);
     let far = below(CLICK_TRAVEL_PX + 0.5);
@@ -210,9 +232,10 @@ fn the_press_holds_the_chart_until_the_hand_travels() {
         for (at, button, owned) in steps {
             let frame = entry.frame(at, button);
             let outcome = desk.handle_input(&account, &frame, Some(&LinearAxis));
-            assert_eq!(outcome.owned, owned, "{entry:?} at {at:?}");
+            wrong.check(&outcome.owned, &owned, &format!("{entry:?} at {at:?}"));
         }
     }
+    wrong.none();
 }
 
 /// Whatever takes the entry away between the press and the release takes it for
@@ -220,6 +243,7 @@ fn the_press_holds_the_chart_until_the_hand_travels() {
 #[test]
 fn an_entry_lost_on_the_way_sends_nothing() {
     type Spoil = fn(&mut ChartFrame);
+    let mut wrong = Wrong::default();
     let rows: [(&str, Spoil); 7] = [
         ("focus", |f| f.click.lost = true),
         ("chrome", |f| f.on_chrome = true),
@@ -240,7 +264,8 @@ fn an_entry_lost_on_the_way_sends_nothing() {
                 }
                 spoil(&mut frames[at]);
                 let got = sent(&mut entry.desk(), frames);
-                assert_eq!(got, [], "{entry:?}: lost the {what} in frame {at}");
+                let row = format!("{entry:?}: lost the {what} in frame {at}");
+                wrong.check(&got, &vec![], &row);
             }
         }
     }
@@ -250,14 +275,17 @@ fn an_entry_lost_on_the_way_sends_nothing() {
     ] {
         let mut frames = [PRESS, HOLD, RELEASE].map(|button| Entry::Shift.frame(AT, button));
         frames[1].keys = middle;
-        assert_eq!(sent(&mut Desk::default(), frames), [], "{what}");
+        let got = sent(&mut Desk::default(), frames);
+        wrong.check(&got, &vec![], what);
     }
+    wrong.none();
 }
 
 /// A docked chart under a floating one runs its own pass in every frame, with
 /// the pointer on what floats over it: that pass ends no press.
 #[test]
 fn the_pass_of_a_covered_pane_leaves_the_press_alone() {
+    let mut wrong = Wrong::default();
     for entry in ENTRIES {
         let frames = [PRESS, HOLD, RELEASE].into_iter().flat_map(|button| {
             let float = entry.frame(AT, button);
@@ -268,8 +296,10 @@ fn the_pass_of_a_covered_pane_leaves_the_press_alone() {
             };
             [docked, float]
         });
-        assert_eq!(sent(&mut entry.desk(), frames), [entry.order(110.0)]);
+        let got = sent(&mut entry.desk(), frames);
+        wrong.check(&got, &vec![entry.order(110.0)], &format!("{entry:?}"));
     }
+    wrong.none();
 }
 
 /// What the desk is told between two frames: Escape and a new timeline end the
@@ -277,6 +307,7 @@ fn the_pass_of_a_covered_pane_leaves_the_press_alone() {
 #[test]
 fn escape_and_a_new_timeline_end_the_press() {
     type Told = fn(&mut Desk);
+    let mut wrong = Wrong::default();
     let rows: [(&str, Told, usize); 3] = [
         (
             "the pan before the press",
@@ -289,12 +320,14 @@ fn escape_and_a_new_timeline_end_the_press() {
     for entry in ENTRIES {
         for (what, told, orders) in rows {
             let mut desk = entry.desk();
-            assert_eq!(sent(&mut desk, [entry.frame(AT, PRESS)]), []);
+            let pressed = sent(&mut desk, [entry.frame(AT, PRESS)]);
+            wrong.check(&pressed, &vec![], &format!("{entry:?}: the press"));
             told(&mut desk);
             let got = sent(&mut desk, [entry.frame(AT, RELEASE)]);
-            assert_eq!(got.len(), orders, "{entry:?}: {what}");
+            wrong.check(&got.len(), &orders, &format!("{entry:?}: {what}"));
         }
     }
+    wrong.none();
 }
 
 /// A drag leaves the ticket armed, and the click after it sends one order.
