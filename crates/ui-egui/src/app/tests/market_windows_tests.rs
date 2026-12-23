@@ -701,10 +701,13 @@ fn market_windows_keep_a_range_until_its_own_tab_leaves_the_front() {
     frame(&mut app, vec![moved(end)]);
     assert!(held(&app), "and so does the drag");
     frame(&mut app, vec![moved(end), secondary_button(end, false)]);
+    let escape = vec![key_press(egui::Key::Escape)];
+    let elsewhere = viewport_input(child, 1.0, egui::Pos2::ZERO, escape);
+    paint_window_with(&mut app, &ctx, child, elsewhere);
     frame(&mut app, vec![]);
     assert!(
         control_quick_range(&app).is_some(),
-        "the settled range keeps its bar in its own window"
+        "Escape in the other window leaves the settled range and its bar"
     );
 
     app.runtime.tabs.select(2);
