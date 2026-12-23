@@ -134,17 +134,7 @@ impl crate::workspace_book::WorkspaceOwner for LentBook<'_> {
     }
 }
 
-impl crate::TabDirectory for LentBook<'_> {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 5).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        5
-    }
-}
+crate::test_support::fake_tab_directory!(LentBook<'_>, |_host| [5]);
 
 impl Lend<MarketPalette> for Host {
     fn lend(&mut self) -> Option<Box<dyn MarketPaletteOwner + '_>> {
@@ -191,18 +181,8 @@ impl MarketTabs for &mut Host {
     }
 }
 
-/// Tab 5 is the only market tab.
-impl crate::TabDirectory for Host {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 5).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        5
-    }
-}
+// Tab 5 is the only market tab.
+crate::test_support::fake_tab_directory!(Host, |_host| [5]);
 
 impl crate::lend::Lend<crate::workspace_book::Workspaces> for Host {
     fn lend(&mut self) -> Option<Box<dyn crate::workspace_book::WorkspaceOwner + '_>> {

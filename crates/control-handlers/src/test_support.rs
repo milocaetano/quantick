@@ -18,6 +18,29 @@ use quantick_sources::history_run::RunStatus;
 use quantick_stores::config::AppConfig;
 use rust_decimal::Decimal;
 
+/// A test window's `TabDirectory` over the tab ids it names, in screen order,
+/// with the first on screen.
+#[cfg(test)]
+macro_rules! fake_tab_directory {
+    ($host:ty, |$this:ident| $ids:expr) => {
+        impl $crate::TabDirectory for $host {
+            fn active_tab_index(&self) -> usize {
+                0
+            }
+            fn tab_position(&self, tab_id: u64) -> Option<usize> {
+                let $this = self;
+                $ids.iter().position(|id| *id == tab_id)
+            }
+            fn tab_id_at(&self, index: usize) -> u64 {
+                let $this = self;
+                $ids[index]
+            }
+        }
+    };
+}
+#[cfg(test)]
+pub(crate) use fake_tab_directory;
+
 mod access;
 mod chart;
 mod desk;
