@@ -22,11 +22,11 @@ crate::define_capability! {
         #[serde(deserialize_with = "Option::deserialize")]
         #[schemars(schema_with = "nullable_string")]
         pub preset: Option<String>,
-        /// Retired with peak spheres: a call that sends it is refused.
-        // Published in version 1, so the schema keeps it, marked, while no
-        // call can carry it (control contract section 2.2).
+        /// Divide the preset's zoom regions at the peaks of their volume profile
+        /// (true) or not (false); omitted keeps the preset's own. Needs a preset.
+        // Peak spheres are gone and a call that sends this is refused. Version 1
+        // published the field, so its schema stays as released, word for word.
         #[serde(default, deserialize_with = "refuse_peak_spheres", skip_serializing_if = "Option::is_none")]
-        #[schemars(extend("deprecated" = true, "x-retired" = true))]
         pub peak_spheres: Option<bool>,
         /// Sphere fill opacity, a canonical decimal from 0.05 to 1; omitted keeps
         /// the preset's own. Needs a preset.
@@ -98,12 +98,14 @@ pub struct TickBubblesSnapshot {
     #[serde(default)]
     pub viewport_scale: Option<ViewportBubbleScaleSnapshot>,
     /// Spheres merge inside whole candles chosen by the zoom, not one second
-    /// of market time; the frame's `region_candles` says how many.
+    /// of market time; the frame's `region_candles` says how many. True
+    /// whenever `peak_spheres` is, which divides those same regions.
     #[serde(default)]
     pub zoom_regions: bool,
-    /// Retired with peak spheres: always false.
+    /// Each zoom region is divided at the peaks of its volume-by-price
+    /// profile: one sphere per peak, sized by rank among the spheres in view.
+    // Always false since peak spheres were removed; published as released.
     #[serde(default)]
-    #[schemars(extend("deprecated" = true, "x-retired" = true))]
     pub peak_spheres: bool,
     pub max_radius: String,
     pub label_min_radius: String,

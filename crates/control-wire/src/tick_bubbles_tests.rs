@@ -40,7 +40,7 @@ fn preset_is_required_and_nullable() {
 }
 
 /// Peak spheres are gone: every value of the switch is refused by name, and
-/// the schema still publishes it as retired.
+/// the version 1 schema still publishes it.
 #[test]
 fn a_call_that_sends_peak_spheres_is_refused_by_name() {
     for value in [json!(true), json!(false), json!(null), json!("yes")] {
@@ -53,7 +53,7 @@ fn a_call_that_sends_peak_spheres_is_refused_by_name() {
     }
     let schema = quantick_control::schema::generated_schema::<TickBubblesInput>();
     assert_eq!(
-        schema["properties"]["peak_spheres"]["x-retired"],
-        json!(true)
+        schema["properties"]["peak_spheres"]["type"],
+        json!(["boolean", "null"])
     );
 }

@@ -71,8 +71,11 @@ pub enum FlowExecutionDisplayPolicy {
     /// brighten gradually up to the reference. Display separation never promotes
     /// a small region. Oversized opening regions keep their faint treatment.
     VolumeWeightedWithDimContext,
-    /// The removed peak spheres' policy, retained for previously captured
-    /// snapshots; no frame reports it.
+    /// Peak spheres: every mass is drawn, its radius by rank among the
+    /// visible masses (`scale_basis` `ranked_visible_masses`), labels on the
+    /// top fifth; no mass is held back as dim context.
+    // Removed with peak spheres: no frame reports it any more. The released
+    // schema holds the name and the words above, so both stay as published.
     RankedPeakMasses,
 }
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
@@ -83,8 +86,9 @@ pub enum FlowExecutionScaleBasis {
     VisibleOrdinaryRegionMax,
     OpeningOnlyFallback,
     TypedReference,
-    /// The removed peak spheres' scale, retained for previously captured
-    /// snapshots; no frame reports it.
+    /// Peak spheres: radius by rank among the visible masses; the frame's
+    /// notes name how many and from which quantity labels are drawn.
+    // No frame reports it any more; kept as published, like the policy above.
     RankedVisibleMasses,
 }
 impl From<FlowScaleBasis> for FlowExecutionScaleBasis {
