@@ -156,7 +156,13 @@ fn a_state_the_terminal_could_not_read_closes_nothing() {
     let open = core.book().position().expect("still long");
     assert_eq!(open.quantity, dec(2));
     assert_eq!(core.entry_block(), Some(ACCOUNT_UNREAD));
-    push(&mut core, &long.line());
+    let mut late = long.line();
+    late["late_closes"] = json!([501]);
+    let appeared = VenueNotice::CloseAppeared {
+        order: Some(501),
+        net: Some(dec(2)),
+    };
+    assert_eq!(push(&mut core, &late), [VenueEvent::Notice(appeared)]);
     assert_ne!(core.entry_block(), Some(ACCOUNT_UNREAD));
     push(&mut core, &Snapshot::new().line());
     assert!(

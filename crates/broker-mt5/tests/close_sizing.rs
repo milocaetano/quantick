@@ -154,7 +154,11 @@ fn a_close_the_bridge_sent_smaller_is_booked_at_what_it_sent() {
     );
     answer["sent_volume"] = "2".into();
     bridge.push(&answer);
-    venue.poll();
+    let cut = VenueNotice::CloseCut {
+        asked: dec(3),
+        sent: dec(2),
+    };
+    assert!(venue.poll().contains(&VenueEvent::Notice(cut)), "said");
     assert!(venue.close(CloseAmount::All).is_empty());
     let next = closes(&bridge.take_sent());
     assert_eq!(next[0]["volume"], "1", "2 of 3 are closing: {next:?}");

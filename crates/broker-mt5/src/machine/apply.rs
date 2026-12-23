@@ -250,6 +250,11 @@ impl BrokerCore {
                     let closing = sent.map_or(volume, |sent| sent.min(volume));
                     self.closing.insert(reply.order, closing);
                     self.close_tickets.insert(reply.order);
+                    let cut = VenueNotice::CloseCut {
+                        asked: volume,
+                        sent: closing,
+                    };
+                    events.extend((closing < volume).then_some(VenueEvent::Notice(cut)));
                 }
             }
             Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
@@ -260,6 +265,25 @@ impl BrokerCore {
     }
 
     fn on_state(&mut self, state: &State) -> Vec<VenueEvent> {
+        let ticket = |order: &u64| (*order != 0).then_some(*order);
+        let mut events: Vec<_> = (state.unknown_closes.iter().map(ticket))
+            .map(|order| VenueEvent::Notice(VenueNotice::CloseUnknown { order }))
+            .collect();
+        events.extend(self.apply_state(state));
+        let read = state.symbol == self.config.symbol && state.account.is_some() && !state.unread;
+        let net = read.then(|| {
+            (self.book.position()).map_or(Decimal::ZERO, |open| match open.side {
+                Side::Buy => open.quantity,
+                Side::Sell => -open.quantity,
+            })
+        });
+        let late = (state.late_closes.iter().map(ticket))
+            .map(|order| VenueEvent::Notice(VenueNotice::CloseAppeared { order, net }));
+        events.extend(late);
+        events
+    }
+
+    fn apply_state(&mut self, state: &State) -> Vec<VenueEvent> {
         // Account-wide, so read whatever symbol the state is for.
         self.kill.bridge = state.halted;
         if state.halted {
@@ -268,14 +292,10 @@ impl BrokerCore {
             self.kill.latched = false;
             self.kill.resume_answered = false;
         }
-        let unknown = state.unknown_closes.iter().map(|&order| {
-            let order = (order != 0).then_some(order);
-            VenueEvent::Notice(VenueNotice::CloseUnknown { order })
-        });
-        let mut events: Vec<VenueEvent> = unknown.collect();
         if state.symbol != self.config.symbol {
-            return events;
+            return Vec::new();
         }
+        let mut events = Vec::new();
         self.apply_account(state, &mut events);
         if state.unread {
             // What was read last stands, and entries wait for a read.

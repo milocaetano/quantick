@@ -13,11 +13,17 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-#: After this long a close that nothing shows is of unknown outcome: it is said
-#: so and holds nothing back any more.
+#: A close without a trace for this long is of unknown outcome: it is said so
+#: and holds nothing back any more. Only time in which every lookup answered,
+#: with nothing, counts.
 UNKNOWN_AFTER_S = 30.0
 
-#: Closes remembered; each is settled or forgotten within `UNKNOWN_AFTER_S`.
+#: Between two looks at the closes still open, and the longest gap between two
+#: looks that still counts as watching.
+LOOK_EVERY_S = 1.0
+WATCH_GAP_S = 5.0
+
+#: Closes remembered, and lost ones still looked for.
 REMEMBERED = 64
 
 #: `TRADE_RETCODE_PLACED`, `_DONE`, `_DONE_PARTIAL`, and `_TIMEOUT`, which may
@@ -25,9 +31,12 @@ REMEMBERED = 64
 MAY_FILL = frozenset((10008, 10009, 10010, 10012))
 
 #: Package errors that say `order_send` handed nothing over: invalid
-#: parameters, wrong version, not authorised, unsupported, trading
-#: off, no connection to the terminal.
+#: parameters, wrong version, not authorised, unsupported, trading off, no
+#: connection to the terminal.
 NEVER_SENT = frozenset((-2, -5, -6, -7, -8, -10003, -10004))
+
+#: The package's `RES_S_OK`: `None` beside it is an empty answer, not a failure.
+ANSWERED = 1
 
 #: `ORDER_STATE_CANCELED`, `_PARTIAL`, `_REJECTED`, `_EXPIRED`: the rest of
 #: the order will never fill.
@@ -47,11 +56,27 @@ class SentClose:
     comment: str
     #: The position's `identifier`, by which history knows it.
     identifier: int
-    #: When it was sent, or last listed as working.
-    seen_at: float
+    #: Since when every look found nothing; `None` after one that failed or
+    #: found a trace.
+    nothing_since: float | None = None
+    #: The last look failed somewhere: what it did not find may be there.
+    unread: bool = False
 
-    def is_old(self) -> bool:
-        return time.monotonic() - self.seen_at >= UNKNOWN_AFTER_S
+
+@dataclass
+class Look:
+    #: The volume neither dealt nor ended, and how much of it is listed.
+    left: float
+    listed: float
+    trace: bool
+
+
+def ask(terminal, lookup, **what):
+    """The rows, or `None` when the terminal could not say."""
+    rows = lookup(**what)
+    if rows is None and terminal.last_error()[0] == ANSWERED:
+        return ()
+    return rows
 
 
 class OwnCloses:
@@ -59,76 +84,86 @@ class OwnCloses:
 
     def __init__(self) -> None:
         self.sent: deque[SentClose] = deque(maxlen=REMEMBERED)
+        #: Told as unknown, and looked for in case they show up after all.
+        self.lost: deque[SentClose] = deque(maxlen=REMEMBERED)
+        self.looked_at = float("-inf")
 
     def remember(self, trade: dict, order: int, identifier: int) -> None:
-        now = time.monotonic()
-        close = SentClose(
-            trade["position"], trade["type"], order, trade["volume"], trade["comment"], identifier, now
-        )
+        close = SentClose(trade["position"], trade["type"], order, trade["volume"], trade["comment"], identifier)
         self.sent.append(close)
-
-    def note_listed(self, orders) -> None:
-        """Every state's working orders: what is listed now was seen now."""
-        for close in self.sent:
-            for o in orders:
-                if int(o.ticket) == close.order or (close.comment and getattr(o, "comment", "") == close.comment):
-                    close.order = int(o.ticket)
-                    close.seen_at = time.monotonic()
 
     def unseen(self, terminal, position: int, orders) -> list[tuple[SentClose, float]]:
         """The closes sent for the position ticket `position` that are not
         accounted for, each with the volume that neither its deals, its order
         record nor `orders`, the listed ones, explain. To be asked before the
         position is read: a fill in between then counts twice, never not at
-        all. While `orders` could not be read (`None`), one past the time limit
-        holds no exit back."""
+        all."""
         waiting = []
         for close in [c for c in self.sent if c.position == position]:
-            if orders is None and close.is_old():
-                continue
-            listed = self.listed(terminal, close, orders or ())
-            left = self.not_dealt(terminal, close)
-            if left <= 0.0:
+            look = self.look(terminal, close, orders)
+            if look.left <= 0.0:
                 self.sent.remove(close)
                 continue
-            left = round(left - listed, 8)
+            left = round(look.left - look.listed, 8)
             if left > 0.0:
                 waiting.append((close, left))
         return waiting
 
-    def listed(self, terminal, close: SentClose, orders) -> float:
-        """What of `close` still works, found by its request id when the
-        answer named no ticket."""
-        if not close.order and close.comment:
-            history = terminal.history_orders_get(position=close.identifier) or ()
-            named = [int(o.ticket) for o in (*orders, *history) if getattr(o, "comment", "") == close.comment]
-            close.order = named[0] if named else 0
-        return sum(float(o.volume_current) for o in orders if close.order and int(o.ticket) == close.order)
-
-    def not_dealt(self, terminal, close: SentClose) -> float:
+    def look(self, terminal, close: SentClose, orders) -> Look:
+        """All three places a close can show: `orders`, history and deals."""
+        asked = {"ticket": close.order} if close.order else {"position": close.identifier}
+        history = ask(terminal, terminal.history_orders_get, **asked)
+        deals = ask(terminal, terminal.history_deals_get, **asked)
+        close.unread = orders is None or history is None or deals is None
+        rows, history, deals = orders or (), history or (), deals or ()
         if not close.order:
-            return close.volume
-        can_fill = close.volume
-        history = terminal.history_orders_get(ticket=close.order)
+            # By its request id, which is the order's comment.
+            named = [int(o.ticket) for o in (*rows, *history) if close.comment and o.comment == close.comment]
+            named += [int(d.order) for d in deals if close.comment and d.comment == close.comment]
+            if not named:
+                return Look(close.volume, 0.0, False)
+            close.order = named[0]
+        rows = [o for o in rows if int(o.ticket) == close.order]
+        history = [o for o in history if int(o.ticket) == close.order]
+        deals = [d for d in deals if int(d.order) == close.order]
+        left = close.volume - sum(float(d.volume) for d in deals)
         if history and int(history[0].state) == FILLED:
-            return 0.0
-        if history and int(history[0].state) in ENDED:
-            can_fill -= float(history[0].volume_current)
-        deals = terminal.history_deals_get(ticket=close.order) or ()
-        return round(can_fill - sum(float(d.volume) for d in deals), 8)
+            left = 0.0
+        elif history and int(history[0].state) in ENDED:
+            left -= float(history[0].volume_current)
+        return Look(round(left, 8), sum(float(o.volume_current) for o in rows), bool(rows or history or deals))
 
-    def forget_unknown(self, terminal) -> list[int]:
-        """The order tickets of closes of unknown outcome, 0 for one without,
-        each told once. One still working is not among them, so this waits for
-        a list of orders that can be read."""
-        old = [close for close in self.sent if close.is_old()]
-        orders = terminal.orders_get() if old else None
-        if orders is None:
-            return []
-        unknown = []
-        for position in {close.position for close in old}:
-            waiting = [close for close, _ in self.unseen(terminal, position, orders)]
-            for close in [c for c in old if c in waiting]:
+    def news(self, terminal) -> tuple[list[int], list[int]]:
+        """The order tickets, 0 for one without, of closes found to be of
+        unknown outcome, and of lost ones that showed up after all."""
+        now = time.monotonic()
+        if not (self.sent or self.lost) or now - self.looked_at < LOOK_EVERY_S:
+            return [], []
+        watched = now - self.looked_at <= WATCH_GAP_S and self.connected(terminal)
+        self.looked_at = now
+        orders = ask(terminal, terminal.orders_get)
+        unknown, late = [], []
+        for close in list(self.lost):
+            look = self.look(terminal, close, orders)
+            if look.trace:
+                self.lost.remove(close)
+                self.sent.append(close)
+                close.nothing_since = None
+                late.append(close.order)
+        for close in list(self.sent):
+            look = self.look(terminal, close, orders)
+            if look.left <= 0.0:
                 self.sent.remove(close)
+            elif look.trace or close.unread or not watched:
+                close.nothing_since = None
+            elif close.nothing_since is None:
+                close.nothing_since = now
+            elif now - close.nothing_since >= UNKNOWN_AFTER_S:
+                self.sent.remove(close)
+                self.lost.append(close)
                 unknown.append(close.order)
-        return unknown
+        return unknown, late
+
+    def connected(self, terminal) -> bool:
+        info = terminal.terminal_info()
+        return info is not None and bool(info.connected) and terminal.account_info() is not None

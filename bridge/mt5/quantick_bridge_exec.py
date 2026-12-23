@@ -173,8 +173,9 @@ class ReplyCache:
         self.capacity = capacity
         self.replies: OrderedDict[str, dict] = OrderedDict()
         self.closes = OwnCloses()
-        # Closes of unknown outcome not told yet: a lost link must not eat one.
-        self.untold: list[int] = []
+        # Order tickets of closes with news quantick has not been told yet, by
+        # the state's key for it: a lost link must not eat one.
+        self.untold: dict[str, list[int]] = {}
 
     def get(self, request_id: str) -> dict | None:
         reply = self.replies.get(request_id)
@@ -546,6 +547,11 @@ class ExecSession(TransportMixin):
             tickets = [int(o.ticket) for o in working or ()] + [close.order for close, _ in waiting]
             # A close the terminal timed out on came back without a ticket.
             names = ", ".join(f"order {t}" if t else "a close without an answer" for t in dict.fromkeys(tickets))
+            if any(close.unread for close, _ in waiting):
+                raise RequestError(
+                    f"the terminal could not look up {names}, which may still close this position: "
+                    "check the position in the terminal and close it by hand there"
+                )
             raise RequestError(f"{names} already closes this position and is not done: nothing left to close")
         volume = min(need_number(request, "volume"), left)
         self.close_facts["sent_volume"] = _volume_text(volume)
@@ -641,17 +647,16 @@ class ExecSession(TransportMixin):
         state["own_elsewhere"] = elsewhere or []
         if elsewhere is None:
             state["own_elsewhere_unknown"] = True
+        unknown, late = self.cache.closes.news(self.terminal)
+        for key, orders in (("unknown_closes", unknown), ("late_closes", late)):
+            if orders:
+                log("EXEC_CLOSE_NEWS", kind=key, orders=orders)
+                self.cache.untold[key] = self.cache.untold.get(key, []) + orders
+        state.update({key: list(orders) for key, orders in self.cache.untold.items()})
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
         orders = self.terminal.orders_get(symbol=self.symbol)
-        self.cache.closes.note_listed(orders or ())
-        unknown = self.cache.closes.forget_unknown(self.terminal)
-        if unknown:
-            log("EXEC_CLOSE_UNKNOWN", orders=unknown, action="tell")
-            self.cache.untold += unknown
-        if self.cache.untold:
-            state["unknown_closes"] = list(self.cache.untold)
         positions = self.terminal.positions_get(symbol=self.symbol)
         if state["account"] is not None and (positions is None or orders is None):
             # Not an empty list: an unread position is not a closed one.
@@ -774,7 +779,7 @@ class ExecSession(TransportMixin):
     def push_state(self) -> None:
         state = self.build_state()
         body = json.dumps(state, separators=(",", ":"), sort_keys=True)
-        quiet = state.get("deals") == [] and state.get("closed_orders") == [] and "unknown_closes" not in state
+        quiet = state.get("deals") == [] and state.get("closed_orders") == [] and not self.cache.untold
         due = time.monotonic() - self.last_state_at >= STATE_HEARTBEAT_S
         if quiet and body == self.last_state_body and not due:
             return

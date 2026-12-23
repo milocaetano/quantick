@@ -712,17 +712,22 @@ The bridge also remembers the closes it sent (`quantick_bridge_closes.py`) and
 takes off what the terminal shows nowhere yet: not working, not dealt, not
 ended in the order history. `"working_closes"` counts these too. A smaller
 position settles none of them, since another order may have taken it down. A
-timeout, or no answer from the package, counts as sent. After 30 s without a
-trace, counted from when it was last listed, the outcome is unknown: the next
-`state` names the close in `unknown_closes`, once, and it holds nothing back
-any more.
+timeout, or no answer from the package, counts as sent.
+
+A close has left no trace when the working orders, the order history and the
+deals were all read and none names it. After 30 s of that in a row its outcome
+is unknown: the next `state` names it in `unknown_closes`, once, and it holds
+nothing back any more. Time without a link, without a login or with a failed
+read does not count, and a close found resting counts for as long as it rests.
+While a lookup fails, a `close` with nothing left is refused saying so. A lost
+close that shows up later is named in `late_closes` and counts again.
 
 This is not a guarantee:
 
 - A close sent by hand or by another program, and a market `submit` that
   reduces the position, are not seen while the terminal does not list them,
   nor when they land after these reads.
-- A deal the terminal shows before the smaller position lets the next close go
+- A deal, or an order marked filled, that the terminal shows before the smaller position lets the next close go
   for the old size.
 - A bridge restart empties the memory.
 - The kill switch's own closes are not sized so.
@@ -840,6 +845,7 @@ every reply, and at least every two seconds.
   list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
 - `unknown_closes` — order tickets of closes sent 30 s ago that left no trace,
   `0` for one the terminal gave no ticket for. Added only when there are some.
+- `late_closes` — tickets of such closes that showed up after all.
 - `unread` — `true` when the terminal is logged in and could not list the
   watched symbol. The empty lists then say nothing: quantick keeps what it
   read last and refuses entries until a state without it.

@@ -347,6 +347,14 @@ pub enum VenueNotice {
     /// A close was sent and the terminal showed no trace of it for 30 s: it
     /// may still have filled. Its order ticket, if it got one.
     CloseUnknown { order: Option<u64> },
+    /// A close reported as [`Self::CloseUnknown`] showed up after all; `net`
+    /// is the position read with it, bought positive, if one could be read.
+    CloseAppeared {
+        order: Option<u64>,
+        net: Option<Decimal>,
+    },
+    /// Less than asked was sent to close: the rest is already being closed.
+    CloseCut { asked: Decimal, sent: Decimal },
     /// An own position the book no longer held, closed at the broker: no round trip.
     UnattributedClose {
         side: Side,
@@ -400,6 +408,25 @@ impl std::fmt::Display for VenueNotice {
                 }
                 f.write_str(" and the terminal shows no trace of it - check the position in the terminal before closing again")
             }
+            Self::CloseAppeared { order, net } => {
+                f.write_str("the lost close")?;
+                if let Some(order) = order {
+                    write!(f, " (order {order})")?;
+                }
+                f.write_str(" showed up after all - ")?;
+                match net {
+                    None => f.write_str("check the position in the terminal now"),
+                    Some(net) if net.is_zero() => f.write_str("the position is now flat"),
+                    Some(net) if net.is_sign_positive() => {
+                        write!(f, "the position is now long {net}: check it")
+                    }
+                    Some(net) => write!(f, "the position is now short {}: check it", net.abs()),
+                }
+            }
+            Self::CloseCut { asked, sent } => write!(
+                f,
+                "only {sent} of {asked} were sent to close - the rest is already being closed"
+            ),
             Self::UnattributedClose {
                 side,
                 volume,

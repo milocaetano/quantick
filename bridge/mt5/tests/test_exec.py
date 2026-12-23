@@ -13,6 +13,7 @@ in this folder.
 
 from __future__ import annotations
 
+import functools
 import json
 import shutil
 import socket
@@ -28,6 +29,7 @@ from harness import BRIDGE_DIR, check, run_tests  # noqa: E402  (after the path 
 
 sys.path.insert(0, str(BRIDGE_DIR))
 
+import quantick_bridge_closes as closes  # noqa: E402
 import quantick_bridge_exec as exe  # noqa: E402
 
 SYMBOL = "WINZ26"
@@ -80,6 +82,7 @@ class FakeBroker:
         )
         self.selected: list[str] = []
         self.info = ns(digits=0)
+        self.connected = True
         self.deal_ranges: list[tuple[int, int]] = []
         # Off by default: most suites stamp deals at times no real window
         # would hold. On, a read returns only what its range covers.
@@ -111,8 +114,13 @@ class FakeBroker:
     def orders_get(self, symbol=None, ticket=None):
         return [o for o in self.orders if (ticket is None or o.ticket == ticket) and (symbol is None or o.symbol == symbol)]
 
-    def history_deals_get(self, date_from=None, date_to=None, ticket=None):
+    def terminal_info(self):
+        return ns(connected=self.connected)
+
+    def history_deals_get(self, date_from=None, date_to=None, ticket=None, position=None):
         """By `ticket`, the package means the order's, not the deal's."""
+        if position is not None:
+            return [d for d in self.deals if int(d.position_id) == position]
         if ticket is not None:
             return [d for d in self.deals if int(d.order) == ticket]
         self.deal_ranges.append((int(date_from), int(date_to)))
@@ -234,7 +242,7 @@ def test_a_close_for_a_position_that_is_gone_is_refused_and_never_sent():
 
 
 def working(ticket: int, side: int, volume: float, symbol: str = SYMBOL):
-    return ns(ticket=ticket, symbol=symbol, type=side, volume_current=volume)
+    return ns(ticket=ticket, symbol=symbol, type=side, volume_current=volume, comment="")
 
 
 def close(request_id: str, volume: str = "3") -> dict:
@@ -274,13 +282,13 @@ def test_a_second_close_after_an_accepted_unfilled_one_cannot_reverse_the_positi
         broker.orders = []
         reply = s.answer(close("x-22", "1"))
         check("nor another while nothing shows how it ended", len(broker.sent) == 1 and "501" in reply["error"], reply)
-        broker.history_orders[501] = ns(state=2, volume_current=1.0)
+        broker.history_orders[501] = ns(ticket=501, state=2, volume_current=1.0)
         s.answer(close("x-23", "1"))
         check("sent again once history says it was cancelled", len(broker.sent) == 2, broker.sent)
 
 
 def closing_deal(order: int, volume: float):
-    return ns(ticket=order + 400, order=order, position_id=77, volume=volume)
+    return ns(ticket=order + 400, order=order, position_id=77, volume=volume, comment="")
 
 
 def answered(order: int, retcode: int = 10009):
@@ -389,92 +397,164 @@ def test_a_close_the_package_gave_no_answer_for_may_have_been_sent():
         check("said so", ("may still have been sent" in reply["error"]) == (sent == 1), reply)
 
 
-def pushed(s) -> list[dict]:
-    """Two states, one after the other; the first try loses the link."""
-    s.read_requests = lambda: []
-
-    def lost():
-        raise OSError("link lost")
-
-    flush, s.flush = s.flush, lost
-    try:
-        s.pump()
-    except OSError:
-        s.flush = flush
-    s.lines.clear()
-    for _ in range(2):
-        s.last_state_body = None
-        s.pump()
-    return s.lines
-
-
-def test_a_close_past_the_limit_holds_no_exit_back_while_orders_cannot_be_read():
-    broker = FakeBroker()
-    broker.positions = [position(side=0, volume=1.0)]
-    broker.result = answered(0, 10012)
-    s = session(broker)
-    s.answer(close("x-40a", "1"))
-    broker.orders_get = lambda **_asked: None
-    check("held at first", s.answer(close("x-40b", "1"))["retcode"] is None and len(broker.sent) == 1, broker.sent)
-    s.cache.closes.sent[0].seen_at -= 30
-    s.answer(close("x-40c", "1"))
-    check("sent after 30 s", len(broker.sent) == 2, broker.sent)
-
-
-def test_a_close_that_rested_long_is_still_protected_when_it_leaves_the_list():
-    broker = FakeBroker()
-    broker.positions = [position(side=0, volume=1.0)]
-    s = session(broker)
-    s.answer(close("x-40d", "1"))
-    s.cache.closes.sent[0].seen_at -= 40
-    resting = ns(magic=MAGIC, price_open=0.0, sl=0.0, tp=0.0, time_setup_msc=0)
-    broker.orders = [ns(**vars(working(501, 1, 1.0)), **vars(resting))]
-    s.build_state()
-    broker.orders = []
-    check("not unknown yet", "unknown_closes" not in s.build_state(), s.cache.closes.sent)
-    s.answer(close("x-40e", "1"))
-    check("no second close", len(broker.sent) == 1, broker.sent)
-
-
 def test_an_order_history_calls_filled_is_settled_without_its_deals():
     broker = FakeBroker()
     broker.positions = [position(side=0, volume=3.0)]
     s = session(broker)
     s.answer(close("x-40f", "1"))
     broker.positions = [position(side=0, volume=2.0)]
-    broker.history_orders[501] = ns(state=4, volume_current=0.0)
+    broker.history_orders[501] = ns(ticket=501, state=4, volume_current=0.0)
     s.answer(close("x-40g", "2"))
     check("the rest goes whole", volumes(broker) == [1.0, 2.0], broker.sent)
 
 
-def test_a_close_of_unknown_outcome_is_told_and_then_holds_nothing_back():
+class Watch:
+    """A session whose clock only moves when told, looked at every second."""
+
+    def __init__(self, result) -> None:
+        self.broker = FakeBroker()
+        self.broker.positions = [position(side=0, volume=3.0)]
+        self.broker.result = result
+        self.session = session(self.broker)
+        self.session.read_requests = lambda: []
+        self.now = 1000.0
+        closes.time = ns(monotonic=lambda: self.now)
+        self.session.answer({**close("w-1", "1"), "comment": "w-1"})
+
+    def look(self, seconds: int) -> list[tuple[str, int]]:
+        """The news of the next `seconds`."""
+        self.session.lines.clear()
+        for _ in range(seconds):
+            self.now += 1
+            self.session.pump()
+        return [(key, order) for line in self.session.lines for key in ("unknown_closes", "late_closes") for order in line.get(key, [])]
+
+    def next_close(self) -> dict:
+        self.now += 0.1
+        return self.session.answer(close(f"w-{self.now}", "3"))
+
+
+def watched_test(test):
+    @functools.wraps(test)
+    def run():
+        try:
+            test()
+        finally:
+            closes.time = time
+
+    return run
+
+
+@watched_test
+def test_a_close_without_a_trace_is_told_after_30_s_and_then_holds_nothing_back():
     for result in (answered(501), answered(0, 10012)):
-        broker = FakeBroker()
-        broker.positions = [position(side=0, volume=3.0)]
-        broker.result = result
-        s = session(broker)
-        s.answer(close("x-37", "1"))
-        s.cache.closes.sent[0].seen_at -= 29
-        check("nothing before 30 s", "unknown_closes" not in s.build_state(), s.cache.closes.sent)
-        s.cache.closes.sent[0].seen_at -= 1
-        check("told", s.build_state().get("unknown_closes") == [result.order], s.cache.closes.sent)
-        told = [line.get("unknown_closes") for line in pushed(s)]
-        check("once on the wire", told == [[result.order], None], told)
-        s.answer(close("x-38", "3"))
-        check("the next close goes whole", volumes(broker) == [1.0, 3.0], broker.sent)
+        w = Watch(result)
+        told = w.look(30)
+        check("nothing before", told == [], told)
+        w.next_close()
+        check("held back", volumes(w.broker) == [1.0, 2.0], w.broker.sent)
+        w.session.cache.closes.sent.pop()
+        told = w.look(5)
+        check("told once", told == [("unknown_closes", result.order)], told)
+        w.next_close()
+        check("the next goes whole", volumes(w.broker)[-1] == 3.0, w.broker.sent)
 
 
-def test_a_close_that_works_for_long_or_was_dealt_is_not_unknown():
-    for orders, deals in (([working(501, 1, 1.0)], []), ([], [closing_deal(501, 1.0)])):
-        broker = FakeBroker()
-        broker.positions = [position(side=0, volume=1.0)]
-        s = session(broker)
-        s.answer(close("x-39", "1"))
-        s.cache.closes.sent[0].seen_at -= 60
-        broker.orders = orders
-        broker.deals = deals
-        told = s.cache.closes.forget_unknown(broker)
-        check("not told", told == [], told)
+@watched_test
+def test_only_time_in_which_every_lookup_answered_counts():
+    def fail(name):
+        def broken(w):
+            real = getattr(w.broker, name)
+            setattr(w.broker, name, lambda *_range, **_asked: None)
+            return lambda: setattr(w.broker, name, real)
+
+        return broken
+
+    def offline(w):
+        w.broker.connected = False
+        return lambda: setattr(w.broker, "connected", True)
+
+    def logged_out(w):
+        account, w.broker.account = w.broker.account, None
+        return lambda: setattr(w.broker, "account", account)
+
+    breaks = [fail("orders_get"), fail("history_orders_get"), fail("history_deals_get"), offline, logged_out]
+    for number, broken in enumerate(breaks):
+        w = Watch(answered(501))
+        w.look(20)
+        repair = broken(w)
+        told = w.look(60)
+        check(f"{number}: a failure is not an empty answer", told == [], told)
+        repair()
+        told = w.look(30)
+        check(f"{number}: 30 s in a row", told == [], told)
+        told = w.look(2)
+        check(f"{number}: then told", told == [("unknown_closes", 501)], told)
+
+
+@watched_test
+def test_a_close_that_cannot_be_looked_up_is_held_and_said():
+    w = Watch(answered(501))
+    w.broker.positions = [position(side=0, volume=1.0)]
+    w.broker.history_deals_get = lambda *_range, **_asked: None
+    w.look(60)
+    reply = w.next_close()
+    check("still held", len(w.broker.sent) == 1 and "could not look up order 501" in reply["error"], reply)
+
+
+@watched_test
+def test_time_without_quantick_does_not_count():
+    w = Watch(answered(501))
+    w.look(20)
+    w.now += 60
+    told = w.look(25)
+    check("not told", told == [], told)
+
+
+@watched_test
+def test_a_resting_close_counts_without_a_limit_and_30_s_more_once_it_left():
+    w = Watch(answered(501))
+    resting = ns(magic=MAGIC, price_open=0.0, sl=0.0, tp=0.0, time_setup_msc=0, comment="w-1")
+    w.broker.orders = [ns(**{**vars(working(501, 1, 1.0)), **vars(resting)})]
+    told = w.look(300)
+    check("an auction can be long", told == [], told)
+    w.broker.orders = []
+    told = w.look(29)
+    check("left the list", told == [], told)
+    w.next_close()
+    check("still taken off", volumes(w.broker) == [1.0, 2.0], w.broker.sent)
+
+
+@watched_test
+def test_a_lost_close_that_shows_up_is_told_at_once_and_counts_again():
+    for result in (answered(501), answered(0, 10012)):
+        w = Watch(result)
+        w.look(40)
+        late = closing_deal(501, 1.0)
+        late = ns(**{**vars(late), "comment": "w-1"}, symbol="OTHER", type=1, time_msc=0)
+        w.broker.deals = [late]
+        told = w.look(5)
+        check("told once", told == [("late_closes", 501)], told)
+
+
+@watched_test
+def test_news_of_a_close_survives_a_lost_link():
+    w = Watch(answered(501))
+    w.look(30)
+
+    def lost():
+        raise OSError("link lost")
+
+    w.session.flush, flush = lost, w.session.flush
+    for _ in range(2):
+        try:
+            w.look(1)
+        except OSError:
+            pass
+    w.session.flush = flush
+    w.session.last_state_body = None
+    told = w.look(5)
+    check("told once", told == [("unknown_closes", 501)], told)
 
 
 def test_a_refused_close_holds_nothing_back():
@@ -492,7 +572,7 @@ def test_a_list_the_terminal_cannot_give_is_not_an_empty_state():
         broker = FakeBroker()
         broker.positions = [position(side=0, volume=1.0)]
         s = session(broker)
-        setattr(broker, unread, lambda **_asked: None)
+        setattr(broker, unread, lambda *_range, **_asked: None)
         broker.deals = [closing_deal(501, 1.0)]
         state = s.build_state()
         check(f"said while {unread} fails", state.get("unread") is True, state)
