@@ -62,7 +62,10 @@ pub(crate) struct ControlPointerHit {
 /// module docs.
 pub(crate) struct PaneHitTest<'a> {
     pub(super) frame: &'a PaneFrame,
+    /// The candles' price view: what every mark is projected on.
     pub(super) price_view: &'a PriceView,
+    /// The price view of the side under `hover_pos`.
+    pub(super) pointed_view: &'a PriceView,
     pub(super) drawings: &'a Drawings,
     pub(super) orderflow: Option<&'a OrderflowView>,
     pub(super) hover_pos: Option<quantick_drawings::Px>,
@@ -196,7 +199,7 @@ impl PaneHitTest<'_> {
                 self.projection.viewport,
                 total,
                 history_right,
-                self.price_view.is_inverted(),
+                self.pointed_view.is_inverted(),
                 at,
             )
         });

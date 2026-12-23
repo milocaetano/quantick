@@ -8,7 +8,6 @@
 //! file was cut along, and an auditor asking what a client can put on the wire
 //! reads this file whole.
 
-use crate::invariant::Invariant;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write as _;
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
@@ -50,6 +49,7 @@ use quantick_control_host::rate::TokenBucket;
 use quantick_control_local::discovery::publish_descriptor;
 #[cfg(feature = "test-support")]
 use quantick_control_local::discovery::publish_descriptor_in;
+use quantick_control_wire::held::Invariant as _;
 
 // Everything the gateway thread shares with the UI-thread host, named rather
 // than globbed: the options it was started with, the channels and counters it
