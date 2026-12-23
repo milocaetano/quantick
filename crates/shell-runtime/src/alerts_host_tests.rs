@@ -284,18 +284,15 @@ fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
         alert_failure: None,
     };
     let held = alerts.deliver(&mut tabs, &mut audio).notices;
-    let [
-        Notice::Held {
-            title,
-            message,
-            update: false,
-        },
-    ] = held.as_slice()
-    else {
+    let [Notice::Held(popup)] = held.as_slice() else {
         panic!("one held popup: {held:?}");
     };
-    assert!(title.ends_with("TESTUSDT may still be open"), "{title}");
-    assert!(message.contains("Market closed"), "{message}");
+    assert!(
+        popup.title.ends_with("TESTUSDT may still be open"),
+        "{popup:?}"
+    );
+    assert!(popup.message.contains("Market closed"), "{popup:?}");
+    assert!(!popup.update, "raised, not an update");
     assert!(alerts.deliver(&mut tabs, &mut audio).notices.is_empty());
 }
 

@@ -17,7 +17,9 @@ use quantick_session::pane_alerts::{Facts, Observer};
 use quantick_session::tab::Tab;
 use quantick_session::tab_core::TabCore;
 use quantick_session::tab_shell::TabShell;
-use quantick_stores::alerts::{AlertRuntime, Cache, FrameDelivery, Notice, Observation, Source};
+use quantick_stores::alerts::{
+    AlertRuntime, Cache, FrameDelivery, HeldNotice, Notice, Observation, Source,
+};
 use quantick_ui_model::alerts::requests::{self, DrawingCopy, RequestHost, ShownPane};
 use quantick_ui_model::alerts::{Context, DrawingChoice};
 use quantick_workspace::arrangement::Arrangement;
@@ -85,10 +87,12 @@ impl Runtime {
         let mut frame =
             (self.core).deliver_frame(audio, raised, strategy_cues, wall_clock_ms(), mono_ms);
         let unclosed = (tabs.iter_mut()).filter_map(|tab| tab.paper.take_lock_close());
-        frame.notices.extend(unclosed.map(|close| Notice::Held {
-            title: close.title,
-            message: close.message,
-            update: close.update,
+        frame.notices.extend(unclosed.map(|close| {
+            Notice::Held(HeldNotice {
+                title: close.title,
+                message: close.message,
+                update: close.update,
+            })
         }));
         frame
     }
