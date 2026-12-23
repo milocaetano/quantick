@@ -93,20 +93,11 @@ fn navigation_takes_the_painted_stand_in_and_rejects_its_late_rebuild() {
     assert_eq!(slot.retained_group_count(), 0);
     assert!(abandoned.load(atomic::Ordering::Relaxed));
     assert!(!rebuilds.is_running());
-    rebuilds.runner.ready = Some((7, late.clone()));
+    rebuilds.runner.ready = Some((7, late));
     rebuilds.adopt(&mut slot);
     assert_eq!(
         slot.retained_group_count(),
         0,
         "an old owner cannot write after handoff"
-    );
-    slot = late;
-    rebuilds.start_over(&mut slot);
-    rebuilds.running = Some((9, Arc::default()));
-    let taken = rebuilds.take_displayed(&mut slot);
-    assert_eq!(
-        taken.retained_group_count(),
-        0,
-        "groups of other display settings"
     );
 }

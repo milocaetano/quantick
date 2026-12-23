@@ -8,9 +8,10 @@
 use quantick_appearance::color::PremultipliedRgba;
 use quantick_appearance::scene::{Align, Ink, Quads, ScenePrim, TextRun};
 use quantick_appearance::{FontRole, Token};
+use quantick_orderbook::BookSide;
 use quantick_orderflow::config::painting::GAP_HOVER_PX;
 use quantick_orderflow::config::theme::{
-    OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
+    OrderflowRenderStyle, PRESENCE_INTENSITY, Palette, heat_fill_parts, quantize_heat,
 };
 use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, drawn_gaps};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
@@ -30,6 +31,12 @@ pub(super) const GAP_DASH_PX: [f32; 2] = [4.0, 5.0];
 const LEVEL_SEAM_MIN_PX: f32 = 4.0;
 /// The canvas line left under each such row.
 const LEVEL_SEAM_PX: f32 = 1.0;
+
+/// The share of the rows read, inward from an edge, whose bands say where a
+/// book was recorded for the prices past it ([`fill_unread`]).
+const OUTER_ROWS: f32 = 0.25;
+/// The least height, and the widest seam between two bars, that count there.
+const MIN_UNREAD_PX: f32 = 0.5;
 
 /// What the depth layers read of a frame: the projection, where it lands and
 /// how it is dressed.
@@ -154,7 +161,55 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
             push_heat_cell(&mut mesh, &strip, placed, style, (false, false));
         }
     }
+    fill_unread(&mut mesh, 0, layout, style);
     mesh
+}
+
+/// Over the prices on screen past the rows the bands `mesh` holds since `from`
+/// were read on, one quiet shade as faint as any carried band: the read is on
+/// its way, and what it lands on is never black beside heat. It claims no wall,
+/// and stands only where the outer rows show a book was recorded.
+pub(super) fn fill_unread(
+    mesh: &mut Quads,
+    from: usize,
+    layout: ProjectedLayout<'_>,
+    style: &OrderflowRenderStyle,
+) {
+    let chart = layout.chart_rect;
+    for (edge, side) in [(0.0, BookSide::Ask), (1.0, BookSide::Bid)] {
+        let (read, far) = (layout.y_unclamped(edge), layout.y_unclamped(1.0 - edge));
+        let reach = read + (far - read) * OUTER_ROWS;
+        let (top, bottom) = if read < far {
+            (chart.top, read.min(chart.bottom))
+        } else {
+            (read.max(chart.top), chart.bottom)
+        };
+        if bottom - top < MIN_UNREAD_PX {
+            continue;
+        }
+        let quiet = PRESENCE_INTENSITY;
+        let Some((rgb, alpha)) = heat_fill_parts(style, side, quiet, quiet * CARRIED_BOOK_ALPHA)
+        else {
+            continue;
+        };
+        let (outer_top, outer_bottom) = (read.min(reach), read.max(reach));
+        let mut booked: Vec<(f32, f32)> = (mesh.0[from..].iter())
+            .filter(|quad| quad.rect[1] < outer_bottom && quad.rect[3] > outer_top)
+            .map(|quad| (quad.rect[0], quad.rect[2]))
+            .collect();
+        booked.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut runs: Vec<(f32, f32)> = vec![];
+        for (left, right) in booked {
+            match runs.last_mut() {
+                Some(run) if left <= run.1 + MIN_UNREAD_PX => run.1 = run.1.max(right),
+                _ => runs.push((left, right)),
+            }
+        }
+        let fill = rgba(rgb, alpha);
+        for (left, right) in runs {
+            mesh.gradient_rect([left, top, right, bottom], fill, fill);
+        }
+    }
 }
 
 /// One heat band's fill, its glow and the current book's preview onto

@@ -11,7 +11,7 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use quantick_appearance::scene::{ScenePrim, TextMeasure};
+use quantick_appearance::scene::{Quad, ScenePrim, TextMeasure};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::frame_stages::{FrameStage, StageMarks};
@@ -248,6 +248,82 @@ pub struct BubblePass<'a> {
     /// `(from_ms, to_ms)` of each stretch the feed confirmed it never
     /// delivered, which the tape marks rather than leaves bare.
     pub feed_gaps: &'a [(i64, i64)],
+    /// The tape this one replaces and the share of the change left to show:
+    /// one until this one is whole.
+    pub outgoing: Option<(&'a OutgoingTape, f32)>,
+}
+
+/// A tape as the pane last painted it, before another look or grouping.
+pub struct OutgoingTape {
+    pub frame: Arc<VisibleOrderflow>,
+    pub style: OrderflowRenderStyle,
+    /// It ran on its own clock.
+    pub native: bool,
+    /// What a tape held in the past was drawn from.
+    pub past: Option<Arc<PastTape>>,
+    /// The dots it drew, when it drew volume dots.
+    pub carried: Option<Arc<CarriedTape>>,
+}
+
+/// `outgoing`'s bubbles on `pass`'s tape: its clock, its axis, its lane.
+fn outgoing_tape(
+    pass: &BubblePass<'_>,
+    outgoing: &OutgoingTape,
+    measure: &dyn TextMeasure,
+    fold_glyph: &str,
+) -> Vec<SceneLayer> {
+    if outgoing.native && outgoing.frame.volume_dots.is_some() && outgoing.carried.is_none() {
+        // It drew no dot.
+        return vec![];
+    }
+    let old = BubblePass {
+        frame: &outgoing.frame,
+        layout: ProjectedLayout {
+            first_bar_index: outgoing.frame.first_bar_index,
+            slot_count: outgoing.frame.slot_count,
+            ..pass.layout
+        },
+        style: outgoing.style.clone(),
+        native_tape: outgoing.native,
+        // Its marks move by their time, as a held tape's do.
+        tape_live: !outgoing.native,
+        past_tape: outgoing.past.as_deref(),
+        carried: outgoing.carried.clone(),
+        tape_edge: pass.tape_edge.or(pass.frame.live_edge),
+        outgoing: None,
+        ..pass.clone()
+    };
+    with_bubble_context(&old, None, |context, _| {
+        aggression_bubbles(context, measure, fold_glyph)
+    })
+    .unwrap_or_default()
+}
+
+/// Every mark `layers` paint on the tape `lane` at `opacity`; the candles' stay
+/// as they are, or go when `alone`.
+fn fade_tape(layers: &mut Vec<SceneLayer>, lane: FlowRect, opacity: f32, alone: bool) {
+    layers.retain_mut(|layer| {
+        if layer.clip == Some(lane) {
+            layer.prims.iter_mut().for_each(|prim| prim.fade(opacity));
+            return true;
+        }
+        // The consumption trails of both panes are one mesh.
+        for prim in &mut layer.prims {
+            if let ScenePrim::Quads(quads) = prim {
+                let on_tape = |quad: &Quad| quad.rect[0] >= lane.left;
+                quads.0.retain(|quad| !alone || on_tape(quad));
+                for quad in quads.0.iter_mut().filter(|quad| on_tape(quad)) {
+                    quad.left = quad.left.gamma_multiply(opacity);
+                    quad.right = quad.right.gamma_multiply(opacity);
+                }
+            }
+        }
+        if alone {
+            (layer.prims)
+                .retain(|prim| matches!(prim, ScenePrim::Quads(quads) if !quads.0.is_empty()));
+        }
+        !layer.prims.is_empty()
+    });
 }
 
 /// The bubbles `pass` paints, placed once for the frame: the depth pass
@@ -289,6 +365,16 @@ pub fn bubble_layers(
             ..*context
         };
         let mut layers = aggression_bubbles(&now, measure, fold_glyph);
+        if let Some((outgoing, weight)) = pass.outgoing
+            && pass.layout.lane_left_x().is_some()
+            && context.style.lane_aggression_layer
+        {
+            let lane = pass.layout.lane_rect();
+            fade_tape(&mut layers, lane, 1.0 - weight, false);
+            let mut old = outgoing_tape(pass, outgoing, measure, fold_glyph);
+            fade_tape(&mut old, lane, weight, true);
+            layers.extend(old);
+        }
         let sizes = painted.sizes_only();
         let drawn_before = |run: &KeptMarks| {
             let layout = marks_layout(run, (pass.layout, pass.price_range));

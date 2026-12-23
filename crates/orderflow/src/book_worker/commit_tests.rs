@@ -65,22 +65,10 @@ fn a_bucket_change_with_capture_off_applies_now() {
 }
 
 #[test]
-fn a_native_tape_or_volume_dot_switch_restarts_the_pending_tape() {
-    let rows: [(&str, Edit, bool); 3] = [
+fn a_change_of_the_tapes_look_or_grouping_restarts_it() {
+    let rows: [(&str, Edit, bool); 4] = [
         ("native tape off", |c| c.live_lane.native_tape = false, true),
         ("volume dots off", |c| c.volume_dots.enabled = false, true),
-        ("lane width", |c| c.live_lane.width_share *= 0.5, false),
-    ];
-    for (row, edit, restarts) in rows {
-        let commit = commit(&config(true), edit).unwrap();
-        assert_eq!(commit.restarts_tape, restarts, "{row}");
-        assert_eq!(commit.grouping, GroupingStep::Kept, "{row}");
-    }
-}
-
-#[test]
-fn a_tape_grouping_change_regroups_the_tape_memory() {
-    let rows: [(&str, Edit, bool); 2] = [
         (
             "aggression budget",
             |c| c.max_aggression_primitives /= 2,
@@ -88,9 +76,10 @@ fn a_tape_grouping_change_regroups_the_tape_memory() {
         ),
         ("lane width", |c| c.live_lane.width_share *= 0.5, false),
     ];
-    for (row, edit, regroups) in rows {
+    for (row, edit, restarts) in rows {
         let commit = commit(&config(true), edit).unwrap();
-        assert_eq!(commit.regroups_tape, regroups, "{row}");
+        assert_eq!(commit.restarts_tape, restarts, "{row}");
+        assert_eq!(commit.grouping, GroupingStep::Kept, "{row}");
     }
 }
 

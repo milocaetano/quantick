@@ -23,7 +23,7 @@ fn each_settled_rebuild_names_what_moved() {
     let mut ask = request(&bars, (98.0, 102.0));
 
     engine.project(&ask, SettledAge::Due).unwrap();
-    ask.price_range = (103.0, 107.0);
+    ask.price_range = (104.0, 108.0);
     engine.project(&ask, SettledAge::Due).unwrap();
     let mut config = engine.config.clone();
     config.opacity /= 2.0;
@@ -103,7 +103,7 @@ fn the_duty_cycle_charges_each_rebuild_to_its_stage_on_the_callers_clock() {
         .project_timed(&ask, SettledAge::Due, &mut clock)
         .unwrap();
     engine.note_depth_projected(clock());
-    ask.price_range = (103.0, 107.0);
+    ask.price_range = (104.0, 108.0);
     engine
         .project_timed(&ask, SettledAge::Due, &mut clock)
         .unwrap();

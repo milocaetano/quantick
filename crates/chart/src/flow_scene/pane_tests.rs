@@ -363,6 +363,7 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
             carried: None,
             tape_edge: None,
             feed_gaps: &[],
+            outgoing: None,
         };
         let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
         layers.iter().map(|layer| layer.prims.len()).sum::<usize>()
@@ -412,6 +413,7 @@ fn a_tape_just_held_without_volume_dots_keeps_its_prints() {
             carried: None,
             tape_edge: Some(LiveEdge::new(now_ms, 10_000)),
             feed_gaps: &[],
+            outgoing: None,
         };
         let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
         let prims = layers.into_iter().flat_map(|layer| layer.prims);

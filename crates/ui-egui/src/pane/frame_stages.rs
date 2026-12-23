@@ -264,10 +264,10 @@ impl<'a> FlowFrame<'a> {
                 self.painter,
                 self.history,
                 frame,
-                geometry.with_display_scale(owner.cached_config().bubbles.display_scale.candle),
+                geometry.with_display_scale(owner.flow_config().bubbles.display_scale.candle),
                 self.background,
                 backing,
-                owner.cached_config().tick_look(),
+                owner.flow_config().tick_look(),
             );
             drawing.paint(self.painter, false);
             owner.note_flow_paint(frame, drawing.viewport_frame.as_ref());

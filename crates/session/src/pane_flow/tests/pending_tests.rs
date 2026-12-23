@@ -1152,3 +1152,97 @@ fn a_past_tape_still_folding_never_drops_the_dots_drawn() {
         stall.release();
     }
 }
+
+/// The marks on the lane at some opacity, as the bubble pass paints `frame`.
+fn lane_marks(view: &OrderflowPane<TestThreads>, frame: &VisibleOrderflow) -> usize {
+    use quantick_appearance::scene::{ScenePrim, testkit::FixedMeasure};
+    use quantick_chart::flow_scene::pane::bubble_layers;
+    use quantick_orderflow::config::theme::OrderflowRenderStyle;
+    let viewport = quantick_chart::viewport::Viewport::new();
+    let style = OrderflowRenderStyle::from_config(&view.config, [0, 0, 0, 255]);
+    let layout = tape_layout(frame, &viewport);
+    let pass = view.bubble_pass(frame, layout, style, ((90.0, 210.0), false));
+    let layers = bubble_layers(&pass, &view.painted_bubbles(&pass), &FixedMeasure, "+");
+    let on_lane = layers
+        .iter()
+        .filter(|layer| (layer.clip).is_some_and(|clip| clip.left >= 640.0));
+    let shown = |color: quantick_appearance::PremultipliedRgba| color.to_array()[3] > 0;
+    (on_lane.flat_map(|layer| &layer.prims))
+        .filter(|prim| match prim {
+            ScenePrim::Circle(.., quantick_appearance::scene::Ink::Rgba(fill)) => shown(*fill),
+            ScenePrim::Mesh(mesh) => mesh.vertices.iter().any(|(_, color)| shown(*color)),
+            _ => false,
+        })
+        .count()
+}
+
+/// Trader 2026-12-22: choosing another bubble look emptied the tape. Every
+/// change of look or grouping, live or held, the worker stalled and then
+/// answering, keeps bubbles on the tape in every paint, never moves a held
+/// tape, and ends on the new look alone.
+#[test]
+fn a_change_of_look_never_empties_the_tape_nor_leaves_the_past() {
+    type Edit = fn(&mut HeatmapConfig);
+    let prints = hour_of_prints();
+    let changes: [(&str, [Edit; 2]); 3] = [
+        (
+            "volume dots off and on",
+            [
+                |config| config.volume_dots.enabled = false,
+                |config| config.volume_dots.enabled = true,
+            ],
+        ),
+        (
+            "rows regrouped and back",
+            [
+                |config| config.max_aggression_primitives /= 2,
+                |config| config.max_aggression_primitives *= 2,
+            ],
+        ),
+        (
+            "one after another",
+            [
+                |config| config.volume_dots.enabled = false,
+                |config| config.max_aggression_primitives /= 2,
+            ],
+        ),
+    ];
+    let mut empty = Vec::new();
+    for held in [false, true] {
+        for (name, edits) in &changes {
+            let (mut view, stall, now) = recorded_tape(&prints, (held, false));
+            let end = view.tape_end();
+            let mut stall = Some(stall);
+            for (turn, edit) in edits.iter().enumerate() {
+                view.edit_config(edit);
+                for paint in 0..60 {
+                    if paint == 8
+                        && let Some(stall) = stall.take()
+                    {
+                        stall.release();
+                    }
+                    if paint >= 8 {
+                        view.flush_for_test();
+                        std::thread::sleep(std::time::Duration::from_millis(1));
+                    }
+                    let frame = tape_frame(&mut view, &prints, now);
+                    let _ = painted_tape(&view, &frame);
+                    if lane_marks(&view, &frame) == 0 {
+                        empty.push(format!("{name}, held {held}, turn {turn}, paint {paint}"));
+                    }
+                    assert_eq!(view.tape_end(), end, "{name}, held {held}: the end moved");
+                }
+                assert!(
+                    view.outgoing.is_none(),
+                    "{name}, held {held}: the old look goes"
+                );
+            }
+        }
+    }
+    assert!(
+        empty.is_empty(),
+        "{} empty\n{}",
+        empty.len(),
+        empty.join("\n")
+    );
+}

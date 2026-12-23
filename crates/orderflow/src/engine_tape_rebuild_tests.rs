@@ -105,7 +105,8 @@ fn play_hosted(prints: &[Trade], first: &HeatmapConfig, schedule: &Schedule<'_>)
         for (_, next_config) in schedule.changes.iter().filter(|(at, _)| *at == frame_index) {
             config = next_config.clone();
             worker.apply_visual_config(config.clone());
-            host.start_over(&mut sealed);
+            host.discard();
+            sealed.clear();
             complete.clear();
         }
         while next < prints.len() && prints[next].timestamp_ms <= now_ms {
