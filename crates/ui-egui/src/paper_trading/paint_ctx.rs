@@ -79,7 +79,7 @@ fn flow(bounds: Bounds) -> FlowRect {
 }
 
 /// A window point, in the desk's plain values.
-pub(super) fn point(pos: egui::Pos2) -> Point {
+pub(crate) fn point(pos: egui::Pos2) -> Point {
     Point::new(pos.x, pos.y)
 }
 

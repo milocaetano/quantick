@@ -509,6 +509,27 @@ impl LockDay {
     }
 }
 
+/// The lock's own close on a broker route ([`TradingLock::followed_close`]),
+/// and what `account/auto_flatten.rs` saw of it so far.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct FollowedClose {
+    pub symbol: String,
+    /// It was sent, and is neither done nor known to have failed.
+    pub on_its_way: bool,
+    /// The trader was told that the position is open.
+    pub said: bool,
+    /// The trader was told that no result came in time.
+    pub overdue: bool,
+    /// The last refusal or lost answer heard.
+    pub why: Option<String>,
+    /// The state count when nothing was in flight any more; the position
+    /// counts from the next state on.
+    pub quiet_at: Option<u64>,
+    /// The time told last, and how long the result was waited for.
+    pub told_ms: Option<i64>,
+    pub waited_ms: i64,
+}
+
 /// The rules wanted, the day in force and the time told. See the module docs.
 #[derive(Debug, Default)]
 pub struct TradingLock {
@@ -540,6 +561,9 @@ pub struct TradingLock {
     due: BTreeMap<String, i64>,
     /// Broker routes whose due flatten was sent ([`Self::claim_flatten`]).
     sent: BTreeSet<String>,
+    /// Per broker route, the lock's close until the broker shows it done. The
+    /// route's, as the venue may be at another tab when the answer comes.
+    followed: BTreeMap<&'static str, FollowedClose>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -565,6 +589,7 @@ impl TradingLock {
             seats: 0,
             due: BTreeMap::new(),
             sent: BTreeSet::new(),
+            followed: BTreeMap::new(),
             live: BTreeSet::new(),
             told: BTreeMap::new(),
             rules_file: LockRulesState::Read,
@@ -625,6 +650,7 @@ impl TradingLock {
         });
         self.due.clear();
         self.sent.clear();
+        self.followed.clear();
         self.wait = false;
         self.changed = true;
     }
@@ -758,6 +784,20 @@ impl TradingLock {
     pub fn claim_flatten<'a>(&mut self, at: impl Into<RouteAsset<'a>>) -> bool {
         let key = at.into().key();
         self.due.contains_key(&key) && self.sent.insert(key)
+    }
+
+    /// The close of `route` the lock follows, if there is one.
+    #[must_use]
+    pub fn followed_close(&self, route: Route) -> Option<FollowedClose> {
+        self.followed.get(route.id()).cloned()
+    }
+
+    /// Follow `close` on `route` from here on, or no close any more.
+    pub fn follow_close(&mut self, route: Route, close: Option<FollowedClose>) {
+        match close {
+            Some(close) => self.followed.insert(route.id(), close),
+            None => self.followed.remove(route.id()),
+        };
     }
 
     /// The trader's "lock now": no entries on `at` for the rest of the
@@ -1115,6 +1155,17 @@ impl LockHandle {
     /// [`TradingLock::claim_flatten`].
     pub fn claim_flatten<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
         self.0.borrow_mut().claim_flatten(at)
+    }
+
+    /// [`TradingLock::followed_close`].
+    #[must_use]
+    pub fn followed_close(&self, route: Route) -> Option<FollowedClose> {
+        self.0.borrow().followed_close(route)
+    }
+
+    /// [`TradingLock::follow_close`].
+    pub fn follow_close(&self, route: Route, close: Option<FollowedClose>) {
+        self.0.borrow_mut().follow_close(route, close);
     }
 
     /// Whether `other` is this same lock.

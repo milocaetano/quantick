@@ -25,7 +25,7 @@
 //! Every crate, not just the one where the damage first landed. The guard was
 //! born inside `crates/ui-egui/tests/` and could only see that crate from there;
 //! the codepage round-trip it exists to catch is a property of the editing
-//! tool, not of the crate being edited, so the same accident in `pine` or
+//! tool, not of the crate being edited, so the same accident in `chart` or
 //! `control` was always just as possible and just as invisible. Moving the
 //! guard to a crate of its own is what made the wider scan cost nothing.
 
@@ -41,18 +41,11 @@ use crate::walk::{self, Links, Missed};
 /// mangled multi-byte character.
 const MOJIBAKE: &[&str] = &["Â", "Ã", "â€", "âœ", "â†", "Ð"];
 
-/// Extensions worth scanning. `.pine` is here for the same reason `.rs` is,
-/// and arguably more: `crates/pine/tests/fixtures/library/*.pine` hold the repo's densest
-/// non-ASCII prose — trader-facing headers full of `—`, plus input titles
-/// like `min body (×average)` that the settings dialog renders verbatim. A
-/// folder-wide rewrite mangles a script and its byte-identical corpus copy
-/// together, so the pin test that compares the two stays green while the
-/// dialog fills with `Ã—`.
-/// `.txt` earns its place for the guard baselines under `crates/guards/`,
-/// which `--tighten` writes by machine. A rewrite is precisely how a
+/// Extensions worth scanning. `.txt` earns its place for the guard baselines
+/// under `crates/guards/`, which `--tighten` writes by machine. A rewrite is precisely how a
 /// codepage round-trip enters a file, and the em dashes in its rationale are
 /// precisely what such a round-trip mangles.
-const SCANNED: &[&str] = &["rs", "pine", "txt"];
+const SCANNED: &[&str] = &["rs", "txt"];
 
 /// The UTF-8 byte-order mark. Legal UTF-8, but nothing in this repo carries
 /// one, and a tool that adds one has usually changed the encoding too.

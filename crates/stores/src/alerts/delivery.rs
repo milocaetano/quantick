@@ -11,7 +11,20 @@ use quantick_alerts::sound::Cue;
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Notice {
     Toast(String),
-    Popup { title: String, message: String },
+    Popup {
+        title: String,
+        message: String,
+    },
+    /// A popup no later one covers until the trader dismisses it.
+    Held(HeldNotice),
+}
+
+/// The popup of [`Notice::Held`]; an `update` only changes the one shown.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HeldNotice {
+    pub title: String,
+    pub message: String,
+    pub update: bool,
 }
 
 /// One frame's script alarms, recorded for the journal, and its notices.

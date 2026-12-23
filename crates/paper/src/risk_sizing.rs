@@ -9,6 +9,7 @@
 use std::collections::BTreeMap;
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{
     Bracket, Currency, InstrumentMoney, Money, MoneySource, SizeOutcome, SizeRefusal, size_for_risk,
 };
@@ -446,13 +447,13 @@ impl RiskState {
                 ),
                 SizeOutcome::CappedAtMax => format!(
                     "{} is this instrument's largest size - {} at risk, inside your {}",
-                    number(*quantity),
+                    display_decimal(*quantity),
                     money(risk),
                     money(budget)
                 ),
                 SizeOutcome::RoundedDown | SizeOutcome::FlooredAboveBudget => format!(
                     "{} is the largest size inside your {} risk per trade - {} at risk",
-                    number(*quantity),
+                    display_decimal(*quantity),
                     money(budget),
                     money(risk)
                 ),
@@ -465,14 +466,16 @@ impl RiskState {
                 fits_within_points,
             } => {
                 let tighten = match fits_within_points {
-                    Some(points) => format!("Tighten the stop to {} pts, or ", number(*points)),
+                    Some(points) => {
+                        format!("Tighten the stop to {} pts, or ", display_decimal(*points))
+                    }
                     None => "Tighten the stop, or ".to_owned(),
                 };
                 if *at_minimum {
                     format!(
                         "the smallest size is {} and this stop risks {} - over your {} risk \
                          per trade. {tighten}raise the risk.",
-                        number(*quantity),
+                        display_decimal(*quantity),
                         money(risk),
                         money(budget)
                     )
@@ -481,7 +484,7 @@ impl RiskState {
                         "{} at this stop risks {} - over your {} risk per trade, because the \
                          ladder's rungs round past it. Reduce the size, tighten the stop, or \
                          raise the risk.",
-                        number(*quantity),
+                        display_decimal(*quantity),
                         money(risk),
                         money(budget)
                     )
@@ -660,11 +663,6 @@ fn exact(value: Decimal) -> String {
     crate::format::fmt_exact(value)
 }
 
-/// A decimal as a trader reads it in a sentence: at most two places.
-fn number(value: Decimal) -> String {
-    crate::format::fmt_decimal(value)
-}
-
 /// The clause every currency-mismatch sentence opens with, naming both.
 pub(crate) fn currency_mismatch(budget: &Money, instrument: &Currency) -> String {
     format!(
@@ -676,7 +674,11 @@ pub(crate) fn currency_mismatch(budget: &Money, instrument: &Currency) -> String
 
 /// An amount with its currency, in the order a trader reads it.
 fn money(value: &Money) -> String {
-    format!("{} {}", number(value.amount), value.currency.code())
+    format!(
+        "{} {}",
+        display_decimal(value.amount),
+        value.currency.code()
+    )
 }
 
 /// What a launch hook asked for: a risk per trade, and optionally the money

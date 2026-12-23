@@ -171,6 +171,7 @@ impl OrderPlace {
     ///
     /// Returns the first rule of `order_place` this message breaks.
     pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        validate_symbol(&self.symbol)?;
         validate_order(&self.id, self.quantity)?;
         if !matches!(self.role, OrderRole::Entry | OrderRole::Close) {
             return Err(self.refusal("carries only the role 'entry' or 'close'"));
@@ -188,7 +189,7 @@ impl OrderPlace {
         if given != expected {
             return Err(self.refusal("carries prices that do not fit its kind"));
         }
-        Ok(())
+        validate_prices(&self.id, [self.price, self.stop_price, self.stop_limit])
     }
 
     fn refusal(&self, rule: &str) -> ProtocolError {
@@ -235,6 +236,7 @@ impl ProtectPlace {
     ///
     /// Returns the first rule of `protect_place` this message breaks.
     pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        validate_symbol(&self.symbol)?;
         for id in [&self.stop_id, &self.target_id].into_iter().flatten() {
             validate_order(id, self.quantity)?;
         }
@@ -252,13 +254,37 @@ impl ProtectPlace {
         } else if stop && target && !execution.linked_exits {
             "links two orders at a plugin without linked_exits"
         } else {
-            return Ok(());
+            let id = self.stop_id.as_ref().or(self.target_id.as_ref());
+            return validate_prices(
+                id.map_or("", String::as_str),
+                [self.stop_price, self.stop_limit, self.target_price],
+            );
         };
         Err(ProtocolError::new(format!(
             "protect_place on '{}' {broken}",
             self.symbol
         )))
     }
+}
+
+pub(crate) fn validate_symbol(symbol: &str) -> Result<(), ProtocolError> {
+    if symbol.trim().is_empty() {
+        return Err(ProtocolError::new("a symbol must not be empty"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_prices(id: &str, prices: [Option<Decimal>; 3]) -> Result<(), ProtocolError> {
+    if prices
+        .into_iter()
+        .flatten()
+        .any(|price| price <= Decimal::ZERO)
+    {
+        return Err(ProtocolError::new(format!(
+            "order '{id}' has a price that is not above zero"
+        )));
+    }
+    Ok(())
 }
 
 fn validate_order(id: &str, quantity: Decimal) -> Result<(), ProtocolError> {
@@ -355,7 +381,21 @@ pub struct PositionReport {
     pub inferred: bool,
 }
 
-/// `Decimal` as a JSON string, refusing a number and any digit it cannot hold.
+/// The part of a `quote_reference` an execution session trades by, read exactly.
+///
+/// [`crate::PluginToHostMsg::QuoteReference`] serves market data too, so it
+/// accepts numbers and rounds a string with more digits than a `Decimal` holds.
+/// An execution session reads the same line as this type as well, and refuses it
+/// when that fails.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct ExecutionQuote {
+    pub symbol: String,
+    #[serde(default, with = "exact::option")]
+    pub last: Option<Decimal>,
+}
+
+/// `Decimal` as a JSON string, refusing a number, a digit it cannot hold and the
+/// `_` separator that `Decimal` itself reads.
 pub(crate) mod exact {
     use rust_decimal::Decimal;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
@@ -366,6 +406,11 @@ pub(crate) mod exact {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
         let text = String::deserialize(deserializer)?;
+        if text.contains('_') {
+            return Err(D::Error::custom(format!(
+                "decimal '{text}' has a separator"
+            )));
+        }
         Decimal::from_str_exact(&text)
             .map_err(|error| D::Error::custom(format!("decimal '{text}': {error}")))
     }

@@ -216,7 +216,7 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
             },
             SavedIndicator {
                 kind: SavedKind::Script {
-                    name: "not-in-the-library.pine".to_owned(),
+                    name: "not-in-the-library.js".to_owned(),
                 },
                 hidden: false,
                 mouse_vertical_line: false,

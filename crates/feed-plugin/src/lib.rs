@@ -15,6 +15,7 @@ mod error;
 pub mod hub;
 pub mod supervisor;
 mod tape_cache;
+mod tape_out;
 
 pub use error::PluginError;
 pub use hub::{

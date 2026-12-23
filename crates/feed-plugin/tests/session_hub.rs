@@ -430,6 +430,47 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
 }
 
 #[tokio::test]
+async fn a_tab_that_stops_reading_is_told_its_gap_and_the_other_tab_misses_nothing() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut slow = hub.subscribe("WINZ26", None).expect("subscribe");
+    let mut quick = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    let room = slow.events.max_capacity() as i64;
+    let last = room + 12;
+    for timestamp_ms in 1..=last {
+        let trade = PluginTradeWire {
+            timestamp_ms,
+            price: Decimal::new(30, 0),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        };
+        let symbol = "WINZ26".to_string();
+        peer.send(&PluginToHostMsg::Trade { symbol, trade }).await;
+        let heard = timeout(Duration::from_secs(2), quick.events.recv()).await;
+        let Ok(Some(FeedEvent::Live(print))) = heard else {
+            panic!("the tab that reads hears print {timestamp_ms}");
+        };
+        assert_eq!(print.timestamp_ms, timestamp_ms);
+    }
+    // No print follows: the hub's own timer tells the gap.
+    for timestamp_ms in 1..=room {
+        let heard = slow.events.recv().await;
+        assert!(
+            matches!(heard, Some(FeedEvent::Live(print)) if print.timestamp_ms == timestamp_ms)
+        );
+    }
+    let told = timeout(Duration::from_secs(2), slow.events.recv()).await;
+    let Ok(Some(FeedEvent::Continuity(told))) = told else {
+        panic!("the gap is told");
+    };
+    let gap = told.gap.expect("bounds");
+    assert_eq!((gap.from_ms, gap.to_ms), (room, last));
+}
+
+#[tokio::test]
 async fn book_burst_resyncs_without_stalling_other_symbols() {
     let (hub, mut peer) = start_authenticated_hub(
         "cedro-crystal",
@@ -541,6 +582,61 @@ async fn book_burst_resyncs_without_stalling_other_symbols() {
             ..
         }) if last_update_id == last
     ));
+}
+
+#[tokio::test]
+async fn execution_messages_leave_a_market_data_session_as_it_was() {
+    let (hub, mut peer) =
+        start_authenticated_hub("cedro-crystal", PluginCapabilitiesWire::default()).await;
+    let mut sub = hub.subscribe("WINZ26", None).expect("subscribe");
+    let _ = peer.recv().await;
+    let capabilities = *sub.capabilities.borrow_and_update();
+
+    for (deal, line) in (1_i64..).zip([
+        r#"{"type":"exec_account","login":1,"server":"s","company":"c","trade_mode":"demo","margin_mode":"netting","currency":"BRL"}"#,
+        r#"{"type":"exec_link","up":false,"sentence":"Broker link down."}"#,
+        r#"{"type":"exec_status","entries":"blocked"}"#,
+        r#"{"type":"order_report","id":"a","own":true,"symbol":"WINZ26","side":"buy","kind":"market","status":"filled","quantity":"2","filled":"2","avg_price":"9"}"#,
+        r#"{"type":"position_report","symbol":"WINZ26","net":"2","avg_price":"9","inferred":false}"#,
+        r#"{"type":"request_result","request":1,"ok":false}"#,
+        r#"{"type":"exec_snapshot","request":2,"symbol":"WINZ26","orders":[],"position":{"symbol":"WINZ26","net":"2","inferred":false},"complete":true}"#,
+    ]) {
+        let message = parse_plugin_line(line).unwrap_or_else(|e| panic!("{line}: {e}"));
+        peer.send(&message).await;
+        peer.send(&PluginToHostMsg::Trade {
+            symbol: "WINZ26".to_string(),
+            trade: PluginTradeWire {
+                timestamp_ms: deal,
+                price: Decimal::from(deal),
+                quantity: Decimal::ONE,
+                side: PluginTradeSide::Buy,
+                trade_id: None,
+                deal_count: None,
+            },
+        })
+        .await;
+        // The hub reads in order, so the next event is the trade only if the
+        // execution message before it produced none.
+        let event = timeout(Duration::from_secs(2), sub.events.recv())
+            .await
+            .unwrap_or_else(|_| panic!("no trade after {line}"));
+        let Some(FeedEvent::Live(trade)) = event else {
+            panic!("expected only the trade after {line}");
+        };
+        assert_eq!(trade.price, Decimal::from(deal), "{line}");
+    }
+    assert!(sub.events.try_recv().is_err());
+    assert!(sub.book_events.try_recv().is_err());
+    assert!(sub.notices.try_recv().is_err());
+    assert_eq!(*sub.capabilities.borrow(), capabilities);
+
+    // The session is still up: it takes the unsubscribe and an orderly end.
+    drop(sub);
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::UnsubscribeTape { .. }
+    ));
+    assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
 }
 
 #[tokio::test]

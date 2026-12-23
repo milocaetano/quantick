@@ -162,64 +162,39 @@ fn a_rebuilt_timeline_does_not_stack_old_marks_on_its_edge() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A staged grouping takes effect only once its restart is on the way to the
+/// feed; one the channel refused costs no history.
 #[test]
-fn closed_restart_channel_rolls_back_grouping_without_losing_history() {
-    let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
-    enable_heatmap_with_snapshot(&mut app, &mut cmd_rx);
-    let original = app
-        .active_tab_mut()
-        .tape_mut()
-        .base_capture_grouping_for_test();
+fn a_grouping_restart_commits_only_once_its_command_is_queued() {
+    for (channel, room, open) in [("queued", 2, true), ("full", 1, true), ("closed", 2, false)] {
+        let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
+        enable_heatmap_with_snapshot(&mut app, &mut cmd_rx);
+        let tab = app.active_tab_mut();
+        let original = tab.tape_mut().base_capture_grouping_for_test();
+        let staged = Decimal::new(5, 2);
+        let (tx, mut rx) = mpsc::channel(room);
+        tx.try_send(FeedCommand::LoadOlder { count: 1 }).unwrap();
+        quantick_feed::port::test_support::set_commands(&mut tab.port, tx);
+        if !open {
+            rx.close();
+        }
+        assert!(tab.tape_mut().stage_capture_grouping_for_test(staged));
+        tab.restart_book_capture();
 
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .stage_capture_grouping_for_test(Decimal::new(5, 2))
-    );
-    drop(cmd_rx);
-    app.active_tab_mut().restart_book_capture();
-
-    assert_eq!(
-        app.active_tab_mut()
-            .tape_mut()
-            .base_capture_grouping_for_test(),
-        original
-    );
-    assert_eq!(app.active_tab_mut().tape_mut().health().active_levels, 2);
-}
-
-#[test]
-fn full_restart_channel_rolls_back_grouping_without_losing_history() {
-    let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
-    enable_heatmap_with_snapshot(&mut app, &mut cmd_rx);
-    let original = app
-        .active_tab_mut()
-        .tape_mut()
-        .base_capture_grouping_for_test();
-    let (full_tx, mut full_rx) = mpsc::channel(1);
-    quantick_feed::port::test_support::set_commands(&mut app.active_tab_mut().port, full_tx);
-    quantick_feed::port::test_support::commands(&app.active_tab().port)
-        .try_send(FeedCommand::LoadOlder { count: 1 })
-        .unwrap();
-
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .stage_capture_grouping_for_test(Decimal::new(5, 2))
-    );
-    app.active_tab_mut().restart_book_capture();
-
-    assert!(matches!(
-        full_rx.try_recv(),
-        Ok(FeedCommand::LoadOlder { count: 1 })
-    ));
-    assert_eq!(
-        app.active_tab_mut()
-            .tape_mut()
-            .base_capture_grouping_for_test(),
-        original
-    );
-    assert_eq!(app.active_tab_mut().tape_mut().health().active_levels, 2);
+        let queued = channel == "queued";
+        let first = rx.try_recv();
+        assert!(matches!(first, Ok(FeedCommand::LoadOlder { count: 1 })));
+        let restart = matches!(rx.try_recv(), Ok(FeedCommand::RestartBookCapture { .. }));
+        assert_eq!(restart, queued, "{channel}");
+        let grouping = tab.tape_mut().base_capture_grouping_for_test();
+        assert_eq!(
+            grouping,
+            if queued { staged } else { original },
+            "{channel}"
+        );
+        let levels = tab.tape_mut().health().active_levels;
+        assert_eq!(levels, if queued { 0 } else { 2 }, "{channel}");
+    }
 }
 
 /// Apply keeps the dialog open (audit M2): tuning is a nudge-and-look
