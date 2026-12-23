@@ -1,2 +1,2 @@
 # A new docked panel replaces the floating editor; paint plan to move below ui-egui in a follow-up.
-crates/ui-egui +57
+crates/ui-egui +60
