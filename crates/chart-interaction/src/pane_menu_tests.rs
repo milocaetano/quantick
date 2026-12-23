@@ -439,10 +439,10 @@ fn axis_mode_resets_once_per_change() {
                 native_tape: true
             }
         ),
-        [Effect::Scale {
-            target: ScaleTarget::Price,
+        [false, true].map(|tape| Effect::Scale {
+            target: ScaleTarget::Price { tape },
             action: ScaleAction::Reset
-        }]
+        })
     );
     assert!(
         update(

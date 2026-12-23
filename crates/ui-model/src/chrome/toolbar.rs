@@ -1,7 +1,6 @@
 //! Toolbar state and availability, independent of painting and host effects.
-use quantick_control_handlers::trade_lock::{LOCK_NOW_COMMAND, LockNowInput};
 use quantick_control_handlers::trade_position::CLOSE_COMMAND;
-use quantick_control_handlers::{trade, window_surface};
+use quantick_control_handlers::{trade, trade_lock, window_surface};
 use quantick_control_wire::{command::Invoke, history, market_palette, windows, workspace};
 use quantick_engine::Side;
 use quantick_session::paper::ClosePositionInput;
@@ -110,7 +109,7 @@ impl ToolbarAction {
             Self::PaperSell => Some(trade::market_by_ticket(Side::Sell)),
             Self::PaperClose => Some(Invoke::new(CLOSE_COMMAND, &ClosePositionInput::default())),
             Self::PaperReverse => Some(trade::reverse()),
-            Self::LockNow => Some(Invoke::new(LOCK_NOW_COMMAND, &LockNowInput::default())),
+            Self::LockNow => Some(trade_lock::lock_now()),
             Self::ToggleDock => window(WindowAct::ToggleDock),
             Self::OpenIndicatorSettings(slot) => window(WindowAct::OpenIndicatorSettings(slot)),
             Self::OpenDiscipline => window(WindowAct::Open(windows::DISCIPLINE)),
