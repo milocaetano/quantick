@@ -10,24 +10,47 @@ use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-/// The time the workers of this file are told, moved only by [`pass`].
-static TOLD_MS: AtomicU64 = AtomicU64::new(0);
+/// The time each test's workers are told, moved only by [`Pane::pass`]:
+/// one clock a test, as the tests run side by side.
+static BARS_TOLD_MS: AtomicU64 = AtomicU64::new(0);
+static TAPE_TOLD_MS: AtomicU64 = AtomicU64::new(0);
 
-fn told() -> Instant {
+fn told(ahead_ms: &AtomicU64) -> Instant {
     static START: OnceLock<Instant> = OnceLock::new();
-    *START.get_or_init(TestThreads::now) + Duration::from_millis(TOLD_MS.load(Ordering::SeqCst))
+    *START.get_or_init(TestThreads::now) + Duration::from_millis(ahead_ms.load(Ordering::SeqCst))
 }
 
-fn pass(ms: u64) {
-    TOLD_MS.fetch_add(ms, Ordering::SeqCst);
+fn bars_told() -> Instant {
+    told(&BARS_TOLD_MS)
+}
+
+fn tape_told() -> Instant {
+    told(&TAPE_TOLD_MS)
 }
 
 fn level(price: i64, quantity: i64) -> BookLevel {
     BookLevel::new(Decimal::from(price), Decimal::from(quantity)).unwrap()
 }
 
+/// What the pane draws: the bars' heat alone, or the native tape too.
+#[derive(Clone, Copy)]
+enum Draws {
+    Bars,
+    Tape,
+}
+
+impl Draws {
+    /// This test's clock: what moves it, and how its workers read it.
+    fn clock(self) -> (&'static AtomicU64, fn() -> Instant) {
+        match self {
+            Self::Bars => (&BARS_TOLD_MS, bars_told),
+            Self::Tape => (&TAPE_TOLD_MS, tape_told),
+        }
+    }
+}
+
 /// One forming bar from `999` on, drawn at slot `first_bar_index`.
-fn request(first_bar_index: usize, now_ms: i64) -> Box<SideRequests> {
+fn request(draws: Draws, first_bar_index: usize, now_ms: i64) -> Box<SideRequests> {
     let bar = Bar {
         open_time: 999,
         close_time: now_ms,
@@ -39,8 +62,8 @@ fn request(first_bar_index: usize, now_ms: i64) -> Box<SideRequests> {
         sell_volume: Decimal::ZERO,
         trade_count: 0,
     };
-    Box::new(
-        ProjectionRequest {
+    let request = match draws {
+        Draws::Bars => ProjectionRequest {
             timeline_revision: 1,
             first_bar_index,
             zoom_slots: 0,
@@ -53,36 +76,51 @@ fn request(first_bar_index: usize, now_ms: i64) -> Box<SideRequests> {
             lane_end_cap_ms: None,
             price_range: (98.0, 102.0),
             dot_zoom: None,
-        }
-        .into(),
-    )
+        },
+        Draws::Tape => test_support::native_tape_request(
+            (first_bar_index, 1),
+            (Vec::new(), Some(bar)),
+            (now_ms, 60_000),
+            (98.0, 102.0),
+        ),
+    };
+    Box::new(request.into())
 }
 
-/// A worker on its own thread, told [`told`]'s time.
+/// A worker on its own thread, told its test's time.
 struct Pane {
     commands: ObservedSender<BookCommand>,
     shared: Arc<Mutex<BookPublication>>,
     thread: std::thread::JoinHandle<()>,
+    draws: Draws,
 }
 
 impl Pane {
-    fn open() -> Self {
+    fn open(draws: Draws) -> Self {
         let progress = monotonic();
         let (tx, rx) = sync_channel(TEST_QUEUE);
         let shared = Arc::new(Mutex::new(BookPublication::initial()));
         let (mailbox, observed) = (Arc::clone(&shared), progress.consumer());
         let commands = progress.bind(tx);
         let engine = BookEngine::new("BTCUSDT".to_owned());
-        let thread = std::thread::spawn(move || run(engine, &rx, &mailbox, observed, told));
+        let (_, now) = draws.clock();
+        let thread = std::thread::spawn(move || run(engine, &rx, &mailbox, observed, now));
         let pane = Self {
             commands,
             shared,
             thread,
+            draws,
         };
         pane.send(BookCommand::SetEnabled {
             enabled: true,
             generation_floor: 10,
         });
+        if matches!(draws, Draws::Tape) {
+            // A lane of ten minutes: most of the hidden hour lies before it.
+            let mut tape = test_support::native_tape_config(false, 600_000);
+            tape.price_grouping = Decimal::ONE;
+            pane.send(BookCommand::ApplyVisualConfig(Box::new(tape)));
+        }
         pane.send(BookCommand::Depth {
             event: DepthEvent::Snapshot {
                 symbol: "BTCUSDT".into(),
@@ -100,6 +138,11 @@ impl Pane {
             received_at_ms: 1_000,
         });
         pane
+    }
+
+    /// `ms` of this test's told time go by.
+    fn pass(&self, ms: u64) {
+        self.draws.clock().0.fetch_add(ms, Ordering::SeqCst);
     }
 
     fn send(&self, command: BookCommand) {
@@ -123,9 +166,9 @@ impl Pane {
     /// before, applied. `looked_at` asks for the picture with it and waits
     /// for that frame, as a painted pane has it.
     fn change(&self, n: u64, looked_at: bool) -> BookPublished {
-        pass(STEP_MS);
+        self.pass(STEP_MS);
         if looked_at {
-            self.send(BookCommand::Project(request(0, at_ms(n))));
+            self.send(BookCommand::Project(request(self.draws, 0, at_ms(n))));
         }
         let size = if n.is_multiple_of(2) { 5 } else { 9 };
         self.send(BookCommand::Depth {
@@ -148,8 +191,8 @@ impl Pane {
     /// The pane shown at another place of the chart, by a request alone: its
     /// first picture there.
     fn shown_at(&self, n: u64) -> BookPublished {
-        pass(20);
-        self.send(BookCommand::Project(request(7, at_ms(n))));
+        self.pass(20);
+        self.send(BookCommand::Project(request(self.draws, 7, at_ms(n))));
         self.wait(|published| {
             (published.frame.as_ref()).is_some_and(|frame| frame.first_bar_index == 7)
         })
@@ -168,16 +211,20 @@ fn builds(published: &BookPublished) -> u64 {
     record.settled.values().sum::<u64>() + record.live.values().sum::<u64>()
 }
 
-fn cells(published: &BookPublished) -> Vec<(u64, u64, Decimal, Decimal)> {
+/// How wide each size is drawn on each price row, whatever pieces the
+/// picture cuts it into: a hole in the picture is width missing here.
+fn drawn(published: &BookPublished) -> Vec<((Decimal, Decimal), i64)> {
     let frame = published.frame.as_ref().expect("a picture was built");
-    let mut cells: Vec<_> = (frame.projection.cells.iter())
-        .map(|cell| {
-            let (x0, x1) = (cell.x0.to_bits(), cell.x1.to_bits());
-            (x0, x1, cell.price_bucket, cell.quantity)
-        })
-        .collect();
-    cells.sort();
-    cells
+    let mut widths = std::collections::BTreeMap::new();
+    for cell in frame.projection.cells.iter() {
+        *widths
+            .entry((cell.price_bucket, cell.quantity))
+            .or_insert(0.0) += cell.x1 - cell.x0;
+    }
+    // To a thousandth of a slot: pieces add up in another order.
+    (widths.into_iter())
+        .map(|(row, width): (_, f64)| (row, (width * 1_000.0).round() as i64))
+        .collect()
 }
 
 /// When the book's `n`th change happened.
@@ -197,7 +244,7 @@ fn after(start: Instant, ms: u64) -> Instant {
 
 #[test]
 fn an_unwatched_picture_waits_five_seconds_or_fifty_times_its_own_cost() {
-    let start = told();
+    let start = TestThreads::now();
     let mut pace = RarePace::default();
     assert!(pace.due(start), "the first picture waits for nothing");
 
@@ -222,8 +269,17 @@ fn an_unwatched_picture_waits_five_seconds_or_fifty_times_its_own_cost() {
 
 #[test]
 fn a_pane_nobody_looks_at_builds_rarely_and_is_right_at_the_first_request_after() {
+    hidden_for_an_hour(Draws::Bars);
+}
+
+#[test]
+fn a_tape_nobody_looks_at_has_no_hole_when_it_is_shown_again() {
+    hidden_for_an_hour(Draws::Tape);
+}
+
+fn hidden_for_an_hour(draws: Draws) {
     // Looked at for ten changes, then hidden for an hour.
-    let hidden = Pane::open();
+    let hidden = Pane::open(draws);
     let mut last = hidden.change(1, true);
     for n in 2..=10 {
         last = hidden.change(n, true);
@@ -250,13 +306,13 @@ fn a_pane_nobody_looks_at_builds_rarely_and_is_right_at_the_first_request_after(
     hidden.close();
 
     // The same hour on a pane that was looked at all along.
-    let watched = Pane::open();
+    let watched = Pane::open(draws);
     for n in 1..=10 + HOUR {
         watched.change(n, true);
     }
     let reference = watched.shown_at(10 + HOUR);
     watched.close();
 
-    assert!(!cells(&shown).is_empty(), "the book is drawn");
-    assert_eq!(cells(&shown), cells(&reference));
+    assert!(!drawn(&shown).is_empty(), "the book is drawn");
+    assert_eq!(drawn(&shown), drawn(&reference));
 }
