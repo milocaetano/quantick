@@ -38,6 +38,7 @@ pub enum SettledAge {
 /// The settled half last built, keyed by what it was built from. New book
 /// or trade history alone rebuilds it only once the caller's cadence lets
 /// it ([`SettledAge::Due`]); the cache holds no time.
+#[derive(Clone)]
 pub(super) struct ProjectionCache {
     layout: ProjectionLayout,
     /// The price rows this half was built over, held while the axis pans or
@@ -70,7 +71,7 @@ pub(super) struct ProjectionCache {
 /// Everything the live half reads besides the settled half it joins: the
 /// request, the history version, the settings it reads, and where the tape
 /// is held. The engine reads no clock, so equal keys build equal frames.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 struct LiveKey {
     request: ProjectionRequest,
     settled_revision: u64,
