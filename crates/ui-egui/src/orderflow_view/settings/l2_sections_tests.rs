@@ -2,7 +2,7 @@
 //! passes through: a lower retention erases recorded book.
 use super::*;
 use crate::event_test_support::{key_press, press_at};
-use crate::panel_test_support::{ShowInRoot as _, TestPass as _};
+use crate::panel_test_support::TestPass as _;
 
 const MINUTE_MS: i64 = 60_000;
 
@@ -13,17 +13,15 @@ fn frame(ctx: &egui::Context, config: &mut HeatmapConfig, events: Vec<egui::Even
         events,
         ..Default::default()
     };
-    let output = ctx.test_pass(input, |ctx| {
-        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-            // An open window drawn before the panel eats Escape.
-            ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-            let capture_grouping_draft = &mut 1.0;
-            ScaleHistorySection {
-                config: &mut *config,
-                capture_grouping_draft,
-            }
-            .show(ui);
-        });
+    let output = ctx.panel_pass(input, |ui| {
+        // An open window drawn before the panel eats Escape.
+        ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let capture_grouping_draft = &mut 1.0;
+        ScaleHistorySection {
+            config: &mut *config,
+            capture_grouping_draft,
+        }
+        .show(ui);
     });
     (output.shapes.iter())
         .find_map(|shape| match &shape.shape {

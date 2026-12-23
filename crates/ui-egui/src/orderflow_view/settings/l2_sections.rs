@@ -215,7 +215,6 @@ impl ScaleHistorySection<'_> {
             config.intensity_mode = IntensityMode::Fixed(maximum);
         }
         ui.checkbox(&mut config.show_legend, "show chart legend");
-
         ui.collapsing("advanced · capture resolution", |ui| {
             ui.horizontal(|ui| {
                 ui.label("base price bucket");

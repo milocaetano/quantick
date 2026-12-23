@@ -1,7 +1,6 @@
 //! The sphere picker's wording, painted from a view bound to its asset. The
 //! look's rules are the pane core's tests.
 use super::*;
-use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore, SharedAssetBubbles};
 use quantick_stores::bubble_presets::{BubblePresetFile, PresetSource, embedded};
@@ -37,10 +36,8 @@ fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowView {
 fn the_sphere_picker_follows_the_tick_sphere_rule() {
     let texts = |view: &mut OrderflowView, tick_chart: bool| -> String {
         let ctx = egui::Context::default();
-        let output = ctx.test_pass(egui::RawInput::default(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                view.draw_bubbles_tab(ui, tick_chart);
-            });
+        let output = ctx.panel_pass(egui::RawInput::default(), |ui| {
+            view.draw_bubbles_tab(ui, tick_chart);
         });
         output
             .shapes

@@ -97,23 +97,21 @@ fn the_overlay_control_answers_a_real_press() {
         crate::theme::sync(&ctx, &appearance);
         let frame = |events: Vec<egui::Event>| {
             let mut answer = (None, false);
-            let _ = ctx.test_pass(
+            let _ = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     events,
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        answer = draw_overlay(
-                            ui,
-                            ui.max_rect(),
-                            "X",
-                            &words(true),
-                            RECONNECT_LABEL,
-                            (0, 1),
-                        );
-                    });
+                |ui| {
+                    answer = draw_overlay(
+                        ui,
+                        ui.max_rect(),
+                        "X",
+                        &words(true),
+                        RECONNECT_LABEL,
+                        (0, 1),
+                    );
                 },
             );
             answer

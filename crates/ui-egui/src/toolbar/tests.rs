@@ -466,14 +466,12 @@ fn paint_trade(paper: &PaperTradeModel) -> (TradeRects, Vec<(String, bool)>) {
     };
     let mut shapes = Vec::new();
     for _ in 0..2 {
-        let output = ctx.test_pass(input(), |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                // Left to right, as in the toolbar's left run.
-                ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
-                    let mut actions = Vec::new();
-                    draw_trade(ui, paper, &mut actions);
-                    assert!(actions.is_empty(), "no clicks, no actions");
-                });
+        let output = ctx.panel_pass(input(), |ui| {
+            // Left to right, as in the toolbar's left run.
+            ui.with_layout(egui::Layout::left_to_right(egui::Align::Min), |ui| {
+                let mut actions = Vec::new();
+                draw_trade(ui, paper, &mut actions);
+                assert!(actions.is_empty(), "no clicks, no actions");
             });
         });
         shapes = output.shapes;
@@ -651,11 +649,9 @@ fn click_trade(paper: &PaperTradeModel, at: egui::Pos2) -> Vec<ToolbarAction> {
             events,
             ..Default::default()
         };
-        let _ = ctx.test_pass(input, |ctx| {
-            egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                let row = egui::Layout::left_to_right(egui::Align::Min);
-                ui.with_layout(row, |ui| draw_trade(ui, paper, &mut actions));
-            });
+        let _ = ctx.panel_pass(input, |ui| {
+            let row = egui::Layout::left_to_right(egui::Align::Min);
+            ui.with_layout(row, |ui| draw_trade(ui, paper, &mut actions));
         });
     }
     actions

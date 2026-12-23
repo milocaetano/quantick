@@ -329,17 +329,15 @@ fn a_hidden_layer_paints_nothing() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.hover_pos = Some(crate::drawings::px(area.center()));
-                        pane.draw_chart(ui.painter(), area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.hover_pos = Some(crate::drawings::px(area.center()));
+                    pane.draw_chart(ui.painter(), area, chrome);
                 },
             );
             output.shapes.len()
@@ -410,16 +408,14 @@ fn the_trade_scope_none_stops_the_marks() {
 
     let shapes = |app: &mut QuantickApp| -> usize {
         with_flow_pane(app, |pane, chrome| {
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.draw_chart(ui.painter(), area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.draw_chart(ui.painter(), area, chrome);
                 },
             );
             output.shapes.len()
@@ -472,7 +468,7 @@ fn only_the_secondary_button_opens_the_layer_menu() {
         with_flow_pane(app, |pane, chrome| {
             let target = screen.center();
             for pressed in [true, false] {
-                let _ = ctx.test_pass(
+                let _ = ctx.panel_pass(
                     egui::RawInput {
                         screen_rect: Some(screen),
                         events: vec![
@@ -486,24 +482,20 @@ fn only_the_secondary_button_opens_the_layer_menu() {
                         ],
                         ..Default::default()
                     },
-                    |ctx| {
-                        egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                            let area = ui.available_rect_before_wrap();
-                            pane.handle_navigation(ui, area, chrome);
-                        });
+                    |ui| {
+                        let area = ui.available_rect_before_wrap();
+                        pane.handle_navigation(ui, area, chrome);
                     },
                 );
             }
-            let output = ctx.test_pass(
+            let output = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.handle_navigation(ui, area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.handle_navigation(ui, area, chrome);
                 },
             );
             painted_text(&output)
@@ -535,16 +527,14 @@ fn arming_a_tool_unhides_the_layer_it_draws_on() {
 
     let navigate = |app: &mut QuantickApp| {
         with_flow_pane(app, |pane, chrome| {
-            let _ = ctx.test_pass(
+            let _ = ctx.panel_pass(
                 egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
                 },
-                |ctx| {
-                    egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        let area = ui.available_rect_before_wrap();
-                        pane.handle_navigation(ui, area, chrome);
-                    });
+                |ui| {
+                    let area = ui.available_rect_before_wrap();
+                    pane.handle_navigation(ui, area, chrome);
                 },
             );
         });
