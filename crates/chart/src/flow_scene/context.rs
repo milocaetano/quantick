@@ -106,7 +106,8 @@ impl<'a> RenderContext<'a> {
         self
     }
 
-    /// Preview the frame's current book only while the pane holds it current.
+    /// Whether the pane holds the frame's current book current: only then
+    /// are its rows stretched over the tape.
     #[must_use]
     pub fn with_current_book_live(mut self, live: bool) -> Self {
         self.current_book_live = live;
