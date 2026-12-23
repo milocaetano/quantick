@@ -21,14 +21,12 @@ use super::{
     shared_picks,
 };
 use crate::canvas_layout::{CANVAS_DIVIDER_PX, MAX_CANVAS_PANES};
-use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{CANVAS_DIVIDER_HANDLE_PX, PaneSide};
 use crate::scene_painter::{self, EguiRect as _, boxed, flow_rect};
 use crate::{floating_panes, theme};
 use quantick_appearance::Token;
 use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
 use quantick_ui_model::canvas_chrome_scene;
-use quantick_workspace::canvas_layout::STRIP_HEIGHT;
 
 /// The resize cursor over a seam laying charts top to bottom, then side by side.
 pub(super) const CURSORS: [egui::CursorIcon; 2] = [
@@ -221,7 +219,7 @@ pub(super) fn draw_flow_band(
     let bar_inputs = bar_inputs(tab, chrome);
     rects.pane_bands.push((PaneSide::Flow, band));
     // A floating chart keeps no layout footer: it would draw under it.
-    let mut pane_areas = split_pane_layout_strip(flow_rect(band), STRIP_HEIGHT);
+    let mut pane_areas = split_pane_layout_strip(flow_rect(band));
     if floating {
         pane_areas.body = flow_rect(band);
     }
@@ -233,10 +231,9 @@ pub(super) fn draw_flow_band(
     rects.flow_side_row = Some((areas.side_row.egui(), bar_inputs));
     tab.flow_pane.frame.side_row = Some(scene_painter::pixel_rect(areas.side_row.egui()));
     let (chart, page) = (areas.chart.egui(), (chrome.style, chrome.capabilities));
-    rects.flow_areas = Some(PaneAreas {
-        body: crate::orderflow_panel::draw(tab, ui, chart, chrome.panel_folds, page),
-        layout_strip: pane_areas.layout_strip.egui(),
-    });
+    let body = crate::orderflow_panel::draw(tab, ui, chart, chrome.panel_folds, page);
+    pane_areas.body = flow_rect(body);
+    rects.flow_areas = Some(pane_areas);
 }
 
 /// Every pane outside the docked tree: its slot, the chart it shows and

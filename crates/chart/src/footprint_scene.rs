@@ -72,6 +72,9 @@ const TOTALS_STRIP_OFFSET_Y: f32 = 22.0;
 /// Coordinates are the window's points; [`build_layer`] fills [`Self::sink`].
 pub struct LayerFrame<'a> {
     pub chart_rect: FlowRect,
+    /// The width at the chart's foot the pane's layout label takes: the legend
+    /// line starts after it.
+    pub legend_inset: f32,
     pub scale: &'a PriceScale,
     /// Closed ladders, indexed by state-bar index (global slot minus the
     /// venue prefix — prefix candles have no tape and draw no footprint).
@@ -524,7 +527,7 @@ impl Legend {
         let [_, height] = frame.measure.measure(&text, font.0, font.1);
         frame.sink.text(
             [
-                frame.chart_rect.left + 6.0,
+                frame.chart_rect.left + 6.0 + frame.legend_inset,
                 frame.chart_rect.bottom - 6.0 - height,
             ],
             Align::TopLeft,

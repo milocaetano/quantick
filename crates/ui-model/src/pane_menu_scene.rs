@@ -61,15 +61,32 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
     prims
 }
 
-/// The corner button of the chart drawn in `pane` (`[left, top, right,
-/// bottom]`): its cell as two corners, the menu row it presses and its control
-/// id, only while the pointer is over the chart. The cell is the bottom-right
-/// one, a price gutter wide and a time strip tall by `axes`, cut from the pane
-/// itself, so it stays one however many gutters the pane holds. A chart whose
-/// menu offers neither Maximize nor Restore has none.
+/// The bottom-right cell of `pane` (`[left, top, right, bottom]`) as two
+/// corners, a price gutter wide and a time strip tall by `axes`: cut from the
+/// pane itself, so it stays one however many gutters the pane holds.
+#[must_use]
+pub fn corner_cell([left, top, right, bottom]: [f32; 4], axes: AxisMetrics) -> [[f32; 2]; 2] {
+    let from = [
+        (right - axes.gutter).max(left),
+        (bottom - axes.strip).max(top),
+    ];
+    [from, [right, bottom]]
+}
+
+/// Whether `[x, y]` lies in `pane`'s [`corner_cell`]: the corner button's
+/// pixels, where a press is no hand on the chart.
+#[must_use]
+pub fn in_corner_cell(pane: [f32; 4], axes: AxisMetrics, [x, y]: [f32; 2]) -> bool {
+    let [[left, top], [right, bottom]] = corner_cell(pane, axes);
+    (left..=right).contains(&x) && (top..=bottom).contains(&y)
+}
+
+/// The corner button of the chart drawn in `pane`: its [`corner_cell`], the
+/// menu row it presses and its control id, only while the pointer is over the
+/// chart. A chart whose menu offers neither Maximize nor Restore has none.
 #[must_use]
 pub fn corner_button(
-    [left, top, right, bottom]: [f32; 4],
+    pane: [f32; 4],
     axes: AxisMetrics,
     pointer_over: bool,
     slot: PaneSlot,
@@ -81,11 +98,8 @@ pub fn corner_button(
     let item = pane_menu(state, slot)
         .into_iter()
         .find(|item| matches!(item, PaneMenuItem::Maximize | PaneMenuItem::Restore))?;
-    let from = [
-        (right - axes.gutter).max(left),
-        (bottom - axes.strip).max(top),
-    ];
-    Some(([from, [right, bottom]], item, format!("pane_corner.{slot}")))
+    let cell = corner_cell(pane, axes);
+    Some((cell, item, format!("pane_corner.{slot}")))
 }
 
 /// The thin horizontal rule above the destructive Remove row.

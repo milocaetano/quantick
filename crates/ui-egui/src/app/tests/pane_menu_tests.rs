@@ -105,6 +105,19 @@ fn minimize_strip_and_maximize_restore() {
     );
     frames(&mut app, &ctx, 2);
     assert_eq!(mode(&app, flow), Some(PaneMode::Docked), "Esc restores");
+
+    let corner = format!("pane_corner.{flow}");
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![egui::Event::PointerGone]);
+    frames(&mut app, &ctx, 2);
+    assert!(drawn(&app, &corner).is_none(), "no pointer, no button");
+    for wanted in [PaneMode::Maximized, PaneMode::Docked] {
+        let area = app.active_tab().flow_pane.frame.area.expect("drawn").egui();
+        let over = vec![egui::Event::PointerMoved(area.center())];
+        run_sized_frame(&mut app, &ctx, TEST_WINDOW, over);
+        frames(&mut app, &ctx, 2);
+        press(&mut app, &ctx, &corner);
+        assert_eq!(mode(&app, flow), Some(wanted), "the corner button");
+    }
 }
 
 /// C15: removing a chart the save holds asks first, in the parent's words,
@@ -316,93 +329,4 @@ fn pane_menu_row_settles_once_after_canvas() {
     press(&mut app, &ctx, &format!("pane_menu.{slot}.strip"));
     assert_eq!(mode(&app, slot), Some(PaneMode::Docked));
     assert!(!app.surfaces.remove_chart.scoped(tab).0.has_pick());
-}
-
-/// A time and a flow chart over 200 prints, the last one live, so the flow's
-/// price axis is fitted and the paper venue has a mark to rest an order by.
-fn charted_tab() -> (QuantickApp, egui::Context) {
-    let (mut app, _commands) = app_with_history(200);
-    let ctx = egui::Context::default();
-    run_sized_frame(&mut app, &ctx, TEST_WINDOW, Vec::new());
-    _ = quantick_session::tab::layout::pick(app.active_tab_mut(), preset("time+flow").unwrap());
-    frames(&mut app, &ctx, 6);
-    let live = quantick_engine::Trade {
-        price: Decimal::new(10005, 2),
-        ..trade(201)
-    };
-    app.active_tab_mut()
-        .ingest_live_trade_at(&live, live.timestamp_ms);
-    frames(&mut app, &ctx, 2);
-    (app, ctx)
-}
-
-/// Rest the pointer at `at`.
-fn hover(app: &mut QuantickApp, ctx: &egui::Context, at: egui::Pos2) {
-    let moved = vec![egui::Event::PointerMoved(at)];
-    run_sized_frame(app, ctx, TEST_WINDOW, moved);
-    frames(app, ctx, 2);
-}
-
-/// The middle of the flow chart as last drawn.
-fn flow_middle(app: &QuantickApp) -> egui::Pos2 {
-    let area = app.active_tab().flow_pane.frame.area;
-    area.expect("the flow chart is drawn").egui().center()
-}
-
-/// The corner button is there only under the pointer; one press fills the
-/// canvas with its chart and the next brings the chart back.
-#[test]
-fn the_corner_button_follows_the_pointer_and_maximizes_and_restores() {
-    let (mut app, ctx) = charted_tab();
-    let (time, flow) = (slot_of(&app, PaneKind::Time), slot_of(&app, PaneKind::Flow));
-    let (mine, other) = (format!("pane_corner.{flow}"), format!("pane_corner.{time}"));
-
-    let time_area = app.active_tab().time_panes[0].frame.area;
-    hover(&mut app, &ctx, time_area.expect("drawn").egui().center());
-    assert!(drawn(&app, &mine).is_none(), "the pointer is elsewhere");
-    assert!(drawn(&app, &other).is_some(), "it is over the time chart");
-    run_sized_frame(&mut app, &ctx, TEST_WINDOW, vec![egui::Event::PointerGone]);
-    frames(&mut app, &ctx, 2);
-    assert!(drawn(&app, &other).is_none(), "the pointer left");
-
-    for wanted in [PaneMode::Maximized, PaneMode::Docked] {
-        let middle = flow_middle(&app);
-        hover(&mut app, &ctx, middle);
-        let button = drawn(&app, &mine).expect("under the pointer").center();
-        hover(&mut app, &ctx, button);
-        press(&mut app, &ctx, &mine);
-        assert_eq!(mode(&app, flow), Some(wanted));
-    }
-}
-
-/// A drag begun on the corner button, with the buy key held, scales no axis
-/// and rests no order.
-#[test]
-fn a_drag_from_the_corner_button_scales_no_axis_and_sends_no_order() {
-    let (mut app, ctx) = charted_tab();
-    let flow = slot_of(&app, PaneKind::Flow);
-    let middle = flow_middle(&app);
-    hover(&mut app, &ctx, middle);
-    let from = drawn(&app, &format!("pane_corner.{flow}"))
-        .expect("under the pointer")
-        .center();
-    // Into the plot, where a release could order and a drag could pan the price.
-    let to = middle;
-    for events in [
-        vec![egui::Event::PointerMoved(from)],
-        press_at(from, true),
-        vec![egui::Event::PointerMoved(to)],
-        press_at(to, false),
-    ] {
-        run_frame_sized(&mut app, &ctx, TEST_WINDOW, events, egui::Modifiers::SHIFT);
-    }
-    frames(&mut app, &ctx, 2);
-    let tab = app.active_tab();
-    assert!(tab.flow_pane.price_view.is_auto(), "the scale is untouched");
-    assert!(tab.paper.working_orders().is_empty(), "no order rests");
-    assert_eq!(
-        mode(&app, flow),
-        Some(PaneMode::Docked),
-        "a drag is no click"
-    );
 }

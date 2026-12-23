@@ -24,7 +24,6 @@ use smallvec::SmallVec;
 
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES};
 use crate::floating_panes::{model_rect, screen_rect};
-use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
 };
@@ -33,11 +32,12 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::Surfaces;
 use crate::theme;
-use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_chart::pane_bands::{
+    PaneBodyBands, split_flow_pane, split_pane_header, split_pane_layout_strip,
+};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
-use quantick_ui_model::canvas_chrome_scene;
-use quantick_workspace::canvas_layout::STRIP_HEIGHT;
+use quantick_ui_model::{canvas_chrome_scene, layout_dialogs::handle_row};
 
 pub(crate) mod tree;
 
@@ -122,7 +122,7 @@ struct PaneRects {
     /// Per context chart, top to bottom: the chart rect and its layout strip.
     context_charts: SmallVec<[Option<(egui::Rect, egui::Rect)>; MAX_CONTEXT_PANES]>,
     context_dividers: SmallVec<[egui::Rect; MAX_CONTEXT_PANES]>,
-    flow_areas: Option<PaneAreas>,
+    flow_areas: Option<PaneBodyBands>,
     /// Every drawn pane's whole band, header to layout strip: what the focus
     /// frame goes around.
     pane_bands: SmallVec<[(PaneSide, egui::Rect); MAX_CANVAS_PANES]>,
@@ -312,7 +312,7 @@ fn draw_time_band(
     rects: &mut PaneRects,
 ) -> (egui::Rect, egui::Rect) {
     rects.pane_bands.push((PaneSide::Time(slot), band));
-    let pane_areas = split_pane_layout_strip(flow_rect(band), STRIP_HEIGHT);
+    let pane_areas = split_pane_layout_strip(flow_rect(band));
     let height = theme::get(ui.ctx()).layout(crate::time_header::HEIGHT_PX);
     let areas = split_pane_header(pane_areas.body, height);
     let header = areas.header.egui();
@@ -541,8 +541,7 @@ fn header_drag(tab: &mut Tab, ui: &egui::Ui, strip: egui::Rect, seat: Option<usi
 }
 
 /// The ⋯ at `strip`'s right end for the chart `seat` shows (`None`: the
-/// flow), while the canvas holds it. With no `ink`, `strip` is the chart's
-/// whole area and its corner button is painted.
+/// flow), while the canvas holds it; with no `ink`, the corner button of `strip`.
 fn menu_button(
     tab: &mut Tab,
     ui: &egui::Ui,
@@ -604,20 +603,14 @@ fn draw_panes(
     // collapsed context column would otherwise keep the rect it last had,
     // and the overlay would paint off the visible canvas.
     let kept = |index: PaneIndex| rects.kept.contains(&index);
-    if !kept(0) {
-        flow_pane.frame.area = None;
-        flow_pane.frame.layout_strip = None;
-    }
-    if rects.flow_areas.is_none() && !kept(0) {
-        flow_pane.frame.clear_hidden();
-    }
-    for (slot, pane) in time_panes.iter_mut().enumerate() {
-        if kept(slot + 1) {
-            continue;
-        }
-        pane.frame.area = None;
-        pane.frame.layout_strip = None;
-        if rects.context_charts.get(slot).is_none_or(Option::is_none) {
+    let panes = std::iter::once(&mut *flow_pane).chain(time_panes.iter_mut());
+    for (index, pane) in panes.enumerate().filter(|(index, _)| !kept(*index)) {
+        (pane.frame.area, pane.frame.layout_strip) = (None, None);
+        let drawn = match index.checked_sub(1) {
+            None => rects.flow_areas.is_some(),
+            Some(slot) => rects.context_charts.get(slot).is_some_and(Option::is_some),
+        };
+        if !drawn {
             pane.frame.clear_hidden();
         }
     }
@@ -628,7 +621,11 @@ fn draw_panes(
         .iter()
         .enumerate()
         .filter_map(|(slot, areas)| areas.map(|(chart, _)| (slot + 1, chart)))
-        .chain(rects.flow_areas.map(|areas| (0 as PaneIndex, areas.body)))
+        .chain(
+            rects
+                .flow_areas
+                .map(|areas| (0 as PaneIndex, areas.body.egui())),
+        )
         .collect();
     let pointer = ui.ctx().pointer_latest_pos();
     let hovered = pointer.and_then(|at| addressed.iter().find(|(_, rect)| rect.contains(at)));
@@ -675,8 +672,6 @@ fn draw_panes(
     if !rects.solo {
         chrome.paper.clear_cmd_preview();
     }
-    // Context panes carry addresses `1..`, the flow pane `0` — the order
-    // `Tab::pane_at` uses, never the order they sit in.
     let pane_styles: SmallVec<[_; MAX_CANVAS_PANES]> = time_panes
         .iter()
         .chain(std::iter::once(&*flow_pane))
@@ -692,8 +687,8 @@ fn draw_panes(
     let flow = rects.flow_areas.map(|areas| {
         (
             &mut *flow_pane,
-            areas.body,
-            areas.layout_strip,
+            areas.body.egui(),
+            areas.layout_strip.egui(),
             0 as PaneIndex,
         )
     });
@@ -733,7 +728,6 @@ fn draw_panes(
     let pass = if rects.solo { solo } else { Pass::Canvas };
     let dragging = paper.gesture_active();
     canvas_ui.paper_drag_pane = pin_after(canvas_ui.paper_drag_pane, trading_pane, dragging, pass);
-    // Each drawn chart's corner button, over what its pane painted.
     for side in (0..tab.pane_count()).filter(|side| !rects.kept.contains(side)) {
         if let Some(area) = tab.pane_at(side).and_then(|pane| pane.frame.area) {
             let (area, seat) = (area.egui(), side.checked_sub(1));
@@ -1014,7 +1008,8 @@ pub(crate) fn rail_stand(
         (beside.prices).extend(pane.frame.price_gutter.map(|at| model_rect(at.egui())));
         beside.strips.extend(pane.frame.layout_strip.map(|strip| {
             let end = crate::layout_strip::tabs_end(ctx, pane.id);
-            (model_rect(strip.egui()), end.unwrap_or(strip.left))
+            let row = handle_row(strip, pane.frame.time_strip);
+            (model_rect(row.egui()), end.unwrap_or(strip.left))
         }));
     }
     rail.stand(model_rect(canvas), &beside)

@@ -171,8 +171,7 @@ pub(crate) fn button(
     }
 }
 
-/// Paints the corner button of the chart drawn in `area`, while
-/// [`pane_menu_scene::corner_button`] offers one; a press is the row's.
+/// Paints the corner button [`pane_menu_scene::corner_button`] offers in `area`.
 pub(crate) fn corner_button(
     ui: &egui::Ui,
     area: Rect,

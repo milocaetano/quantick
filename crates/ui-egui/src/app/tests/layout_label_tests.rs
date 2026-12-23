@@ -1,0 +1,67 @@
+//! The layout label at a chart's foot and the strip it opens, wired to the
+//! window. When the strip opens and closes is `quantick_ui_model::layout_dialogs`'.
+
+use super::*;
+use crate::toolbar::DrawnControl;
+use quantick_control_handlers::layout::LayoutOwner as _;
+
+/// The label or the open strip of `side`'s pane, as the scene lists it.
+fn foot(h: &AppHarness, side: PaneSide) -> DrawnControl {
+    let tab = h.state().active_tab();
+    let id = format!("layout_strip.{}", tab.pane(side).id);
+    let mut rows = tab.ui.menus.drawn.iter();
+    rows.find(|row| row.id == id).expect("a label").clone()
+}
+
+/// The strip opens over the chart, whose rectangle never changes, from the
+/// label and from its shortcut, and Escape closes it.
+#[test]
+fn the_strip_opens_over_the_chart_and_escape_closes_it() {
+    let (mut h, _commands) = split_harness(200);
+    let side = h.state().active_tab().focused_side();
+    let chart = |h: &AppHarness| h.state().active_tab().pane(side).frame.chart_rect;
+    let label = foot(&h, side);
+    let before = chart(&h).expect("a chart");
+    assert!(!label.selected);
+    assert_eq!(label.rect.bottom(), before.bottom, "above the time axis");
+    assert_eq!(label.rect.left(), before.left, "at the info line's start");
+
+    for by_key in [false, true] {
+        if by_key {
+            let keys = vec![key_press_with(egui::Key::Num0, egui::Modifiers::ALT)];
+            step_with_modifiers(&mut h, [keys], egui::Modifiers::ALT);
+        } else {
+            click_at(&mut h, label.rect.center());
+        }
+        h.run_steps(2);
+        let open = foot(&h, side);
+        assert!(open.selected, "by key {by_key}");
+        assert!(open.rect.width() > label.rect.width(), "by key {by_key}");
+        assert_eq!(chart(&h), Some(before), "by key {by_key}");
+        step_with(&mut h, [vec![key_press(egui::Key::Escape)], vec![]]);
+        assert!(!foot(&h, side).selected, "by key {by_key}");
+        assert_eq!(foot(&h, side).rect, label.rect, "by key {by_key}");
+    }
+}
+
+/// A pick on the open strip switches the pane, renames its label and closes.
+#[test]
+fn a_pick_switches_the_pane_and_closes_the_strip() {
+    let (mut h, _commands) = split_harness(200);
+    let side = h.state().active_tab().focused_side();
+    let first = foot(&h, side).label;
+    (h.state_mut().layout_adapter().create_layout(Some("levels"))).expect("a second layout");
+    h.run_steps(2);
+    let label = foot(&h, side);
+    assert_eq!(label.label, "levels", "the label follows the switch");
+
+    click_at(&mut h, label.rect.center());
+    h.run_steps(30);
+    let strip = foot(&h, side);
+    assert!(strip.selected, "open under the pointer");
+    let tab = strip.rect.left_center() + egui::vec2(16.0, 0.0);
+    click_at(&mut h, tab);
+    h.run_steps(30);
+    let after = foot(&h, side);
+    assert_eq!((after.label, after.selected), (first, false));
+}

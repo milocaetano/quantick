@@ -26,6 +26,7 @@
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_control_wire::alerts::{DrawingSelector, TargetResolveError};
 use quantick_drawings::{DrawingId, DrawingTool, Drawings};
+use quantick_session::prompt::Prompt;
 use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_workspace::drawing_identity::DurableDrawingRef;
 use quantick_workspace::indicator_document::SavedIndicator;
@@ -193,6 +194,12 @@ pub fn panes_on_count<P: LayoutPanes>(panes: &P, layout: LayoutId) -> usize {
     shown
         .filter(|pane| session.shows_origin(&pane.layout.view, layout))
         .count()
+}
+
+/// The confirmation deleting `layout` waits on; `None` once it is gone.
+pub fn delete_prompt<P: LayoutPanes>(panes: &P, layout: LayoutId) -> Option<Prompt> {
+    let name = &panes.layout_store().book().get(layout)?.name;
+    Some(Prompt::layout_delete(name, panes_on_count(panes, layout)))
 }
 
 /// Where the pane with `id` stands.

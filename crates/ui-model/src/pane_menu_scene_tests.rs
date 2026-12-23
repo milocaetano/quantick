@@ -160,3 +160,20 @@ fn the_corner_button_is_offered_under_the_pointer_in_the_panes_last_cell() {
     let restore = Some((cell, PaneMenuItem::Restore));
     assert_eq!(offered(roomy, true, &state), restore, "maximized");
 }
+
+#[test]
+fn a_point_is_in_the_corner_cell_only_past_both_axes() {
+    let axes = AxisMetrics {
+        gutter: 64.0,
+        strip: 22.0,
+        ..AxisMetrics::default()
+    };
+    let pane = [10.0, 20.0, 810.0, 620.0];
+    for (name, at, inside) in [
+        ("cell", [800.0, 610.0], true),
+        ("price gutter", [800.0, 597.0], false),
+        ("time strip", [745.0, 610.0], false),
+    ] {
+        assert_eq!(in_corner_cell(pane, axes, at), inside, "{name}");
+    }
+}
