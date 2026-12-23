@@ -96,6 +96,7 @@ class DeltaRunner(unittest.TestCase):
         self.assertEqual(repo, self.repo)
         self.assertEqual(env["QUANTICK_GUARDS_ROOT"], str(self.repo))
         self.assertEqual(export.read_text(), f"QUANTICK_GUARDS_BASE_ROOT={args[2]}\n")
+        self.assertTrue((Path(args[2]) / "tracked").exists())
         export.unlink()
 
         def fail(args, repo, env=None):
@@ -108,6 +109,39 @@ class DeltaRunner(unittest.TestCase):
                 delta.check(self.repo, "main", binary=Path("fixture-guard"), export_env=export)
             build.assert_not_called()
         self.assertFalse(export.exists())
+
+    def test_a_run_removes_only_the_checkout_it_made(self):
+        checkouts = self.repo / "target/ratchet-delta"
+        base = checkouts / self.base_sha / "base"
+        neighbour = checkouts / "neighbour"
+        original_run = delta.run
+
+        def run_guard(error=None):
+            def run(args, repo, env=None):
+                if args[0] != "fixture-guard":
+                    return original_run(args, repo, env)
+                self.assertTrue((base / "tracked").exists())
+                (base / "left-behind").write_text("dirty\n", encoding="utf-8")
+                if error:
+                    raise ValueError(error)
+                return "guard passed\n"
+
+            with patch.object(delta, "run", side_effect=run):
+                return delta.check(self.repo, "main", binary=Path("fixture-guard"))
+
+        run_guard()
+        self.assertFalse(checkouts.exists())
+        neighbour.mkdir(parents=True)
+        with self.assertRaisesRegex(ValueError, "guard rejected growth"):
+            run_guard("guard rejected growth")
+        with patch.object(delta, "build", side_effect=ValueError("build failed")):
+            with self.assertRaisesRegex(ValueError, "build failed"):
+                delta.check(self.repo, "main")
+        self.assertEqual(list(checkouts.iterdir()), [neighbour])
+        self.assertNotIn("ratchet-delta", self.git("worktree", "list"))
+        delta.base_checkout(self.repo, "main")
+        run_guard()
+        self.assertTrue((base / "tracked").exists())
 
     def test_cli_failure_has_nonzero_exit(self):
         result = subprocess.run(

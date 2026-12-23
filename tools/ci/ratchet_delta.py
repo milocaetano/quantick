@@ -16,11 +16,15 @@ def run(args, repo, env=None):
     return result.stdout
 
 
-def base_checkout(repo, reference):
+def base_path(repo, reference):
     sha = run(["git", "merge-base", reference, "HEAD"], repo).strip()
     if len(sha) != 40 or any(char not in "0123456789abcdef" for char in sha):
         raise ValueError("Git did not return a merge-base SHA")
-    base = repo / "target/ratchet-delta" / sha / "base"
+    return sha, repo / "target/ratchet-delta" / sha / "base"
+
+
+def base_checkout(repo, reference):
+    sha, base = base_path(repo, reference)
     if base.exists():
         actual = run(["git", "rev-parse", "HEAD"], base).strip()
         root = Path(run(["git", "rev-parse", "--show-toplevel"], base).strip()).resolve()
@@ -33,6 +37,17 @@ def base_checkout(repo, reference):
     return sha, base
 
 
+def remove_checkout(repo, base):
+    """Drop a checkout this run made. A failure is a warning: the guard's verdict stands."""
+    try:
+        run(["git", "worktree", "remove", "--force", str(base)], repo)
+        for folder in [base.parent, base.parent.parent]:
+            if not any(folder.iterdir()):
+                folder.rmdir()
+    except (ValueError, OSError) as error:
+        print(f"could not remove the base checkout {base}: {error}", file=sys.stderr)
+
+
 def build(repo):
     target = repo / "target"
     run(["cargo", "build", "-q", "-p", "quantick-guards", "--target-dir", str(target)], repo)
@@ -40,12 +55,20 @@ def build(repo):
 
 
 def check(repo, reference, binary=None, file=None, export_env=None):
-    sha, base = base_checkout(repo, reference)
-    binary = binary or build(repo)
-    args = [str(binary), "--base-root", str(base)]
-    if file:
-        args += ["--file", file]
-    output = run(args, repo, dict(os.environ, QUANTICK_GUARDS_ROOT=str(repo)))
+    sha, base = base_path(repo, reference)
+    # Exported checkouts are reused by the caller's later steps, and one that
+    # was here before this run is somebody else's.
+    ours = not export_env and not base.exists()
+    try:
+        base_checkout(repo, reference)
+        binary = binary or build(repo)
+        args = [str(binary), "--base-root", str(base)]
+        if file:
+            args += ["--file", file]
+        output = run(args, repo, dict(os.environ, QUANTICK_GUARDS_ROOT=str(repo)))
+    finally:
+        if ours and base.exists():
+            remove_checkout(repo, base)
     if export_env:
         with Path(export_env).open("a", encoding="utf-8") as stream:
             stream.write(f"QUANTICK_GUARDS_BASE_ROOT={base}\n")
