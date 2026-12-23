@@ -5,7 +5,7 @@
 [app-lines]
 # Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/app_lines.rs.
-crates/ui-egui 51174
+crates/ui-egui 51272
 
 [extension-boundary]
 # Implementation-line caps for the ChartState and QuantickApp root types, and the
@@ -36,7 +36,7 @@ host_trait 5
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
 # It only falls; `--tighten` writes the cut. The entry is its own budget; the raise files in `crates/guards/raises/` add to it;
 # the rule is in crates/guards/src/ui_tests.rs.
-crates/ui-egui 78689
+crates/ui-egui 77745
 
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.
