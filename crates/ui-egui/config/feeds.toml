@@ -31,8 +31,10 @@ key_env = "OPENAI_API_KEY"
 #   symbols       — the assets offered for this feed (first is its fallback).
 #   bubble_preset — optional: a bubble preset (by name, from bubbles.toml)
 #                   each symbol of this feed opens on. Leave it out and a
-#                   symbol opens on bubbles.toml's `active` look. An unknown
-#                   name is reported and ignored.
+#                   symbol opens on the look symbol_bubble_presets gives every
+#                   symbol it names, when they agree, no key is a family and
+#                   each has an asset mode; else on bubbles.toml's `active`
+#                   look. An unknown name is reported and ignored.
 #   symbol_bubble_presets — optional: per asset, overriding bubble_preset. A
 #                   key is a symbol, or a prefix ending in `*` for a family of
 #                   dated contracts; the key is the asset whose settings the
@@ -174,8 +176,8 @@ name = "Binance"
 short_name = "BIN"
 provider = "binance"
 symbols = ["BTCUSDT", "ETHUSDT"]
-# Every crypto market opens on one look, and resets to it. Declared per
-# symbol, so a symbol this feed does not list keeps the operator's look.
+# Every crypto market opens on one look, and resets to it. A symbol added to
+# this feed opens on it too: every symbol declared here agrees on the look.
 symbol_bubble_presets = { "BTCUSDT" = "Crypto default", "ETHUSDT" = "Crypto default" }
 # Spot BTC keeps "BTCUSDT", the key its saved look has always used.
 symbol_asset_modes = { "BTCUSDT" = { quantity_unit = "BTC", look_key = "BTCUSDT" }, "ETHUSDT" = { quantity_unit = "ETH" } }

@@ -808,7 +808,11 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
     let dir = scratch::ScratchDir::new("retired-look");
     let path = dir.path().join("bubble-assets.toml");
     std::fs::write(&path, toml::to_string_pretty(&before).unwrap()).unwrap();
-    let config = shipped_config();
+    // Two crypto symbols the trader added, which nothing is declared for.
+    let mut config = shipped_config();
+    let binance = config.feeds.iter_mut().find(|feed| feed.id == "binance");
+    let added = ["BTCBRL", "cakeusdt"].map(str::to_owned);
+    binance.unwrap().symbols.extend(added);
     let mut store = AssetBubblesStore::load(path.clone());
     store.migrate_identities(&config);
     assert_eq!(store.flush(), Some(Ok(())));
@@ -817,12 +821,12 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
     assert_eq!(after.version, before.version);
     assert!(before.assets.keys().all(|key| after.get(key).is_some()));
     let moves = [
-        ("BTCBRL", NATIVE_PRESET, false),
+        ("BTCBRL", CRYPTO_PRESET, true),
         ("ETHUSDT", CRYPTO_PRESET, false),
         ("WIN*", NATIVE_PRESET, true),
         ("binance:ETHUSDT", CRYPTO_PRESET, true),
         ("binance-futures:BTCUSDT.p", CRYPTO_PRESET, true),
-        ("cakeusdt", NATIVE_PRESET, false),
+        ("cakeusdt", CRYPTO_PRESET, true),
     ];
     for (key, old) in &before.assets {
         let new = after.get(key).unwrap();
@@ -862,6 +866,44 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
     let mut again = AssetBubblesStore::load(path.clone());
     again.migrate_identities(&config);
     assert_eq!(again.flush(), None, "nothing is left to move");
+}
+
+/// A symbol added to a crypto venue opens on the look all its declared ones
+/// share, spheres included, and resets to it, though another venue
+/// declares a family its name falls in; a symbol no feed offers, a feed that declares a
+/// family and an unknown one keep their own rule.
+#[test]
+fn an_added_symbol_opens_like_the_ones_its_venue_declares() {
+    let mut config = shipped_config();
+    for (feed, symbol) in [
+        ("binance", "CAKEUSDT"),
+        ("binance", "WINUSDT"),
+        ("binance-futures", "ETHUSDT.p"),
+        ("hyperliquid", "DOGE"),
+        ("metatrader-b3", "PETR4"),
+    ] {
+        config.add_symbol(feed, symbol).unwrap();
+    }
+    let presets = bubble_presets::embedded();
+    for (feed, symbol, look, spheres) in [
+        ("binance", "CAKEUSDT", CRYPTO_PRESET, true),
+        ("binance", "WINUSDT", CRYPTO_PRESET, true),
+        ("binance", "SOLUSDT", NATIVE_PRESET, false),
+        ("metatrader-b3", "PETR4", "live lane pie", false),
+        ("binance-futures", "ETHUSDT.p", CRYPTO_PRESET, true),
+        ("hyperliquid", "DOGE", CRYPTO_PRESET, true),
+        ("metatrader-b3", "WDOX26", "live lane pie", false),
+        ("binance", "WINV26", NATIVE_PRESET, true),
+        ("unknown", "VALE3", NATIVE_PRESET, false),
+    ] {
+        let (binding, settings) =
+            AssetBinding::bind(memory(), &config, (feed, symbol), &presets, false);
+        let at = format!("{symbol} on {feed}");
+        assert_eq!(settings.look.name, look, "{at}");
+        assert_eq!(settings.look.tick_bubbles.is_some(), spheres, "{at}");
+        assert_eq!(binding.factory_look(&presets), settings.look, "{at}");
+    }
+    assert_eq!(config.bubble_asset("binance", "CAKEUSDT").key, "CAKEUSDT");
 }
 
 /// A config that still names the removed look opens the asset on the active

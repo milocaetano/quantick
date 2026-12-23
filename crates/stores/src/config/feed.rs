@@ -22,8 +22,8 @@ pub struct FeedConfig {
     /// Assets offered for this feed; the first is used as a fallback when the
     /// current symbol is not valid for a newly selected feed.
     pub symbols: Vec<String>,
-    /// Bubble preset applied when this feed is selected, by name. Absent, the panel
-    /// keeps the trader's active appearance. An unknown name is reported and ignored.
+    /// Bubble preset applied when this feed is selected, by name. Absent, the look
+    /// its declared symbols share, else the active one. An unknown name is reported and ignored.
     #[serde(default)]
     pub bubble_preset: Option<String>,
     /// Bubble presets per asset, overriding [`bubble_preset`](Self::bubble_preset).
@@ -205,10 +205,12 @@ impl FeedConfig {
 
     /// The asset `symbol` belongs to on this feed: its [mode](AssetMode)'s when one is
     /// switched on, else the exact key, else the longest family pattern, else the
-    /// symbol alone on the feed-wide declaration.
+    /// symbol alone on the feed-wide declaration, or, offered here, on the one
+    /// look every declared symbol of the feed shares.
     #[must_use]
     pub fn bubble_asset(&self, symbol: &str) -> BubbleAsset {
         self.mode_asset(symbol)
+            .or_else(|| self.like_the_declared(symbol))
             .unwrap_or_else(|| self.plain_asset(symbol))
     }
 

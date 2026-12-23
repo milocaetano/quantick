@@ -6,8 +6,9 @@ use serde::Deserialize;
 
 use super::{AppConfig, BubbleAsset, FeedConfig, ProviderKind, declared};
 
-/// What an asset gets only because the config switches it on: tick-chart
-/// spheres sized in its own quantity unit, under a saved-look key of its feed.
+/// What an asset gets only because the config switches it on, for it or for
+/// every symbol its feed declares: tick-chart spheres sized in its own
+/// quantity unit, under a saved-look key of its feed.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AssetMode {
@@ -34,6 +35,28 @@ impl FeedConfig {
                 .and_then(|asset| asset.preset)
                 .or_else(|| self.bubble_preset.clone()),
             mode: Some(mode.clone()),
+        })
+    }
+
+    /// The asset of a symbol this feed offers and declares nothing for, when
+    /// it names no feed-wide look but opens every symbol it does declare on
+    /// one look, with a mode: that look, in the asset's own units, under its own name. A
+    /// family key declares its family alone, so it says nothing of others.
+    pub(super) fn like_the_declared(&self, symbol: &str) -> Option<BubbleAsset> {
+        let look = self.symbol_bubble_presets.values().next()?;
+        let offered = self.symbols.iter().any(|offered| offered == symbol);
+        let alike = self.symbol_bubble_presets.iter().all(|(key, other)| {
+            other == look
+                && !key.ends_with(super::SYMBOL_FAMILY_WILDCARD)
+                && self.symbol_asset_modes.contains_key(key)
+        });
+        (offered && alike && self.bubble_preset.is_none()).then(|| BubbleAsset {
+            key: symbol.to_owned(),
+            preset: Some(look.clone()),
+            mode: Some(AssetMode {
+                quantity_unit: "units".to_owned(),
+                look_key: Some(symbol.to_owned()),
+            }),
         })
     }
 
@@ -73,8 +96,8 @@ impl FeedConfig {
 
 impl AppConfig {
     /// `symbol`'s asset in a tab on `feed_id` when a mode is switched on for
-    /// it: decided by the feed that offers the symbol (the tab's when it
-    /// does, else the first that does). An unstyled plugin shares an offering
+    /// it, or for every symbol its feed declares: decided by the feed that
+    /// offers the symbol (the tab's when it does, else the first that does). An unstyled plugin shares an offering
     /// feed's mode for the same contract.
     pub(super) fn mode_asset(&self, feed_id: &str, symbol: &str) -> Option<BubbleAsset> {
         let tab_feed = self.feed(feed_id);
@@ -83,7 +106,8 @@ impl AppConfig {
             .filter(offers)
             .or_else(|| self.feeds.iter().find(offers))
             .or(tab_feed)?;
-        feed.mode_asset(symbol).or_else(|| {
+        let alike = || feed.like_the_declared(symbol);
+        feed.mode_asset(symbol).or_else(alike).or_else(|| {
             if feed.provider != ProviderKind::Plugin
                 || feed.declared_asset(symbol).is_some()
                 || feed.bubble_preset.is_some()
