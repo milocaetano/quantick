@@ -186,7 +186,7 @@ impl ScaleHistorySection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
         let (config, draft) = (self.config, self.capture_grouping_draft);
         panel_chrome::caption(ui, "scale & history");
-        let (held, set) = (ui.id().with("retention"), config.retention_ms as f64);
+        let (held, set) = (ui.scope_id().with("retention"), config.retention_ms as f64);
         let mut minutes = (ui.data_mut(|data| data.remove_temp(held))).unwrap_or(set / 60_000.0);
         let slider = egui::Slider::new(&mut minutes, 1.0..=1_440.0).logarithmic(true);
         let hand = ui.add(slider.text("retention min").update_while_editing(false));
