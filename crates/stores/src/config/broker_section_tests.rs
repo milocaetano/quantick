@@ -150,9 +150,15 @@ fn a_map_that_changes_asset_is_refused_naming_both_symbols() {
         ),
         (
             "a second feed offers the chart symbol without the family",
-            mt,
-            r#"symbols = ["WIN$N", "WINFUT"]"#,
-            &["'WINFUT'", "'WING27'", "feed 'mt'"],
+            "[broker.plugins.example-broker]",
+            r#"[[feeds]]
+    id = "other"
+    name = "Other tape"
+    provider = "plugin"
+    plugin_id = "other-tape"
+    symbols = ["WINFUT"]
+    [broker.plugins.example-broker]"#,
+            &["'WINFUT'", "'WING27'", "feed 'other'"],
         ),
         (
             "no feed offers the chart symbol",

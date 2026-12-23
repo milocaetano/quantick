@@ -102,11 +102,11 @@ pub const MAX_DEVIATION_POINTS: u32 = 10_000;
 
 /// The largest [`PluginVenueSettings::stop_limit_offset_ticks`]: past this the
 /// limit no longer bounds the price a stop fills at.
-pub const MAX_STOP_LIMIT_OFFSET_TICKS: u32 = 1_000;
+const MAX_STOP_LIMIT_OFFSET_TICKS: u32 = 1_000;
 
 /// The largest [`PluginVenueSettings::max_price_gap_percent`]: past this the
 /// check no longer tells one contract from another.
-pub const MAX_PRICE_GAP_PERCENT: Decimal = Decimal::TEN;
+const MAX_PRICE_GAP_PERCENT: Decimal = Decimal::TEN;
 
 /// Hex digits in a SHA-256.
 const SHA256_HEX_LEN: usize = 64;

@@ -40,7 +40,6 @@ fn each_refusal_names_the_table() {
             refusal.sentence().contains("[broker.plugins.<id>.symbols]"),
             "{refusal:?}"
         );
-        assert_eq!(refusal.to_string(), refusal.sentence());
     }
 }
 

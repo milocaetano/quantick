@@ -16,8 +16,7 @@ mod broker;
 mod broker_symbols;
 
 pub use broker::{
-    BrokerSettings, MAX_DEVIATION_POINTS, MAX_PRICE_GAP_PERCENT, MAX_STOP_LIMIT_OFFSET_TICKS,
-    MetaTraderBrokerSettings, PluginVenueSettings, VenueGrant,
+    BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings, PluginVenueSettings, VenueGrant,
 };
 pub use broker_symbols::{MapRefusal, Mapped, SymbolMap};
 

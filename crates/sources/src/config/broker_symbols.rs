@@ -33,19 +33,12 @@ fn iso_date<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Option<CivilDa
     })
 }
 
-const UNMAPPED: &str =
-    "this chart's symbol is not in [broker.plugins.<id>.symbols]; add the contract it trades";
-const EXPIRED: &str = "this chart's entry in [broker.plugins.<id>.symbols] is past its until \
-                       date; update the contract it trades";
-
 /// Why a chart's symbol has no contract to trade.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapRefusal {
     /// The table has no entry for the symbol.
-    #[error("{}", UNMAPPED)]
     Unmapped,
     /// The entry's `until` day has passed.
-    #[error("{}", EXPIRED)]
     Expired,
 }
 
@@ -54,8 +47,14 @@ impl MapRefusal {
     #[must_use]
     pub const fn sentence(self) -> &'static str {
         match self {
-            Self::Unmapped => UNMAPPED,
-            Self::Expired => EXPIRED,
+            Self::Unmapped => {
+                "this chart's symbol is not in [broker.plugins.<id>.symbols]; add the contract \
+                 it trades"
+            }
+            Self::Expired => {
+                "this chart's entry in [broker.plugins.<id>.symbols] is past its until date; \
+                 update the contract it trades"
+            }
         }
     }
 }
