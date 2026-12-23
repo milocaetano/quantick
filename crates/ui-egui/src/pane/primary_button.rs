@@ -35,6 +35,7 @@ pub(super) struct PaperArbitration<'a> {
     pub(super) drawings: &'a Drawings,
     /// The scale of the side the hand orders on ([`super::PaneCore::order_side`]).
     pub(super) scale: Option<PriceScale>,
+    pub(super) tape: bool,
     pub(super) layer_visible: bool,
     /// The lane divider's grip, or a folded side's rail: chrome, never an aim.
     pub(super) lane_handle: Option<egui::Rect>,
@@ -128,6 +129,7 @@ impl PaperArbitration<'_> {
         let paper_gesture = if chrome.paper_takes_input && !tool_armed {
             chrome.paper.handle_chart_input(&ChartInput {
                 pane: chrome.side.index(),
+                tape: self.tape,
                 chart: drawing_area,
                 aim_area,
                 scale: self.scale.as_ref(),
