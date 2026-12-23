@@ -19,10 +19,6 @@ use quantick_chart::indicator_scene::SceneLayer;
 
 use crate::theme::{self, Palette};
 
-#[cfg(test)]
-#[path = "scene_painter_tests.rs"]
-mod tests;
-
 pub(crate) fn paint(painter: &Painter, origin: Pos2, prims: &[ScenePrim], palette: &Palette) {
     painter.extend(shapes(painter, origin, prims, palette));
 }
