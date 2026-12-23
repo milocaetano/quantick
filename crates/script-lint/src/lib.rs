@@ -135,7 +135,8 @@ pub fn check(source: &str) -> Vec<Diagnostic> {
         return vec![unread(Severity::Error, message)];
     }
     // A fault of the checker says nothing against the script.
-    on_deep_stack(|| read(source)).unwrap_or_else(|why| vec![unread(Severity::Warning, why)])
+    on_deep_stack(|| read(source))
+        .unwrap_or_else(|why| vec![unread(Severity::Warning, why.to_string())])
 }
 
 /// What a script asking for a promise is told.
@@ -190,23 +191,41 @@ pub fn first_promise(source: &str) -> Option<Diagnostic> {
                 message,
             }
         }),
-        Err(why) => Some(unread(Severity::Error, why)),
+        Err(why) => Some(unread(Severity::Error, why.to_string())),
     }
 }
 
+/// Why a source was not read.
+#[derive(Debug)]
+enum Unread {
+    /// The parser panicked.
+    Panicked,
+    /// The system gave no thread to read on.
+    NoThread(std::io::Error),
+}
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the script could not be checked")?;
+        match self {
+            Self::Panicked => Ok(()),
+            Self::NoThread(error) => write!(f, ": {error}"),
+        }
+    }
+}
+
+impl std::error::Error for Unread {}
+
 /// The parser and the passes over its tree recurse once per level of nesting,
 /// so they run on a thread with [`STACK_BYTES`] of stack, joined here.
-fn on_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, String> {
+fn on_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Unread> {
     std::thread::scope(|scope| {
         let worker = std::thread::Builder::new()
             .stack_size(STACK_BYTES)
-            .spawn_scoped(scope, work);
-        match worker.map(std::thread::ScopedJoinHandle::join) {
-            Ok(Ok(done)) => Ok(done),
-            // The parser panicked: the draft is answered, not the process ended.
-            Ok(Err(_)) => Err("the script could not be checked".to_owned()),
-            Err(error) => Err(format!("the script could not be checked: {error}")),
-        }
+            .spawn_scoped(scope, work)
+            .map_err(Unread::NoThread)?;
+        // A panic is answered, not passed on: the process goes on.
+        worker.join().map_err(|_| Unread::Panicked)
     })
 }
 
