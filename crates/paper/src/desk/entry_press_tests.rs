@@ -18,17 +18,17 @@ use crate::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
 /// One entry the hand can press, its row on [`LinearAxis`] and its price, with
 /// the market at 100.
 #[derive(Debug, Clone, Copy)]
-struct Hand {
-    armed: bool,
-    side: Side,
-    kind: EntryKind,
-    y: f32,
-    price: i64,
+pub(super) struct Hand {
+    pub(super) armed: bool,
+    pub(super) side: Side,
+    pub(super) kind: EntryKind,
+    pub(super) y: f32,
+    pub(super) price: i64,
     /// A market past the price.
     past: i64,
 }
 
-fn hands() -> Vec<Hand> {
+pub(super) fn hands() -> Vec<Hand> {
     let mut hands = Vec::new();
     for armed in [false, true] {
         for (side, kind) in [
@@ -57,7 +57,7 @@ fn hands() -> Vec<Hand> {
 }
 
 impl Hand {
-    fn desk(self) -> Desk {
+    pub(super) fn desk(self) -> Desk {
         let mut desk = Desk {
             armed: self.armed.then_some(self.ticket()),
             ..Desk::default()
@@ -73,7 +73,7 @@ impl Hand {
         }
     }
 
-    fn frame(self, [pressed, down, released]: [bool; 3]) -> ChartFrame {
+    pub(super) fn frame(self, [pressed, down, released]: [bool; 3]) -> ChartFrame {
         ChartFrame {
             primary_down: down,
             primary_released: released,
@@ -87,7 +87,7 @@ impl Hand {
     }
 
     /// The order the label said at the press.
-    fn order(self) -> ChartCommand {
+    pub(super) fn order(self) -> ChartCommand {
         let raw_price = LinearAxis.price_at(self.y);
         if self.armed {
             ChartCommand::PlaceArmed {
@@ -383,7 +383,10 @@ fn a_hand_that_trembles_keeps_the_pressed_price() {
     let whole = [true, false, true];
     for hand in hands() {
         for travel in [-CLICK_TRAVEL_PX, CLICK_TRAVEL_PX] {
-            for (what, buttons) in [("frames", vec![PRESS, HOLD, RELEASE]), ("one", vec![whole])] {
+            for (what, buttons) in [
+                ("frames", vec![PRESS, HOLD, RELEASE]),
+                ("one", vec![IDLE, whole]),
+            ] {
                 let dir = ScratchDir::new("entry-press-tremble");
                 let account = marked_account(&dir);
                 let mut desk = hand.desk();
@@ -391,7 +394,11 @@ fn a_hand_that_trembles_keeps_the_pressed_price() {
                 for button in buttons {
                     let still = hand.frame(button);
                     let frame = ChartFrame {
-                        pointer: Some(Point::new(400.0, hand.y + travel)),
+                        pointer: if button == IDLE {
+                            still.pointer
+                        } else {
+                            Some(Point::new(400.0, hand.y + travel))
+                        },
                         click: ClickPass {
                             pressed_at: still.pointer.filter(|_| button[0]),
                             ..ClickPass::default()

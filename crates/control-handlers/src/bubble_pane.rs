@@ -79,18 +79,6 @@ impl TickSpherePane {
         self.tick_chart && self.asset_mode
     }
 
-    /// What the settings picker offers, by the same rule: the asset's
-    /// `presets` where spheres may be chosen; only the switch-off where they
-    /// may not but the pane is `wearing` some; no picker otherwise.
-    #[must_use]
-    pub fn offered(self, presets: Vec<String>, wearing: bool) -> Option<Vec<String>> {
-        if self.may_choose() {
-            Some(presets)
-        } else {
-            wearing.then(Vec::new)
-        }
-    }
-
     /// Whether the spheres a pane wears may be tuned (their opacity),
     /// from the settings panel or `orderflow.bubbles.tick.set`. The call tunes
     /// a named preset, so the panel may tune exactly when the pane wears one
@@ -103,6 +91,14 @@ impl TickSpherePane {
     pub fn tune(self, worn: Option<&str>) -> Result<(), SphereRefusal> {
         let worn = worn.ok_or(SphereRefusal::NoNamedPreset)?;
         self.admit(Some(worn))
+    }
+
+    /// The panel's tuning rows for a pane `wearing` spheres or not, `worn`
+    /// naming their preset: none when the pane has no spheres to show a row
+    /// for, else [`Self::tune`].
+    #[must_use]
+    pub fn tuning(self, worn: Option<&str>, wearing: bool) -> Option<Result<(), SphereRefusal>> {
+        (self.may_choose() || wearing).then(|| self.tune(worn))
     }
 
     /// Whether `preset` may be worn. Dropping spheres always may, whatever
@@ -170,7 +166,7 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.bubbles.tick.set",
     title: "Select tick-chart spheres for a config-mode asset independently of the tape",
-    reach: "Bubbles settings, Tick chart spheres preset picker and sphere opacity slider",
+    reach: "Order flow settings, the Trail's Bubble style pictures; Bubbles settings, sphere opacity slider",
     keys: &[
         (
             Source::Authored,

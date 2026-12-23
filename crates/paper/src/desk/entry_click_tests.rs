@@ -120,7 +120,7 @@ fn only_the_release_of_a_click_sends_and_at_its_own_price() {
             ),
             (
                 "click in one frame",
-                vec![f(AT, [true, false, true]), f(AT, IDLE)],
+                vec![f(AT, IDLE), f(AT, [true, false, true]), f(AT, IDLE)],
                 vec![entry.order(110.0)],
             ),
             (
@@ -186,7 +186,11 @@ fn the_press_counts_from_its_own_point_and_through_every_pass() {
         let click = [true, false, true];
         let rows = [
             ("a drag in one frame", vec![pass(f(click), 1, far)], 0),
-            ("a click in one frame", vec![pass(f(click), 1, Some(AT))], 1),
+            (
+                "a click in one frame",
+                vec![pass(f(IDLE), 0, None), pass(f(click), 1, Some(AT))],
+                1,
+            ),
             (
                 "a drag begun in the press's frame",
                 vec![pass(f(PRESS), 1, far), pass(f(RELEASE), 2, None)],

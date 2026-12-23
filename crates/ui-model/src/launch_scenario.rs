@@ -330,7 +330,10 @@ impl Scenario<'_> {
     pub fn after_replay(&self, desk: &mut impl Desk) {
         if let Some(name) = self.var("QUANTICK_DOCK_TAB") {
             let id = name.trim();
-            if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
+            if id == "flow" {
+                let (tab, _) = desk.flow_address();
+                desk.apply(Op::Call(orderflow_settings::toggle_by_hand(tab, false)));
+            } else if let Some(section) = PanelSection::ALL.into_iter().find(|at| at.id() == id) {
                 let (tab, _) = desk.flow_address();
                 desk.apply(Op::Call(orderflow_settings::open_section(tab, section)));
             } else if let Some(tab) = DockTab::ALL.into_iter().find(|at| at.id() == id) {

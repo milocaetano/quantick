@@ -316,7 +316,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.lights.set",
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band, Light theme only",
+        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band; Order flow settings, White ground and the Black and white colours; Light theme only",
         keys: &[(
             Source::Authored,
             "the bulb is drawn by the flow pane's band, beside the gear, not a registry entry",

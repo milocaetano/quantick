@@ -252,6 +252,8 @@ pub struct AimHold {
     /// The market as the last pass read it, behind the label on screen, and as
     /// this one does.
     pub marks: [Option<Decimal>; 2],
+    /// The last label this aim showed, before this pass's own.
+    pub label: Option<CmdPreview>,
 }
 
 /// A press that may end as the click that sends an entry. The press alone
@@ -277,7 +279,8 @@ impl EntryPress {
             return Some(ChartCommand::Refuse(refusal));
         }
         let entry = self.entry;
-        let raw_price = entry.raw_price;
+        // The tick may have grown finer since: the price stays the one shown.
+        let raw_price = entry.price.to_f64().unwrap_or(entry.raw_price);
         Some(match entry.armed {
             Some(armed) => ChartCommand::PlaceArmed { armed, raw_price },
             None => ChartCommand::PlaceResting {
@@ -298,8 +301,13 @@ pub struct PressedEntry {
     /// `None` where nothing could rest at the press.
     pub kind: Option<EntryKind>,
     pub raw_price: f64,
+    /// [`Self::raw_price`] on the tick, as the label says it.
+    pub price: Decimal,
     /// `None` while the ticket has no size to send.
     pub quantity: Option<Decimal>,
+    /// The stop and target the label last showed; the wheel may walk them while
+    /// the button is down. An armed ticket has no label: they stay the press's.
+    pub bracket: Option<Bracket>,
 }
 
 /// Why a finished click on an entry sends nothing.
@@ -313,6 +321,12 @@ pub enum ClickRefusal {
     CannotRest(RejectReason),
     /// The size is no longer the one shown at the press.
     SizeChanged,
+    /// The entry kind's setting no longer lets the pressed kind rest there.
+    KindChanged,
+    /// The stop or target is not the one last shown.
+    ProtectionChanged,
+    /// The whole click fitted in one frame, and no earlier label said its order.
+    NotShown,
 }
 
 impl std::fmt::Display for ClickRefusal {
@@ -335,6 +349,15 @@ impl std::fmt::Display for ClickRefusal {
                     "nothing sent - the order's size changed during the click"
                 )
             }
+            Self::KindChanged => write!(
+                f,
+                "nothing sent - the order type setting changed during the click"
+            ),
+            Self::ProtectionChanged => write!(
+                f,
+                "nothing sent - the stop or target changed during the click"
+            ),
+            Self::NotShown => write!(f, "nothing sent - the label had not shown this order yet"),
         }
     }
 }

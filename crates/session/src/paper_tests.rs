@@ -204,7 +204,9 @@ fn a_new_symbol_and_another_owner_of_the_hand_end_the_press() {
                 side: Side::Buy,
                 kind: None,
                 raw_price: 100.0,
+                price: Decimal::from(100),
                 quantity: None,
+                bracket: None,
             },
             refusal: None,
         });

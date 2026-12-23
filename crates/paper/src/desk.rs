@@ -29,6 +29,8 @@ mod trade_bar;
 #[cfg(test)]
 mod entry_click_tests;
 #[cfg(test)]
+mod entry_label_tests;
+#[cfg(test)]
 mod entry_press_tests;
 #[cfg(test)]
 mod flow_tests;
@@ -384,6 +386,7 @@ impl Desk {
             let mark = account.mark_price();
             self.gesture.aim_hold = Some(AimHold {
                 marks: [held.map_or(mark, |held| held.marks[1]), mark],
+                label: held.and_then(|held| held.label),
                 pane: frame.pane,
                 tape: frame.tape,
                 hand,
@@ -463,7 +466,10 @@ impl Desk {
             }
             _ => axis.price_at(pointer.y),
         };
-        let price = account.snap(raw_price);
+        let price = match pressed {
+            Some(press) if !forced => press.entry.price,
+            _ => account.snap(raw_price),
+        };
         // The aim rides its price's own row, which leaves the pointer's when the
         // axis moves. Off the pane it would place a price nobody sees, and on a
         // paper line it would rest on top of it.
@@ -526,17 +532,17 @@ impl Desk {
         })
     }
 
-    /// The size a click at `price` sends; `None` where it would send nothing.
-    fn shown_quantity(
+    /// The size and the bracket a click at `price` sends; `None` where it would
+    /// send nothing.
+    fn shown_order(
         &self,
         account: &PaperAccount,
         side: Side,
         price: Decimal,
-    ) -> Option<Decimal> {
+    ) -> (Option<Decimal>, Option<Bracket>) {
         let ticket = self.ticket_bracket(side, price);
         let env = self.account_env(account, side, price);
-        let (quantity, _) = account.entry_as_sent(side, price, ticket, &env)?;
-        Some(quantity)
+        (account.entry_as_sent(side, price, ticket, &env)).unzip()
     }
 
     /// Route one frame's pointer to the simulated lines.
@@ -605,7 +611,15 @@ impl Desk {
                 command: None,
             };
         }
-        self.press(account, frame, axis)
+        let outcome = self.press(account, frame, axis);
+        // Only now: the press reads the label of the pass before, a refused click
+        // shows none, and another pane's pass says nothing about this aim.
+        if let Some(held) = &mut self.gesture.aim_hold
+            && held.pane == frame.pane
+        {
+            held.label = self.gesture.cmd_preview.or(held.label);
+        }
+        outcome
     }
 
     /// The press half of [`Self::handle_input`], once the frame's facts are
@@ -771,37 +785,68 @@ impl Desk {
             }
             (kind, refusal)
         };
+        let (quantity, bracket) = self.shown_order(account, side, price);
         let entry = PressedEntry {
             armed,
             side,
             kind,
             raw_price,
-            quantity: self.shown_quantity(account, side, price),
+            price,
+            quantity,
+            bracket,
         };
         Some((entry, refusal))
     }
 
+    /// Whether an earlier pass's label already said this very order. An armed
+    /// ticket has no label to ask.
+    fn was_shown(&self, entry: &PressedEntry) -> bool {
+        let label = self.gesture.aim_hold.and_then(|held| held.label);
+        entry.armed.is_some()
+            || label.is_some_and(|label| {
+                (label.side, Some(label.kind), label.price)
+                    == (entry.side, entry.kind, entry.price)
+                    && label.quantity == entry.quantity
+                    // A refused entry has no bracket, and the account says why.
+                    && entry.bracket.is_none_or(|bracket| bracket == label.bracket)
+            })
+    }
+
     /// What this frame holds against the entry pressed earlier.
-    fn against(&self, account: &PaperAccount, entry: &PressedEntry) -> Option<ClickRefusal> {
-        let price = account.snap(entry.raw_price);
+    fn against(
+        &self,
+        account: &PaperAccount,
+        entry: &PressedEntry,
+        released: bool,
+    ) -> Option<ClickRefusal> {
+        let (side, kind, price) = (entry.side, entry.kind?, entry.price);
         let mark = account.mark_price();
-        if let Some(reason) = RejectReason::of_resting(entry.side, entry.kind?, price, mark) {
+        if let Some(reason) = RejectReason::of_resting(side, kind, price, mark) {
             return Some(match mark {
                 Some(_) => ClickRefusal::Reached(price),
                 None => ClickRefusal::CannotRest(reason),
             });
         }
-        let size = self.shown_quantity(account, entry.side, price);
-        (size != entry.quantity).then_some(ClickRefusal::SizeChanged)
+        let may_rest = resolve_cmd_kind(self.cmd_trading.kind, side, price, mark?);
+        if entry.armed.is_none() && may_rest != Some(kind) {
+            return Some(ClickRefusal::KindChanged);
+        }
+        let (size, bracket) = self.shown_order(account, side, price);
+        if size != entry.quantity {
+            return Some(ClickRefusal::SizeChanged);
+        }
+        // Held, the label shows the new distances before the release can send them.
+        let unseen = released || entry.armed.is_some();
+        (unseen && bracket != entry.bracket).then_some(ClickRefusal::ProtectionChanged)
     }
 
     /// The click that sends an entry. The press fixes its side, kind, price and
-    /// size; the release sends exactly those, if the entry stood there all along
-    /// and the hand stayed within a click. Otherwise the press ends for good, so
-    /// a pan leaves no order behind. A market that reached the price, or a size
-    /// that changed, takes the label away and sends nothing at the release but
-    /// the reason. `None` leaves the frame to the lines and the pan; until the
-    /// hand travels, the press holds the chart still.
+    /// size; the release sends exactly those, with the stop and target the label
+    /// last showed, if the entry stood there all along and the hand stayed within
+    /// a click. Otherwise the press ends for good, so a pan leaves no order
+    /// behind. What stands against it ([`ClickRefusal`]) takes the label away and
+    /// sends nothing at the release but the reason. `None` leaves the frame to the
+    /// lines and the pan; until the hand travels, the press holds the chart still.
     fn entry_click(
         &mut self,
         account: &PaperAccount,
@@ -814,6 +859,10 @@ impl Desk {
         };
         if frame.primary_pressed {
             let (entry, refusal) = self.pressed_entry(account, frame, axis)?;
+            // Button up again: the whole click fitted in this one frame.
+            let let_go = frame.primary_released && !frame.primary_down;
+            let unseen = let_go && !self.was_shown(&entry);
+            let refusal = refusal.or(unseen.then_some(ClickRefusal::NotShown));
             let press = EntryPress {
                 pane: frame.pane,
                 pass: click.pass,
@@ -824,8 +873,6 @@ impl Desk {
             if refusal.is_some() {
                 self.gesture.cmd_preview = None;
             }
-            // Button up again: the whole click fitted in this one frame.
-            let let_go = frame.primary_released && !frame.primary_down;
             let still = still(press.at);
             self.gesture.entry_press = (!let_go && still).then_some(press);
             let command = press.command().filter(|_| let_go && still);
@@ -843,7 +890,11 @@ impl Desk {
             return None;
         }
         press.pass = click.pass;
-        press.refusal = press.refusal.or_else(|| self.against(account, &entry));
+        let against = || self.against(account, &entry, frame.primary_released);
+        press.refusal = press.refusal.or_else(against);
+        if entry.armed.is_none() {
+            (_, press.entry.bracket) = self.shown_order(account, side, entry.price);
+        }
         if press.refusal.is_some() {
             self.gesture.cmd_preview = None;
         }

@@ -454,7 +454,7 @@ pub fn permissions() -> Vec<PermissionDescriptor> {
         PermissionDescriptor {
             id: permission(COCKPIT_RECOVER_PERMISSION_ID),
             label: "Rebuild a stalled chart".to_owned(),
-            description: "Throw a stalled feed's timeline away and rebuild it, which closes any open paper position (journaled, with its reason) and disarms every strategy.".to_owned(),
+            description: "Throw a stalled feed's timeline away and rebuild it, which erases the recorded L2, closes any open paper position (journaled, with its reason) and disarms every strategy.".to_owned(),
             // Marked, and off until ticked: this is the one cockpit act
             // that ends something the trader started. Reconnecting — which
             // keeps the timeline, the position and the strategies — needs

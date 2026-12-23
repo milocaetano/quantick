@@ -111,26 +111,14 @@ impl PanelControl {
     }
 }
 
-const fn open() -> bool {
-    true
-}
-
-/// One asset's two headers. Both open is what an asset never touched reads.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// One asset's two headers. Both folded is what an asset never touched reads:
+/// the page above them carries what is changed most.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SectionFolds {
-    #[serde(default = "open")]
+    #[serde(default)]
     pub l2: bool,
-    #[serde(default = "open")]
+    #[serde(default)]
     pub bubbles: bool,
-}
-
-impl Default for SectionFolds {
-    fn default() -> Self {
-        Self {
-            l2: open(),
-            bubbles: open(),
-        }
-    }
 }
 
 /// Which sections are open, per asset, for the whole window. An asset left at

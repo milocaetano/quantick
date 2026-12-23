@@ -231,7 +231,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.bubbles.preset.apply",
         title: "Apply or reapply a named whole bubble look",
-        reach: "Bubbles settings, whole-look preset picker",
+        reach: "Order flow settings, the Tape's Bubble style pictures",
         keys: &[(
             Source::Authored,
             "whole-look preset selection permits same-name reapplication",
