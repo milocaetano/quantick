@@ -135,6 +135,7 @@ hole, and one that does not leaves a marked gap. The charts keep their history.
 
 A plugin whose login is refused sends an `attention` notice before it exits.
 While that notice stands the host does not start it again; Reconnect and Reload
-do, also when the plugin is still running, but not within 10 s of a login that
-was or may have been refused; the chart says how long is left. They also start a plugin again that
-has sent no market data for two minutes, on every tab it serves.
+do, also when the plugin is still running. They also start a plugin again that
+has sent no market data for two minutes, on every tab it serves. Both wait 10 s
+after a start or such a notice, unless live market data came since, and the
+chart says how long is left.

@@ -206,7 +206,7 @@ async fn join(
     }
     let held_until = slot.hub.as_ref().and_then(PluginSessionHub::held_until);
     if let Some(until) = held_until.filter(|until| seconds_left(*until).is_some()) {
-        let reason = "Its login may have been refused.".to_owned();
+        let reason = "It was started a moment ago and sent no market data since.".to_owned();
         return Err(Refusal { reason, until });
     }
     let started = match start.await {

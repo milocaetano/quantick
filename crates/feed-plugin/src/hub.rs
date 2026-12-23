@@ -50,7 +50,7 @@ use crate::tape_cache::TapeCache;
 use crate::tape_out::TapeOut;
 
 mod again;
-use again::Outage;
+use again::{Asked, Outage};
 
 /// Transport or operator notice emitted by a plugin session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -351,8 +351,8 @@ struct HubActor {
     /// Why no session runs, for a tab that joins meanwhile.
     down: Option<PluginNotice>,
     /// What the plugin last asked of the trader, a refused login say.
-    asked: Option<(String, String)>,
-    /// Until when a press starts nothing: a login may have been refused.
+    asked: Option<Asked>,
+    /// Until when a press starts nothing: no data has proved the login yet.
     held_until: watch::Sender<Option<Instant>>,
     /// The seconds of the hold the tabs were last told; `None` without one.
     told_left: Option<u64>,
@@ -430,7 +430,7 @@ impl PluginSessionHub {
         let (control_tx, control_rx) = mpsc::channel(CONTROL_CHANNEL_CAPACITY);
         let (held_tx, held_until) = watch::channel(None);
 
-        let actor = HubActor {
+        let mut actor = HubActor {
             plugin_id: plugin_id.clone(),
             link: Some(link),
             launch,
@@ -461,6 +461,7 @@ impl PluginSessionHub {
             ever_had_subscriber: false,
         };
 
+        actor.hold();
         tokio::spawn(actor.run(control_rx));
 
         Self {
@@ -471,8 +472,8 @@ impl PluginSessionHub {
         }
     }
 
-    /// Until when the plugin must not be started, after a login that may
-    /// have been refused; told also once the hub has closed.
+    /// Until when the plugin must not be started, as its last login may have
+    /// been refused; told also once the hub has closed.
     #[must_use]
     pub fn held_until(&self) -> Option<Instant> {
         *self.held_until.borrow()
@@ -847,20 +848,15 @@ impl HubActor {
     }
 
     fn handle_plugin_msg(&mut self, msg: PluginToHostMsg) {
-        if let Some(link) = &mut self.link
-            && matches!(
-                msg,
-                PluginToHostMsg::Trade { .. }
-                    | PluginToHostMsg::TradesBatch { .. }
-                    | PluginToHostMsg::DealCounter { .. }
-                    | PluginToHostMsg::BookSnapshot { .. }
-                    | PluginToHostMsg::BookDelta { .. }
-            )
-        {
-            link.heard = Instant::now();
-            link.delivered = true;
-            let waiting = std::mem::take(&mut link.waiting);
-            self.first_data_came(&waiting);
+        if matches!(
+            msg,
+            PluginToHostMsg::Trade { .. }
+                | PluginToHostMsg::TradesBatch { .. }
+                | PluginToHostMsg::DealCounter { .. }
+                | PluginToHostMsg::BookSnapshot { .. }
+                | PluginToHostMsg::BookDelta { .. }
+        ) {
+            self.data_came();
         }
         match msg {
             PluginToHostMsg::Trade { symbol, trade } => {
@@ -1061,20 +1057,7 @@ impl HubActor {
                     _ => {}
                 }
                 let notice = convert_notice(level, headline, next_step, unlisted);
-                let was_asked = self.asked.is_some();
-                self.asked = match &notice {
-                    PluginNotice::Attention {
-                        headline,
-                        next_step,
-                        unlisted: None,
-                    } => Some((headline.clone(), next_step.clone())),
-                    PluginNotice::Attention { .. } => self.asked.take(),
-                    _ => None,
-                };
-                // A login is the session's, never one symbol's.
-                if symbol.is_none() && self.asked.is_some() && !was_asked {
-                    self.hold();
-                }
+                self.heard_notice(symbol.as_deref(), &notice);
                 for sub in self.subscribers.values() {
                     if symbol.as_deref().is_none_or(|sym| sym == sub.symbol) {
                         let _ = sub.notices_tx.try_send(notice.clone());

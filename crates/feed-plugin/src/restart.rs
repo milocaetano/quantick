@@ -23,9 +23,14 @@ pub type Launched = (PluginHello, SessionTransport, Option<SupervisedProcess>);
 pub type Launch =
     Box<dyn Fn() -> Pin<Box<dyn Future<Output = Result<Launched, PluginError>> + Send>> + Send>;
 
-/// After a login that was, or may have been, refused, the least time before a
-/// press starts the plugin again: quick presses must not add up to a block.
+/// After a start, or the plugin asking for the trader, the least time before
+/// a press starts it again, unless live market data proves the login first:
+/// quick presses must not add up to refused logins.
 pub const REFUSED_HOLD: Duration = Duration::from_secs(10);
+
+/// Data this soon after the plugin asked for the trader was on its way before
+/// and proves no login.
+pub(crate) const IN_FLIGHT: Duration = Duration::from_secs(1);
 
 /// The seconds left until `until`, rounded up; `None` once it passed.
 #[must_use]

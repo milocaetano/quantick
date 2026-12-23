@@ -185,10 +185,14 @@ fn snapshot(timestamp_ms: i64) -> PluginToHostMsg {
 }
 
 fn refused_login() -> PluginToHostMsg {
+    attention(None, "the login was refused")
+}
+
+fn attention(symbol: Option<&str>, headline: &str) -> PluginToHostMsg {
     PluginToHostMsg::Notice {
         level: PluginNoticeLevel::Attention,
-        symbol: None,
-        headline: Some("the login was refused".to_owned()),
+        symbol: symbol.map(str::to_owned),
+        headline: Some(headline.to_owned()),
         next_step: Some("Check the user and password.".to_owned()),
         unlisted: None,
     }
@@ -484,6 +488,70 @@ async fn after_a_refused_login_a_press_waits() {
     }
 }
 
+/// The book the plugin still had to send when its login was refused proves
+/// nothing.
+#[tokio::test]
+async fn data_on_its_way_at_a_refusal_does_not_end_the_wait() {
+    let waiting = RestartPolicy {
+        hold: LONG,
+        ..policy(3, LONG, LONG)
+    };
+    let (hub, mut tab, mut peer, starts) = opened(waiting).await;
+    peer.send(&snapshot(1_000)).await;
+    peer.send(&refused_login()).await;
+    peer.send(&snapshot(1_010)).await;
+    let said = asks_the_trader(&mut tab).await;
+    assert!(said.contains("the login was refused"), "{said}");
+    drop(tab);
+    sleep(Duration::from_millis(100)).await;
+    assert!(hub.is_closed() && hub.held_until().is_some());
+    assert_eq!(starts.count(), 1);
+}
+
+#[tokio::test]
+async fn a_refusal_after_a_warning_waits_anew_and_a_repeated_one_does_not() {
+    let waiting = RestartPolicy {
+        hold: LONG,
+        ..policy(3, LONG, LONG)
+    };
+    let (hub, mut tab, mut peer, _starts) = opened(waiting).await;
+    let mut held = vec![hub.held_until().expect("held since the start")];
+    for said in [
+        attention(None, "the venue is slow"),
+        refused_login(),
+        refused_login(),
+    ] {
+        sleep(Duration::from_millis(5)).await;
+        peer.send(&said).await;
+        within(tab.notices.recv()).await.unwrap();
+        held.push(hub.held_until().expect("still held"));
+    }
+    assert!(held[0] < held[1] && held[1] < held[2]);
+    assert_eq!(held[2], held[3]);
+}
+
+/// Until market data comes, no press adds a login: whatever the plugin says,
+/// or when it says nothing.
+#[tokio::test]
+async fn quick_presses_before_any_market_data_start_nothing() {
+    for symbol in [None, Some(SYMBOL)] {
+        let waiting = RestartPolicy {
+            hold: LONG,
+            ..policy(3, LONG, Duration::ZERO)
+        };
+        let (_hub, mut tab, mut peer, starts) = opened(waiting).await;
+        if symbol.is_some() {
+            peer.send(&attention(symbol, "no such contract")).await;
+            within(tab.notices.recv()).await.unwrap();
+        }
+        for _ in 0..3 {
+            press(&tab).await;
+        }
+        sleep(Duration::from_millis(100)).await;
+        assert_eq!(starts.count(), 1);
+    }
+}
+
 /// Closing the tab and opening another is no way round the wait.
 #[tokio::test]
 async fn the_wait_outlives_the_last_tab() {
@@ -491,14 +559,18 @@ async fn the_wait_outlives_the_last_tab() {
         hold: LONG,
         ..policy(3, LONG, LONG)
     };
-    let (hub, mut tab, peer, starts) = opened(waiting).await;
-    drop(peer);
-    asks_the_trader(&mut tab).await;
-    drop(tab);
-    sleep(Duration::from_millis(100)).await;
-    assert!(hub.is_closed());
-    assert!(hub.held_until().is_some());
-    assert_eq!(starts.count(), 1);
+    for dies in [false, true] {
+        let (hub, mut tab, peer, starts) = opened(waiting.clone()).await;
+        let _running = (!dies).then_some(peer);
+        if dies {
+            asks_the_trader(&mut tab).await;
+        }
+        drop(tab);
+        sleep(Duration::from_millis(100)).await;
+        assert!(hub.is_closed());
+        assert!(hub.held_until().is_some());
+        assert_eq!(starts.count(), 1);
+    }
 }
 
 /// The press that opened the hub is answered by its first start.
