@@ -210,9 +210,10 @@ fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
         step_events(&mut h, press_at(at, true));
         switch_layer(h.state_mut(), ChartLayer::TapeOnly, !alone);
         step_events(&mut h, press_at(at, false));
-        let [(Buy, cents, Decimal::ONE)] = orders_of(&h)[..] else {
-            panic!("the click rests one buy: {:?}", orders_of(&h));
+        let [(side, cents, size)] = orders_of(&h)[..] else {
+            panic!("the click rests one order: {:?}", orders_of(&h));
         };
+        assert_eq!((side, size), (Buy, Decimal::ONE));
         let shown = format!("{}.{:02}", cents / 100, cents % 100);
         assert!(aim.contains(&shown), "{shown} was not aimed at: {aim:?}");
     }
