@@ -25,7 +25,7 @@ fn book_health_names_the_ladder_only_while_one_is_published() {
         let span_ms = 95 * 60_000 + 59_999;
         published.health.book_held = Some(BookHeld { span_ms, limit });
         let retained = BookHealthWords::of(&published).retained;
-        let held = format!("95 min of book held ({why}) · 0 runs");
+        let held = format!("book goes back 95 min ({why}) · 0 runs");
         assert!(retained.starts_with(&held), "{retained}");
     }
     published.ladder = Some(Arc::new(BookLadder {

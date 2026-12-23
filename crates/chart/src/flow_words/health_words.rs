@@ -99,7 +99,7 @@ fn held_words(held: Option<BookHeld>) -> String {
         HeldLimit::Retention => "limit: retention min",
         HeldLimit::Memory => "limit: memory for one book",
     };
-    format!("{minutes} min of book held ({limit})")
+    format!("book goes back {minutes} min ({limit})")
 }
 
 /// The Bubbles section's health lines: what the projection drew, and what

@@ -36,7 +36,7 @@ fn the_same_updates_give_the_same_records() {
 #[test]
 fn the_byte_cap_bounds_the_exact_log() {
     let capped = CaptureConfig {
-        max_history_bytes: 64 * 1_024,
+        max_history_bytes: 256 * 1_024,
         ..config()
     };
     let history = replayed(capped.clone(), 6_000);

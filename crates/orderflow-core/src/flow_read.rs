@@ -54,9 +54,8 @@
 //!   instant and `after` its total after the instant's last update, so every
 //!   fall, however small, is visited with its true quantities. Updates sharing
 //!   one millisecond fold into one observation: a fall a rise undid within it
-//!   is not seen. The log is bounded by the capture's retention and, apart
-//!   from the display runs, by the run count cap and its share of the byte
-//!   cap; what they evicted raises the reductions' floor. [`FlowRead::resting`] still visits the
+//!   is not seen. The log is bounded by the capture's retention and by
+//!   its own share of the byte cap; what they evicted raises the reductions' floor. [`FlowRead::resting`] still visits the
 //!   display runs, whose quantity is a run's opening total.
 //! - A reduction is a fall in displayed depth. Its label is
 //!   [`DepthOnly`](interaction::LiquidityEvidence::DepthOnly) or

@@ -9,8 +9,8 @@ The capture half of the order-flow engine, with nothing of the chart in it:
   Apart from a level appearing, vanishing or leaving the view, a display run
   is cut only when a bucket total moves more than 10% and keeps its opening
   quantity. Beside the runs, an exact level log keeps every total a bucket
-  held, one record per change, bounded by the same retention and, on its own,
-  the same run cap and a quarter of the one byte cap (about 72 bytes a change). `FlowRead`
+  held, one record per change, bounded by the same retention and by a
+  third of the one byte cap (packed, about 9 bytes a change). `FlowRead`
   reductions read it, so their `before`/`after` are the exact book; the
   chart's reduction marks still read the display runs.
 - `grouping` — price grouping of displayed liquidity into visual runs.
