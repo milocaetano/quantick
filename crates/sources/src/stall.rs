@@ -110,9 +110,8 @@ pub fn assess(input: &StallInput<'_>, now_ms: i64) -> Option<Stall> {
             let waited = now_ms.saturating_sub(input.connection_since_ms);
             (waited >= RECONNECT_BUDGET_MS).then(|| never_came_back(provider, name, waited))
         }
-        // Connected and quiet. Reconnect opens a new session, as closing the
-        // application and starting it again would, and keeps the recorded L2
-        // that a Reload erases.
+        // Connected and quiet. Reload spawns the feed the same way and also
+        // erases the recorded L2, so Reconnect goes first.
         FeedConnectionState::Connected => {
             // A tape that has *never* printed is silent in the way that
             // matters, and the reading this arm used to require is precisely

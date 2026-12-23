@@ -159,8 +159,9 @@ fn the_roll_says_it_disarms_the_strategies() {
 }
 #[test]
 fn a_quiet_tape_gets_controls_and_not_an_alarm() {
-    let stall = silent_stall();
+    let provider = crate::config::ProviderKind::MetaTrader;
+    let stall = crate::stall::ForcedStall::Silent.stall(provider, "MetaTrader 5");
     let report = from_stall(&stall);
     assert!(!report.needs_user);
-    assert_eq!(report.primary, Recovery::Reload);
+    assert_eq!(report.primary, Recovery::Reconnect);
 }

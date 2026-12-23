@@ -154,7 +154,7 @@ pub const RELOAD: Spec = Spec {
     id: RELOAD_CAPABILITY_ID,
     module: RECOVERY_MODULE_ID,
     title: "Reload a chart from a new feed session",
-    description: "Throws the timeline away and rebuilds it: refetches history, erases the recorded L2, closes any open paper position (journaled, with its reason) and disarms every strategy. For a feed that a reconnect did not bring back. The same call the Reload button in the chart's offline corner makes. A reload that respawned journals `feed.timeline.rebuilt` naming who threw the timeline away, with the call's result under `feed_reload`.",
+    description: "Throws the timeline away and rebuilds it: refetches history, erases the recorded L2, closes any open paper position (journaled, with its reason) and disarms every strategy. For a chart whose timeline must be rebuilt: it reconnects no harder than `feed.reconnect`. The same call the Reload button in the chart's offline corner makes. A reload that respawned journals `feed.timeline.rebuilt` naming who threw the timeline away, with the call's result under `feed_reload`.",
     permissions: REBUILD_PERMISSIONS,
     stale_input_safety: REBUILD_STALE,
     posture: REBUILD,
