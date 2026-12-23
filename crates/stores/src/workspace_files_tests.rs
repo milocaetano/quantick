@@ -93,9 +93,20 @@ fn a_tab_that_could_not_open_keeps_its_private_layouts() {
         parked: vec![on(listed_waiting)],
         chrome: None,
     }];
-    files.adopt_saved_settings(&workspace);
 
+    files.prune_after_restore(&[], Instant::now());
+    let unread = files.layouts().book().get(open).is_some();
+    assert!(unread, "a desk that could not be read drops nothing");
+
+    files.adopt_saved_settings(&workspace);
     files.prune_after_restore(&workspace.tabs, Instant::now());
+    // An open tab beside each waiting one, on its layout, closes.
+    let session = files.layouts_mut().session_mut();
+    for (pane, shared) in [(1, waiting), (2, listed), (3, listed_waiting)] {
+        session.register_in(pane, pane, Some(shared));
+        session.own_copies([(pane, pane)]);
+        session.remove_pane(pane);
+    }
 
     let kept = |id| files.layouts().book().get(id).is_some();
     for (row, id, keeps) in [

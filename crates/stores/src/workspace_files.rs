@@ -7,6 +7,7 @@
 //! decisions; this module only keeps their handles together. The window owns
 //! the value and the OS dialogs beside it.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -191,14 +192,19 @@ impl WorkspaceFiles {
     }
 
     /// After a restore, drop the private layouts no tab names: not a restored
-    /// one, nor one a bookmark or the wait for its market still holds.
+    /// one, nor one a bookmark or the wait for its market still holds. A desk
+    /// that names no layout at all could not be read, so nothing is dropped.
     pub fn prune_after_restore(&mut self, restored: &[SavedTab], now: Instant) {
         let session = &self.session;
         let bookmarked =
             (session.bookmarks().iter()).flat_map(|entry| entry.tabs.iter().chain(&entry.parked));
-        let named = (restored.iter().chain(session.parked()).chain(bookmarked))
-            .flat_map(SavedTab::layout_ids);
-        self.layouts.prune_private(named, now);
+        let awaited: BTreeSet<_> = (session.parked().iter().chain(bookmarked))
+            .flat_map(SavedTab::layout_ids)
+            .collect();
+        let mut named = restored.iter().flat_map(SavedTab::layout_ids).peekable();
+        if named.peek().is_some() || !awaited.is_empty() {
+            self.layouts.prune_private(named, awaited, now);
+        }
     }
 
     /// Where trades save this run.
