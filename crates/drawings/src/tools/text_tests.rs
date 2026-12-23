@@ -95,17 +95,10 @@ fn painted(payload: &TextPayload, content_editing: bool) -> usize {
     let theme = quantick_appearance::ResolvedTheme::bundled_dark();
     let ctxt = DrawContext {
         appearance: theme,
-        payload,
-        anchors: &anchors,
-        scale: &scale,
         px_per_bar: 10.0,
-        unit: crate::ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
         content_editing,
         text: &Metrics,
+        ..DrawContext::base(payload, &anchors, &scale)
     };
     let mut scene = MarkScene::default();
     Text.paint(
@@ -147,7 +140,10 @@ fn undo_after_typing_takes_the_whole_note_back() {
         tool.set_inline_text(drawing.payload.as_mut(), word.to_owned());
     }
     drawings.record_edit_of(0, before);
-    assert_eq!(tool.inline_text(drawings.items()[0].payload.as_ref()), Some("swing low"));
+    assert_eq!(
+        tool.inline_text(drawings.items()[0].payload.as_ref()),
+        Some("swing low")
+    );
     assert!(drawings.undo());
     assert_eq!(
         tool.inline_text(drawings.items()[0].payload.as_ref()),
