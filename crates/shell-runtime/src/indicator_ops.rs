@@ -285,6 +285,30 @@ pub fn library_script_to_add<S: TabShell + 'static>(
         .then_some(index))
 }
 
+/// Write `source` as library file `id`, then reload every slot running it at
+/// once in its own slot, the file's new time marked seen so the watcher does
+/// not reload it again.
+///
+/// # Errors
+///
+/// The library refuses the name or the write; nothing reloads then.
+pub fn write_library_script<S: TabShell + 'static>(
+    runtime: &mut WorkspaceRuntime<S>,
+    id: &str,
+    source: &str,
+    replace: bool,
+) -> Result<(), IndicatorRefusal> {
+    let indicators = &mut runtime.indicators;
+    let document = (indicators.script_library)
+        .write(id, source, replace)
+        .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
+    let (library, registry) = (&indicators.script_library, &mut indicators.registry);
+    editor_host::observe_saved(library, registry, &document);
+    let (tabs, store) = (&mut Tabs(&mut runtime.tabs), runtime.workspace.files.layouts());
+    editor_host::publish(tabs, registry, store, &document);
+    Ok(())
+}
+
 /// Spawn a detached background script validation worker for `document`.
 pub fn spawn_script_validator(
     revision: u64,

@@ -162,10 +162,7 @@ where
         source: &str,
         replace: bool,
     ) -> Result<(), IndicatorRefusal> {
-        (self.runtime.indicators.script_library)
-            .write(id, source, replace)
-            .map(drop)
-            .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))
+        ops::write_library_script(self.runtime, id, source, replace)
     }
     fn script_editor(
         &mut self,
