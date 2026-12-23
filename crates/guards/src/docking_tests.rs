@@ -2,8 +2,7 @@ use super::*;
 use crate::scratch_dir::ScratchDir;
 use std::fs;
 
-/// One of each old token, one more of each that must not count, and a
-/// converted alerts family holding none.
+/// One of each old token, and one more of each that must not count.
 const HANDLERS: &str = "\
 //! `lent_host!` in a doc comment, and `trait NotAHost` too.
 lent_host! {
@@ -32,9 +31,15 @@ const LEND: &str =
     "macro_rules! lent_host {\n    () => { $crate::lend::lent_host!(@from []); };\n}\n";
 
 const ALERTS: &str = "\
-//! The alerts family: never `mutation!` again.
+//! The alerts family: never `mutation!` or `HomeTabHost` again.
 pub fn register(registry: &mut Registry) { dock::<Open>(registry); }
 ";
+
+/// A file excepted from the descriptor ban, holding one.
+const READS: &str = "fn read() { spec_descriptor::<Input, Output>(&SPEC); }\n";
+
+/// The file excepted from the hand's ban, calling it.
+const HAND: &str = "fn invoke(&mut self) { self.control_action(id, 1, Human, input); }\n";
 
 const COMMAND: &str = "\
 pub enum UiCommand {
@@ -67,50 +72,13 @@ fn tree(baseline: &str) -> ScratchDir {
         ("crates/control-handlers/src/call.rs", CALL),
         ("crates/control-handlers/src/lend.rs", LEND),
         ("crates/control-handlers/src/alerts.rs", ALERTS),
-        (
-            "crates/control-handlers/src/session_journal_export.rs",
-            ALERTS,
-        ),
-        ("crates/control-handlers/src/trade.rs", ALERTS),
-        ("crates/control-handlers/src/trade_account.rs", ALERTS),
-        ("crates/control-handlers/src/trade_kill.rs", ALERTS),
-        ("crates/control-handlers/src/trade_lock.rs", ALERTS),
-        ("crates/control-handlers/src/trade_position.rs", ALERTS),
-        ("crates/control-handlers/src/trade_reconcile.rs", ALERTS),
-        ("crates/control-handlers/src/notify.rs", ALERTS),
-        ("crates/control-handlers/src/widgets.rs", ALERTS),
-        ("crates/control-handlers/src/drawing_magnet.rs", ALERTS),
-        ("crates/control-handlers/src/desk.rs", ALERTS),
-        ("crates/control-handlers/src/deal_recording.rs", ALERTS),
-        ("crates/control-handlers/src/orderflow_settings.rs", ALERTS),
-        ("crates/control-handlers/src/appearance.rs", ALERTS),
-        ("crates/control-handlers/src/window_act.rs", ALERTS),
-        ("crates/control-handlers/src/window_surface.rs", ALERTS),
-        ("crates/control-handlers/src/canvas.rs", ALERTS),
-        ("crates/control-handlers/src/canvas/owner.rs", ALERTS),
-        ("crates/control-handlers/src/strategy_describe.rs", ALERTS),
-        ("crates/control-handlers/src/strategy_desk.rs", ALERTS),
-        ("crates/control-handlers/src/bubble_preset.rs", ALERTS),
-        ("crates/control-handlers/src/bubble_save.rs", ALERTS),
-        ("crates/control-handlers/src/bubble_scale.rs", ALERTS),
-        ("crates/control-handlers/src/heatmap_look_set.rs", ALERTS),
-        ("crates/control-handlers/src/opening_scale.rs", ALERTS),
-        ("crates/control-handlers/src/price_axis.rs", ALERTS),
-        ("crates/control-handlers/src/time_axis.rs", ALERTS),
-        ("crates/control-handlers/src/tape_fold.rs", ALERTS),
-        ("crates/control-handlers/src/tape_market_fold.rs", ALERTS),
-        ("crates/control-handlers/src/tape_view_set.rs", ALERTS),
-        ("crates/control-handlers/src/home_tab.rs", ALERTS),
-        ("crates/control-handlers/src/drawing_position.rs", ALERTS),
-        ("crates/control-handlers/src/native_window.rs", ALERTS),
-        ("crates/control-handlers/src/drawing_object.rs", ALERTS),
+        ("crates/control-handlers/src/observer/reads.rs", READS),
+        ("crates/control-handlers/src/pane_menu.rs", READS),
+        ("crates/ui-egui/src/app/control_host/mod.rs", HAND),
         ("crates/ui-model/src/command.rs", COMMAND),
         ("crates/ui-model/src/late_effects.rs", LATE),
     ];
-    // Every other converted family's file, holding nothing.
-    let converted = CONVERTED.iter().flat_map(|family| family.files.iter());
-    let others = converted.filter(|file| !files.iter().any(|(path, _)| path == *file));
-    for (path, source) in files.into_iter().chain(others.map(|file| (*file, ""))) {
+    for (path, source) in files {
         let path = root.join(path);
         fs::create_dir_all(path.parent().unwrap()).expect("source dir is creatable");
         fs::write(path, source).expect("source is writable");
@@ -192,77 +160,119 @@ fn a_token_without_an_entry_and_an_entry_without_a_token_are_findings() {
     );
 }
 
-#[test]
-fn a_converted_family_refuses_its_old_tokens_in_its_files() {
+/// The fixture with every finished and retired token taken out: no ban broken.
+fn clean() -> ScratchDir {
     let root = tree(EXACT);
-    let relapsed = format!("{ALERTS}mutation!(pause, PAUSE);\n");
-    fs::write(root.join("crates/control-handlers/src/alerts.rs"), relapsed).unwrap();
-    let found = crate::lines(&check(root.path()));
+    plant(&root, "crates/control-handlers/src/lib.rs", ALERTS);
+    plant(&root, "crates/control-handlers/src/lend.rs", "");
+    plant(&root, "crates/ui-model/src/command.rs", "");
+    let findings = banned(root.path());
+    assert!(findings.is_empty(), "{findings:?}");
+    root
+}
+
+/// Write `source` at `path`, making its folder.
+fn plant(root: &ScratchDir, path: &str, source: &str) {
+    let file = root.join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, source).unwrap();
+}
+
+#[test]
+fn a_new_handler_file_no_list_names_is_refused_every_old_token() {
+    let root = clean();
+    let fresh = "crates/control-handlers/src/brand_new.rs";
+    let scoped = SCOPED.iter().filter(|ban| fresh.starts_with(ban.under));
+    for token in RETIRED.iter().copied().chain(scoped.map(|ban| ban.token)) {
+        plant(&root, fresh, &format!("{ALERTS}fn old() {{ {token} }}\n"));
+        let found = crate::lines(&banned(root.path()));
+        let refused = format!("brand_new.rs: 1 `{token}`");
+        assert!(found.contains(&refused), "{token} passed: {found}");
+    }
+    plant(
+        &root,
+        fresh,
+        "fn old() { registry.register(descriptor(), handler); }\n",
+    );
+    let found = crate::lines(&banned(root.path()));
     assert!(
-        found.contains("alerts.rs: 1 `mutation!` in the converted alerts family"),
+        found.contains("brand_new.rs: 1 handler_registration"),
         "{found}"
     );
 }
 
 #[test]
-fn a_retired_token_is_refused_anywhere_tests_included() {
-    let root = tree(EXACT);
-    let test = root.join("crates/ui-egui/src/app/tests/menu_tests.rs");
-    fs::create_dir_all(test.parent().unwrap()).unwrap();
-    let source =
-        "// UiCommand::OpenAlerts in a comment is fine.\nfn t() { open(UiCommand::OpenAlerts); }\n";
-    fs::write(&test, source).unwrap();
-    let found = crate::lines(&check(root.path()));
+fn a_retired_token_is_refused_in_a_test_file_and_not_in_a_comment() {
+    let root = clean();
+    let test = "crates/ui-egui/src/app/tests/menu_tests.rs";
+    let comment = "// UiCommand::OpenAlerts in a comment is fine.\n";
+    plant(&root, test, comment);
+    assert!(banned(root.path()).is_empty());
+    plant(
+        &root,
+        test,
+        &format!("{comment}fn t() {{ open(UiCommand::OpenAlerts); }}\n"),
+    );
+    let findings = banned(root.path());
+    let found = crate::lines(&findings);
     assert!(
-        found.contains("menu_tests.rs: 1 `UiCommand::OpenAlerts`, retired with the alerts family"),
+        found.contains("menu_tests.rs: 1 `UiCommand::OpenAlerts`, a retired way of docking"),
         "{found}"
     );
+    assert_eq!(findings[0].remedy, RETIRED_REMEDY);
 }
 
 #[test]
-fn the_converted_handler_families_refuse_a_hand_registration() {
-    let root = tree(EXACT);
-    for family in [
-        "notify",
-        "widgets",
-        "drawing_magnet",
-        "desk",
-        "orderflow_settings",
-        "appearance",
-        "window_surface",
-        "canvas",
-        "chart_settings",
-        "annotate",
-        "attention",
-        "replay",
-        "strategy_describe",
-        "strategy_desk",
-        "bubble_preset",
-        "bubble_save",
-        "bubble_scale",
-        "heatmap_look_set",
-        "opening_scale",
-        "price_axis",
-        "time_axis",
-        "tape_fold",
-        "tape_market_fold",
-        "tape_view_set",
-        "home_tab",
-        "drawing_position",
-        "native_window",
-        "drawing_object",
-        "market_switch",
-        "contract_roll",
-        "recovery",
-    ] {
-        let file = root.join(format!("crates/control-handlers/src/{family}.rs"));
-        let relapsed = format!("{ALERTS}registry.register(descriptor(), handler);\n");
-        fs::write(file, relapsed).unwrap();
-        let found = crate::lines(&check(root.path()));
+fn the_macro_of_a_retired_host_is_refused_however_it_is_invoked() {
+    let root = clean();
+    for invoked in ["lent_host!(A);", "lent_host![A];", "lent_host! { A }"] {
+        plant(&root, "crates/session/src/lib.rs", invoked);
+        let found = crate::lines(&banned(root.path()));
+        assert!(found.contains("1 `lent_host!`"), "{invoked}: {found}");
+    }
+}
+
+/// A scoped ban holds in its folder's production code: not in its tests, in a
+/// comment, in a longer name, or in another folder.
+#[test]
+fn a_scoped_ban_holds_in_production_code_under_its_folder() {
+    let root = clean();
+    for ban in SCOPED {
+        let held = format!("fn f() {{ x {} y) }}\n", ban.token);
+        let fresh = format!("{}fresh.rs", ban.under);
+        plant(&root, &fresh, &held);
+        let findings = check_file(root.path(), &fresh);
+        let line = format!("  {fresh}: 1 `{}`, refused under {}", ban.token, ban.under);
         assert!(
-            found.contains(&format!("1 `.register(` in the converted {family} family")),
-            "{found}"
+            (findings.iter()).any(|found| found.line == line && found.remedy == ban.remedy),
+            "{findings:?}"
         );
+        plant(&root, &fresh, &format!("// {held}"));
+        plant(&root, &format!("{}fresh_tests.rs", ban.under), &held);
+        plant(&root, "crates/session/src/lib.rs", &held);
+        let findings = banned(root.path());
+        assert!(findings.is_empty(), "{findings:?}");
+    }
+}
+
+/// Each excepted file may hold its token, and is a finding once it is gone.
+#[test]
+fn an_exception_covers_its_file_and_does_not_outlive_it() {
+    for ban in SCOPED {
+        for file in ban.except {
+            assert!(file.starts_with(ban.under), "{file}");
+            let root = clean();
+            plant(&root, file, &format!("fn f() {{ x {} y) }}\n", ban.token));
+            let findings = banned(root.path());
+            assert!(findings.is_empty(), "{findings:?}");
+            fs::remove_file(root.join(file)).unwrap();
+            let found = crate::lines(&check(root.path()));
+            let gone = format!(
+                "{file}: gone, and still excepted from the `{}` ban",
+                ban.token
+            );
+            assert!(found.contains(&gone), "{found}");
+        }
     }
 }
 
@@ -270,20 +280,14 @@ fn the_converted_handler_families_refuse_a_hand_registration() {
 /// recorded.
 #[test]
 fn a_finished_way_is_refused_in_every_file_whatever_the_ceiling() {
-    let root = tree(EXACT);
-    let write = |path: &str, source: &str| fs::write(root.join(path), source).unwrap();
-    write(
-        "crates/control-handlers/src/lib.rs",
-        "pub fn register() {}\n",
-    );
-    write("crates/ui-model/src/command.rs", "pub enum Other { A }\n");
-    assert!(converted(root.path()).is_empty());
+    let root = clean();
+    let write = |path: &str, source: &str| plant(&root, path, source);
 
     let lent = "lent_host! {\n    pub trait AlarmHost {}\n}\n";
     write("crates/control-handlers/src/trade.rs", lent);
     write("crates/control-handlers/src/lib.rs", HANDLERS);
     write("crates/ui-model/src/command.rs", COMMAND);
-    let found = crate::lines(&converted(root.path()));
+    let found = crate::lines(&banned(root.path()));
     for line in [
         "trade.rs: 1 lent_host, a finished way of docking",
         "lib.rs: 1 lent_host, a finished way of docking",
@@ -336,17 +340,6 @@ fn every_finished_way_is_a_counted_token() {
 }
 
 #[test]
-fn a_converted_file_that_is_gone_is_a_finding() {
-    let root = tree(EXACT);
-    fs::remove_file(root.join("crates/control-handlers/src/alerts.rs")).unwrap();
-    let found = crate::lines(&check(root.path()));
-    assert!(
-        found.contains("the alerts family's file is gone"),
-        "{found}"
-    );
-}
-
-#[test]
 fn the_edit_time_check_names_the_bans_of_the_file_it_was_asked_about() {
     let root = tree(EXACT);
     let relapsed = format!("{ALERTS}lent_host! {{ pub trait AlertsHost {{}} }}\n");
@@ -356,7 +349,7 @@ fn the_edit_time_check_names_the_bans_of_the_file_it_was_asked_about() {
         "crates/control-handlers/src/alerts.rs",
     ));
     assert!(
-        asked.contains("1 `lent_host!` in the converted alerts family"),
+        asked.contains("alerts.rs: 1 `lent_host!`, a retired way of docking"),
         "{asked}"
     );
     assert!(
@@ -364,10 +357,7 @@ fn the_edit_time_check_names_the_bans_of_the_file_it_was_asked_about() {
         "{asked}"
     );
     let elsewhere = crate::lines(&check_file(root.path(), "crates/ui-model/src/command.rs"));
-    assert!(
-        !elsewhere.contains("converted alerts family"),
-        "{elsewhere}"
-    );
+    assert!(!elsewhere.contains("alerts.rs"), "{elsewhere}");
     assert!(check_file(root.path(), "docs/README.md").is_empty());
 }
 

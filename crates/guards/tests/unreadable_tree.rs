@@ -195,16 +195,44 @@ fn a_linked_source_folder_is_refused_by_the_extension_boundary() {
     let root = tree(None);
     let elsewhere = ScratchDir::new("linked-source");
     link(&root.join("crates/ui-egui/src/linked"), elsewhere.path());
-    let guard = GUARDS
-        .iter()
-        .find(|guard| guard.name == "extension-boundary")
-        .unwrap();
-    assert!(
-        (guard.check)(root.path())
-            .iter()
-            .any(|finding| finding.line.contains("crates/ui-egui/src/linked")
-                && finding.line.contains("symlink")),
-    );
+    let refused = "crates/ui-egui/src/linked: unsupported source symlink";
+    let found = lines("extension-boundary", root.path());
+    assert!(found.iter().any(|line| line == refused), "{found:#?}");
+}
+
+/// A link to nowhere is resolved only when a guard would look behind it: build
+/// output is nobody's, and any other name may hide a source.
+#[test]
+fn a_dangling_link_is_a_finding_unless_its_name_is_skipped() {
+    let root = tree(None);
+    let gone = ScratchDir::new("dangling-link");
+    link(&root.join("crates/engine/target"), gone.path());
+    link(&root.join("crates/engine/linked"), gone.path());
+    drop(gone);
+    for guard in ["docking", "size", "scratch", "language", "encoding"] {
+        let found = lines(guard, root.path());
+        let names = |link: &str| found.iter().any(|line| line.contains(link));
+        assert!(names("crates/engine/: an entry could not be read: linked"));
+        assert!(!names("target: "), "{guard}: {found:#?}");
+    }
+}
+
+/// A deleted file holds nothing to check; one that is there and cannot be read
+/// was not checked.
+#[test]
+fn a_deleted_file_that_is_not_rust_has_no_findings() {
+    let root = tree(None);
+    fs::create_dir(root.join("crates/engine/folder.txt")).unwrap();
+    for guard in GUARDS {
+        let named = |path: &str| {
+            let found = (guard.check_file)(root.path(), path);
+            found.iter().any(|finding| finding.line.contains(path))
+        };
+        assert!(!named("docs/gone.md"), "{}", guard.name);
+        assert!(!named("crates/engine/gone.txt"), "{}", guard.name);
+        let reads = ["language", "encoding"].contains(&guard.name);
+        assert_eq!(named("crates/engine/folder.txt"), reads, "{}", guard.name);
+    }
 }
 
 #[test]

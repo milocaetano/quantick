@@ -33,6 +33,13 @@ impl SavedLayers {
         self.tab = tab;
         self.mask = mask;
     }
+    /// Take the switches something other than a hand moved on `tab`, from
+    /// `before` to `after`, as no flip; one still unobserved stays a flip.
+    pub fn settle(&mut self, tab: u64, before: u32, after: u32) {
+        if tab == self.tab {
+            self.mask ^= before ^ after;
+        }
+    }
     pub fn record(&mut self, mask: u32) {
         self.mask = mask;
     }

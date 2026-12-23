@@ -31,8 +31,8 @@ pub trait BubblePane {
 /// Its names differ from the view's own methods, so an implementation that
 /// forwards to one cannot fall back on itself.
 pub trait BubbleLook<T> {
-    /// Wear the whole preset `name`. The Trail keeps its own style
-    /// ([`Self::wear_tick`]) and stays shown or hidden as it was.
+    /// Wear the whole preset `name`. Both sizes stay, and the Trail
+    /// keeps its own style ([`Self::wear_tick`]), shown or hidden as it was.
     fn wear_preset(&mut self, name: &str, theme: &T) -> Result<bool, OwnerFault>;
     /// Restore the factory look, as the panel's reset button does: the look
     /// a fresh open shows, its tick spheres included.

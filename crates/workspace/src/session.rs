@@ -248,6 +248,13 @@ impl LayoutSession {
     ) -> Option<&mut Vec<crate::indicator_document::SavedIndicator>> {
         self.book.get_mut(id).map(|layout| &mut layout.indicators)
     }
+    /// See [`LayoutBook::script_entries_mut`].
+    pub fn script_entries_mut<'a>(
+        &'a mut self,
+        name: &'a str,
+    ) -> impl Iterator<Item = &'a mut crate::indicator_document::SavedIndicator> + 'a {
+        self.book.script_entries_mut(name)
+    }
     /// [`Self::register`] a pane of `tab`, so a selection knows its tab at once.
     pub fn register_in(&mut self, tab: u64, pane: u64, named: Option<LayoutId>) -> LayoutView {
         self.tab_of.insert(pane, tab);
@@ -696,10 +703,14 @@ impl LayoutSession {
     /// shown is logged. Any pane of another tab on a copy whose set changes
     /// is listed too, so no pane shows a set its copy no longer holds. Call
     /// after [`Self::own_copies`], once per landing; sets are cloned only here.
+    /// `told`: the trader discarded the tab's edits or undid that, so the
+    /// recipe wins over what the other tabs show, unless they show a set it
+    /// gives already.
     #[must_use]
     pub fn landing_sets<'a>(
         &mut self,
         wanted: impl IntoIterator<Item = (u64, &'a [SavedIndicator])>,
+        told: bool,
     ) -> Vec<(u64, Vec<SavedIndicator>)> {
         let wanted: Vec<(u64, &[SavedIndicator])> = wanted.into_iter().collect();
         let tab = wanted
@@ -736,7 +747,8 @@ impl LayoutSession {
             let from = (self.set_from.get(&copy).copied())
                 .filter(|by| others.clone().any(|other| other == *by))
                 .or(first);
-            let (winner, action) = if !back && settled {
+            let kept = !told || given.clone().any(|set| set == current);
+            let (winner, action) = if !back && settled && kept {
                 (current, "shown_set_kept")
             } else {
                 let landing = tab.unwrap_or_default();

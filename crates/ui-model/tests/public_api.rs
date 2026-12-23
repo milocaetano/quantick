@@ -58,6 +58,7 @@ struct Desk {
     registry: IndicatorRegistry,
     store: LayoutStore,
     library: ScriptLibrary,
+    orders: quantick_ui_model::input_orders::InputOrders,
 }
 
 impl Desk {
@@ -92,6 +93,7 @@ impl Desk {
             registry: IndicatorRegistry::new(WORKSPACE),
             store,
             library: ScriptLibrary::default(),
+            orders: Default::default(),
         }
     }
 
@@ -101,6 +103,7 @@ impl Desk {
             registry: &mut self.registry,
             store: &mut self.store,
             library: &self.library,
+            orders: &mut self.orders,
             now: Instant::now(),
         }
     }
