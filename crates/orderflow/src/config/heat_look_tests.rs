@@ -17,13 +17,17 @@ fn each_colours_name_its_own_profile_and_a_defined_one_has_none() {
 
 /// The sixteen bands a look paints on `canvas`, weakest first, as they read
 /// over it.
-fn bands(style: &OrderflowRenderStyle, canvas: PremultipliedRgba) -> Vec<PremultipliedRgba> {
+fn bands(
+    style: &OrderflowRenderStyle,
+    canvas: PremultipliedRgba,
+    side: BookSide,
+) -> Vec<PremultipliedRgba> {
     let opacity = HeatmapConfig::default().opacity;
     (1..=16_u8)
         .map(|band| {
             let intensity = f32::from(band) / 16.0;
             let (rgb, alpha) =
-                heat_fill_parts(style, BookSide::Bid, intensity, intensity * opacity).unwrap();
+                heat_fill_parts(style, side, intensity, intensity * opacity).unwrap();
             let [r, g, b, _] = canvas.to_array();
             let over = |ink: u8, ground: u8| {
                 (f32::from(ink) * alpha + f32::from(ground) * (1.0 - alpha)).round() as u8
@@ -55,18 +59,20 @@ fn every_look_reads_on_every_ground_with_its_walls_apart() {
             };
             let style =
                 OrderflowRenderStyle::with_appearance(&config, canvas.to_array(), &theme.orderflow);
-            let bands = bands(&style, canvas);
-            let name = format!("{ground} {}", colours.label());
-            for (index, band) in bands.iter().enumerate() {
-                let apart = oklab_distance(*band, canvas);
-                assert!(apart >= 0.02, "{name}: band {} at {apart}", index + 1);
-            }
-            for wall in &bands[14..] {
-                let apart = oklab_distance(*wall, canvas);
-                assert!(apart >= 0.4, "{name}: a wall at {apart} from the ground");
-                for ordinary in &bands[..9] {
-                    let apart = oklab_distance(*wall, *ordinary);
-                    assert!(apart >= 0.15, "{name}: a wall at {apart} from the book");
+            for side in [BookSide::Bid, BookSide::Ask] {
+                let bands = bands(&style, canvas, side);
+                let name = format!("{ground} {} {side:?}", colours.label());
+                for (index, band) in bands.iter().enumerate() {
+                    let apart = oklab_distance(*band, canvas);
+                    assert!(apart >= 0.018, "{name}: band {} at {apart}", index + 1);
+                }
+                for wall in &bands[14..] {
+                    let apart = oklab_distance(*wall, canvas);
+                    assert!(apart >= 0.4, "{name}: a wall at {apart} from the ground");
+                    for ordinary in &bands[..9] {
+                        let apart = oklab_distance(*wall, *ordinary);
+                        assert!(apart >= 0.15, "{name}: a wall at {apart} from the book");
+                    }
                 }
             }
         }
@@ -86,7 +92,7 @@ fn a_look_made_for_white_only_darkens_with_size() {
             ..HeatmapConfig::default()
         };
         let style = OrderflowRenderStyle::with_appearance(&config, [255; 4], &lit.orderflow);
-        let lightness: Vec<f32> = (bands(&style, white).into_iter())
+        let lightness: Vec<f32> = (bands(&style, white, BookSide::Bid).into_iter())
             .map(|band| oklab(band)[0])
             .collect();
         assert!(

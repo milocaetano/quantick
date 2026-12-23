@@ -93,11 +93,11 @@ type Heat = (bool, HeatProfile);
 const HEATS: [Heat; 7] = [
     (false, HeatColours::Colourful.profile()),
     (false, HeatColours::Bluish.profile()),
-    (false, HeatColours::Classic.profile()),
+    (false, HeatColours::BlackAndWhite.profile()),
     (true, HeatColours::Colourful.profile()),
     (true, HeatColours::Bluish.profile()),
     (true, HeatColours::Classic.profile()),
-    (false, HeatColours::BlackAndWhite.profile()),
+    (false, HeatColours::Classic.profile()),
 ];
 
 /// The share of a bar's bubbles one paint may change: a crossfade moves a
