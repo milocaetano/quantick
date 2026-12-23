@@ -157,12 +157,11 @@ impl PriceView {
     /// view. The gutter is then fitted to the prices this left on the axis, for
     /// the next frame. Answers whether the range moved.
     pub fn follow(&mut self, newest: Option<&Bar>, auto: (f64, f64), frame: LiveFrame) -> bool {
-        let Some(price) = newest.and_then(|bar| bar.close.to_f64()) else {
-            return false;
-        };
-        let moved = self.follow_price(price, auto, frame);
+        let price = newest.and_then(|bar| bar.close.to_f64());
+        let moved = price.is_some_and(|price| self.follow_price(price, auto, frame));
         let (low, high) = self.resolve(auto);
-        (self.gutter).show([low, high, price], self.decimals, frame.busy);
+        let prices = [low, high, price.unwrap_or(high)];
+        (self.gutter).show(prices, self.decimals, frame.busy);
         moved
     }
 
@@ -273,6 +272,14 @@ impl PriceView {
     pub fn axis_metrics(&self, metrics: AxisMetrics, over_panes: bool) -> AxisMetrics {
         let gutter = self.gutter.width(&metrics, over_panes);
         AxisMetrics { gutter, ..metrics }
+    }
+
+    /// Cut a gutter that has shown no price yet for `newest`, the pane's last bar,
+    /// before the frame is laid out; one that has keeps its width.
+    pub fn open_gutter(&mut self, newest: Option<&Bar>) {
+        if let Some(price) = newest.and_then(|bar| bar.close.to_f64()) {
+            self.gutter.open(price, self.decimals);
+        }
     }
 
     /// Take the width this axis's gutter is drawn at, for the tags in it.

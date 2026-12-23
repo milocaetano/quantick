@@ -72,6 +72,15 @@ impl GutterFit {
         fitted.max(floor)
     }
 
+    /// The first `price` of a gutter that has shown none: cut before its first
+    /// candles are laid out, so an opening chart never jumps on its second frame.
+    pub(crate) fn open(&mut self, price: f64, decimals: u32) {
+        if self.glyphs.is_none() {
+            self.glyphs = Some(price_text(price, decimals).len());
+            self.decimals = decimals;
+        }
+    }
+
     /// Read the `prices` this frame's axis writes in `decimals`. The gutter
     /// takes another width from the next frame, and stands while the trader is
     /// `busy` on the pane, whose plot would change size under the hand.

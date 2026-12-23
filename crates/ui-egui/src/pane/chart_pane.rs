@@ -55,12 +55,10 @@ pub struct ChartPane {
     /// everything a pane holds that no draw reads to measure.
     pub core: PaneCore,
     pub(super) layer_renderers: &'static render_registry::RenderRegistry,
-    /// What the last draw measured, for the passes that are not the draw — see
-    /// [`PaneFrame`].
+    /// What the last draw measured, for the passes that are not the draw — see [`PaneFrame`].
     pub frame: PaneFrame,
     // The price-axis levels this frame's drawings declare: per-frame, reused as a container, and
-    // gathered before the axis labels itself because the axis stands aside where one of these
-    // lands.
+    // gathered before the axis labels itself, which stands aside where one of these lands.
     pub(super) price_axis_levels: Vec<PriceAxisLevel>,
     /// The price band's label, shared into every carve instead of cloned.
     pub(super) price_band_label: std::sync::Arc<str>,
@@ -71,8 +69,7 @@ pub struct ChartPane {
     /// draw while the paper layer is painted on the pane that owns order entry. The HUD draws in
     /// `tab.rs`, where the paper host is mutably reachable outside the chrome's shared borrow.
     pub(super) paper_hud_anchor: Option<(PixelRect, PriceScale)>,
-    /// What the right-click that opened the layer menu resolved — see
-    /// [`PaneContextMenu`].
+    /// What the right-click that opened the layer menu resolved — see [`PaneContextMenu`].
     pub context_menu: PaneContextMenu,
 }
 
@@ -189,8 +186,7 @@ impl ChartPane {
     pub fn layer_switched_on(&self, layer: ChartLayer, style: &ChartStyle) -> bool {
         self.layer_read().switched_on(layer, style)
     }
-    /// The last frame's geometry, lent out for a hit test — see
-    /// [`PaneHitTest`].
+    /// The last frame's geometry, lent out for a hit test — see [`PaneHitTest`].
     pub(crate) fn hit_test(&self) -> PaneHitTest<'_> {
         PaneHitTest {
             frame: &self.frame,
@@ -382,9 +378,12 @@ impl ChartPane {
         // For inspector placement and manager centring: no axes, no live lane.
         self.frame.axis_metrics = crate::theme::get(ui.ctx()).resolved.axis_metrics();
         self.frame.plot_area = Some(pixel_rect(area));
+        let last = self.core.closed_slots().saturating_sub(1);
+        let newest = (self.series.state.partial().or(self.closed_bar(last))).cloned();
+        let side = self.axis_side();
+        (self.core.price_view_mut(side)).open_gutter(newest.as_ref());
         let areas = self.plot_areas(area, chrome.capabilities);
-        (self.core.price_view_mut(self.core.axis_side()))
-            .set_gutter_width(areas.price_gutter.width());
+        (self.core.price_view_mut(side)).set_gutter_width(areas.price_gutter.width());
         self.frame.chart_area = Some(pixel_rect(areas.chart));
         let history_right = self.frame.candles_right.unwrap_or(areas.chart.right());
         self.core.model.candles_px = history_right - areas.chart.left();
@@ -406,7 +405,8 @@ impl ChartPane {
             self.interaction_id("chart_nav"),
             egui::Sense::click_and_drag(),
         );
-        // An armed tool's placement surface owns the hover: it spans every band.
+        // An armed tool's placement surface owns the hover: it spans every band, and the candles'
+        // own response would report `None` for a pointer one pane below them.
         if !tool_armed {
             self.hover_pos = chart.hover_pos().map(drawings::px);
         } else if chrome.toolrail.tool().shows_pointer_price() {

@@ -334,6 +334,16 @@ fn forgetting_the_framing_keeps_the_standing_choices() {
     assert!(!v.flips_on_drag(), "flip on drag stands");
 }
 
+fn print(price: &str) -> Trade {
+    Trade {
+        agg_id: 1,
+        timestamp_ms: 0,
+        price: price.parse().unwrap(),
+        quantity: 1.into(),
+        side: Side::Buy,
+    }
+}
+
 /// One axis's gutter, frame by frame: drawn at the width held so far, then
 /// told the frame's prices, as a pane does.
 struct Gutter {
@@ -363,13 +373,7 @@ impl Gutter {
     fn frame(&mut self, price: &str, range: (f64, f64)) -> f32 {
         let drawn = self.width();
         self.view.set_gutter_width(drawn);
-        let bar = Bar::opened_by(&Trade {
-            agg_id: 1,
-            timestamp_ms: 0,
-            price: price.parse().unwrap(),
-            quantity: 1.into(),
-            side: Side::Buy,
-        });
+        let bar = Bar::opened_by(&print(price));
         let frame = LiveFrame {
             live: true,
             busy: self.busy,
@@ -489,6 +493,34 @@ fn a_gutter_fits_the_longest_price_its_axis_writes() {
     }
     let tick_5 = Gutter::of(0, light_axes()).settled("169800", (169_000.0, 170_500.0));
     assert!(tick_5 < 72.0, "narrower than the old column: {tick_5}");
+}
+
+/// An opening chart is laid out at its fitted width from its first candles.
+#[test]
+fn a_gutter_opens_on_the_newest_price_and_never_again() {
+    let mut gutter = Gutter::of(0, light_axes());
+    let empty = gutter.width();
+    gutter.view.open_gutter(None);
+    assert_eq!(gutter.width(), empty, "no bar, no price to fit");
+    let bar = |price: i64| Bar {
+        close: price.into(),
+        ..Bar::opened_by(&print("1"))
+    };
+    gutter.view.open_gutter(Some(&bar(169_800)));
+    let first = gutter.frame("169800", (169_000.0, 170_500.0));
+    assert!(first < empty);
+    assert_eq!(gutter.frame("169800", (169_000.0, 170_500.0)), first);
+    gutter.view.open_gutter(Some(&bar(1_000_000_000)));
+    assert_eq!(gutter.width(), first, "only the opening fits this way");
+}
+
+/// Candles of a closed market carry no newest print: the range decides.
+#[test]
+fn a_gutter_without_a_last_price_fits_its_range() {
+    let mut gutter = Gutter::of(0, light_axes());
+    (gutter.view).follow(None, (1_000_000.0, 1_000_100.0), LiveFrame::default());
+    let seven = 7.0 * 0.6 * gutter.metrics.price_size + 9.0;
+    assert!((gutter.width() - seven).abs() < 1e-3);
 }
 
 /// The chart beside the gutter ends where it starts, so a width that stands is
