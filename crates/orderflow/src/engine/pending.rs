@@ -159,6 +159,7 @@ impl VisibleOrderflow {
                     projection: Arc::clone(&frame.projection),
                     first_bar_index: frame.first_bar_index,
                     slot_count: frame.slot_count,
+                    opens: Arc::clone(&frame.opens),
                     live_edge: Some(place.edge),
                     on_newest_bar: frame.on_newest_bar,
                     volume_dots: Some(place.dots.scale(config, request.price_range)),
@@ -188,19 +189,30 @@ impl VisibleOrderflow {
         // them with this request's slice would shift them on every pan, zoom or new bar,
         // so the frame keeps that slice and the pending prints move into its lane.
         let regions = place.timeline.region_count();
-        let (first_bar_index, slot_count, on_newest_bar) = match published {
+        let (first_bar_index, slot_count, opens, on_newest_bar) = match published {
             Some(frame) if frame.live_edge.is_some() && frame.slot_count > 0 => {
                 if frame.slot_count != regions {
                     into_lane_of(&mut projection, regions, frame.slot_count);
                 }
-                (frame.first_bar_index, frame.slot_count, frame.on_newest_bar)
+                (
+                    frame.first_bar_index,
+                    frame.slot_count,
+                    Arc::clone(&frame.opens),
+                    frame.on_newest_bar,
+                )
             }
-            _ => (request.first_bar_index, regions, request.on_newest_bar),
+            _ => (
+                request.first_bar_index,
+                regions,
+                request.opens(),
+                request.on_newest_bar,
+            ),
         };
         Self {
             projection: Arc::new(projection),
             first_bar_index,
             slot_count,
+            opens,
             live_edge: Some(place.edge),
             on_newest_bar,
             volume_dots: Some(place.dots.scale(config, request.price_range)),
