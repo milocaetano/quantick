@@ -710,15 +710,23 @@ never waits on that read.
 
 The bridge also remembers the closes it sent (`quantick_bridge_closes.py`) and
 takes off what the terminal shows nowhere yet: not working, not dealt, not
-ended in the order history, and not missing from the position. A close still
-like that after 30 s is of unknown outcome. The next `close` that finds nothing
-left is refused with that sentence, naming the order, and the one after it is
-sent. `"working_closes"` counts these closes too.
+ended in the order history. `"working_closes"` counts these too. A smaller
+position settles none of them, since another order may have taken it down. A
+timeout, or no answer from the package, counts as sent. After 30 s without a
+trace the outcome is unknown: the next `state` names the close in
+`unknown_closes`, once, and it holds nothing back any more.
 
-This is not a guarantee. A close sent by hand or by another program is not
-seen while the terminal does not list it, nor when it lands after these reads.
-The kill switch's own closes are not sized so. `DEMO_RUN.md` lists what is
-still to be measured.
+This is not a guarantee:
+
+- A close sent by hand or by another program, and a market `submit` that
+  reduces the position, are not seen while the terminal does not list them,
+  nor when they land after these reads.
+- A deal the terminal shows before the smaller position lets the next close go
+  for the old size.
+- A bridge restart empties the memory.
+- The kill switch's own closes are not sized so.
+
+`DEMO_RUN.md` lists what is still to be measured.
 
 **Every price is put on the tick grid before `order_send`.** Each positive
 `price`, `sl` and `tp` of the built request is moved to the nearest multiple
@@ -829,6 +837,8 @@ every reply, and at least every two seconds.
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not
   list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
+- `unknown_closes` — order tickets of closes sent 30 s ago that left no trace,
+  `0` for one the terminal gave no ticket for. Added only when there are some.
 - `unread` — `true` when the terminal is logged in and could not list the
   watched symbol. The empty lists then say nothing: quantick keeps what it
   read last and refuses entries until a state without it.

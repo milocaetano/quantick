@@ -344,6 +344,9 @@ pub enum VenueNotice {
     /// resending it could repeat it. Its outcome is whatever the venue's own
     /// state shows next, never assumed.
     OutcomeUnknown { id: Option<OrderId> },
+    /// A close was sent and the terminal showed no trace of it for 30 s: it
+    /// may still have filled. Its order ticket, if it got one.
+    CloseUnknown { order: Option<u64> },
     /// An own position the book no longer held, closed at the broker: no round trip.
     UnattributedClose {
         side: Side,
@@ -390,6 +393,13 @@ impl std::fmt::Display for VenueNotice {
                 f,
                 "the answer for an action was lost with the link - check the broker's state before acting again"
             ),
+            Self::CloseUnknown { order } => {
+                f.write_str("a close was sent")?;
+                if let Some(order) = order {
+                    write!(f, " as order {order}")?;
+                }
+                f.write_str(" and the terminal shows no trace of it - check the position in the terminal before closing again")
+            }
             Self::UnattributedClose {
                 side,
                 volume,

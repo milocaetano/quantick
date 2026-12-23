@@ -273,10 +273,15 @@ impl BrokerCore {
         }
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
+        events.extend(state.unknown_closes.iter().map(|&order| {
+            let order = (order != 0).then_some(order);
+            VenueEvent::Notice(VenueNotice::CloseUnknown { order })
+        }));
         if state.unread {
             // What was read last stands, and entries wait for a read.
             self.recon.elsewhere_unknown = true;
             self.recon.paused = true;
+            self.recon.persisting = Persisting::default();
             return events;
         }
         let baseline = !self.deals.baselined;

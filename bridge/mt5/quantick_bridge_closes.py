@@ -3,7 +3,8 @@
 Between a close's answer and the position it takes down there is a moment in
 which the terminal lists neither the order nor a smaller position. A second
 close sized then would open the other side. So each sent close is remembered,
-and what of it neither the position nor a deal shows is taken off the next.
+and what of it is neither dealt nor ended is taken off the next. Only its own
+deals and order record settle it: a smaller position can be another order's.
 """
 
 from __future__ import annotations
@@ -12,15 +13,21 @@ import time
 from collections import deque
 from dataclasses import dataclass
 
-#: After this long a close that nothing shows is of unknown outcome.
+#: After this long a close that nothing shows is of unknown outcome: it is said
+#: so and holds nothing back any more.
 UNKNOWN_AFTER_S = 30.0
 
-#: Closes remembered: one per press, and all but the last few are settled.
+#: Closes remembered; each is settled or forgotten within `UNKNOWN_AFTER_S`.
 REMEMBERED = 64
 
 #: `TRADE_RETCODE_PLACED`, `_DONE`, `_DONE_PARTIAL`, and `_TIMEOUT`, which may
 #: still have reached the broker.
 MAY_FILL = frozenset((10008, 10009, 10010, 10012))
+
+#: Package errors that prove `order_send` handed nothing over: invalid
+#: parameters, no memory, wrong version, not authorised, unsupported, trading
+#: off, no connection to the terminal.
+NEVER_SENT = frozenset((-2, -3, -5, -6, -7, -8, -10003, -10004))
 
 #: `ORDER_STATE_CANCELED`, `_PARTIAL`, `_REJECTED`, `_EXPIRED`: the rest of
 #: the order will never fill.
@@ -31,10 +38,10 @@ ENDED = frozenset((2, 3, 5, 6))
 class SentClose:
     position: int
     side: int
+    #: 0 until known: a timeout answers without a ticket.
     order: int
     volume: float
-    #: What the position holds once this close, and those before it, filled.
-    leaves: float
+    comment: str
     sent_at: float
 
 
@@ -44,43 +51,61 @@ class OwnCloses:
     def __init__(self) -> None:
         self.sent: deque[SentClose] = deque(maxlen=REMEMBERED)
 
-    def remember(self, trade: dict, leaves: float, retcode: int, order: int) -> None:
-        if retcode in MAY_FILL:
-            close = SentClose(trade["position"], trade["type"], order, trade["volume"], leaves, time.monotonic())
-            self.sent.append(close)
+    def remember(self, trade: dict, order: int) -> None:
+        self.sent.append(
+            SentClose(trade["position"], trade["type"], order, trade["volume"], trade["comment"], time.monotonic())
+        )
 
-    def unseen(self, terminal, position, side: int, listed: dict[int, float]) -> list[tuple[SentClose, float]]:
-        """The closes of `position` not shown in full, each with the volume
-        that neither it, a deal nor the working orders `listed` account for."""
+    def unseen(self, terminal, position: int, orders) -> list[tuple[SentClose, float]]:
+        """The closes sent for the position ticket `position` that are not
+        accounted for, each with the volume that neither its deals, its order
+        record nor `orders`, the listed ones, explain. To be asked before the
+        position is read: a fill in between then counts twice, never not at
+        all."""
         waiting = []
-        for close in list(self.sent):
-            if close.position != int(position.ticket):
-                continue
-            left = self.unshown(terminal, position, close) if close.side == side else 0.0
+        for close in [c for c in self.sent if c.position == position]:
+            listed = self.listed(terminal, close, orders or ())
+            left = self.not_dealt(terminal, close)
             if left <= 0.0:
                 self.sent.remove(close)
                 continue
-            left = round(left - listed.get(close.order, 0.0), 8)
+            left = round(left - listed, 8)
             if left > 0.0:
                 waiting.append((close, left))
         return waiting
 
-    def unshown(self, terminal, position, close: SentClose) -> float:
-        by_position = round(min(close.volume, float(position.volume) - close.leaves), 8)
-        if by_position <= 0.0 or not close.order:
-            return by_position
-        identifier = int(getattr(position, "identifier", 0) or position.ticket)
-        deals = terminal.history_deals_get(position=identifier) or ()
+    def listed(self, terminal, close: SentClose, orders) -> float:
+        """What of `close` still works, found by its request id when the
+        answer named no ticket."""
+        if not close.order and close.comment:
+            history = terminal.history_orders_get(position=close.position) or ()
+            named = [int(o.ticket) for o in (*orders, *history) if getattr(o, "comment", "") == close.comment]
+            close.order = named[0] if named else 0
+        return sum(float(o.volume_current) for o in orders if close.order and int(o.ticket) == close.order)
+
+    def not_dealt(self, terminal, close: SentClose) -> float:
+        if not close.order:
+            return close.volume
         can_fill = close.volume
         history = terminal.history_orders_get(ticket=close.order)
         if history and int(history[0].state) in ENDED:
             can_fill -= float(history[0].volume_current)
-        dealt = sum(float(d.volume) for d in deals if int(d.order) == close.order)
-        return round(min(by_position, can_fill - dealt), 8)
+        deals = terminal.history_deals_get(ticket=close.order) or ()
+        return round(can_fill - sum(float(d.volume) for d in deals), 8)
 
-    def give_up(self, waiting: list[tuple[SentClose, float]]) -> list[SentClose]:
-        """Forget those of unknown outcome, once their refusal says so."""
-        unknown = [close for close, _ in waiting if time.monotonic() - close.sent_at >= UNKNOWN_AFTER_S]
-        for close in unknown:
-            self.sent.remove(close)
+    def forget_unknown(self, terminal) -> list[int]:
+        """The order tickets of closes of unknown outcome, 0 for one without,
+        each told once. One still working is not among them, so this waits for
+        a list of orders that can be read."""
+        now = time.monotonic()
+        old = [close for close in self.sent if now - close.sent_at >= UNKNOWN_AFTER_S]
+        orders = terminal.orders_get() if old else None
+        if orders is None:
+            return []
+        unknown = []
+        for position in {close.position for close in old}:
+            waiting = [close for close, _ in self.unseen(terminal, position, orders)]
+            for close in [c for c in old if c in waiting]:
+                self.sent.remove(close)
+                unknown.append(close.order)
         return unknown

@@ -16,7 +16,8 @@ type, volume, `time_update_msc`) and the newest `history_deals_get` rows
 | 2 | Same with a pending target filling | The same three times |
 | 3 | Long 1: `order_send` a close naming the position with volume 2 | Refused, clamped to 1, or short 1 afterwards? |
 | 4 | Open 1 from Quantick, add 1 by hand, reduce 1 by hand, then sell 2 by hand | After each step: ticket, identifier, magic. Does the reversal change the magic? |
-| 5 | Buy 1 by hand, then add 1 from Quantick | The same three fields |
+| 5 | Log the terminal out while flat, then in again | What `account_info`, `positions_get` and `orders_get` return meanwhile: `None` or empty? |
+| 6 | Buy 1 by hand, then add 1 from Quantick | The same three fields |
 
 What the answers decide:
 
@@ -24,5 +25,7 @@ What the answers decide:
   position. The bridge gets that check only if this gap is seen.
 - **3:** if it opens the other side, a close can never be sent larger than what
   is open on the strength of the terminal alone.
-- **4, 5:** if the magic changes, the trading lock no longer sees a position
+- **5:** if a logout answers like a failed read, the two cannot be told apart by
+  the lists.
+- **4, 6:** if the magic changes, the trading lock no longer sees a position
   reversed by hand, and its popup must say "or reversed there".

@@ -99,6 +99,9 @@ pub struct State {
     /// The terminal could not list the account: `own_elsewhere` says nothing.
     #[serde(default)]
     pub own_elsewhere_unknown: bool,
+    /// Order tickets of closes that left no trace for 30 s; 0 without one.
+    #[serde(default)]
+    pub unknown_closes: Vec<u64>,
     /// The terminal is logged in and could not list the watched symbol: its
     /// empty lists say nothing.
     #[serde(default)]

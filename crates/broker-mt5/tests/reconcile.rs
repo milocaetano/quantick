@@ -149,7 +149,10 @@ fn a_state_the_terminal_could_not_read_closes_nothing() {
     push(&mut core, &long.line());
     let mut unread = Snapshot::new().line();
     unread["unread"] = json!(true);
-    assert!(push(&mut core, &unread).is_empty());
+    unread["unknown_closes"] = json!([501, 0]);
+    let told =
+        [Some(501), None].map(|order| VenueEvent::Notice(VenueNotice::CloseUnknown { order }));
+    assert_eq!(push(&mut core, &unread), told);
     let open = core.book().position().expect("still long");
     assert_eq!(open.quantity, dec(2));
     assert_eq!(core.entry_block(), Some(ACCOUNT_UNREAD));

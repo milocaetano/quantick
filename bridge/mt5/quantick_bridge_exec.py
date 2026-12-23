@@ -56,7 +56,7 @@ import time
 import uuid
 from collections import OrderedDict
 
-from quantick_bridge_closes import OwnCloses
+from quantick_bridge_closes import MAY_FILL, NEVER_SENT, OwnCloses
 from quantick_bridge_core import (
     BridgeExit,
     _volume_text,
@@ -224,7 +224,6 @@ class ExecSession(TransportMixin):
         self.digits_by_symbol: dict[str, int] = {}
         # What the close being answered was sized on (`left_to_close`).
         self.close_facts: dict[str, str | None] = {}
-        self.close_leaves = 0.0
 
     # -- framing -----------------------------------------------------------
 
@@ -359,9 +358,18 @@ class ExecSession(TransportMixin):
             raise RequestError(refused)
         refuse_if_expired(request)
         reply = self.send_order(request["id"], trade_request)
-        if request["type"] == "close" and reply["retcode"] is not None:
-            self.cache.closes.remember(trade_request, self.close_leaves, reply["retcode"], reply["order"])
+        if request["type"] == "close":
+            self.remember_close(trade_request, reply)
         return {**reply, **self.close_facts}
+
+    def remember_close(self, trade_request: dict, reply: dict) -> None:
+        if reply["retcode"] is None:
+            if self.terminal.last_error()[0] in NEVER_SENT:
+                return
+            reply["error"] += "; the close may still have been sent"
+        elif reply["retcode"] not in MAY_FILL:
+            return
+        self.cache.closes.remember(trade_request, reply.get("order", 0))
 
     def long_side(self, kind: str, request: dict) -> bool | None:
         """Whether the protection belongs to a long (True), a short (False),
@@ -519,21 +527,23 @@ class ExecSession(TransportMixin):
     def build_close(self, request: dict) -> dict:
         t = self.terminal
         ticket = need_int(request, "position")
-        position, closing_buy, closing_type, working = self.read_close(ticket)
-        left, waiting = self.left_to_close(position, closing_type, working)
+        position, closing_buy, closing_type, working, waiting = self.read_close(ticket)
+        left = self.left_to_close(position, working, waiting)
         if left <= 0.0:
-            # A close that filled between the two reads counts twice. Read once
+            # A close that filled between the reads counts twice. Read once
             # more: what still works then is what holds this one back.
             before, side = working, closing_type
-            position, closing_buy, closing_type, working = self.read_close(ticket)
+            position, closing_buy, closing_type, working, waiting = self.read_close(ticket)
             if closing_type != side:
                 raise RequestError(f"position {ticket} turned to the other side: nothing left to close")
             working = before if working is None else working
-            left, waiting = self.left_to_close(position, closing_type, working)
+            left = self.left_to_close(position, working, waiting)
         if left <= 0.0:
-            raise RequestError(self.nothing_left(working or [], waiting))
+            tickets = [int(o.ticket) for o in working or ()] + [close.order for close, _ in waiting]
+            # A close the terminal timed out on came back without a ticket.
+            names = ", ".join(f"order {t}" if t else "a close without an answer" for t in dict.fromkeys(tickets))
+            raise RequestError(f"{names} already closes this position and is not done: nothing left to close")
         volume = min(need_number(request, "volume"), left)
-        self.close_leaves = round(left - volume, 8)
         self.close_facts["sent_volume"] = _volume_text(volume)
         tick = t.symbol_info_tick(position.symbol)
         if tick is None:
@@ -552,14 +562,17 @@ class ExecSession(TransportMixin):
         }
 
     def read_close(self, ticket: int):
-        """The position `ticket`, whether a buy closes it, that order type, and
-        the market orders of that type working on its symbol, whoever sent
-        them; `None` when the orders could not be read. The orders are read
-        first: one that fills between the reads is then counted twice, not
-        missed."""
+        """The position `ticket`, whether a buy closes it, that order type, the
+        market orders of that type working on its symbol, whoever sent them
+        (`None` when the orders could not be read), and this bridge's own
+        closes not seen yet. The position is read last: a close that fills
+        between the reads is then counted twice, not missed."""
         t = self.terminal
         orders = t.orders_get()
+        waiting = self.cache.closes.unseen(t, ticket, orders)
         found = t.positions_get(ticket=ticket)
+        if found is None:
+            raise RequestError(f"position {ticket} could not be read: nothing was sent")
         if not found:
             # On a netting account a "closing" deal for a position that is gone
             # opens a fresh one the other way. Refused here, never sent.
@@ -567,42 +580,24 @@ class ExecSession(TransportMixin):
         position = found[0]
         closing_buy = int(position.type) != const(t, "POSITION_TYPE_BUY", 0)
         closing_type = const(t, "ORDER_TYPE_BUY", 0) if closing_buy else const(t, "ORDER_TYPE_SELL", 1)
+        waiting = [(close, left) for close, left in waiting if close.side == closing_type]
         if orders is None:
-            return position, closing_buy, closing_type, None
+            return position, closing_buy, closing_type, None, waiting
         working = [o for o in orders if o.symbol == position.symbol and int(o.type) == closing_type]
-        return position, closing_buy, closing_type, working
+        return position, closing_buy, closing_type, working, waiting
 
-    def left_to_close(self, position, closing_type: int, working):
-        """What of `position` neither the `working` orders nor this bridge's
-        own unseen closes take off, and those closes: two closes for the whole
-        of it would open the other way. Orders that could not be read hold no
-        exit back. `close_facts` says which it was."""
-        listed = {int(o.ticket): float(o.volume_current) for o in working or ()}
-        waiting = self.cache.closes.unseen(self.terminal, position, closing_type, listed)
-        taken = round(sum(listed.values()) + sum(left for _, left in waiting), 8)
+    def left_to_close(self, position, working, waiting) -> float:
+        """What of `position` neither the `working` orders nor `waiting`, this
+        bridge's own unseen closes, take off: two closes for the whole of it
+        would open the other way. Orders that could not be read hold no exit
+        back. `close_facts` says which it was."""
+        taken = sum(float(o.volume_current) for o in working or ()) + sum(left for _, left in waiting)
         self.close_facts = {}
         if taken:
-            self.close_facts["working_closes"] = _volume_text(taken)
+            self.close_facts["working_closes"] = _volume_text(round(taken, 8))
         elif working is None:
             self.close_facts["working_closes"] = None
-        return round(float(position.volume) - taken, 8), waiting
-
-    def nothing_left(self, working, waiting) -> str:
-        """Why no close is sent. A close of unknown outcome is named once and
-        then no longer holds the next one back."""
-
-        def names(orders) -> str:
-            # A close the terminal timed out on came back without a ticket.
-            return ", ".join(f"order {o}" if o else "a close without an answer" for o in dict.fromkeys(orders))
-
-        unknown = self.cache.closes.give_up(waiting)
-        if unknown:
-            return (
-                f"the outcome of {names(close.order for close in unknown)} is unknown: it may have closed this position. "
-                "Check the position in the terminal; the next close is sent"
-            )
-        tickets = [int(o.ticket) for o in working] + [close.order for close, _ in waiting]
-        return f"{names(tickets)} already closes this position and is not done: nothing left to close"
+        return round(float(position.volume) - taken, 8)
 
     # -- state -------------------------------------------------------------
 
@@ -644,6 +639,10 @@ class ExecSession(TransportMixin):
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
+        unknown = self.cache.closes.forget_unknown(self.terminal)
+        if unknown:
+            log("EXEC_CLOSE_UNKNOWN", orders=unknown, action="tell_and_forget")
+            state["unknown_closes"] = unknown
         positions = self.terminal.positions_get(symbol=self.symbol)
         orders = self.terminal.orders_get(symbol=self.symbol)
         if state["account"] is not None and (positions is None or orders is None):
@@ -767,7 +766,7 @@ class ExecSession(TransportMixin):
     def push_state(self) -> None:
         state = self.build_state()
         body = json.dumps(state, separators=(",", ":"), sort_keys=True)
-        quiet = state.get("deals") == [] and state.get("closed_orders") == []
+        quiet = state.get("deals") == [] and state.get("closed_orders") == [] and "unknown_closes" not in state
         due = time.monotonic() - self.last_state_at >= STATE_HEARTBEAT_S
         if quiet and body == self.last_state_body and not due:
             return
