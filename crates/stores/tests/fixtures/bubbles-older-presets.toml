@@ -1,0 +1,77 @@
+# A presets file from before "Crypto default" shipped: the trader's own
+# version of one kept look among nine looks that were removed since.
+active = "default"
+
+[[presets]]
+name = "default"
+cluster_ms = 120
+dust_merge_ms = 40
+candle_summary = true
+
+[presets.bubbles]
+max_radius = 26.5
+show_consumption_front = true
+hollow_small_buys = true
+front_color = [255, 246, 205]
+
+[presets.live_lane]
+width_share = 0.42
+fold = "tape"
+
+[[presets]]
+name = "dense tape"
+cluster_ms = 90
+
+[presets.bubbles]
+opacity = 0.78
+trail_length = 14.0
+
+[[presets]]
+name = "mini index regions"
+cluster_ms = 333
+
+[presets.bubbles]
+max_radius = 21.0
+buy_color = [10, 20, 30]
+
+[[presets]]
+name = "mini index sweeps"
+region_rows = 6
+
+[presets.tick_bubbles]
+reference_quantity = 300.0
+max_radius = 18.0
+label_min_radius = 9.0
+opacity = 0.9
+reference_mode = "fixed"
+peak_spheres = true
+
+[[presets]]
+name = "consumption focus"
+
+[presets.bubbles]
+consumption_mark = "ring"
+show_impact_ring = true
+
+[[presets]]
+name = "3d spheres"
+
+[presets.bubbles]
+render_mode = "sphere"
+sphere_shading = 0.6
+
+[[presets]]
+name = "dense tape btc"
+overlap_merge = true
+
+[[presets]]
+name = "live lane pie"
+candle_summary = true
+
+[[presets]]
+name = "Binance BTC Spot spheres"
+volume_dot_full_quantity = 1.0
+
+[[presets]]
+name = "Binance BTC perpetual spheres"
+volume_dot_full_quantity = 10.0

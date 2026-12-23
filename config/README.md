@@ -82,8 +82,11 @@ Quantities (`min_quantity`, `size_reference_quantity`) are in the symbol's own
 units — contracts on the mini index, coins on Binance — so a size-based preset
 says which market it was built for.
 
-Two looks ship: "Crypto default" and "mini index regions". A look saved here or
-per asset that names a removed look, or asks for a removed drawing, opens on the
-look of its venue with your own window, display scale, layers and colours, and
-the log says so. Before the first save over such a file its old text is kept beside it,
-as `<file>.before-removed-looks`.
+Two looks ship: "Crypto default" and "mini index regions". Both are always there:
+this file adds looks, or overrides one of the same name. A removed look in it is
+skipped and stays in the file through every save; as `active`, it opens an asset
+no feed declares a look for on the shipped look of its venue. A look saved per
+asset that names a removed look, or any saved look that asks for a removed
+drawing, opens on a shipped one with your own window, display scale, layers and
+colours, and the log says so. Before the first save over such a file its old text
+is kept beside it, as `<file>.before-removed-looks`.

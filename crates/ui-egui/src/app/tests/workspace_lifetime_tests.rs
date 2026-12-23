@@ -263,11 +263,12 @@ fn workspace_lifetime_rebind_keeps_report_and_popup_while_unpresented_tail_settl
         let report = app.active_tab().paper.report_state();
         assert!(report.is_open());
         assert!(
-            report.snapshot().is_none(),
-            "settlement reloads history and invalidates the previous painted view"
+            report.report_reading(),
+            "settlement asks for the history again"
         );
         assert!(!app.active_tab_mut().paper.core_mut().take_journal_changed());
     }
+    settle_workers(&mut app);
     // A destination can need its own sizing pass before the window paints text.
     native_frame(&mut app, &ctx, destination);
     let rebound = native_frame(&mut app, &ctx, destination);

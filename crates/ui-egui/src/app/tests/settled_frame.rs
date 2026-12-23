@@ -43,11 +43,12 @@ pub(super) fn frame_instant(ctx: &egui::Context) -> Instant {
     pinned.map_or_else(Instant::now, |(at, _)| at)
 }
 
-/// Wait for every tab's book worker and adopt what it published, so the
+/// Wait for every tab's book worker and journal read, and adopt what it published, so the
 /// next frame lays out from a publication the test chose, not the host.
 pub(super) fn settle_workers(app: &mut QuantickApp) {
     for tab in app.runtime.tabs.iter_mut() {
         tab.tape_mut().flush_for_test();
+        tab.paper.land_report();
     }
 }
 

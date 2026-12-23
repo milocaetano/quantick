@@ -22,8 +22,7 @@ impl BubbleLook {
             return Vec::new();
         }
         self.presets()
-            .presets
-            .iter()
+            .looks()
             .filter(|preset| preset.tick_bubbles.is_some())
             .map(|preset| preset.name.clone())
             .collect()
