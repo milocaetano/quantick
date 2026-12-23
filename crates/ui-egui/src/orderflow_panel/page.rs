@@ -54,6 +54,9 @@ pub(super) type Samples<'a> = (&'a BubbleLook, &'a HeatmapConfig, bool);
 
 /// `side`'s style `name` drawn inside `rect` by the chart's own painters.
 fn paint(ui: &egui::Ui, samples: &Samples<'_>, style: (LaneSide, Option<&str>), rect: egui::Rect) {
+    if !ui.is_rect_visible(rect) {
+        return;
+    }
     let &(look, config, lights) = samples;
     let palette = theme::surface(
         ui.ctx(),

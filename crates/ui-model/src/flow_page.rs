@@ -366,11 +366,8 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
         note: None,
     };
     let switch = |label, layer: Layer, to| {
-        let off = if layer.blocked {
-            Some(NOT_ON_THIS_FEED)
-        } else {
-            hidden
-        };
+        // A hidden side blocks its own layers: that is the reason, not the feed.
+        let off = hidden.or(layer.blocked.then_some(NOT_ON_THIS_FEED));
         let (on, turns) = (layer.on, Turn::Layer(to));
         row(label, Control::Switch { on, turns }, off)
     };

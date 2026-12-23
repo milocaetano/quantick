@@ -168,8 +168,12 @@ fn the_trail_rows_say_why_they_wait_for_tick_bars() {
         let at = format!("tick {tick_chart}, {view:?}");
         for label in ["Bubble size", "Bubble style"] {
             assert_eq!(
-                find(&page, "TRAIL", label).off.is_some(),
-                off,
+                find(&page, "TRAIL", label).off,
+                off.then_some(if view == LaneView::TapeOnly && tick_chart {
+                    HIDDEN_SIDE
+                } else {
+                    TICK_BARS_ONLY
+                }),
                 "{at}: {label}"
             );
         }
@@ -243,6 +247,20 @@ fn a_market_hold_greys_the_tapes_rows_and_the_trail_switch() {
     let page = page(&facts);
     for (title, row) in rows(&page) {
         let waits = title == "TAPE" || row.label == "Show Trail (candles)";
-        assert_eq!(row.off.is_some(), waits, "{title} {}", row.label);
+        let why = waits.then_some(MARKET_HOLDS_TAPE);
+        assert_eq!(row.off, why, "{title} {}", row.label);
+    }
+}
+
+#[test]
+fn a_hidden_sides_switches_blame_the_view_and_a_shown_ones_the_feed() {
+    let mut facts = facts(true, LaneView::TapeOnly);
+    for own in [&mut facts.tape, &mut facts.trail] {
+        (own.bubbles.blocked, own.l2.blocked) = (true, true);
+    }
+    let page = page(&facts);
+    for label in ["Bubbles", "L2 (order book)"] {
+        assert_eq!(find(&page, "TRAIL", label).off, Some(HIDDEN_SIDE));
+        assert_eq!(find(&page, "TAPE", label).off, Some(NOT_ON_THIS_FEED));
     }
 }

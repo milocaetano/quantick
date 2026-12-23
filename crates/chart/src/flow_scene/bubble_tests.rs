@@ -69,14 +69,14 @@ fn buy_mark(center: [f32; 2], radius: f32, size: f32) -> BubbleMark {
     }
 }
 
+/// The normalized size of the test's large sample print.
+const LARGE_PRINT_SIZE: f32 = 0.85;
+
 /// The shipped presets tune `detail_min_radius` down to buy sphere shading
 /// on small prints — "dense tape btc" (the default open) sets it *below*
 /// `min_radius`. Anchoring the readability floor there made both the dust
 /// merge and the hollow ring inert on exactly the look the project opens
 /// with, which is the regression this guards.
-/// The normalized size of the test's large sample print.
-const LARGE_PRINT_SIZE: f32 = 0.85;
-
 #[test]
 fn a_low_detail_radius_does_not_disarm_the_readability_floor() {
     let dense_tape_btc = BubbleStyle {

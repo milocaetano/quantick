@@ -193,3 +193,16 @@ fn a_file_keeps_what_it_should_and_nothing_else() {
         "a request is this session's, never the file's"
     );
 }
+
+#[test]
+fn a_fold_an_older_file_wrote_keeps_its_meaning() {
+    let folds: AssetFolds = toml::from_str(
+        "[BTCUSDT]\nl2 = true\nbubbles = false\n[ETHUSDT]\nl2 = false\nbubbles = false\n",
+    )
+    .unwrap();
+    assert!(folds.section_open(BTC, PanelSection::L2));
+    assert!(!folds.section_open(BTC, PanelSection::Bubbles));
+    for section in PanelSection::ALL {
+        assert!(!folds.section_open(ETH, section));
+    }
+}
