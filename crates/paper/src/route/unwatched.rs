@@ -10,7 +10,7 @@ use quantick_engine::Side;
 use rust_decimal::Decimal;
 
 use super::{AccountKey, Route};
-use crate::account::PaperAccount;
+use crate::PaperAccount;
 use crate::format::{fmt_decimal, position_word};
 
 /// The popup's whole content, handed over whenever it changes.
