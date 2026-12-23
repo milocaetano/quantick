@@ -50,7 +50,7 @@ fn a_tape_picture_fits_its_frame_whatever_radius_the_style_asks() {
 fn a_trail_picture_fits_its_frame_and_spheres_differ_from_regions() {
     let frame = rect(86.0, 44.0);
     let theme = ResolvedTheme::bundled_dark();
-    let spheres = Some((TickBubbleStyle::default(), PaletteChoice::Inherited));
+    let spheres = Some((TickBubbleStyle::fixed(1_000.0), PaletteChoice::Inherited));
     let pictures = [None, spheres].map(|tick| trail_sample(frame, tick, CANVAS, theme));
     for picture in &pictures {
         assert!(inside(frame, picture));
