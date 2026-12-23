@@ -1,2 +1,0 @@
-# One wiring test: the code icon click and the Enter / Ctrl+Enter keys reach the right asks.
-crates/ui-egui +72
