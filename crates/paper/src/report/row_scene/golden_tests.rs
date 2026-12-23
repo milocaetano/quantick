@@ -53,7 +53,9 @@ fn describe(prims: &[ScenePrim]) -> Vec<String> {
             ScenePrim::Rect(bounds, radius, ink) => {
                 format!("rect {} r{radius} {}", rect(bounds), hex(ink))
             }
-            ScenePrim::EndsRect(bounds, [top, bottom], ink) => {
+            ScenePrim::Plate(bounds, [top, ne, bottom, se], ink, None)
+                if top == ne && bottom == se =>
+            {
                 format!("ends {} r{top}/{bottom} {}", rect(bounds), hex(ink))
             }
             ScenePrim::RectStroke(bounds, radius, s) => {

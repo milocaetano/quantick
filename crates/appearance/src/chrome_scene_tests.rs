@@ -188,7 +188,7 @@ fn a_calm_lamp_fills_its_bar_with_the_days_loss() {
     golden(
         &lamp([0.0, 0.0, 190.0, 26.0], &lamp_, &typography, &FixedMeasure),
         &[
-            "OutlinedRect([0.0, 0.0, 190.0, 26.0], 4.0, Token(Control, 1.0), Stroke { width: 1.0, ink: Token(Border, 1.0) })",
+            "Plate([0.0, 0.0, 190.0, 26.0], [4.0, 4.0, 4.0, 4.0], Token(Control, 1.0), Some(Stroke { width: 1.0, ink: Token(Border, 1.0) }))",
             "Rect([48.0, 10.5, 96.0, 15.5], 2.5, Token(Border, 1.0))",
             "Rect([48.0, 10.5, 60.0, 15.5], 2.5, Token(TextMuted, 1.0))",
             "Text(TextRun { at: [8.0, 13.0], text: \"\\u{e306}\", ink: Token(TextMuted, 1.0), align: Left, font: Body, size: 13.0 })",
@@ -217,7 +217,7 @@ fn a_locked_lamp_is_a_solid_fill_under_white_ink_and_shows_no_bar() {
     };
     let expected = [
         format!(
-            "OutlinedRect([0.0, 0.0, 190.0, 26.0], 4.0, {red}, Stroke {{ width: 1.0, ink: {red} }})"
+            "Plate([0.0, 0.0, 190.0, 26.0], [4.0, 4.0, 4.0, 4.0], {red}, Some(Stroke {{ width: 1.0, ink: {red} }}))"
         ),
         text("8.0", LOCK),
         text("20.5", "LOCKED"),

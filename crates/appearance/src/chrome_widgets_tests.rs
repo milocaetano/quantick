@@ -34,14 +34,14 @@ fn market_chip_outlines_inset_and_centres_venue_letter() {
     assert_eq!(prims.len(), 2);
     assert_eq!(
         prims[0],
-        ScenePrim::OutlinedRect(
+        ScenePrim::Plate(
             [10.0, 14.0, 26.0, 30.0],
-            4.0,
+            [4.0; 4],
             Token::Inset.into(),
-            Stroke {
+            Some(Stroke {
                 width: 1.0,
                 ink: Token::Border.into(),
-            },
+            }),
         ),
     );
     assert_eq!(texts(&prims).collect::<Vec<_>>(), vec!["B"]);

@@ -11,10 +11,11 @@ use quantick_chart::flow_scene::pane::{self, BubblePass, KeptFlow, TapeMemory};
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
 use quantick_chart::state::ChartState;
 use quantick_engine::BarFootprint;
-use quantick_orderflow::LiveEdge;
 use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
+use quantick_orderflow::engine::{
+    PENDING_LANE_REFERENCE_MS, ProjectionRequest, SideRequests, VisibleOrderflow,
+};
 use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks, StageReading};
 use quantick_orderflow::kept_screen::PaintAsk;
 use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
@@ -22,15 +23,21 @@ use quantick_orderflow::projection::{
     CarriedTape, HeldHeat, PaneGeometry, PastHeat, PastTape, PriceWindow,
 };
 use quantick_orderflow::tape_view::TapeEnd;
+use quantick_orderflow::{LaneSide, LiveEdge};
 
 use super::{OrderflowPane, VisibleBarTimeline};
 
 impl<T: WorkerThreads> OrderflowPane<T> {
-    /// Request projection of the visible bar slice and return the newest
-    /// already-built frame. Never blocks: a heavy projection only delays the
-    /// next frame swap, not the UI. Marks where the request and the pending
-    /// tape's frame end on `marks`, and opens the pane's next frame of stage
-    /// timings ([`Self::record_stages`]).
+    /// Request projection of the visible bar slice for each side shown and
+    /// return one already-built frame to paint the whole pane from. The two
+    /// sides share one price range today, so one frame answers both; once
+    /// their frames differ this is the trail's, and the tape's half must be
+    /// painted from its own published frame instead
+    /// ([`quantick_orderflow::engine::BookPublished::frame_of`]).
+    ///
+    /// Never blocks: a heavy projection only delays the next frame swap, not
+    /// the UI. Marks where the request and the pending tape's frame end on
+    /// `marks`, and opens the pane's next frame of stage timings ([`Self::record_stages`]).
     #[allow(clippy::too_many_arguments)]
     pub fn project_visible(
         &mut self,
@@ -84,7 +91,16 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             bucket: self.published.base_price_grouping,
             axis: price_range,
         };
-        let painted = (self.kept).open_paint(ask, self.published.frame.as_ref());
+        // A pane with no lane to draw is the trail's, whatever its switches say.
+        let shown = self.config.live_lane.shown_view();
+        let tape = lane && shown.shows(LaneSide::Tape);
+        let trail = !tape || shown.shows(LaneSide::Trail);
+        let side = if trail {
+            LaneSide::Trail
+        } else {
+            LaneSide::Tape
+        };
+        let painted = (self.kept).open_paint(ask, self.published.frame_of(side));
         marks.ended(FrameStage::Request, None);
         let frame = self.complete_pending_frame(&request, painted.as_ref());
         let key = (
@@ -95,7 +111,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_motion.get_mut().open_frame(key);
         self.past_heat.get_mut().advance_frame();
         marks.ended(FrameStage::PendingTape, None);
-        self.worker.send(BookCommand::Project(request));
+        self.worker
+            .send(BookCommand::Project(Box::new(SideRequests {
+                trail: trail.then(|| request.clone()),
+                tape: tape.then_some(request),
+            })));
         let live = self.tape_end.is_live();
         frame.map(|frame| {
             let edge = self.tape_edge(&frame).filter(|_| live);

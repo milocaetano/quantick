@@ -5,6 +5,7 @@ use crate::{
     market_settings_store::MarketSettingsStore,
     session::LayoutSession,
 };
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -115,10 +116,15 @@ impl LayoutStore {
     pub fn revision(&self) -> u64 {
         self.revision
     }
-    /// After a desk is read: drop every pane's own copy that no pane holds and
-    /// no restored tab names, and owe the file the change.
-    pub fn prune_private(&mut self, named: impl IntoIterator<Item = LayoutId>, now: Instant) {
-        if self.session.prune_private(named) {
+    /// After a desk is read: [`LayoutSession::prune_private`], owing the file
+    /// the change.
+    pub fn prune_private(
+        &mut self,
+        named: impl IntoIterator<Item = LayoutId>,
+        awaited: BTreeSet<LayoutId>,
+        now: Instant,
+    ) {
+        if self.session.prune_private(named, awaited) {
             self.mark_changed(now);
         }
     }

@@ -83,7 +83,7 @@ pub enum Intent {
     Workspace(String),
     Finish {
         escape: bool,
-        scrim_clicked: bool,
+        scrim_pressed: bool,
         dropdown_open: bool,
     },
 }
@@ -187,10 +187,10 @@ impl crate::Model for Model {
             }
             Intent::Finish {
                 escape,
-                scrim_clicked,
+                scrim_pressed,
                 dropdown_open,
             } => {
-                if escape || (scrim_clicked && !dropdown_open) {
+                if escape || (scrim_pressed && !dropdown_open) {
                     return Self::update(state, Intent::Close);
                 }
                 return state.pending.take();
