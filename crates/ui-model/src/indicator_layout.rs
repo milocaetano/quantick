@@ -24,6 +24,7 @@
 //! attached to and out of every layout: they are an agent's overlay, removed
 //! by the agent, and were never part of what a trader keeps.
 
+use crate::input_orders::InputOrders;
 use quantick_chart::indicator_registry::{IndicatorHost, IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource, SlotId};
 use quantick_chart::indicator_style::{PlotOverride, StyleOverride};
@@ -31,7 +32,8 @@ use quantick_chart::indicator_views::{IndicatorView, IndicatorViews};
 use quantick_control_wire::held::Invariant as _;
 use quantick_control_wire::indicator_host::IndicatorRefusal;
 use quantick_control_wire::native_indicator as wire;
-use quantick_indicators::InputValue;
+use quantick_indicators::script_runtime::is_javascript;
+use quantick_indicators::{InputSpec, InputValue, carry_by_name};
 use quantick_stores::indicator_state::{SavedInputExt as _, SavedPlotStyleExt as _};
 use quantick_stores::script_library::{LoadedScript, ScriptLibrary, script_title};
 use quantick_workspace::indicator_document::SavedPlotStyle;
@@ -108,6 +110,8 @@ pub struct IndicatorLayout<'a, P> {
     pub registry: &'a mut IndicatorRegistry,
     pub store: &'a mut LayoutStore,
     pub library: &'a ScriptLibrary,
+    /// What order each script's saved input values are in.
+    pub orders: &'a mut InputOrders,
     /// When this edit happens: it starts the layout store's save clock.
     pub now: Instant,
 }
@@ -196,6 +200,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
             }
             _ => (name, kind),
         };
+        self.orders.forget_unless_running(self.registry, name);
         let file_info = index.and_then(|index| self.library.file_info(index));
         let added = match loaded {
             LoadedScript::Read { text, .. } => {
@@ -267,8 +272,12 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
             let owner = self.slot_at(at, slot).invariant("existing indicator pane");
             match entry.inputs {
                 SavedInputs::Bind(values) => {
-                    self.panes
-                        .send(at, IndicatorCommand::SetInputs { slot, values });
+                    let command = IndicatorCommand::SetInputs {
+                        slot,
+                        values,
+                        declared: Vec::new(),
+                    };
+                    self.panes.send(at, command);
                 }
                 SavedInputs::Dropped { saved, readable } => tracing::warn!(
                     target: "quantick::app",
@@ -424,25 +433,68 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
 
     /// Mirror committed inputs: the entry records the values the trader
     /// applied, and the same position on every other pane of the layout is
-    /// sent them.
+    /// sent them, each value under its input's name: a pane may run another
+    /// version of the script than the origin.
     ///
     /// Committed, never previewed: the settings dialog's live preview goes
     /// to the origin's worker alone and never reaches here, so a slider
     /// mid-drag can never land in the file or on another chart.
     fn mirror_inputs(&mut self, origin: TabSlot, values: &[InputValue]) {
-        let saved = values.iter().map(SavedInput::from_value).collect();
+        let view = self.view_at(origin);
+        let declared = view.map_or_else(Vec::new, |view| view.descriptor.inputs.clone());
+        let in_order = self.in_saved_order(origin, &declared, values);
+        let saved = in_order.iter().map(SavedInput::from_value).collect();
         let Some(targets) = self.mirror_slots(origin, LayoutEdit::Inputs(saved)) else {
             return;
         };
         for target in targets {
             let at = (target.tab, target.side);
             if self.panes.pane(at).is_some() {
-                let (slot, values) = (target.slot, values.to_vec());
-                self.panes
-                    .send(at, IndicatorCommand::SetInputs { slot, values });
+                let command = IndicatorCommand::SetInputs {
+                    slot: target.slot,
+                    values: values.to_vec(),
+                    declared: declared.clone(),
+                };
+                self.panes.send(at, command);
             }
         }
         self.mark_dirty();
+    }
+
+    /// `values`, edited on `origin` under the inputs `declared`, as its entry
+    /// saves them: a JavaScript script's by input name, in the order its
+    /// saved values are in, an input `declared` lacks keeping what it had.
+    fn in_saved_order(
+        &self,
+        origin: TabSlot,
+        declared: &[InputSpec],
+        values: &[InputValue],
+    ) -> Vec<InputValue> {
+        let ordered = match self.registry.kind(origin) {
+            Some(SavedKind::Script { name }) if is_javascript(name) => self.saved_order(name),
+            _ => None,
+        };
+        let entry = saved_entry(&self.panes, self.registry, self.store, origin);
+        match (ordered, entry) {
+            (Some(ordered), Some(entry)) if !declared.is_empty() => {
+                let current: Vec<_> = entry.inputs.iter().map(SavedInput::to_value).collect();
+                carry_by_name(declared, values, &ordered, &current)
+            }
+            _ => values.to_vec(),
+        }
+    }
+
+    /// The inputs script `name`'s saved values are ordered by: the order
+    /// remembered, else what a view running the file declares, else what one
+    /// still on an older version does. `None` before any view has answered.
+    pub(crate) fn saved_order(&self, name: &str) -> Option<Vec<InputSpec>> {
+        if let Some(ordered) = self.orders.get(name) {
+            return Some(ordered.to_vec());
+        }
+        let views = (self.registry.script_slots(name)).filter_map(|owner| self.view_at(owner));
+        let declaring = views.filter(|view| !view.descriptor.inputs.is_empty());
+        let running = declaring.min_by_key(|view| view.stale.is_some())?;
+        Some(running.descriptor.inputs.clone())
     }
 
     /// Mirror the origin's style layer: the entry records it, and the same
@@ -555,6 +607,7 @@ impl<P: IndicatorPanes> IndicatorLayout<'_, P> {
                 let command = IndicatorCommand::SetInputs {
                     slot,
                     values: values.clone(),
+                    declared: Vec::new(),
                 };
                 self.panes.send(at, command);
                 IndicatorEdit::Inputs(owner, values)

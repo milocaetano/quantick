@@ -29,6 +29,7 @@ use crate::indicator_layout::IndicatorEdit;
 use crate::indicator_settings::Intent;
 #[cfg(any(feature = "scenario-harness", test))]
 use crate::indicator_settings::SettingsTab;
+use crate::input_orders::InputOrders;
 
 #[cfg(test)]
 #[path = "indicator_manager_tests.rs"]
@@ -51,8 +52,8 @@ pub struct IndicatorManager {
     /// Last hot-reload poll instant (the poll runs about once a second;
     /// file metadata every frame would be waste).
     pub last_script_poll: Instant,
-    /// How the values saved for each reloaded script are ordered.
-    pub input_orders: crate::script_reload::InputOrders,
+    /// What order each script's saved input values are in.
+    pub input_orders: InputOrders,
     /// Named input setups per indicator kind, offered by the settings
     /// dialog's preset picker.
     pub indicator_presets: PresetStore,
@@ -111,6 +112,7 @@ impl IndicatorManager {
         index: usize,
     ) -> Option<(SlotId, LibraryAttachment)> {
         let name = self.script_library.entries().get(index)?.name.clone();
+        (self.input_orders).forget_unless_running(&self.registry, &name);
         match self.script_library.load_at(index)? {
             LoadedScript::Read { text, .. } => {
                 let attached = self.registry.attach_script(pane, target, name, text, false);

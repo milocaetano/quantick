@@ -17,7 +17,6 @@ use quantick_indicators::{InputSpec, InputValue, bind_by_name};
 use quantick_stores::indicator_state::{SavedInput, SavedInputExt as _};
 use quantick_stores::script_library::{ScriptDocument, ScriptLibrary};
 use quantick_workspace::layout_store::LayoutStore;
-use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
 #[cfg(test)]
@@ -26,10 +25,6 @@ mod script_reload_tests;
 
 /// How often the script files' modification times are read.
 pub const SCRIPT_RELOAD_POLL_INTERVAL: Duration = Duration::from_millis(1_000);
-
-/// The inputs each script's saved values are ordered by, once [`publish`]
-/// ordered them; a script it lacks is ordered as its running view declares.
-pub type InputOrders = BTreeMap<String, Vec<InputSpec>>;
 
 /// The watched scripts whose file changed: owner, file name and new text.
 pub fn changed_scripts(
@@ -110,12 +105,32 @@ pub fn reloads_on_save(document: &ScriptDocument) -> bool {
     is_javascript(&document.id)
 }
 
+/// Before a save replaces the file of script `name`: note what order its
+/// saved values are in when no view says it, read off the file they were
+/// saved for. A file that does not load leaves the order unknown.
+pub fn note_order(
+    layout: &mut IndicatorLayout<'_, impl IndicatorPanes>,
+    name: &str,
+    runtime: &'static dyn ScriptRuntime,
+) {
+    layout.orders.forget_unless_running(layout.registry, name);
+    if !is_javascript(name) || layout.saved_order(name).is_some() {
+        return;
+    }
+    let replaced = layout.library.index_of(name);
+    let source = replaced.and_then(|index| layout.library.read(index)?.ok());
+    let script = source.and_then(|source| JsScript::load(runtime, &source).ok());
+    if let Some(script) = script {
+        let declared = script.declaration().inputs.clone();
+        layout.orders.remember(name, declared);
+    }
+}
+
 /// Reload every slot running `document` with its new source, each keeping the
 /// inputs the trader set. A JavaScript script's values follow their input's
 /// name, on the layouts that save them too; any other binds by position.
 pub fn publish(
     layout: &mut IndicatorLayout<'_, impl IndicatorPanes>,
-    orders: &mut InputOrders,
     document: &ScriptDocument,
     runtime: &'static dyn ScriptRuntime,
 ) {
@@ -125,7 +140,7 @@ pub fn publish(
         .flatten()
         .map(|script| script.declaration().inputs.clone());
     if let Some(declared) = &declared {
-        order_saved_inputs(layout, orders, (&document.id, declared), &owners);
+        order_saved_inputs(layout, &document.id, declared);
     }
     for owner in owners {
         let saved = saved_inputs(&layout.panes, layout.registry, layout.store, owner);
@@ -149,20 +164,13 @@ pub fn publish(
 /// restart all bind them to the inputs the trader set.
 fn order_saved_inputs(
     layout: &mut IndicatorLayout<'_, impl IndicatorPanes>,
-    orders: &mut InputOrders,
-    (name, declared): (&str, &[InputSpec]),
-    owners: &[TabSlot],
+    name: &str,
+    declared: &[InputSpec],
 ) {
     // A view still shows the version before the last reload until its worker
     // answers, and for good when that reload failed there, so the order the
     // last reload wrote comes first.
-    let Some(ordered) = orders.get(name).cloned().or_else(|| {
-        let mut views = owners.iter().filter_map(|owner| layout.view_at(*owner));
-        views.find_map(|view| {
-            let inputs = &view.descriptor.inputs;
-            (!inputs.is_empty()).then(|| inputs.clone())
-        })
-    }) else {
+    let Some(ordered) = layout.saved_order(name) else {
         return;
     };
     let mut changed = false;
@@ -179,7 +187,7 @@ fn order_saved_inputs(
     if changed {
         layout.store.mark_changed(layout.now);
     }
-    orders.insert(name.to_owned(), declared.to_vec());
+    layout.orders.remember(name, declared.to_vec());
 }
 
 /// Reload every slot whose script file changed on disk since the last poll.
@@ -195,7 +203,7 @@ pub fn reload_changed(
             text,
         };
         // An edit made outside binds the saved values by position.
-        manager.input_orders.remove(&name);
+        manager.input_orders.forget(&name);
         let saved = saved_inputs(&*panes, &manager.registry, store, owner);
         if send_reload(panes, owner, source, saved) {
             log_reload(owner, &name);

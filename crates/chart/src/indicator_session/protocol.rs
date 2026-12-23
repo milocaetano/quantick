@@ -1,7 +1,8 @@
 use crate::indicator_session::IndicatorSource;
 use quantick_engine::Trade;
 use quantick_indicators::{
-    EvalError, FootprintBar, IndicatorDescriptor, InputValue, ObjectSnapshot, PreviewFrame, Rgba8,
+    EvalError, FootprintBar, IndicatorDescriptor, InputSpec, InputValue, ObjectSnapshot,
+    PreviewFrame, Rgba8,
 };
 
 /// One rung of the lane ladder as the UI receives it: the instant on the
@@ -55,6 +56,10 @@ pub enum IndicatorCommand {
     SetInputs {
         slot: SlotId,
         values: Vec<InputValue>,
+        /// The inputs `values` were edited under. A JavaScript slot may run
+        /// another version, and takes each value by its input's name; empty,
+        /// or any other source, binds by position.
+        declared: Vec<InputSpec>,
     },
     /// Replace a slot's source wholesale (hot reload). On a compile error,
     /// or a JavaScript version that throws over this pane's bars, the last
@@ -216,13 +221,19 @@ pub fn fold_parked(
             }
         }
         (
-            IndicatorCommand::SetInputs { slot, values },
+            IndicatorCommand::SetInputs {
+                slot,
+                values,
+                declared,
+            },
             IndicatorCommand::SetInputs {
                 slot: next_slot,
                 values: next_values,
+                declared: next_declared,
             },
         ) if *slot == next_slot => {
             *values = next_values;
+            *declared = next_declared;
             None
         }
         (

@@ -236,6 +236,39 @@ fn a_value_saved_under_a_name_follows_it_through_an_edited_declaration() {
     assert!(bind_by_name(&saved_as, &[], &[]).values.is_empty());
 }
 
+/// An edit carried to a version with other inputs changes only the inputs both
+/// declare as the same type; the rest keep the values that version runs.
+#[test]
+fn an_edit_carried_by_name_leaves_other_inputs_as_they_run() {
+    let int = |name: &str| InputSpec::Int {
+        name: name.into(),
+        title: name.into(),
+        default: 1,
+        min: None,
+        max: None,
+        step: None,
+        options: Vec::new(),
+    };
+    let flag = InputSpec::Bool {
+        name: "retyped".into(),
+        title: "retyped".into(),
+        default: false,
+    };
+    let from = [int("length"), int("retyped"), int("gone")];
+    let to = [int("added"), flag, int("length"), int("late")];
+    let edit = [7, 8, 9].map(InputValue::Int);
+    let runs = [InputValue::Int(1200), InputValue::Bool(true)].map(Some);
+    assert_eq!(
+        carry_by_name(&from, &edit, &to, &runs),
+        [
+            InputValue::Int(1200),
+            InputValue::Bool(true),
+            InputValue::Int(7),
+            InputValue::Int(1),
+        ]
+    );
+}
+
 #[test]
 fn defaults_seed_matching_values() {
     let spec = InputSpec::Int {

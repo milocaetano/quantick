@@ -160,15 +160,13 @@ pub fn apply_settings_change<S: TabShell>(
     if runtime.validate_target(change.target()).is_err() {
         return None;
     }
-    let worker = change.worker_target().and_then(|target| {
-        runtime
-            .tabs
-            .by_id(target.tab)
-            .map(|tab| &tab.pane(target.side).indicator_worker)
-    });
-    let (edit, command) = change.route();
-    if let (Some(worker), Some(command)) = (worker, command) {
-        worker.send(command);
+    let target = change.target();
+    let pane = (runtime.tabs.by_id(target.tab)).map(|tab| tab.pane(target.side));
+    let view = pane.and_then(|pane| pane.indicators.all().iter().find(|v| v.slot == target.slot));
+    let declared = view.map_or(&[][..], |view| &view.descriptor.inputs);
+    let (edit, command) = change.route(declared);
+    if let (Some(pane), Some(command)) = (pane, command) {
+        pane.indicator_worker.send(command);
     }
     edit
 }
@@ -302,14 +300,16 @@ pub fn write_library_script<S: TabShell + 'static>(
     source: &str,
     replace: bool,
 ) -> Result<(), IndicatorRefusal> {
+    let store = runtime.workspace.files.layouts_mut();
     let indicators = &mut runtime.indicators;
+    let mut layout = script_layout(&mut runtime.tabs, indicators, store);
+    script_reload::note_order(&mut layout, id, crate::scripts::script_runtime());
     let document = (indicators.script_library)
         .write(id, source, replace)
         .map_err(|error| IndicatorRefusal::Rejected(error.to_string()))?;
     if script_reload::reloads_on_save(&document) {
         let library = &indicators.script_library;
         editor_host::observe_saved(library, &mut indicators.registry, &document);
-        let store = runtime.workspace.files.layouts_mut();
         publish_script(&mut runtime.tabs, indicators, store, &document);
     }
     Ok(())
@@ -323,18 +323,24 @@ pub(crate) fn publish_script<S: TabShell + 'static>(
     store: &mut LayoutStore,
     document: &ScriptDocument,
 ) {
-    let mut layout = IndicatorLayout {
+    let mut layout = script_layout(tabs, indicators, store);
+    script_reload::publish(&mut layout, document, crate::scripts::script_runtime());
+}
+
+/// The panes lent with the indicator state a script's reload changes.
+fn script_layout<'a, S: TabShell + 'static>(
+    tabs: &'a mut Arrangement<Tab<S>>,
+    indicators: &'a mut IndicatorManager,
+    store: &'a mut LayoutStore,
+) -> IndicatorLayout<'a, Tabs<&'a mut Arrangement<Tab<S>>>> {
+    IndicatorLayout {
         panes: Tabs(tabs),
         registry: &mut indicators.registry,
         store,
         library: &indicators.script_library,
+        orders: &mut indicators.input_orders,
         now: crate::metrics::instant_now(),
-    };
-    let (orders, runtime) = (
-        &mut indicators.input_orders,
-        crate::scripts::script_runtime(),
-    );
-    script_reload::publish(&mut layout, orders, document, runtime);
+    }
 }
 
 /// Spawn a detached background script validation worker for `document`.

@@ -214,6 +214,7 @@ fn a_legend_action_lands_on_the_pane_that_drew_it() {
                     target,
                     title,
                     values,
+                    ..
                 }),
             ) => {
                 assert_eq!(target, at(side, ema), "{row}");

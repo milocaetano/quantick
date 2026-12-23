@@ -1,6 +1,8 @@
 use crate::indicator_session::{IndicatorEvent, IndicatorSource, SessionEffects, SlotId};
 use quantick_engine::forming_run::FormingRun;
-use quantick_indicators::{EvalError, IndicatorHost, InputValue, InstanceId};
+use quantick_indicators::{
+    EvalError, IndicatorHost, InputSpec, InputValue, InstanceId, carry_by_name,
+};
 use std::collections::BTreeMap;
 /// Live host, source bindings and publication history for one consumer.
 /// Runtime, filesystem, UI and persistence state belong to the caller.
@@ -136,7 +138,7 @@ impl IndicatorSession {
     pub(crate) fn set_inputs(
         &mut self,
         slot: SlotId,
-        values: Vec<InputValue>,
+        (mut values, declared): (Vec<InputValue>, &[InputSpec]),
         effects: &mut impl SessionEffects,
     ) {
         let host = &mut self.host;
@@ -155,6 +157,12 @@ impl IndicatorSession {
                 mirror.values = values;
                 return;
             };
+            // The edit may come from a chart running another version.
+            let running = host.descriptor(host_id).filter(|_| !declared.is_empty());
+            if let Some(running) = running.filter(|_| mirror.source.is_javascript()) {
+                let current: Vec<_> = mirror.values.iter().cloned().map(Some).collect();
+                values = carry_by_name(declared, &values, &running.inputs, &current);
+            }
             match mirror.source.build_with(Some(&values), effects) {
                 Ok(indicator) => {
                     // Mirror what the instance bound, not what

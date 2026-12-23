@@ -1,7 +1,6 @@
 //! C3-C7: the UI and gateway share source persistence and the reload adapter.
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use quantick_chart::indicator_session::IndicatorCommand;
 use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_control_wire::script::validate_script;
 use quantick_stores::script_library::{
@@ -289,17 +288,12 @@ fn script_library_end_to_end() {
         0,
     );
     let target = app.runtime.indicators.registry.slot_kinds()[0].0;
-    let inputs = vec![quantick_indicators::InputValue::Int(4)];
-    app.active_tab()
-        .flow_pane
-        .indicator_worker
-        .send(IndicatorCommand::SetInputs {
-            slot: target.slot,
-            values: inputs.clone(),
-        });
-    app.indicator_wiring().apply_indicator_edit(
-        quantick_ui_model::indicator_layout::IndicatorEdit::Inputs(target, inputs),
-    );
+    let change = quantick_ui_model::indicator_settings::Change::Inputs {
+        target,
+        values: vec![quantick_indicators::InputValue::Int(4)],
+        commit: true,
+    };
+    (app.indicator_wiring()).apply_indicator_settings_change(change);
     settle_indicators(&mut app);
     let output = values(&app);
     edit(&mut app, Action::Save);
@@ -810,4 +804,28 @@ fn script_editor_action_batch_settles_success_and_refusal_before_next_request() 
             .unwrap(),
         Some(readback)
     );
+}
+
+#[test]
+fn a_replaced_script_rebinds_its_open_settings_window() {
+    let (mut app, _commands) = app_with_history(40);
+    let directory = crate::scratch::ScratchDir::new("settings-replaced");
+    app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
+    let save = |app: &mut QuantickApp, source| {
+        let saved = (app.indicator_owners()).write_library_script("line.js", source, true);
+        saved.unwrap();
+        settle_indicators(app);
+    };
+    let source = "indicator('a'); plot(input.int('Length', 5), 'p');";
+    save(&mut app, source);
+    (app.indicator_owners().add_library_script("line.js")).unwrap();
+    settle_indicators(&mut app);
+    let slot = app.active_tab().flow_pane.indicators.all()[0].slot;
+    app.apply_toolbar_action(ToolbarAction::OpenIndicatorSettings(slot.0));
+    let source = "indicator('b'); input.int('Shift', 9); input.int('Length', 5); plot(1, 'p');";
+    save(&mut app, source);
+    run_frame(&mut app, &egui::Context::default());
+    let dialog = app.surfaces.indicator_settings.model_state.dialog();
+    let expected = [9, 5].map(quantick_indicators::InputValue::Int);
+    assert_eq!(dialog.expect("still open").draft, expected);
 }

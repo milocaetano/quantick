@@ -6,10 +6,11 @@ use quantick_chart::indicator_session::IndicatorCommand;
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_indicators::InputValue;
 use quantick_stores::script_library::ScriptLibrary;
-use quantick_ui_model::indicator_layout::IndicatorEdit;
+use quantick_ui_model::indicator_settings::Change;
+use quantick_workspace::indicator_document::SavedIndicator;
 
 use super::*;
-use crate::indicator_ops::write_library_script;
+use crate::indicator_ops::{apply_settings_change, write_library_script};
 
 /// `Length` 5 and `Scale` 2 over the close.
 const FIRST: &str = "indicator(\"first\");
@@ -23,6 +24,15 @@ const REORDERED: &str = "indicator(\"reordered\");
 const scale = input.int(\"Scale\", 2);
 const shift = input.int(\"Shift\", 1000);
 const length = input.int(\"Length\", 5);
+plot(close[0] * scale + length + shift, \"p\");
+";
+
+/// [`REORDERED`], throwing on the context pane's bars only.
+const THROWS_ON_CONTEXT: &str = "indicator(\"second\");
+const scale = input.int(\"Scale\", 2);
+const shift = input.int(\"Shift\", 1000);
+const length = input.int(\"Length\", 5);
+if (close[0] > 500) throw new Error('too high');
 plot(close[0] * scale + length + shift, \"p\");
 ";
 
@@ -106,16 +116,38 @@ fn save(desk: &mut Desk, source: &str) {
     write_library_script(&mut desk.runtime, "line.js", source, true).expect("replaces");
 }
 
-/// The trader commits `values` on the flow pane, as the settings dialog does.
-fn commit(desk: &mut Desk, values: Vec<InputValue>) {
-    let target = desk.runtime.indicators.registry.slot_kinds()[0].0;
-    let slot = target.slot;
-    let worker = &(desk.runtime.tabs.runtime_mut(0).pane_mut(target.side)).indicator_worker;
-    worker.send(IndicatorCommand::SetInputs {
-        slot,
-        values: values.clone(),
-    });
-    (desk.adapter()).apply_indicator_edit(IndicatorEdit::Inputs(target, values));
+/// The trader commits `values` on tab 0's `side`, as the settings dialog does.
+fn commit_on(desk: &mut Desk, side: PaneSide, values: &[i64]) {
+    let mut owners = desk.runtime.indicators.registry.script_slots("line.js");
+    let target = owners.find(|owner| owner.side == side).expect("running");
+    drop(owners);
+    let change = Change::Inputs {
+        target,
+        values: values.iter().copied().map(InputValue::Int).collect(),
+        commit: true,
+    };
+    let edit = apply_settings_change(&desk.runtime, change).expect("a live slot");
+    desk.adapter().apply_indicator_edit(edit);
+}
+
+/// The set the layout holding the script saves.
+fn saved_set(desk: &Desk) -> Vec<SavedIndicator> {
+    let layouts = desk.runtime.workspace.files.layouts().book().layouts();
+    let holding = layouts.iter().find(|layout| !layout.indicators.is_empty());
+    holding.expect("the script is saved").indicators.clone()
+}
+
+/// The input values a chart opened from the saved layout runs, as after a
+/// restart.
+fn reopened(desk: &mut Desk) -> Vec<InputValue> {
+    let set = saved_set(desk);
+    let at = (desk.runtime.tabs.active_id(), PaneSide::Time(1));
+    let pane = desk.runtime.tabs.runtime_mut(0).pane_mut(at.1);
+    pane.indicator_worker = crate::indicator_worker::spawn();
+    let mut adapter = desk.adapter();
+    adapter.indicator_layout().remove_layout_indicators(at);
+    adapter.indicator_layout().materialise(at, &set);
+    view(desk, 0, at.1).input_values.clone()
 }
 
 /// A plot changed and saved draws its new values at once on every pane of
@@ -196,7 +228,7 @@ fn a_version_that_throws_on_one_pane_leaves_the_old_one_drawing_there() {
 #[test]
 fn a_version_that_throws_with_the_saved_inputs_leaves_the_old_one_drawing() {
     let mut desk = desk_running();
-    commit(&mut desk, vec![InputValue::Int(9), InputValue::Int(2)]);
+    commit_on(&mut desk, FLOW, &[9, 2]);
     let before = drawn(&mut desk, FLOW);
     assert_eq!(before, [29.0, 49.0, 69.0]);
     save(
@@ -214,7 +246,7 @@ fn a_version_that_throws_with_the_saved_inputs_leaves_the_old_one_drawing() {
 #[test]
 fn a_changed_input_follows_its_name_through_every_version() {
     let mut desk = desk_running();
-    commit(&mut desk, vec![InputValue::Int(7), InputValue::Int(3)]);
+    commit_on(&mut desk, FLOW, &[7, 3]);
     assert_eq!(drawn(&mut desk, FLOW), [37.0, 67.0, 97.0]);
 
     save(&mut desk, REORDERED);
@@ -223,23 +255,8 @@ fn a_changed_input_follows_its_name_through_every_version() {
     assert_eq!(drawn(&mut desk, CONTEXT), [3107.0, 3407.0]);
     let values = [3, 1000, 7].map(InputValue::Int);
     assert_eq!(view(&mut desk, 0, FLOW).input_values, values);
-    let layouts = desk.runtime.workspace.files.layouts();
-    let set = (layouts.book().layouts().iter())
-        .find_map(|layout| (!layout.indicators.is_empty()).then(|| layout.indicators.clone()))
-        .expect("the layout holds the script");
-    let tab = desk.runtime.tabs.active_id();
-    let at = (tab, PaneSide::Time(1));
-    desk.runtime
-        .tabs
-        .runtime_mut(0)
-        .pane_mut(at.1)
-        .indicator_worker = crate::indicator_worker::spawn();
-    desk.adapter()
-        .indicator_layout()
-        .remove_layout_indicators(at);
-    desk.adapter().indicator_layout().materialise(at, &set);
     assert_eq!(
-        view(&mut desk, 0, at.1).input_values,
+        reopened(&mut desk),
         values,
         "a chart opened from the layout reads the same values"
     );
@@ -253,6 +270,103 @@ fn a_changed_input_follows_its_name_through_every_version() {
         [12.0, 17.0, 22.0],
         "the retyped input takes its default; the other keeps its value"
     );
+}
+
+/// The context pane still runs the old version, which orders its inputs
+/// another way: an edit on the pane running the new one reaches it by name,
+/// and is saved in the new order.
+#[test]
+fn an_edit_on_the_good_chart_reaches_a_stale_one_by_name() {
+    let mut desk = desk_running();
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    assert_eq!(drawn(&mut desk, CONTEXT), [2107.0, 2407.0]);
+    save(&mut desk, THROWS_ON_CONTEXT);
+    assert_eq!(drawn(&mut desk, FLOW), [1037.0, 1067.0, 1097.0]);
+    assert!(view(&mut desk, 0, CONTEXT).stale.is_some());
+
+    commit_on(&mut desk, FLOW, &[4, 1200, 7]);
+    assert_eq!(drawn(&mut desk, FLOW), [1247.0, 1287.0, 1327.0]);
+    let context = view(&mut desk, 0, CONTEXT).input_values.clone();
+    assert_eq!(context, [7, 4].map(InputValue::Int));
+    assert_eq!(drawn(&mut desk, CONTEXT), [2807.0, 3207.0]);
+    assert_eq!(reopened(&mut desk), [4, 1200, 7].map(InputValue::Int));
+}
+
+/// An edit on the stale pane reaches the others by name too; an input only
+/// the new version declares keeps the value the trader gave it.
+#[test]
+fn an_edit_on_the_stale_chart_keeps_the_inputs_it_does_not_have() {
+    let mut desk = desk_running();
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    save(&mut desk, THROWS_ON_CONTEXT);
+    assert!(view(&mut desk, 0, FLOW).stale.is_none());
+    commit_on(&mut desk, FLOW, &[3, 1200, 7]);
+    assert!(view(&mut desk, 0, CONTEXT).stale.is_some());
+
+    commit_on(&mut desk, CONTEXT, &[7, 9]);
+    assert_eq!(drawn(&mut desk, CONTEXT), [6307.0, 7207.0]);
+    assert_eq!(drawn(&mut desk, FLOW), [1297.0, 1387.0, 1477.0]);
+    let expected = [9, 1200, 7].map(InputValue::Int);
+    assert_eq!(view(&mut desk, 0, FLOW).input_values, expected);
+    assert_eq!(reopened(&mut desk), expected);
+}
+
+/// An edit made before the panes answered the save still names the inputs of
+/// the version the trader was looking at.
+#[test]
+fn an_edit_that_overtakes_the_reload_binds_by_name() {
+    let mut desk = desk_running();
+    assert_eq!(drawn(&mut desk, FLOW), [25.0, 45.0, 65.0]);
+    save(&mut desk, REORDERED);
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    let expected = [3, 1000, 7].map(InputValue::Int);
+    assert_eq!(view(&mut desk, 0, FLOW).input_values, expected);
+    assert_eq!(view(&mut desk, 0, CONTEXT).input_values, expected);
+    assert_eq!(reopened(&mut desk), expected);
+}
+
+/// Take the script off every chart of the tab, leaving `set` saved.
+fn close_charts(desk: &mut Desk, set: &[SavedIndicator]) {
+    let tab = desk.runtime.tabs.active_id();
+    let mut adapter = desk.adapter();
+    for side in [FLOW, CONTEXT, PaneSide::Time(1)] {
+        (adapter.indicator_layout()).remove_layout_indicators((tab, side));
+    }
+    let layout = desk.runtime.workspace.files.layouts().book().active_id();
+    let store = desk.runtime.workspace.files.layouts_mut();
+    *store.session_mut().indicators_mut(layout).unwrap() = set.to_vec();
+}
+
+/// A workspace brings values saved for the file as it is now, which was put
+/// back outside while no chart ran it: the order the last save here left does
+/// not apply to them.
+#[test]
+fn a_workspace_switch_forgets_the_order_of_the_last_save() {
+    let mut desk = desk_running();
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    assert_eq!(drawn(&mut desk, FLOW), [37.0, 67.0, 97.0]);
+    let before = saved_set(&desk);
+    save(&mut desk, REORDERED);
+    close_charts(&mut desk, &[]);
+    std::fs::write(desk.dir.join("indicators").join("line.js"), FIRST).unwrap();
+
+    let at = (desk.runtime.tabs.active_id(), FLOW);
+    desk.adapter().indicator_layout().show(at, &before);
+    assert_eq!(drawn(&mut desk, FLOW), [37.0, 67.0, 97.0]);
+    save(&mut desk, REORDERED);
+    assert_eq!(drawn(&mut desk, FLOW), [1037.0, 1067.0, 1097.0]);
+}
+
+/// A layout no open chart shows is put in the new order too, read off the
+/// file the save replaces.
+#[test]
+fn a_layout_on_no_chart_keeps_its_values_by_name() {
+    let mut desk = desk_running();
+    commit_on(&mut desk, FLOW, &[7, 3]);
+    let set = saved_set(&desk);
+    close_charts(&mut desk, &set);
+    save(&mut desk, REORDERED);
+    assert_eq!(reopened(&mut desk), [3, 1000, 7].map(InputValue::Int));
 }
 
 /// An operator's overlay is on no layout: it reloads with the values it runs,
@@ -276,7 +390,11 @@ fn an_overlay_off_the_layout_keeps_its_values_by_name() {
     };
     let values = [8, 4].map(InputValue::Int).to_vec();
     let pane = desk.runtime.tabs.runtime_mut(0).pane_mut(side);
-    (pane.indicator_worker).send(IndicatorCommand::SetInputs { slot, values });
+    (pane.indicator_worker).send(IndicatorCommand::SetInputs {
+        slot,
+        values,
+        declared: vec![],
+    });
     assert_eq!(input_values(&mut desk), [8, 4].map(InputValue::Int));
     save(&mut desk, REORDERED);
     assert_eq!(input_values(&mut desk), [4, 1000, 8].map(InputValue::Int));

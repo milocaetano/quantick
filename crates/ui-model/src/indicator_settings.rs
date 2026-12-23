@@ -4,7 +4,7 @@ use quantick_chart::indicator_registry::{TabSlot, remap_side};
 use quantick_chart::indicator_session::{IndicatorCommand, SlotId};
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_indicators::{InputSpec, InputValue};
+use quantick_indicators::{InputSpec, InputValue, carry_by_name};
 
 #[path = "indicator_settings/preset.rs"]
 mod preset;
@@ -41,6 +41,8 @@ pub struct SettingsDialog {
     pub tab: SettingsTab,
     pub draft: Vec<InputValue>,
     pub committed: Vec<InputValue>,
+    /// The inputs `draft` and `committed` hold a value for, one each.
+    pub declared: Vec<InputSpec>,
     pub previewed: bool,
     pub settled: bool,
     pub preset_label: Option<String>,
@@ -96,6 +98,12 @@ pub enum Intent {
     Open {
         target: TabSlot,
         title: String,
+        declared: Vec<InputSpec>,
+        values: Vec<InputValue>,
+    },
+    /// The target now runs a version declaring other inputs, bound to `values`.
+    Redeclared {
+        declared: Vec<InputSpec>,
         values: Vec<InputValue>,
     },
     ObserveTarget {
@@ -147,6 +155,7 @@ impl Intent {
         Self::Open {
             target,
             title: view.label().to_owned(),
+            declared: view.descriptor.inputs.clone(),
             values: view.input_values.clone(),
         }
     }
@@ -171,19 +180,11 @@ impl Change {
         }
     }
 
-    /// The slot whose worker hears it: only inputs reach the worker.
-    #[must_use]
-    pub fn worker_target(&self) -> Option<TabSlot> {
-        match self {
-            Self::Inputs { target, .. } => Some(*target),
-            Self::Style(_) => None,
-        }
-    }
-
     /// Split the change into the persisted edit and the worker command: only
     /// a committed input change persists, a preview stays with the worker.
+    /// `declared` is what the slot's view declares, which the values are under.
     #[must_use]
-    pub fn route(self) -> (Option<IndicatorEdit>, Option<IndicatorCommand>) {
+    pub fn route(self, declared: &[InputSpec]) -> (Option<IndicatorEdit>, Option<IndicatorCommand>) {
         match self {
             Self::Style(target) => (Some(IndicatorEdit::Style(target)), None),
             Self::Inputs {
@@ -195,6 +196,7 @@ impl Change {
                 Some(IndicatorCommand::SetInputs {
                     slot: target.slot,
                     values,
+                    declared: declared.to_vec(),
                 }),
             ),
         }
@@ -235,6 +237,7 @@ impl crate::Model for Model {
             Intent::Open {
                 target,
                 title,
+                declared,
                 values,
             } => {
                 state.dialog = Some(SettingsDialog {
@@ -243,11 +246,28 @@ impl crate::Model for Model {
                     tab: SettingsTab::Inputs,
                     committed: values.clone(),
                     draft: values,
+                    declared,
                     previewed: false,
                     settled: false,
                     preset_label: None,
                     preset_name_draft: String::new(),
                 });
+            }
+            Intent::Redeclared { declared, values } => {
+                let Some(dialog) = &mut state.dialog else {
+                    return Effects::default();
+                };
+                // Each value stays with its input's name; an input new here
+                // takes what the chart runs it with.
+                let current: Vec<_> = values.into_iter().map(Some).collect();
+                for held in [&mut dialog.draft, &mut dialog.committed] {
+                    *held = carry_by_name(&dialog.declared, held, &declared, &current);
+                }
+                dialog.declared = declared;
+                // The new version runs the applied values: preview the draft again.
+                if dialog.previewed {
+                    return finish(state, SettingsOutcome::Preview);
+                }
             }
             Intent::ObserveTarget {
                 valid,

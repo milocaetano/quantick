@@ -150,13 +150,15 @@ pub(crate) fn draw(
                     let Some(dialog) = session.state().dialog() else {
                         break;
                     };
-                    let mut value = dialog.draft[index].clone();
-                    changed |= input_row(ui, spec, &mut value, &dialog.committed[index], label);
-                    if session
-                        .state()
-                        .dialog()
-                        .is_some_and(|dialog| value != dialog.draft[index])
-                    {
+                    // The host rebinds the draft before this draw; an input
+                    // it holds no value for is left out, never indexed.
+                    let held = dialog.draft.get(index).zip(dialog.committed.get(index));
+                    let Some((draft, committed)) = held else {
+                        continue;
+                    };
+                    let mut value = draft.clone();
+                    changed |= input_row(ui, spec, &mut value, committed, label);
+                    if value != *draft {
                         session.update(Intent::EditInput { index, value });
                     }
                     ui.end_row();

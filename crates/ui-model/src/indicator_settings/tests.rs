@@ -24,6 +24,7 @@ mod cases {
                 Intent::Open {
                     target: target(),
                     title: "Length".to_owned(),
+                    declared: vec![],
                     values: vec![InputValue::Int(10)],
                 }
             ),
@@ -66,6 +67,69 @@ mod cases {
                 values: vec![InputValue::Int(value)],
                 commit,
             }],
+        }
+    }
+
+    fn declared(names: &[&str]) -> Vec<InputSpec> {
+        let spec = |name: &&str| InputSpec::Int {
+            name: (*name).to_owned(),
+            title: (*name).to_owned(),
+            default: 1,
+            min: None,
+            max: None,
+            step: None,
+            options: vec![],
+        };
+        names.iter().map(spec).collect()
+    }
+
+    /// The script behind an open window is replaced while `Length` 7 is only
+    /// previewed over the applied 5: Apply sends the edit and Discard the
+    /// applied value, each under its input's name in the new declaration, and
+    /// an input new there keeps what the chart runs it with.
+    #[test]
+    fn a_new_declaration_rebinds_the_open_window_by_name() {
+        let rows: [(&str, &[&str], &[i64], &[i64]); 3] = [
+            ("added", &["Length", "Shift", "Scale"], &[5, 1200, 2], &[7, 1200, 2]),
+            ("removed", &["Scale"], &[2], &[2]),
+            ("reordered", &["Scale", "Length"], &[2, 5], &[2, 7]),
+        ];
+        let ints = |values: &[i64]| -> Vec<_> { values.iter().copied().map(InputValue::Int).collect() };
+        for (row, names, runs, edited) in rows {
+            let replaced = || {
+                let mut state = State::default();
+                let open = Intent::Open {
+                    target: target(),
+                    title: "Line".to_owned(),
+                    declared: declared(&["Length", "Scale"]),
+                    values: ints(&[5, 2]),
+                };
+                Model::update(&mut state, open);
+                paint(&mut state, false, SettingsOutcome::Open);
+                edit(&mut state, 7);
+                Model::update(&mut state, Intent::Preview);
+                let redeclared = Intent::Redeclared {
+                    declared: declared(names),
+                    values: ints(runs),
+                };
+                let effects = Model::update(&mut state, redeclared);
+                (state, effects)
+            };
+            let sends = |values: &[i64], commit| Effects {
+                local_operation: None,
+                changes: vec![Change::Inputs {
+                    target: target(),
+                    values: ints(values),
+                    commit,
+                }],
+            };
+            let (mut state, effects) = replaced();
+            assert_eq!(effects, sends(edited, false), "{row}: previewed again");
+            let applied = Model::update(&mut state, Intent::Apply);
+            assert_eq!(applied, sends(edited, true), "{row}: Apply");
+            let (mut state, _) = replaced();
+            let discarded = Model::update(&mut state, Intent::Close);
+            assert_eq!(discarded, sends(runs, false), "{row}: Discard");
         }
     }
 
@@ -462,7 +526,7 @@ mod cases {
             (Change::Style(target()), "style", true, false),
         ];
         for (change, row, persists, sends) in rows {
-            let (edit, command) = change.route();
+            let (edit, command) = change.route(&[]);
             assert_eq!(edit.is_some(), persists, "{row}: persists");
             match edit {
                 Some(IndicatorEdit::Inputs(at, saved)) => {
@@ -475,7 +539,7 @@ mod cases {
             assert_eq!(command.is_some(), sends, "{row}: reaches the worker");
             if let Some(command) = command {
                 assert!(
-                    matches!(command, IndicatorCommand::SetInputs { slot, values: sent }
+                    matches!(command, IndicatorCommand::SetInputs { slot, values: sent, .. }
                         if slot == target().slot && sent == values),
                     "{row}: the slot's worker hears the values"
                 );
