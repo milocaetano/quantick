@@ -13,7 +13,7 @@ use crate::pane_core::PaneCore;
 use crate::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use crate::tab_core::TabCore;
 use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
-use crate::tab_quote::price_decimals;
+use crate::tab_quote::market_decimals;
 use crate::tab_shell::TabShell;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::style::ChartStyle;
@@ -626,15 +626,7 @@ impl<S: TabShell> Tab<S> {
     /// in, both sides of a split pane: one tab shows one symbol.
     fn sync_price_decimals(&mut self, config: &AppConfig) {
         let feed = config.feed(&self.core.feed_id);
-        let tick = feed.and_then(|feed| feed.widget_tick(&self.core.symbol));
-        let (venue, last) = (
-            &self.link.quote,
-            self.flow_pane.series.state.trades().last(),
-        );
-        let seen = last.map_or(venue.tape_decimals, |last| {
-            venue.tape_decimals_with(last.price)
-        });
-        let decimals = price_decimals(tick, venue.decimals, seen);
+        let decimals = market_decimals(feed, &self.core.symbol, &self.link.quote);
         for pane in self.panes_mut() {
             for side in [LaneSide::Trail, LaneSide::Tape] {
                 pane.price_view_mut(side).set_decimals(decimals);
