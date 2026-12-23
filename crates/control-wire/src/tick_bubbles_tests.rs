@@ -52,5 +52,8 @@ fn a_call_that_sends_peak_spheres_is_refused_by_name() {
         );
     }
     let schema = quantick_control::schema::generated_schema::<TickBubblesInput>();
-    assert_eq!(schema["properties"]["peak_spheres"]["x-retired"], json!(true));
+    assert_eq!(
+        schema["properties"]["peak_spheres"]["x-retired"],
+        json!(true)
+    );
 }

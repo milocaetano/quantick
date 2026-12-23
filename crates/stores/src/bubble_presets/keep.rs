@@ -6,8 +6,9 @@ use super::{BubblePreset, opening_look, shipped};
 /// trader's.
 const REMOVED_LOOK_FRONT: [u8; 3] = [255, 246, 205];
 
-/// `look` with what is the trader's in `mine`: the layers, the heat's
-/// model, the tape's view, window and width, the burst rule, the display scale and the bubble colours.
+/// `look` with what is the trader's in `mine`: the layers, the heat's model,
+/// the tape's view, window and width, the burst rule, the display scale and
+/// the bubble colours.
 /// The tick spheres stay `look`'s for the caller to decide.
 pub(crate) fn keep_own(mut look: BubblePreset, mine: &BubblePreset) -> BubblePreset {
     let lane = &mine.live_lane;

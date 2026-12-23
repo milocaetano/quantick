@@ -63,8 +63,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: false,
         asset_mode: true,
     });
-    let refused =
-        call_as_assistant::<Tick, _>(&mut volume_chart, &input(json!("Crypto default")));
+    let refused = call_as_assistant::<Tick, _>(&mut volume_chart, &input(json!("Crypto default")));
     let violated = |error: ControlError| {
         assert_eq!(error.context.next_steps.len(), 1, "{error:?}");
         error
@@ -81,8 +80,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         tick_chart: true,
         asset_mode: false,
     });
-    let refused =
-        call_as_assistant::<Tick, _>(&mut no_mode, &input(json!("Crypto default")));
+    let refused = call_as_assistant::<Tick, _>(&mut no_mode, &input(json!("Crypto default")));
     assert_eq!(
         violated(refused.unwrap_err()).as_deref(),
         Some(quantick_control_wire::tick_bubbles::ASSET_MODE_PRECONDITION)
@@ -108,10 +106,7 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         asset_mode: true,
     });
     call_as_assistant::<Tick, _>(&mut btc, &input(json!("Crypto default"))).unwrap();
-    assert_eq!(
-        look(&btc).worn,
-        Some(Some("Crypto default".to_owned()))
-    );
+    assert_eq!(look(&btc).worn, Some(Some("Crypto default".to_owned())));
     assert_eq!(look(&btc).tuning, TickTuning::default());
     let tuned = |extra: Value| {
         let mut request = input(json!("mini index regions"));
@@ -120,15 +115,8 @@ fn tick_set_asks_the_rule_before_the_pane_wears_anything() {
         }
         request
     };
-    call_as_assistant::<Tick, _>(
-        &mut btc,
-        &tuned(json!({"opacity": "0.6"})),
-    )
-    .unwrap();
-    assert_eq!(
-        look(&btc).tuning,
-        TickTuning { opacity: Some(0.6) }
-    );
+    call_as_assistant::<Tick, _>(&mut btc, &tuned(json!({"opacity": "0.6"}))).unwrap();
+    assert_eq!(look(&btc).tuning, TickTuning { opacity: Some(0.6) });
     look_mut(&mut btc).worn = None;
     for refused in [
         json!({"opacity": "1.5"}),
