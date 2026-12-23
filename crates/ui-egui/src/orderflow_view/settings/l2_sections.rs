@@ -51,9 +51,14 @@ impl LiquidityRangesSection<'_> {
         });
         ui.small(config.heat_model().words());
         ui.horizontal(|ui| {
-            let (shown, themes) = (config.palette.label(), PaletteChoice::SELECTABLE);
-            let themes = themes.into_iter().map(|it| (it, it.label()));
-            choice(ui, "theme", shown, &mut config.palette, themes);
+            let themes = PaletteChoice::SELECTABLE.map(|it| (it, it.label()));
+            choice(
+                ui,
+                "theme",
+                config.palette.label(),
+                &mut config.palette,
+                themes,
+            );
         });
         ui.horizontal(|ui| {
             let (value, choices) = (&mut config.display_grouping, DisplayGrouping::choices());
@@ -186,19 +191,15 @@ impl ScaleHistorySection<'_> {
     pub(super) fn show(self, ui: &mut egui::Ui) {
         let config = self.config;
         panel_chrome::caption(ui, "scale & history");
-        let held = ui.id().with("retention");
-        let set = config.retention_ms as f64 / 60_000.0;
-        let mut minutes = ui.data(|data| data.get_temp(held)).unwrap_or(set);
+        let (held, set) = (ui.id().with("retention"), config.retention_ms as f64);
+        let mut minutes = (ui.data_mut(|data| data.remove_temp(held))).unwrap_or(set / 60_000.0);
         let slider = egui::Slider::new(&mut minutes, 1.0..=1_440.0).logarithmic(true);
         let hand = ui.add(slider.text("retention min").update_while_editing(false));
         // A lower retention erases recorded book: only the value let go applies.
         if hand.dragged() {
             ui.data_mut(|data| data.insert_temp(held, minutes));
-        } else {
-            ui.data_mut(|data| data.remove::<f64>(held));
-            if hand.drag_stopped() || hand.changed() {
-                config.retention_ms = (minutes * 60_000.0) as i64;
-            }
+        } else if hand.drag_stopped() || hand.changed() {
+            config.retention_ms = (minutes * 60_000.0) as i64;
         }
         let mut automatic = matches!(config.intensity_mode, IntensityMode::BookScale);
         ui.checkbox(&mut automatic, "auto intensity (book scale)");
@@ -215,9 +216,8 @@ impl ScaleHistorySection<'_> {
                     .speed(1.0)
                     .prefix("full qty "),
             );
-            config.intensity_mode = IntensityMode::Fixed(
-                Decimal::from_f64(maximum.max(0.000_000_01)).unwrap_or(Decimal::ONE),
-            );
+            let maximum = Decimal::from_f64(maximum).unwrap_or(Decimal::ONE);
+            config.intensity_mode = IntensityMode::Fixed(maximum);
         }
         ui.checkbox(&mut config.show_legend, "show chart legend");
 
