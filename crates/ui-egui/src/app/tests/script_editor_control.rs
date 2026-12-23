@@ -189,6 +189,13 @@ fn script_library_control_discovery_permissions_paging_and_copy_retry() {
     )
     .0;
     assert_eq!(error_code(&oversized_add), Some(codes::INVALID_REQUEST));
+    // The retired name of a built-in on the chart finds its twin's slot.
+    for id in ["ema.js", "ema.pine"] {
+        let add = json!({"operation":{"action":"add_to_chart","id":id}});
+        let _ = unkeyed_call(&mut app, &mut client, capability, add);
+        settle_indicators(&mut app);
+    }
+    assert_eq!(app.active_tab().focused_pane().indicators.all().len(), 2);
     let private_source = "plot(private_signal)";
     let _ = unkeyed_call(
         &mut app,

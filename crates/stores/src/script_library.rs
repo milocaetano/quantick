@@ -221,8 +221,9 @@ impl ScriptLibrary {
     /// The entry named `name`; a retired built-in's name finds its
     /// JavaScript twin.
     pub fn index_of(&self, name: &str) -> Option<usize> {
-        let name = retired(name).flatten().unwrap_or(name);
-        self.entries.iter().position(|entry| entry.name == name)
+        self.entries
+            .iter()
+            .position(|entry| entry.name == twin_name(name))
     }
 
     /// Keep `source` as the new library file `name` (the desk's "save as").
@@ -257,6 +258,13 @@ impl ScriptLibrary {
             },
         })
     }
+}
+
+/// The name a saved `name` goes by now: a retired built-in's JavaScript twin,
+/// else `name` itself.
+#[must_use]
+pub fn twin_name(name: &str) -> &str {
+    retired(name).flatten().unwrap_or(name)
 }
 
 /// `Some(twin)` for a name the library once bundled: `Some(new name)` when a

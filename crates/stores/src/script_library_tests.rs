@@ -231,6 +231,9 @@ fn a_retired_built_in_name_loads_its_twin_or_says_it_was_removed() {
     let twin = library.index_of("ema.js").expect("the twin ships");
     assert_eq!(library.index_of("ema.pine"), Some(twin));
     assert_eq!(library.load("ema.pine").index(), Some(twin));
+    assert_eq!(twin_name("EMA.pine"), "ema.js");
+    assert_eq!(twin_name("wma.pine"), "wma.pine", "removed: no twin");
+    assert_eq!(twin_name("mine.pine"), "mine.pine");
     assert_eq!(
         library.load("wma.pine"),
         LoadedScript::Missing {
