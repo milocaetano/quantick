@@ -157,3 +157,72 @@ fn two_hours_bench() {
         }
     }
 }
+
+/// Megabytes this process holds, as Windows counts them.
+fn private_mb() -> f64 {
+    let ask = format!(
+        "(Get-Process -Id {}).PrivateMemorySize64",
+        std::process::id()
+    );
+    let answer = std::process::Command::new("powershell")
+        .args(["-NoProfile", "-Command", &ask])
+        .output()
+        .unwrap();
+    let bytes = String::from_utf8(answer.stdout).unwrap();
+    bytes.trim().parse::<f64>().unwrap() / 1e6
+}
+
+/// Release measurement: the process with one book two and a half hours in,
+/// then with nine of them.
+#[test]
+#[ignore = "bench: run in release with --ignored --nocapture"]
+fn books_memory_bench() {
+    let empty = private_mb();
+    let book = recorded(150 * 60);
+    println!(
+        "one book: {:.0} MB of process, {} MB accounted, {} runs, held {:?}",
+        private_mb() - empty,
+        book.approximate_history_bytes() / 1_000_000,
+        book.archived_run_count(),
+        book.book_held(),
+    );
+    let more = vec![book.clone(); 8];
+    println!("nine books: {:.0} MB of process", private_mb() - empty);
+    drop((book, more));
+}
+
+/// Release measurement: one update's cost while the book grows and while
+/// every update evicts, the packing of a block included.
+#[test]
+#[ignore = "bench: run in release with --ignored --nocapture"]
+fn append_and_evict_bench() {
+    for (what, max_history_runs) in [("growing", usize::MAX), ("evicting", 1_000_000)] {
+        let (mut book, snapshot) = BusyBook::open();
+        let mut history = LiquidityHistory::new(CaptureConfig {
+            price_grouping: Decimal::new(5, 1),
+            max_history_runs,
+            ..CaptureConfig::default()
+        });
+        history.install_snapshot(0, 1, snapshot).unwrap();
+        let mut laps = Vec::new();
+        for step in 1..=80 * 60 * 10 {
+            let delta = book.update();
+            let started = std::time::Instant::now();
+            history
+                .apply_delta(step * BusyBook::UPDATE_MS, &delta)
+                .unwrap();
+            laps.push(started.elapsed().as_secs_f64() * 1e6);
+        }
+        // The last ten minutes: past the cap where there is one.
+        let mut laps = laps.split_off(laps.len() - 6_000);
+        laps.sort_by(f64::total_cmp);
+        println!(
+            "{what}: median {:.0} us, p95 {:.0}, worst {:.0} ({} runs, {} evicted)",
+            laps[laps.len() / 2],
+            laps[laps.len() * 95 / 100],
+            laps[laps.len() - 1],
+            history.archived_run_count(),
+            history.counters().runs_evicted,
+        );
+    }
+}
