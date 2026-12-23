@@ -659,7 +659,7 @@ fn every_reduction_of_the_full_depth_fixture_is_the_exact_book() {
 #[test]
 fn a_capped_exact_log_reports_its_floor_and_stays_exact_after_it() {
     let capped = CaptureConfig {
-        max_history_runs: 300,
+        max_history_bytes: 48 * 1_024,
         ..config()
     };
     let (snapshot, updates) = btc_depth_updates(1_000);

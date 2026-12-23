@@ -128,11 +128,12 @@ impl Block {
                 (run.generation, scales)
             };
             let new_shape = shape(run) != shape(&last);
+            let flag = |set: bool, bit: u8| if set { bit } else { 0 };
             bytes.push(
-                u8::from(run.side == RestingSide::Ask) * ASK
-                    | u8::from(run.left_view) * LEFT_VIEW
-                    | u8::from(run.end_ms.is_none()) * OPEN
-                    | u8::from(new_shape) * NEW_SHAPE,
+                flag(run.side == RestingSide::Ask, ASK)
+                    | flag(run.left_view, LEFT_VIEW)
+                    | flag(run.end_ms.is_none(), OPEN)
+                    | flag(new_shape, NEW_SHAPE),
             );
             if new_shape {
                 put(&mut bytes, run.generation.into());

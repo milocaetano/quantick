@@ -84,7 +84,8 @@ fn a_block_of_any_runs_comes_out_equal() {
         let runs: Vec<_> = (0..BLOCK as i64)
             .map(|step| random_run(&mut seed, &limits, step))
             .collect();
-        let read = Block::pack(&runs).runs().map(fields);
+        let block = Block::pack(&runs);
+        let read = block.runs().map(fields);
         assert!(read.eq(runs.iter().copied().map(fields)), "round {round}");
     }
 }

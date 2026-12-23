@@ -24,7 +24,7 @@ fn recorded(seconds: i64) -> LiquidityHistory {
 #[test]
 fn the_default_caps_keep_two_hours_of_a_busy_crypto_book() {
     let caps = CaptureConfig::default();
-    assert!(DEFAULT_RETENTION_MS > 2 * 60 * 60 * 1_000);
+    const { assert!(DEFAULT_RETENTION_MS > 2 * 60 * 60 * 1_000) };
     let seconds = 120;
     let history = recorded(seconds);
     let (display_share, exact_share) = caps.history_byte_split();
@@ -105,6 +105,22 @@ fn the_held_book_names_its_limit() {
         );
         assert_eq!(held.span_ms == 30_000, limit == HeldLimit::Retention);
     }
+    // Retention passed a whole segment and stands in the gap after it: the
+    // book begins at the snapshot, later than retention does.
+    let mut history = recorded(10);
+    history.mark_gap(10_000, "transport_closed").unwrap();
+    let (_, snapshot) = BusyBook::open();
+    history.install_snapshot(50_000, 2, snapshot).unwrap();
+    let config = CaptureConfig {
+        retention_ms: 30_000,
+        ..base
+    };
+    history.update_config(config).unwrap();
+    let held = BookHeld {
+        span_ms: 0,
+        limit: HeldLimit::Retention,
+    };
+    assert_eq!(history.book_held(), Some(held));
 }
 
 /// Release measurement: two and a half hours of the busy book.
