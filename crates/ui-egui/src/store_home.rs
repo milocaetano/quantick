@@ -4,7 +4,6 @@
 use quantick_shell_runtime::store_home as runtime;
 use quantick_shell_runtime::workspace_bundle::CockpitHome;
 use quantick_stores::home::CockpitStore;
-use quantick_stores::workspaces::WorkspaceBookStore;
 use quantick_ui_model::store_home::cockpit_stores;
 use std::path::{Path, PathBuf};
 
@@ -64,18 +63,16 @@ pub(crate) fn journal_home(
 }
 
 #[cfg(not(test))]
-pub(crate) fn open_book(layouts: &Path) -> WorkspaceBookStore {
-    WorkspaceBookStore::open_beside(layouts)
-}
+pub(crate) use quantick_shell_runtime::workspace_store::open_live_book as open_book;
 #[cfg(test)]
-pub(crate) fn open_book(layouts: &Path) -> WorkspaceBookStore {
+pub(crate) fn open_book(layouts: &Path) -> quantick_stores::workspaces::WorkspaceBookStore {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let index = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let path = layouts.with_file_name(format!("workspaces-{index}.toml"));
     if let Some(folder) = path.parent() {
         std::fs::create_dir_all(folder).expect("a scratch folder");
     }
-    WorkspaceBookStore::open_at(path)
+    quantick_stores::workspaces::WorkspaceBookStore::open_at(path)
 }
 pub(crate) fn consolidate_once() {
     runtime::consolidate_once(SCRATCH.is_some(), COCKPIT_STORES, captured);

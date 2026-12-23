@@ -139,8 +139,8 @@ fn the_ui_crate_test_code_stays_within_its_ceilings() {
     assert_clean(TESTED[12]);
 }
 
-/// The old ways a capability docks only go down, and a converted family
-/// holds none of them.
+/// The old ways a capability docks only go down, and no file holds a retired
+/// one.
 #[test]
 fn the_old_docking_tokens_only_go_down() {
     assert_clean(TESTED[13]);
