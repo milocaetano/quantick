@@ -50,6 +50,8 @@ pub(crate) struct CanvasUi {
     /// What the order-flow panel's page was pressed with this frame, for
     /// the frame's one drain of pane asks to send as named calls.
     pub(crate) flow_page_acts: Vec<quantick_ui_model::flow_page::Act>,
+    /// A menu row asked for the page: the open panel scrolls back to it.
+    pub(crate) flow_page_asked: bool,
     #[cfg(test)]
     pub(crate) canvas_divider: Option<egui::Rect>,
     #[cfg(test)]

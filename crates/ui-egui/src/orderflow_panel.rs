@@ -41,6 +41,7 @@ pub(crate) fn draw(
     let folds = &mut *chrome.panel_folds;
     let facts = page::facts(&tab.flow_pane, chrome.style, chrome.capabilities);
     let mut acts = Vec::new();
+    let to_page = std::mem::take(&mut tab.ui.flow_page_asked);
     let symbol = tab.core.symbol.as_str();
     let pane = &mut tab.flow_pane;
     let id = pane.core.id;
@@ -81,6 +82,9 @@ pub(crate) fn draw(
                 .id_salt("orderflow_panel_scroll")
                 .auto_shrink([false, false])
                 .show(ui, |ui| {
+                    if to_page {
+                        ui.scroll_to_cursor(Some(egui::Align::TOP));
+                    }
                     if let Some(facts) = &facts {
                         let samples = page::Samples {
                             look: view.look(),
