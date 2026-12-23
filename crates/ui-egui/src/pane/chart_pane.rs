@@ -454,6 +454,9 @@ impl ChartPane {
         let under = pointer_position.and_then(|position| self.side_at(position));
         let held = primary_down || primary_released;
         let order_side = self.core.order_side(under, primary_pressed, held);
+        if self.core.take_hand_pan(primary_pressed) {
+            chrome.paper.desk.restart_aim(chrome.side.index());
+        }
         let paper_gesture = primary_button::PaperArbitration {
             scale: self.input_scale(order_side, areas.chart),
             tape: order_side == LaneSide::Tape,

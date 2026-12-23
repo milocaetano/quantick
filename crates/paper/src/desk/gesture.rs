@@ -229,8 +229,6 @@ pub struct AimHold {
     /// The side whose axis priced it ([`ChartFrame::tape`]).
     pub tape: bool,
     pub hand: Point,
-    /// The row the hand last pressed the button on, or started the aim on.
-    pub pressed_y: f32,
     pub price: f64,
 }
 
