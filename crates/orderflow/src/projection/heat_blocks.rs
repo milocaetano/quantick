@@ -8,7 +8,8 @@
 //! it) is swept once into a [`HeatBlock`] keyed by its span under a
 //! [`BlockEpoch`] compared by value; every later build sweeps only what no
 //! block holds (the open zone, a bar the window clips, a bar never sealed
-//! here) and stitches the pieces. Without a tape each bar a block fits is
+//! here) and stitches the pieces, and of the forming bar only the book that
+//! arrived since ([`growing`]). Without a tape each bar a block fits is
 //! drawn from its tile ([`tiles`]): its bands coloured and capped once, in
 //! the bar's own time, and placed by the painter, so a drag along the bars
 //! places none. The coverage gaps are never cached. A reduction
@@ -35,6 +36,7 @@ use crate::interaction::{LiquidityEvent, liquidity_events};
 use crate::timeline::{BarTimeline, SlotSpan};
 use crate::{HeatmapConfig, LiquidityHistory};
 
+mod growing;
 mod marks;
 mod reductions;
 mod tiles;
@@ -76,6 +78,9 @@ pub(crate) struct HeatBlock {
     pieces: Vec<Piece>,
     /// The reductions observed inside the bar, before correlation.
     events: Vec<LiquidityEvent>,
+    /// The first instant of a bar whose oldest book was evicted while it
+    /// formed ([`growing`]): it draws what was read, not what is stored.
+    held_from_ms: Option<i64>,
 }
 
 /// A run cut to the stretch one sweep or block covers; `continues` when the
@@ -119,6 +124,9 @@ pub(super) struct SettledHeat {
     pub(super) tile_dropped: usize,
     /// Reductions in time order, before correlation.
     pub(super) events: Vec<LiquidityEvent>,
+    /// Where the heat of the bar the eviction floor is inside begins, when
+    /// its sums kept what was evicted.
+    pub(super) held_from_ms: Option<i64>,
 }
 
 /// Cumulative counts of the work [`HeatBlocks`] did, for diagnosis and tests.
@@ -139,6 +147,10 @@ pub struct HeatBlockStats {
     pub tiles_built: u64,
     /// Book runs the builds' sweeps read: what new history costs a build.
     pub runs_swept: u64,
+    /// Builds that read the forming bar from its open instead of adding
+    /// what arrived, and why the last did.
+    pub open_bar_reads: u64,
+    pub open_bar_cause: Option<&'static str>,
 }
 
 impl HeatBlockStats {
@@ -162,7 +174,15 @@ impl HeatBlockStats {
             cells_placed: self.cells_placed.saturating_sub(earlier.cells_placed),
             tiles_built: self.tiles_built.saturating_sub(earlier.tiles_built),
             runs_swept: self.runs_swept.saturating_sub(earlier.runs_swept),
+            open_bar_reads: self.open_bar_reads.saturating_sub(earlier.open_bar_reads),
+            open_bar_cause: (self.open_bar_cause)
+                .filter(|_| self.open_bar_reads > earlier.open_bar_reads),
         }
+    }
+
+    fn read_open_bar(&mut self, cause: &'static str) {
+        self.open_bar_reads = self.open_bar_reads.saturating_add(1);
+        self.open_bar_cause = Some(cause);
     }
 }
 
@@ -179,11 +199,15 @@ pub struct HeatBlocks {
     tiles: tiles::Tiles,
     marks: marks::MarkBlocks,
     reductions: reductions::ReductionLog,
+    growing: growing::GrowingBars,
     stats: HeatBlockStats,
     /// Every build sweeps its whole window and draws no tile: the one sweep
     /// tests compare the blocks and tiles against.
     #[cfg(test)]
     untiled: bool,
+    /// Every build reads the forming bar whole.
+    #[cfg(test)]
+    whole_open_bar: bool,
 }
 
 /// A stretch of the window no block holds, swept at this build.
@@ -258,6 +282,24 @@ impl HeatBlocks {
         }
     }
 
+    /// Blocks that read the forming bar whole at every build.
+    #[cfg(test)]
+    pub(crate) fn whole_open_bar() -> Self {
+        Self {
+            whole_open_bar: true,
+            ..Self::default()
+        }
+    }
+
+    /// Whether the forming bar adds up across builds.
+    fn grows(&self) -> bool {
+        #[cfg(test)]
+        if self.whole_open_bar {
+            return false;
+        }
+        self.serves()
+    }
+
     /// Whether a kept block may draw its bar.
     fn serves(&self) -> bool {
         #[cfg(test)]
@@ -325,7 +367,9 @@ impl HeatBlocks {
             .map_or(i64::MIN, |eviction| eviction.retained_from_ms);
         let floor = floor_ms(ask.history);
         if let Some(floor) = floor {
-            self.blocks = self.blocks.split_off(&(floor.saturating_add(1), i64::MIN));
+            self.blocks.retain(|(open_ms, end_ms), block| {
+                *open_ms > floor || (block.held_from_ms.is_some() && *end_ms > floor)
+            });
             self.tiles.keep_blocks(&self.blocks);
         }
         let sealed = seal_from_ms(ask.history, ask.timeline)
@@ -348,14 +392,16 @@ impl HeatBlocks {
                     .get(slot.index - first_index + 1)
                     .is_some_and(|next| next.start_ms == slot.start_ms)
         };
-        let storable = |slot: &SlotSpan| {
+        let closed = |slot: &SlotSpan| {
             !shadowed(slot)
                 && Some(slot.index) != last_slot
-                && slot.start_ms >= ask.start_ms
                 && slot.end_ms <= ask.end_ms
-                && floor.is_none_or(|floor| slot.start_ms > floor)
                 && sealed.is_some_and(|sealed| slot.end_ms <= sealed)
         };
+        let stored = |slot: &SlotSpan| {
+            slot.start_ms >= ask.start_ms && floor.is_none_or(|floor| slot.start_ms > floor)
+        };
+        let storable = |slot: &SlotSpan| closed(slot) && stored(slot);
         // A closed slice's last bar is never stored from this window, whose
         // seal stops short of its end, but a block sealed from another one
         // still draws it, cut at the slot's end (a fact arriving later drops
@@ -364,13 +410,14 @@ impl HeatBlocks {
         let serves = self.serves();
         let fits = |slot: &SlotSpan, block: &HeatBlock| {
             serves
-                && ((block.end_ms == slot.end_ms && storable(slot))
+                && ((block.end_ms == slot.end_ms
+                    && closed(slot)
+                    && (stored(slot) || block.held_from_ms.is_some()))
                     || (!lane_form
                         && Some(slot.index) == last_slot
                         && slot.end_ms == ask.end_ms
                         && block.end_ms >= slot.end_ms
-                        && slot.start_ms >= ask.start_ms
-                        && floor.is_none_or(|floor| slot.start_ms > floor)))
+                        && stored(slot)))
         };
         let kept = |blocks: &BTreeMap<BarKey, Arc<HeatBlock>>, slot: &SlotSpan| {
             (blocks.range((slot.start_ms, slot.end_ms)..=(slot.start_ms, i64::MAX)))
@@ -418,8 +465,28 @@ impl HeatBlocks {
         if swept_from < read_to {
             gaps.push((swept_from, read_to));
         }
-        let fresh: Vec<Fresh> = (gaps.into_iter())
-            .map(|(from_ms, to_ms)| sweep(ask, from_ms, to_ms))
+        let grows = lane_form && self.grows();
+        if grows {
+            let blocks = &self.blocks;
+            self.growing.advance(
+                ask,
+                &slots,
+                (sealed, floor),
+                |slot| kept(blocks, slot).is_some(),
+                &mut self.stats,
+            );
+        } else if !lane_form && swept_from < read_to {
+            self.stats.read_open_bar("no_tape");
+        }
+        let grown: Vec<(SlotSpan, &growing::Growing)> = (slots.iter())
+            .filter(|_| grows)
+            .filter_map(|slot| Some((*slot, self.growing.get(slot.start_ms)?)))
+            .collect();
+        let read: Vec<(i64, i64)> = (grown.iter())
+            .map(|(slot, bar)| (slot.start_ms, bar.cut_ms))
+            .collect();
+        let fresh: Vec<Fresh> = (growing::without(gaps, &read).into_iter())
+            .map(|(from_ms, to_ms)| sweep(ask, ask.prices, from_ms, to_ms))
             .collect();
         let runs_read: u64 = fresh.iter().map(|part| part.runs_read).sum();
         self.stats.runs_swept = self.stats.runs_swept.saturating_add(runs_read);
@@ -441,7 +508,7 @@ impl HeatBlocks {
         let mut heat = SettledHeat::default();
         // Lane form: fresh summary bands, by slot, before the blocks' join.
         let fresh_summary = if lane_form {
-            fresh_lane_heat(ask, &fresh, &mut rows)
+            fresh_lane_heat(ask, &fresh, (&grown, restarted), &mut rows)
         } else {
             Vec::new()
         };
@@ -462,11 +529,44 @@ impl HeatBlocks {
             }
         }
 
+        // The live half is handed the forming bar's reductions from the log.
+        let drawn_before_ms = (ask.timeline.live_boundary_ms())
+            .filter(|_| config.native_tape())
+            .unwrap_or(i64::MAX);
+        let grown_events: Vec<(i64, Vec<LiquidityEvent>)> = (grown.iter())
+            .map(|(slot, bar)| (slot.start_ms, bar.events_before(ask, drawn_before_ms)))
+            .collect();
+        let mut held_from_ms: Option<i64> = None;
+        let mut grown_blocks: Vec<(BarKey, HeatBlock)> = Vec::new();
+        for (slot, bar) in &grown {
+            let held = (!stored(slot)).then_some(bar.from_ms);
+            held_from_ms = held_from_ms.or(held);
+            if closed(slot) && bar.cut_ms == slot.end_ms {
+                let block = HeatBlock {
+                    end_ms: slot.end_ms,
+                    summary: slot_summary(&fresh_summary, slot.index),
+                    pieces: Vec::new(),
+                    events: bar.events_before(ask, i64::MAX),
+                    held_from_ms: held,
+                };
+                grown_blocks.push(((slot.start_ms, slot.end_ms), block));
+            }
+        }
+        for (key, block) in grown_blocks {
+            self.growing.remove(key.0);
+            self.tiles.forget(key);
+            self.blocks.insert(key, Arc::new(block));
+            self.stats.blocks_built = self.stats.blocks_built.saturating_add(1);
+        }
+
         // Every bar a block now fits is drawn from its tile, built once.
         let tiled: Vec<(SlotSpan, Arc<HeatBlock>)> = slots
             .iter()
             .filter_map(|slot| Some((*slot, kept(&self.blocks, slot)?)))
             .collect();
+        heat.held_from_ms = (tiled.iter())
+            .find_map(|(_, block)| block.held_from_ms)
+            .or(held_from_ms);
         if lane_form {
             // A sealed bar's summary is coloured and capped once, in its
             // tile: a seal builds the new bar's alone, never every bar's.
@@ -517,7 +617,7 @@ impl HeatBlocks {
             }
         }
 
-        heat.events = joined_events(ask.start_ms, &fresh, &served);
+        heat.events = joined_events(ask.start_ms, &fresh, &grown_events, &served);
         // A block cut at a closed slice's last print holds reductions past it.
         if served
             .last()
@@ -561,16 +661,19 @@ fn drop_foreign<V>(blocks: &mut BTreeMap<BarKey, V>, slots: &[SlotSpan]) -> bool
     !foreign.is_empty()
 }
 
-/// The reductions of the swept stretches and of each group's spanning
-/// block, which are disjoint, joined in time so they keep the sweep's order.
+/// The reductions of the swept stretches, of the bars adding up and of each
+/// group's spanning block, which are disjoint, joined in time so they keep
+/// the sweep's order.
 /// A reduction at the window's very start is a clip, never an observation.
 fn joined_events(
     start_ms: i64,
     fresh: &[Fresh],
+    grown: &[(i64, Vec<LiquidityEvent>)],
     served: &[(SlotSpan, Arc<HeatBlock>)],
 ) -> Vec<LiquidityEvent> {
     let mut stretches: Vec<(i64, &[LiquidityEvent])> = (fresh.iter())
         .map(|part| (part.from_ms, part.events.as_slice()))
+        .chain((grown.iter()).map(|(open_ms, events)| (*open_ms, events.as_slice())))
         .chain((served.iter()).map(|(slot, block)| (slot.start_ms, block.events.as_slice())))
         .collect();
     stretches.sort_by_key(|(from_ms, _)| *from_ms);
@@ -584,8 +687,8 @@ fn joined_events(
 
 /// Sweep `[from_ms, to_ms)` from one millisecond earlier, so a change at
 /// `from_ms` is observed against what stood before it, and cut the runs at
-/// `from_ms`.
-fn sweep(ask: &HeatAsk<'_>, from_ms: i64, to_ms: i64) -> Fresh {
+/// `from_ms`; `prices` are the rows it reads.
+fn sweep(ask: &HeatAsk<'_>, prices: PriceWindow, from_ms: i64, to_ms: i64) -> Fresh {
     let start_ms = from_ms.saturating_sub(1);
     let mut runs_read = 0_u64;
     let grouped = sweep_grouped_runs(
@@ -596,8 +699,8 @@ fn sweep(ask: &HeatAsk<'_>, from_ms: i64, to_ms: i64) -> Fresh {
             start_ms,
             end_ms: to_ms,
             open_run_end_ms: ask.open_run_end_ms,
-            price_low: ask.prices.low,
-            price_high: ask.prices.high,
+            price_low: prices.low,
+            price_high: prices.high,
         },
     );
     let pieces = grouped
@@ -626,6 +729,7 @@ fn sweep(ask: &HeatAsk<'_>, from_ms: i64, to_ms: i64) -> Fresh {
 
 /// One bar slot's resting liquidity: every size each level showed in it and
 /// for how long ([`SlotHeat::standing_quantity`]).
+#[derive(Debug, Clone)]
 struct SlotHeat {
     generation: u64,
     /// Σ quantity × milliseconds it was displayed for, inside this bar, and
@@ -633,22 +737,70 @@ struct SlotHeat {
     weighted: (Decimal, Decimal),
     /// Each run's size, peak and the milliseconds of this bar it covered.
     stands: Vec<(Decimal, Decimal, i64)>,
-    /// The bar's own duration.
-    span_ms: i64,
     /// When the level last changed inside this bar: what dates its colour.
     since_ms: i64,
-    y0: f64,
-    y1: f64,
+    /// The newest run added: its generation, size, peak, end and date.
+    last: Option<(u64, Decimal, Decimal, i64, i64)>,
 }
 
 impl SlotHeat {
+    fn new() -> Self {
+        Self {
+            generation: 0,
+            weighted: (Decimal::ZERO, Decimal::ZERO),
+            stands: Vec::new(),
+            since_ms: i64::MIN,
+            last: None,
+        }
+    }
+
+    /// Add the `overlap` milliseconds `piece` stood in the bar. Pieces come
+    /// in time order; one a cut split keeps the date its first part has.
+    fn add(&mut self, piece: &Piece, overlap: i64) {
+        let run = &piece.run;
+        let since_ms = match self.last {
+            Some((generation, quantity, peak, end_ms, since_ms))
+                if piece.continues
+                    && (generation, quantity, peak, end_ms)
+                        == (run.generation, run.quantity, run.peak, run.start_ms) =>
+            {
+                since_ms
+            }
+            _ => run.since_ms,
+        };
+        let overlap_ms = Decimal::from(overlap);
+        let weighed = |size: Decimal| size.saturating_mul(overlap_ms);
+        self.weighted = (
+            self.weighted.0.saturating_add(weighed(run.quantity)),
+            self.weighted.1.saturating_add(weighed(run.peak)),
+        );
+        self.stands.push((run.quantity, run.peak, overlap));
+        self.generation = self.generation.max(run.generation);
+        self.since_ms = self.since_ms.max(since_ms);
+        self.last = Some((run.generation, run.quantity, run.peak, run.end_ms, since_ms));
+    }
+
+    /// Drop the sizes under those that already stood long enough: no later
+    /// run brings them back into [`Self::standing_quantity`].
+    fn forget_outranked(&mut self) {
+        self.stands.sort_by_key(|stand| std::cmp::Reverse(stand.0));
+        let mut stood = 0_i64;
+        let ranked = (self.stands.iter()).position(|(.., overlap)| {
+            stood = stood.saturating_add(*overlap);
+            stood >= constants::SLOT_WALL_STANDING_MS
+        });
+        if let Some(ranked) = ranked {
+            self.stands.truncate(ranked + 1);
+        }
+    }
+
     /// The largest size the level held, or exceeded, for
     /// [`constants::SLOT_WALL_STANDING_MS`] of the bar (the whole bar when it is
     /// shorter): the wall the tape drew at its own size, not the bar's average. A level
     /// that never stood that long reads by presence, `weighted / span_ms`, so a brief
     /// touch stays faint. Returns the quantity and its peak.
-    fn standing_quantity(mut self) -> (Decimal, Decimal) {
-        let needed = constants::SLOT_WALL_STANDING_MS.min(self.span_ms);
+    fn standing_quantity(mut self, span_ms: i64) -> (Decimal, Decimal) {
+        let needed = constants::SLOT_WALL_STANDING_MS.min(span_ms);
         self.stands.sort_by_key(|stand| std::cmp::Reverse(stand.0));
         let mut stood = 0_i64;
         for (quantity, peak, overlap) in &self.stands {
@@ -657,12 +809,13 @@ impl SlotHeat {
                 return (*quantity, *peak);
             }
         }
-        let span = Decimal::from(self.span_ms);
+        let span = Decimal::from(span_ms);
         (self.weighted.0 / span, self.weighted.1 / span)
     }
 }
 
-/// The swept stretches' summary bands, one per slot, side and level, with
+/// The summary bands of the swept stretches and of the bars adding up
+/// (`grown`, dated from `restarted` on), one per slot, side and level, with
 /// their slot index, in slot order.
 ///
 /// A slot is timeless, so drawing sub-bar runs inside it would invent a
@@ -672,15 +825,29 @@ impl SlotHeat {
 fn fresh_lane_heat(
     ask: &HeatAsk<'_>,
     fresh: &[Fresh],
+    (grown, restarted): (&[(SlotSpan, &growing::Growing)], i64),
     rows: &mut PriceRows,
 ) -> Vec<(usize, DraftCell)> {
     let timeline = ask.timeline;
-    let mut summary: BTreeMap<(usize, Decimal, RestingSide), SlotHeat> = BTreeMap::new();
-    for part in fresh {
-        for Piece { run, .. } in &part.pieces {
-            let Some((y0, y1)) = rows.get(run.price_bucket) else {
+    let span_ms = |slot: &SlotSpan| (slot.end_ms - slot.start_ms).max(1);
+    // Each level's sums and its slot's own duration.
+    let mut summary: BTreeMap<(usize, Decimal, RestingSide), (SlotHeat, i64)> = BTreeMap::new();
+    for (slot, bar) in grown {
+        for ((price_bucket, side), heat) in &bar.levels {
+            if rows.get(*price_bucket).is_none() {
                 continue;
-            };
+            }
+            let mut heat = heat.clone();
+            heat.since_ms = heat.since_ms.max(restarted);
+            summary.insert((slot.index, *price_bucket, *side), (heat, span_ms(slot)));
+        }
+    }
+    for part in fresh {
+        for piece in &part.pieces {
+            let run = &piece.run;
+            if rows.get(run.price_bucket).is_none() {
+                continue;
+            }
             for span in timeline.slots_between(run.start_ms, run.end_ms) {
                 let overlap = run
                     .end_ms
@@ -689,40 +856,21 @@ fn fresh_lane_heat(
                 if overlap <= 0 {
                     continue;
                 }
-                let entry = summary
+                summary
                     .entry((span.index, run.price_bucket, run.side))
-                    .or_insert(SlotHeat {
-                        generation: run.generation,
-                        weighted: (Decimal::ZERO, Decimal::ZERO),
-                        stands: Vec::new(),
-                        span_ms: (span.end_ms - span.start_ms).max(1),
-                        since_ms: run.since_ms,
-                        y0,
-                        y1,
-                    });
-                let overlap_ms = Decimal::from(overlap);
-                entry.weighted = (
-                    entry
-                        .weighted
-                        .0
-                        .saturating_add(run.quantity.saturating_mul(overlap_ms)),
-                    entry
-                        .weighted
-                        .1
-                        .saturating_add(run.peak.saturating_mul(overlap_ms)),
-                );
-                entry.stands.push((run.quantity, run.peak, overlap));
-                entry.generation = entry.generation.max(run.generation);
-                entry.since_ms = entry.since_ms.max(run.since_ms);
+                    .or_insert_with(|| (SlotHeat::new(), span_ms(&span)))
+                    .0
+                    .add(piece, overlap);
             }
         }
     }
     summary
         .into_iter()
-        .map(|((index, price_bucket, side), heat)| {
+        .filter_map(|((index, price_bucket, side), (heat, span_ms))| {
+            let (y0, y1) = rows.get(price_bucket)?;
             let (x0, x1) = timeline.slot_bounds(index);
-            let (generation, y0, y1, at_ms) = (heat.generation, heat.y0, heat.y1, heat.since_ms);
-            let (quantity, peak) = heat.standing_quantity();
+            let (generation, at_ms) = (heat.generation, heat.since_ms);
+            let (quantity, peak) = heat.standing_quantity(span_ms);
             let draft = DraftCell {
                 generation,
                 side,
@@ -739,7 +887,21 @@ fn fresh_lane_heat(
                 current_book: false,
                 lead_span: None,
             };
-            (index, draft)
+            Some((index, draft))
+        })
+        .collect()
+}
+
+/// The summary bands of the slot at `index`, `x` left for the slot the bar
+/// is drawn in: where it sits is the view's, read again at assembly.
+fn slot_summary(fresh_summary: &[(usize, DraftCell)], index: usize) -> Vec<DraftCell> {
+    let from = fresh_summary.partition_point(|(at, _)| *at < index);
+    let to = fresh_summary.partition_point(|(at, _)| *at <= index);
+    (fresh_summary[from..to].iter())
+        .map(|(_, draft)| DraftCell {
+            x0: 0.0,
+            x1: 0.0,
+            ..draft.clone()
         })
         .collect()
 }
@@ -779,8 +941,6 @@ fn build_blocks(
             // One order whichever sweep cut the bar, so a block is the same
             // built at its seal or late.
             pieces.sort_unstable_by(|a, b| sweep_order(&a.run, &b.run));
-            let from = fresh_summary.partition_point(|(index, _)| *index < slot.index);
-            let to = fresh_summary.partition_point(|(index, _)| *index <= slot.index);
             let events_from = part
                 .events
                 .partition_point(|event| event.timestamp_ms < slot.start_ms);
@@ -789,17 +949,10 @@ fn build_blocks(
                 .partition_point(|event| event.timestamp_ms < slot.end_ms);
             HeatBlock {
                 end_ms: slot.end_ms,
-                // Where the slot sits is the view's, read again at assembly.
-                summary: fresh_summary[from..to]
-                    .iter()
-                    .map(|(_, draft)| DraftCell {
-                        x0: 0.0,
-                        x1: 0.0,
-                        ..draft.clone()
-                    })
-                    .collect(),
+                summary: slot_summary(fresh_summary, slot.index),
                 pieces: if lane_form { Vec::new() } else { pieces },
                 events: part.events[events_from..events_to].to_vec(),
+                held_from_ms: None,
             }
         })
         .collect()

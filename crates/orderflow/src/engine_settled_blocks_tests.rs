@@ -32,6 +32,15 @@ pub(super) fn settled_against_cold(
     session: &mut Session,
     request: &ProjectionRequest,
 ) -> (SettledProjection, SettledProjection) {
+    settled_against(session, request, &mut HeatBlocks::default())
+}
+
+/// [`settled_against_cold`], the other half built with `blocks`.
+pub(super) fn settled_against(
+    session: &mut Session,
+    request: &ProjectionRequest,
+    blocks: &mut HeatBlocks,
+) -> (SettledProjection, SettledProjection) {
     session
         .engine
         .project(request, SettledAge::Due)
@@ -51,7 +60,7 @@ pub(super) fn settled_against_cold(
         rows.window().expect("price rows"),
         rows.grouping_span().expect("a grouping span"),
         dots.as_ref(),
-        &mut HeatBlocks::default(),
+        blocks,
     );
     (SettledProjection::clone(&cache.settled), cold)
 }
