@@ -146,6 +146,26 @@ fn parse_checks_private_copies_against_the_counter_and_the_strip() {
     );
 }
 
+/// A script edit reaches its saved entry on the strip and in every tab's own
+/// copy, and no other indicator's.
+#[test]
+fn a_scripts_entries_are_reached_on_the_strip_and_in_every_own_copy() {
+    let mut script = ema();
+    script.kind = SavedKind::Script {
+        name: "line.js".into(),
+    };
+    let mut book = LayoutBook::starter(vec![ema(), script]);
+    let copy = book.make_private_copy(LayoutId(1)).unwrap();
+    for entry in book.script_entries_mut("line.js") {
+        entry.inputs = Vec::new();
+    }
+    for id in [LayoutId(1), copy] {
+        let entries = &book.get(id).unwrap().indicators;
+        assert_eq!(entries[0], ema(), "another indicator keeps its values");
+        assert!(entries[1].inputs.is_empty());
+    }
+}
+
 /// An object's own OHLC magnet travels with it, and a document written
 /// before the flag existed loads with it off and saves back unchanged.
 #[test]

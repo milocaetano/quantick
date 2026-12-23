@@ -138,7 +138,7 @@ impl TabRecipeHost for OneTab {
         self.applied += 1;
     }
     fn apply_recipe_switches(&mut self, _tab: u64, _recipe: &WorkspaceRecipe) {}
-    fn apply_recipe_indicators(&mut self, _tab: u64, _recipe: &WorkspaceRecipe) {}
+    fn apply_recipe_indicators(&mut self, _tab: u64, _recipe: &WorkspaceRecipe, _told: bool) {}
     fn tab_drawing_keys(&self, _tab: u64) -> Vec<DrawingKey> {
         vec![flow_key()]
     }

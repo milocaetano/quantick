@@ -233,7 +233,7 @@ fn find_bytes(text: &[u8], needle: &[u8], from: usize) -> Option<usize> {
 }
 
 /// The `]` closing the attribute bracket opened at `open`.
-fn closing_bracket(text: &[u8], open: usize) -> Option<usize> {
+pub(crate) fn closing_bracket(text: &[u8], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (offset, byte) in text[open..].iter().enumerate() {
         match byte {

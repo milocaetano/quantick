@@ -268,6 +268,45 @@ pub fn bind_by_position(specs: &[InputSpec], saved: &[Option<InputValue>]) -> Bo
     BoundInputs { values, kept }
 }
 
+/// Bind values saved in the order of the inputs `saved_as` to the inputs
+/// `specs` declares, **by name**: a value follows its input through a new
+/// order or new neighbours. An input that is new, or changed type, takes its
+/// declared default, and a value whose input is gone is dropped.
+#[must_use]
+pub fn bind_by_name(
+    saved_as: &[InputSpec],
+    saved: &[Option<InputValue>],
+    specs: &[InputSpec],
+) -> BoundInputs {
+    let named = specs.iter().map(|spec| {
+        let index = saved_as.iter().position(|old| old.name() == spec.name())?;
+        saved.get(index)?.clone()
+    });
+    bind_by_position(specs, &named.collect::<Vec<_>>())
+}
+
+/// An edit made under the inputs `from`, as the values of a version declaring
+/// `to` that runs `current`: each value follows its input's name, and an input
+/// the edit does not have, or has as another type, keeps its current value.
+#[must_use]
+pub fn carry_by_name(
+    from: &[InputSpec],
+    values: &[InputValue],
+    to: &[InputSpec],
+    current: &[Option<InputValue>],
+) -> Vec<InputValue> {
+    let carried = to.iter().enumerate().map(|(at, spec)| {
+        let default = std::mem::discriminant(&spec.default_value());
+        let index = from.iter().position(|old| old.name() == spec.name());
+        index
+            .and_then(|index| values.get(index))
+            .filter(|value| std::mem::discriminant(*value) == default)
+            .or_else(|| current.get(at)?.as_ref())
+            .cloned()
+    });
+    bind_by_position(to, &carried.collect::<Vec<_>>()).values
+}
+
 #[cfg(test)]
 #[path = "input_tests.rs"]
 mod input_tests;

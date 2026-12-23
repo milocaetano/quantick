@@ -3,6 +3,7 @@ use std::path::Path;
 
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_sim::history::normalize_tags;
+use quantick_trading::Tally;
 use rust_decimal::Decimal;
 
 use super::session_edit::{SessionEditError, resolve};
@@ -208,26 +209,24 @@ pub fn prepare(
             return Err(SessionEditError::DayNotInSession(day));
         }
     }
-    let mut trades = 0;
-    let mut net_points = Decimal::ZERO;
+    let mut tally = Tally::default();
     for position in grouped.all() {
         let closed_ms = position.total.closed_ms;
         let admitted = |&at: &usize| request.admits(&history.rows[at], closed_ms, tz);
         if position.exits.iter().any(admitted) {
-            trades += 1;
-            net_points = net_points.saturating_add(position.total.net_points());
+            tally.add(position.total.net_points());
         }
     }
     let title = request.title(&history, tz);
-    if trades == 0 && !matches!(request, ReportRequest::Session { .. }) {
+    if tally.count == 0 && !matches!(request, ReportRequest::Session { .. }) {
         return Err(SessionEditError::EmptyScope(title));
     }
     Ok(PreparedReport {
         receipt: ReportReceipt {
             request,
             title,
-            trades,
-            net_points,
+            trades: tally.count as usize,
+            net_points: tally.net,
         },
         history,
         symbols: journals::symbols(dir),
