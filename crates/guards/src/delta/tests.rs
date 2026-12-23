@@ -256,7 +256,7 @@ fn empty_and_canonical_head_base_paths_fail_closed() {
 /// cleanup is settled by the ratchet that raised it.
 #[test]
 fn a_cleanup_belongs_to_the_ratchet_that_raised_it() {
-    let (lines, tests) = (&app_lines::POLICY, &crate::ui_tests::LINES_POLICY);
+    let (lines, tests) = (&app_lines::POLICY, &crate::ui_test_lines::LINES_POLICY);
     let stale = lines.stale(app_lines::ENTRY);
     assert!(lines.cleaned(&stale));
     assert!(!tests.cleaned(&stale));

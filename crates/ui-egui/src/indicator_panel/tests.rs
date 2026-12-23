@@ -30,6 +30,7 @@ fn editor(slot: u64, title: &str, values: Vec<InputValue>) -> Editor {
             slot: quantick_chart::indicator_session::SlotId(slot),
         },
         title: title.to_owned(),
+        declared: vec![],
         values,
     });
     editor

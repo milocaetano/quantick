@@ -1,3 +1,0 @@
-# The picker row now paints its own selection and code icon and reads Enter,
-# Ctrl+Enter and the arrows: egui painting and input only, selection state lives in ui-model.
-crates/ui-egui +38

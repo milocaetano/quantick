@@ -5,7 +5,7 @@
 [app-lines]
 # Ceiling for the production lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry.
 # The entry is its own budget; the raise files in `crates/guards/raises/` add to it; the rule is in crates/guards/src/app_lines.rs.
-crates/ui-egui 51174
+crates/ui-egui 51272
 
 [extension-boundary]
 # Implementation-line caps for the ChartState and QuantickApp root types, and the
@@ -26,7 +26,7 @@ QuantickApp 840
 [docking]
 # The old ways a capability docks, counted over production code: one `<token> <count>` entry each
 # and a `!budget` over their sum. Counts only fall; `--tighten` writes the cut. The tokens, their
-# trees and the converted families that must hold none are in crates/guards/src/docking.rs.
+# trees and the tokens refused outright are in crates/guards/src/docking.rs.
 !budget 15
 host_effect_arm 10
 host_trait 5
@@ -35,8 +35,8 @@ host_trait 5
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and
 # `#[cfg(test)]` items, as size.rs splits them, less blank lines, `use` statements and `mod x;` declarations.
 # It only falls; `--tighten` writes the cut. The entry is its own budget; the raise files in `crates/guards/raises/` add to it;
-# the rule is in crates/guards/src/ui_tests.rs.
-crates/ui-egui 78689
+# the rule is in crates/guards/src/ui_test_lines.rs.
+crates/ui-egui 77745
 
 [durable-write]
 # Signed raw file writes in stores, paper, workspace and ui-egui: `<path> <call> <reason>`, no count.

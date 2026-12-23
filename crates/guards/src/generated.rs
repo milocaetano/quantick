@@ -60,8 +60,8 @@ pub fn check_file(root: &Path, _relative: &str) -> Vec<Finding> {
 const REMEDY_HOOKS: &str = "Every `QUANTICK_*` the application reads owes a \
      `declare_hooks!` entry beside the read and a row in \
      docs/ui-harness/hook-prose.md, and nothing else may claim to be a hook. \
-     Fix whichever half is wrong. A variable under the prefix that is genuinely not a launch hook goes on ALLOWLIST in \
-     crates/guards/src/generated.rs, with the reason.";
+     Fix whichever half is wrong. A variable under the prefix that is genuinely not a launch hook goes on `NOT_HOOKS` in \
+     crates/ui-egui/src/hooks.rs, with the reason.";
 
 /// The source reads, the declarations and the hand-written document must
 /// name the same set.

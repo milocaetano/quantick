@@ -38,8 +38,9 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    `schemas/control` are generated from code; a clean text merge can still leave them stale.
    Never hand-merge them: `sh tools/merge_main.sh` merges `origin/main` and
    regenerates, and `sh tools/merge_main.sh --continue` finishes after you
-   resolve the hand-written conflicts. Drift tests: the "Generated-file drift"
-   step in [ci.yml](../.github/workflows/ci.yml).
+   resolve the hand-written conflicts. Drift tests:
+   `cargo test -p quantick-control -p quantick-control-handlers`, which CI runs
+   in the `linux-tests` job of [ci.yml](../.github/workflows/ci.yml).
 4. **A dependency advisory or duplicate appears.** `cargo deny check bans
    licenses advisories` runs in the `ci` job; the daily `advisories` job in
    [supply-chain.yml](../.github/workflows/supply-chain.yml) catches new
