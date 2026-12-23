@@ -13,6 +13,7 @@ use crate::pane_core::PaneCore;
 use crate::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use crate::tab_core::TabCore;
 use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
+use crate::tab_quote::price_decimals;
 use crate::tab_shell::TabShell;
 use quantick_chart::loading::LoadingTask;
 use quantick_chart::style::ChartStyle;
@@ -20,6 +21,7 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
+use quantick_orderflow::LaneSide;
 use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -620,8 +622,29 @@ impl<S: TabShell> Tab<S> {
         );
     }
 
-    /// Build the context panes the last layout change asked for, if any are
-    /// due.
+    /// Tell every pane's price axes the decimals the tab's quote is written
+    /// in, both sides of a split pane: one tab shows one symbol.
+    fn sync_price_decimals(&mut self, config: &AppConfig) {
+        let feed = config.feed(&self.core.feed_id);
+        let tick = feed.and_then(|feed| feed.widget_tick(&self.core.symbol));
+        let (venue, last) = (
+            &self.link.quote,
+            self.flow_pane.series.state.trades().last(),
+        );
+        let seen = last.map_or(venue.tape_decimals, |last| {
+            venue.tape_decimals_with(last.price)
+        });
+        let decimals = price_decimals(tick, venue.decimals, seen);
+        for pane in self.panes_mut() {
+            for side in [LaneSide::Trail, LaneSide::Tape] {
+                pane.price_view_mut(side).set_decimals(decimals);
+            }
+        }
+    }
+
+    /// Settle what the tab's panes show before a frame paints them: build the
+    /// context panes the last layout change asked for, if any are due, then
+    /// give every price axis its symbol's decimals.
     ///
     /// Runs at the top of the frame after the click, so the overlay armed by
     /// [`Self::set_layout`] has already been painted once. `ids` is the
@@ -646,6 +669,7 @@ impl<S: TabShell> Tab<S> {
         };
         let Some(mut pane) = pane else {
             self.sync_bar_rebuild();
+            self.sync_price_decimals(config);
             return;
         };
         pane.seed_from(
@@ -692,6 +716,7 @@ impl<S: TabShell> Tab<S> {
         if reseed.is_none() {
             self.run_session(Some(config), crate::Act::PaneAdded { tab_id });
         }
+        self.sync_price_decimals(config);
     }
 
     /// The layout each pane opens on, from a saved workspace: the flow pane's

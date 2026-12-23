@@ -40,6 +40,7 @@ pub struct PriceScale {
     top: f32,
     bottom: f32,
     inverted: bool,
+    decimals: u32,
 }
 
 impl PriceScale {
@@ -91,6 +92,7 @@ impl PriceScale {
             top,
             bottom,
             inverted: false,
+            decimals: 0,
         })
     }
 
@@ -110,6 +112,7 @@ impl PriceScale {
             top,
             bottom,
             inverted: false,
+            decimals: 0,
         }
     }
 
@@ -124,6 +127,19 @@ impl PriceScale {
     #[must_use]
     pub fn is_inverted(&self) -> bool {
         self.inverted
+    }
+
+    /// The same scale, writing its prices in `decimals`; whole numbers until told.
+    #[must_use]
+    pub fn with_decimals(mut self, decimals: u32) -> Self {
+        self.decimals = decimals;
+        self
+    }
+
+    /// The decimals a price is written in on this scale's axis.
+    #[must_use]
+    pub fn decimals(&self) -> u32 {
+        self.decimals
     }
 
     /// Pixels per unit of price, positive either way up. Never derive it from two

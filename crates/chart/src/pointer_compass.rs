@@ -73,6 +73,8 @@ pub struct PointerReadout {
     pub position: [f32; 2],
     /// The price at the pointer's height on this pane's price scale.
     pub price: f64,
+    /// The decimals that scale writes its prices in.
+    pub decimals: u32,
     /// The bar under the pointer, when one is there.
     pub bar: Option<PointerBar>,
 }
@@ -100,6 +102,7 @@ pub fn readout(
     inside.then(|| PointerReadout {
         position,
         price: scale.price_at(y),
+        decimals: scale.decimals(),
         bar,
     })
 }
@@ -199,7 +202,7 @@ pub fn price_mark(
 ) -> Vec<ScenePrim> {
     let y = readout.position[1];
     let tag = crate::axis_scene::Tag {
-        text: price_text(readout.price),
+        text: price_text(readout.price, readout.decimals),
         second: None,
         fill: axes.color(Token::TagBg),
         ink: axes.color(Token::TextPrimary),

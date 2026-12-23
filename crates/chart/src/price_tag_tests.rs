@@ -103,3 +103,11 @@ fn a_second_line_too_wide_for_the_gutter_shrinks_to_fit() {
     // monospace cells at 0.6 of the size.
     const { assert!(13.0 * 0.6 * SECOND_LINE_MIN_PX <= TAG_TEXT_ROOM_PX) };
 }
+
+/// The decimals come from a feed: a count no price can hold is cut, never a
+/// panic in the paint path.
+#[test]
+fn a_price_never_takes_more_decimals_than_a_price_can_hold() {
+    let widest = price_text(1.5, Decimal::MAX_SCALE);
+    assert_eq!(price_text(1.5, u32::MAX), widest);
+}

@@ -24,7 +24,7 @@ const STRIP: FlowRect = FlowRect {
 const OPEN_MS: i64 = 1_700_000_000_000;
 
 fn scale() -> PriceScale {
-    PriceScale::from_range(100.0, 200.0, CHART.top, CHART.bottom)
+    PriceScale::from_range(100.0, 200.0, CHART.top, CHART.bottom).with_decimals(2)
 }
 
 fn bar(interval_ms: Option<i64>) -> PointerBar {

@@ -27,7 +27,7 @@ fn light() -> ResolvedTheme {
 }
 
 fn scale() -> PriceScale {
-    PriceScale::from_range(100.0, 110.0, 0.0, 300.0)
+    PriceScale::from_range(100.0, 110.0, 0.0, 300.0).with_decimals(2)
 }
 
 fn bar(open: i64, close: i64) -> quantick_engine::Bar {
@@ -253,6 +253,68 @@ fn level_tags_wear_the_drawing_colour_and_skip_levels_off_the_pane() {
         &level_tags(&axis(&scale), levels, &light(), &FixedMeasure),
         &["text \"105.00\" 506,144.5 TopLeft ChartAxis@11 #141e5aff"],
     );
+}
+
+/// One price reads the same on every mark of a gutter, in the decimals its
+/// symbol trades in.
+#[test]
+fn every_price_text_takes_the_decimals_of_the_scale_it_stands_on() {
+    let (theme, style) = (dark(), ChartStyle::default());
+    let look = GridLook {
+        style: &style,
+        flow: false,
+        time_grid_xs: &[],
+        pixels_per_point: 1.0,
+    };
+    for (expected, decimals) in [("169800", 0), ("46953.43", 2), ("0.00001234", 8)] {
+        let price: f64 = expected.parse().expect("a price");
+        // Eight ticks tall, the price at mid-height.
+        let reach = 4.0 * 0.1_f64.powf(f64::from(decimals));
+        let scale = PriceScale::from_range(price - reach, price + reach, 0.0, 300.0)
+            .with_decimals(decimals);
+        let axis = axis(&scale);
+        let middle = [250.0, 150.0];
+        let newest = quantick_engine::Bar {
+            close: expected.parse().expect("a decimal"),
+            ..bar(0, 0)
+        };
+        let level = AxisLevel {
+            y: middle[1],
+            price,
+            color: PremultipliedRgba::from_rgb(20, 30, 90),
+        };
+        let pointer = crate::pointer_compass::readout(Some(middle), CHART, &scale, None)
+            .expect("over the chart");
+        let measure = &FixedMeasure;
+        for (mark, prims) in [
+            (
+                "grid label",
+                grid(&axis, &look, &theme, std::iter::empty(), measure),
+            ),
+            (
+                "last-price chip",
+                last_price(&axis, &newest, None, &style.candles, &theme, measure),
+            ),
+            (
+                "crosshair tag",
+                crosshair(&axis, middle, &theme, &theme, measure),
+            ),
+            ("level tag", level_tags(&axis, [level], &theme, measure)),
+            (
+                "pointer mark",
+                crate::pointer_compass::price_mark(500.0, &pointer, &theme, measure),
+            ),
+        ] {
+            let texts: Vec<&str> = prims
+                .iter()
+                .filter_map(|prim| match prim {
+                    ScenePrim::Text(run) => Some(run.text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            assert!(texts.contains(&expected), "{mark} at {expected}: {texts:?}");
+        }
+    }
 }
 
 #[test]

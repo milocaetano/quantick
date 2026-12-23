@@ -50,6 +50,8 @@ use crate::window_capture::WindowCapture;
 use crate::workspace_bundle::CockpitHome;
 use crate::workspace_owners::WorkspaceOwners;
 
+#[path = "workspace_runtime_tests/price_decimals_tests.rs"]
+mod price_decimals_tests;
 #[path = "workspace_runtime_tests/script_replace_tests.rs"]
 mod script_replace_tests;
 
