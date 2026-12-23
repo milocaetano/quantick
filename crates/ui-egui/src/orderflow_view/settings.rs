@@ -243,19 +243,16 @@ fn draw_bubble_controls(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
 /// The tuning of the Trail spheres the page above picked.
 fn draw_tick_bubbles(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, rule: TickSpherePane) {
     let current = panel.config.volume_dots.tick_bubbles;
-    if (rule.offered(panel.look.tick_presets(), current.is_some())).is_none() {
+    let worn = panel.look.tick_preset_worn(current);
+    let Some(tune) = rule.tuning(worn.as_deref(), current.is_some()) else {
         return;
-    }
-    let selected = panel.look.tick_preset_worn(current);
-    let tune = rule.tune(selected.as_deref());
+    };
     if let Some(style) = &mut panel.config.volume_dots.tick_bubbles {
         ui.add_enabled_ui(tune.is_ok(), |ui| {
             let mut peaks = style.peaks();
-            let hint = "one sphere per peak of each zoom region's volume by price; \
-                            sized by rank among the spheres on screen, vivid when one-sided";
             if ui
                 .checkbox(&mut peaks, "Peak spheres")
-                .on_hover_text(hint)
+                .on_hover_text(quantick_control_handlers::bubble_pane::PEAK_SPHERES_HINT)
                 .changed()
             {
                 style.peak_spheres = Some(peaks);
