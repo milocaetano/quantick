@@ -1154,3 +1154,36 @@ fn a_drag_after_a_colour_switch_carries_no_edge() {
         "only the first read"
     );
 }
+
+/// A held tape read past its blocks after a colour switch ends inside the
+/// recorded book, room beside live included, so the updates that follow read
+/// nothing again and cut no crossfade short.
+#[test]
+fn a_book_read_in_new_colours_stays_while_the_market_goes_on() {
+    use crate::config::HeatColours;
+    let trades = tape();
+    let (mut engine, mut clock) = session(&trades, crate::config::DEFAULT_RETENTION_MS);
+    let mut ask = request(&trades);
+    ask.dot_zoom
+        .as_mut()
+        .expect("a native tape")
+        .tape_lead_share = 0.2;
+    engine.set_tape_end(Some(latest(&trades) - 2 * WINDOW_MS));
+    let read = |engine: &mut BookEngine| {
+        engine.project(&ask, SettledAge::Due).expect("projects");
+        let past = engine.published().past_tape;
+        Arc::clone(&past.expect("a held tape").heat)
+    };
+    let before = read(&mut engine);
+    let mut look = engine.config.clone();
+    look.heat_colours = Some(HeatColours::Colourful);
+    look.heat_profile = HeatColours::Colourful.profile();
+    engine.apply_visual_config(look);
+    let switched = read(&mut engine);
+    assert!(switched.lead_ms > 0, "room beside live");
+    assert!(switched.until_ms > before.until_ms, "read past its blocks");
+    for _ in 0..4 {
+        update(&mut engine, &mut clock, Vec::new());
+        assert!(Arc::ptr_eq(&switched, &read(&mut engine)), "read again");
+    }
+}

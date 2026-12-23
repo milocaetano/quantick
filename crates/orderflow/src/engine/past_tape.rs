@@ -336,7 +336,9 @@ impl BookEngine {
     /// its edges carried where a book was already read.
     fn with_beside(&self, (from_ms, until_ms): (i64, i64), lead_ms: i64) -> (i64, i64) {
         let span = (until_ms - from_ms).saturating_add(2 * lead_ms.max(0));
-        let newest = self.history.latest_book_ms().unwrap_or(until_ms);
+        // The read adds the lead: reaching past the newest book, it would be
+        // read again at every update.
+        let newest = (self.history.latest_book_ms()).map_or(until_ms, |newest| newest - lead_ms);
         (
             from_ms.saturating_sub(span),
             until_ms.max(newest.min(until_ms.saturating_add(span))),
