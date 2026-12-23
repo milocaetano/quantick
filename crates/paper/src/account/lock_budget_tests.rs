@@ -205,7 +205,7 @@ fn a_broker_route_sends_exactly_one_flatten() {
 }
 
 #[test]
-fn a_close_the_broker_refused_says_the_position_is_not_resent() {
+fn a_refused_close_says_it_is_not_sent_again() {
     let dir = ScratchDir::new("account-lock-refused-close");
     let (mut account, _lock) = account_under(&dir, budget_rules(LockMode::Refuse));
     let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
