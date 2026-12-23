@@ -14,6 +14,7 @@ fn sample_manifest() -> PluginManifest {
         single_connection: true,
         bridged: false,
         default_symbols: vec!["WINZ26".to_string(), "WDOZ26".to_string()],
+        asset_families: vec!["WIN*".to_string(), "WDO*".to_string()],
     }
 }
 
@@ -79,6 +80,13 @@ fn manifest_validation_refuses_bad_schema_ids_and_commands() {
     let mut padded_symbol = sample_manifest();
     padded_symbol.default_symbols = vec![" WINZ26 ".to_string()];
     assert!(padded_symbol.validate().is_err());
+
+    for family in ["", " WIN* "] {
+        let mut bad_family = sample_manifest();
+        bad_family.asset_families = vec![family.to_string()];
+        let error = bad_family.validate().expect_err(family).to_string();
+        assert!(error.contains("asset family"), "'{family}': {error}");
+    }
 }
 
 #[test]
@@ -274,6 +282,7 @@ fn manifest_description_and_quote_reference_optional_fields_default() {
     let manifest: PluginManifest =
         toml::from_str(minimal_toml).expect("manifest without description parses");
     assert!(manifest.description.is_empty());
+    assert!(manifest.asset_families.is_empty());
     assert!(manifest.validate().is_ok());
 
     let minimal_quote = r#"{"type":"quote_reference","symbol":"WINZ26"}"#;
