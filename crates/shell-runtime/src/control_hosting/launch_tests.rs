@@ -77,16 +77,15 @@ fn each_notification_channel_names_its_capability() {
     ] {
         let mut launch = LaunchScenarios::default();
         launch.queue_notification(request.to_owned());
-        let Some(NotificationStep::Ready {
-            capability: got,
-            input,
-        }) = launch.notification()
-        else {
+        let Some(NotificationStep::Ready(call)) = launch.notification() else {
             panic!("{request} is a known channel");
         };
-        assert_eq!(got, capability, "{request}");
-        assert_eq!(input["message"], message, "{request}");
-        assert_eq!(input["title"], "From your assistant", "{request}");
+        let expected = Invoke {
+            id: capability,
+            version: 1,
+            input: json!({ "message": message, "title": "From your assistant" }),
+        };
+        assert_eq!(call, expected, "{request}");
     }
 }
 
@@ -165,10 +164,14 @@ fn annotation_retains_raw_text_until_an_anchor_exists() {
     let close = rust_decimal::Decimal::new(1008, 1);
     assert_eq!(
         launch.scenarios.annotation_at(Some((1800, close))),
-        Some(json!({
-            "anchors": [{"time_unix_ms": 1800, "price": "100.8"}],
-            "text": " keep this ",
-        }))
+        Some(Invoke {
+            id: "annotate.label.create",
+            version: 1,
+            input: json!({
+                "anchors": [{"time_unix_ms": 1800, "price": "100.8"}],
+                "text": " keep this ",
+            }),
+        })
     );
     assert!(!launch.scenarios.has_annotation());
     assert!(
@@ -192,10 +195,10 @@ fn an_annotation_anchors_on_the_exact_canonical_close() {
     for (row, close, expected) in rows {
         let mut launch = captured(&[("QUANTICK_CONTROL_ANNOTATE", "note")]);
         let close: Decimal = close.parse().expect(row);
-        let input = launch.scenarios.annotation_at(Some((1800, close)));
-        let price = input
+        let call = launch.scenarios.annotation_at(Some((1800, close)));
+        let price = call
             .as_ref()
-            .and_then(|input| input["anchors"][0]["price"].as_str());
+            .and_then(|call| call.input["anchors"][0]["price"].as_str());
         assert_eq!(price, Some(expected), "{row}");
     }
 }
