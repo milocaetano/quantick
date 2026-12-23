@@ -9,6 +9,7 @@ mod cases {
     use crate::panel_test_support::ShowInRoot as _;
     use crate::panel_test_support::TestPass as _;
     use super::super::*;
+    use crate::event_test_support::pointer_button;
     use crate::dock::holds_pointer;
     use crate::paper_trading::PaperTrading;
     use crate::surfaces::Surfaces;
@@ -149,12 +150,7 @@ mod cases {
         ctx: &egui::Context,
         position: egui::Pos2,
     ) -> (SurfaceResponse, egui::FullOutput) {
-        let event = |pressed| egui::Event::PointerButton {
-            pos: position,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::NONE,
-        };
+        let event = |pressed| pointer_button(position, pressed);
         panel_frame(
             registry,
             paper,
@@ -328,12 +324,7 @@ mod cases {
                 })
                 .expect("permanent bell painted");
             assert!(pos.x > width - TAB_STRIP_WIDTH);
-            let event = |pressed| egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            };
+            let event = |pressed| pointer_button(pos, pressed);
             frame(vec![egui::Event::PointerMoved(pos), event(true)]);
             assert!(
                 frame(vec![event(false)]).1,

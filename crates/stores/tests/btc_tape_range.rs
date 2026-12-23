@@ -3,8 +3,8 @@
 //! measured group has the same causal history as an incrementally drawn tape.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
+use quantick_engine::test_support::dec;
 use std::collections::{BTreeMap, BTreeSet};
-use std::str::FromStr as _;
 use std::time::Instant;
 
 use quantick_engine::{Bar, Side, Trade};
@@ -25,10 +25,6 @@ mod viewport;
 
 const WINDOW_MS: i64 = 60_000;
 const CELL_MS: i64 = 100;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn recordings() -> [(&'static str, &'static str); 4] {
     [

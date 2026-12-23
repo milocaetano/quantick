@@ -31,6 +31,7 @@ thiserror = { workspace = true }
 serde_json = { workspace = true }
 
 [dev-dependencies]
+quantick-engine = { path = "../engine", features = ["test-support"] }
 # The scene testkit: the fixed text measure and the prim dump.
 quantick-appearance = { path = "../appearance", features = ["test-support"] }
 # The gate clock, the barrier and the test threads the worker tests run on.

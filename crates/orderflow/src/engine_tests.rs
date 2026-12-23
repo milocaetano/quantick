@@ -1,5 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
+use quantick_engine::test_support::dec;
 use std::time::Duration;
 
 use super::*;
@@ -156,10 +157,6 @@ fn auto_base_sizes_the_capture_bucket_from_the_first_snapshot() {
     });
     assert_eq!(engine.base_capture_grouping(), Decimal::from(1));
     assert!(engine.history.book().is_initialized());
-}
-
-fn dec(text: &str) -> Decimal {
-    std::str::FromStr::from_str(text).expect("test literal is a decimal")
 }
 
 pub(super) fn snapshot_event(generation: u64) -> DepthEvent {

@@ -1,6 +1,7 @@
 #[cfg(test)]
 mod lifecycle {
     use super::super::*;
+    use crate::event_test_support::pointer_button;
     use crate::panel_test_support::ShowInRoot as _;
     use crate::panel_test_support::TestPass as _;
     use crate::surfaces::View as _;
@@ -101,12 +102,7 @@ mod lifecycle {
     fn pointer(pos: egui::Pos2, pressed: bool) -> Vec<egui::Event> {
         vec![
             egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::NONE,
-            },
+            pointer_button(pos, pressed),
         ]
     }
     fn text_position(output: &egui::FullOutput, needle: &str) -> Option<egui::Pos2> {

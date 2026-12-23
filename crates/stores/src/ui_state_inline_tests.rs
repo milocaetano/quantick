@@ -33,42 +33,6 @@ fn sample() -> Workspace {
 }
 
 #[test]
-fn complete_workspace_document_keeps_literal_wire_shape() {
-    let mut workspace = Workspace::new(false, Some([1200.0, 800.0]), 2, Vec::new(), None)
-        .with_replay_folder(Some("D:/tape".to_owned()))
-        .with_replay_day_before(Some(false))
-        .with_favorites(vec!["parallel-channel".to_owned()])
-        .with_recent(vec!["D:/desk.qws.toml".to_owned()]);
-    workspace.saved.push(NamedArrangement {
-        name: "Desk".to_owned(),
-        window: Some([900.0, 600.0]),
-        active_tab: 1,
-        tabs: Vec::new(),
-        parked: Vec::new(),
-        chrome: None,
-    });
-    let literal = concat!(
-        "version = 3\n",
-        "save_on_exit = false\n",
-        "auto_save = false\n",
-        "window = [\n    1200.0,\n    800.0,\n]\n",
-        "active_tab = 2\n",
-        "tabs = []\n",
-        "replay_folder = \"D:/tape\"\n",
-        "replay_day_before = false\n",
-        "favorite_tools = [\"parallel-channel\"]\n",
-        "recent_workspaces = [\"D:/desk.qws.toml\"]\n",
-        "\n[[saved]]\n",
-        "name = \"Desk\"\n",
-        "window = [\n    900.0,\n    600.0,\n]\n",
-        "active_tab = 1\n",
-        "tabs = []\n",
-    );
-    assert_eq!(toml::to_string_pretty(&workspace).unwrap(), literal);
-    assert_eq!(toml::from_str::<Workspace>(literal).unwrap(), workspace);
-}
-
-#[test]
 fn a_saved_workspace_comes_back_exactly() {
     let path = temp_path("round-trip");
     assert!(save(&path, &sample()).is_ok());

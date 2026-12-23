@@ -2,7 +2,7 @@
 //! divider, capture and grouping, scripted starvation and the pipeline's
 //! projection, on the test host's threads.
 use super::super::*;
-use super::pane_on;
+use super::{pane_on, print_pane_on};
 use quantick_backpressure::worker::test_threads::TestThreads;
 use quantick_chart::live_strip;
 use quantick_layers::OrderflowSwitch;
@@ -480,7 +480,7 @@ fn dragging_the_divider_resizes_the_lane_and_closes_at_the_edges() {
 /// The tape's own zoom, and the bounds that keep it a tape.
 #[test]
 fn zooming_the_lane_scales_its_window_and_stops_at_the_bounds() {
-    let mut view = pane_on("BTCUSDT");
+    let mut view = print_pane_on("BTCUSDT");
     let bars = [bar(0, 8_000), bar(8_000, 16_000)];
     let unzoomed = view.live_lane_window_ms(&bars);
     assert_eq!(unzoomed, 8_000, "one typical bar of market time");
@@ -937,7 +937,7 @@ fn the_live_strip_alone_keeps_the_aggression_pipeline_running() {
 #[test]
 fn volume_dots_leave_the_live_strip_totals_alone() {
     let strip = |dots: bool, px_per_tick: f64| {
-        let mut view = pane_on("BTCUSDT");
+        let mut view = print_pane_on("BTCUSDT");
         view.set_projection_demand(true);
         let before = view.config.clone();
         view.config.volume_dots.enabled = dots;
@@ -991,7 +991,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
         );
         (rows, frame.projection.volume_dots, tick)
     };
-    let dot_px = 2.0 * f64::from(pane_on("BTCUSDT").config.bubbles.max_radius);
+    let dot_px = 2.0 * f64::from(print_pane_on("BTCUSDT").config.bubbles.max_radius);
     // One tick taller than a dot: one-tick levels.
     let (off, off_dots, tick) = strip(false, dot_px * 2.0);
     let (on, on_dots, _) = strip(true, dot_px * 2.0);
@@ -1040,7 +1040,7 @@ fn volume_dots_leave_the_live_strip_totals_alone() {
 /// window.
 #[test]
 fn volume_dots_draw_a_fixed_tape() {
-    let mut view = pane_on("BTCUSDT");
+    let mut view = print_pane_on("BTCUSDT");
     let short = [bar(0, 1_000), bar(1_000, 2_000)];
     let long = [bar(0, 60_000), bar(60_000, 120_000)];
     let (off_short, off_long) = (
@@ -1358,6 +1358,7 @@ fn a_settings_edit_keeps_the_heat_profile_the_tab_stated() {
 /// share their opens, so a kept tile would land on the new market's bar.
 #[test]
 fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
+    use quantick_orderflow::kept_screen::PaintAsk;
     use quantick_orderflow::projection::HeatTile;
     use quantick_orderflow::{DisplayGrouping, EffectiveGrouping, HeatmapProjection};
     use std::sync::Arc;
@@ -1371,18 +1372,24 @@ fn a_symbol_change_forgets_the_heat_kept_for_a_fast_drag() {
         slot: (0.0, 0.5),
         stretch: 1.0,
         cells: Arc::default(),
-        bar_ms: (0, 1_000),
     }]);
     let frame = Arc::new(VisibleOrderflow {
         on_newest_bar: false,
+        opens: [0, 1_000].into(),
         ..VisibleOrderflow::fixture(Arc::new(projection), 2)
     });
-    view.heat_backdrop.note_bars(0, [0, 1_000]);
-    view.heat_backdrop.keep(&frame);
-    assert!(view.heat_backdrop().holds(0), "the bar's tile is kept");
-    view.reset_for_symbol("NEXT");
+    let ask = || PaintAsk {
+        first_slot: 0,
+        opens: [0, 1_000],
+        bucket: Decimal::ONE,
+        axis: (0.0, 1.0),
+    };
+    let stays = |view: &mut OrderflowPane<TestThreads>| view.kept.open_paint(ask(), None).is_some();
+    view.kept.open_paint(ask(), Some(&frame));
     assert!(
-        !view.heat_backdrop().holds(0),
-        "nothing kept for the next market"
+        stays(&mut view),
+        "the bar stays while the worker owes a frame"
     );
+    view.reset_for_symbol("NEXT");
+    assert!(!stays(&mut view), "nothing kept for the next market");
 }

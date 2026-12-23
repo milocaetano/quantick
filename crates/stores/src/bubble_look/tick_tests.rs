@@ -3,7 +3,7 @@ use crate::{bubble_asset_store::AssetBubblesStore, bubble_presets, config::AppCo
 use quantick_orderflow::HeatmapConfig;
 
 #[test]
-fn tick_choices_refuse_other_venues_assets_and_unknown_names() {
+fn tick_choices_refuse_assets_without_a_mode_and_unknown_names() {
     let mut config: AppConfig = crate::config::embedded();
     config
         .feeds
@@ -16,7 +16,8 @@ fn tick_choices_refuse_other_venues_assets_and_unknown_names() {
         ("binance", "BTCUSDT", true),
         ("binance-futures", "BTCUSDT.p", true),
         ("binance", "ETHUSDT", true),
-        ("hyperliquid", "BTCUSDT", false),
+        ("hyperliquid", "BTCUSDT", true),
+        ("metatrader-tickmill", "XAUUSD", false),
         ("hyperliquid", "BTC", true),
         ("metatrader-b3", "WINV26", true),
         ("metatrader-b3", "WDO$N", false),
@@ -34,7 +35,11 @@ fn tick_choices_refuse_other_venues_assets_and_unknown_names() {
             &mut HeatmapConfig::default(),
         );
         look.bind(binding);
-        assert_eq!(!look.tick_presets().is_empty(), allowed);
+        assert_eq!(
+            !look.tick_presets().is_empty(),
+            allowed,
+            "{symbol} on {feed}"
+        );
         assert_eq!(look.asset_mode().is_some(), allowed);
         assert_eq!(
             look.tick_style(Some("Binance BTC Spot spheres")).is_ok(),

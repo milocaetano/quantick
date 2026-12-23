@@ -1,4 +1,5 @@
 use crate::event_test_support::press_at;
+use crate::event_test_support::{pointer_button, secondary_button};
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
@@ -127,6 +128,8 @@ const TEST_PLOT: egui::Rect = egui::Rect {
 /// frame would have cached, so the pick can be asked where its line is.
 fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let flow = pane.orderflow.as_mut().unwrap();
+    assert!(flow.apply_preset("dense tape", false));
     // Plot rows map 1:1 onto bar slots, so the fixture needs the bars the
     // columns describe — without them the x mapping has nothing to place
     // the curve on, which is exactly what a chart before its first bar is.
@@ -178,6 +181,8 @@ fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
 /// could only have come from that slot.
 fn pane_with_timed_bars(count: usize) -> ChartPane {
     let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let flow = pane.orderflow.as_mut().unwrap();
+    assert!(flow.apply_preset("dense tape", false));
     pane.series.history_prefix = (0..count)
         .map(|index| quantick_engine::Bar {
             open_time: BAR_ZERO_MS + index as i64 * 60_000,
@@ -384,12 +389,7 @@ fn right_click_menu(pane: &mut ChartPane, ctx: &egui::Context, pos: egui::Pos2) 
     for pressed in [true, false] {
         let events = vec![
             egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Secondary,
-                pressed,
-                modifiers: egui::Modifiers::default(),
-            },
+            secondary_button(pos, pressed),
         ];
         let _ = drive_navigation(pane, ctx, TEST_PLOT, events);
     }
@@ -430,15 +430,7 @@ fn double_click_asking(
 /// reports a plain click rather than half of a double one.
 fn single_click_at(pane: &mut ChartPane, ctx: &egui::Context, area: egui::Rect, pos: egui::Pos2) {
     for pressed in [true, false] {
-        let events = vec![
-            egui::Event::PointerMoved(pos),
-            egui::Event::PointerButton {
-                pos,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::default(),
-            },
-        ];
+        let events = vec![egui::Event::PointerMoved(pos), pointer_button(pos, pressed)];
         let _ = drive_navigation(pane, ctx, area, events);
     }
     // Idle frames, so the next click is not read as a double.
@@ -462,29 +454,9 @@ fn drag_across(
     // the pointer over, and the press in the same frame as the move is
     // read against last frame's position.
     let _ = drive_navigation(pane, ctx, area, vec![egui::Event::PointerMoved(from)]);
-    let _ = drive_navigation(
-        pane,
-        ctx,
-        area,
-        vec![egui::Event::PointerButton {
-            pos: from,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            modifiers: egui::Modifiers::default(),
-        }],
-    );
+    let _ = drive_navigation(pane, ctx, area, vec![pointer_button(from, true)]);
     let _ = drive_navigation(pane, ctx, area, vec![egui::Event::PointerMoved(to)]);
-    let _ = drive_navigation(
-        pane,
-        ctx,
-        area,
-        vec![egui::Event::PointerButton {
-            pos: to,
-            button: egui::PointerButton::Primary,
-            pressed: false,
-            modifiers: egui::Modifiers::default(),
-        }],
-    );
+    let _ = drive_navigation(pane, ctx, area, vec![pointer_button(to, false)]);
 }
 
 fn g6_badge_pane() -> (ChartPane, crate::strategy_anchors::StrategyAnchors) {

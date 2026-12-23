@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 use crate::panel_test_support::TestPass as _;
 use quantick_chart::indicator_session::IndicatorEvent;
 use quantick_chart::indicator_views::IndicatorViews;
@@ -355,12 +356,7 @@ fn the_chevron_asks_to_fold_and_to_unfold() {
         for pressed in [true, false] {
             let mut input = egui::RawInput::default();
             input.events.push(egui::Event::PointerMoved(target));
-            input.events.push(egui::Event::PointerButton {
-                pos: target,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::default(),
-            });
+            input.events.push(pointer_button(target, pressed));
             let _ = ctx.test_pass(input, |ctx| {
                 actions.extend(draw(ctx, 0, chart, views.all(), None, collapsed).0);
             });
@@ -413,12 +409,7 @@ fn double_clicking_anywhere_on_a_row_opens_its_settings() {
     for pressed in [true, false, true, false] {
         let mut input = egui::RawInput::default();
         input.events.push(egui::Event::PointerMoved(target));
-        input.events.push(egui::Event::PointerButton {
-            pos: target,
-            button: egui::PointerButton::Primary,
-            pressed,
-            modifiers: egui::Modifiers::default(),
-        });
+        input.events.push(pointer_button(target, pressed));
         let _ = ctx.test_pass(input, |ctx| {
             actions.extend(draw(ctx, 0, chart, views.all(), None, false).0);
         });

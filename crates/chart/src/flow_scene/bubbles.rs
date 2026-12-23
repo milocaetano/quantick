@@ -64,6 +64,8 @@ pub struct PaintedBubbles {
     tape: Option<Arc<TapeDotFrame>>,
     /// Each painted bubble that ate liquidity, in paint order.
     pub cuts: Vec<BubbleCut>,
+    /// The quantities a full dot stands for, on the lane then on the candles.
+    fulls: Option<(Decimal, Decimal)>,
 }
 
 impl PaintedBubbles {
@@ -71,6 +73,16 @@ impl PaintedBubbles {
     #[must_use]
     pub fn tape(&self) -> Option<&Arc<TapeDotFrame>> {
         self.tape.as_ref()
+    }
+
+    /// No tape, and dots sized as this frame's: for the marks of bars this
+    /// frame was not built over, drawn beside it.
+    #[must_use]
+    pub(super) fn sizes_only(&self) -> Self {
+        Self {
+            fulls: self.fulls,
+            ..Self::default()
+        }
     }
 }
 
@@ -292,7 +304,8 @@ impl<'a> Placement<'a> {
             .marks()
             .filter(|trade| contains(self.pane_at(trade), self.center_at(trade)))
             .collect();
-        let mut fulls = sizing.pane_fulls(&shown);
+        let painted = self.context.painted.and_then(|painted| painted.fulls);
+        let mut fulls = painted.unwrap_or_else(|| sizing.pane_fulls(&shown));
         if let Some(frame) = &self.resolved.merged {
             fulls.0 = frame.full_quantity;
         }
@@ -399,6 +412,7 @@ pub(super) fn painted_bubbles(context: &RenderContext<'_>) -> PaintedBubbles {
     PaintedBubbles {
         tape: placement.resolved.merged.clone(),
         cuts,
+        fulls: placement.sizes.as_ref().map(|sizes| sizes.fulls),
     }
 }
 

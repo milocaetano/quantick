@@ -278,7 +278,8 @@ impl AppConfig {
     /// longer over shorter), else the first offering feed's preset, else the tab
     /// feed's. A key declared on several feeds opens on the first one's preset. A
     /// symbol with an [asset mode](AssetMode) is decided by its offering feed,
-    /// with the same plugin fallback.
+    /// with the same plugin fallback; so is one that feed offers undeclared,
+    /// when all it declares share a look and have a mode.
     #[must_use]
     pub fn bubble_asset(&self, feed_id: &str, symbol: &str) -> BubbleAsset {
         self.mode_asset(feed_id, symbol)

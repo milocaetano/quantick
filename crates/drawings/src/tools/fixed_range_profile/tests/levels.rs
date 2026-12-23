@@ -83,20 +83,7 @@ fn payload(show_poc: bool, show_value_area: bool) -> FrvpPayload {
 }
 
 fn context<'a>(payload: &'a FrvpPayload, scale: &'a PriceScale) -> DrawContext<'a> {
-    DrawContext {
-        appearance: quantick_appearance::ResolvedTheme::bundled_dark(),
-        payload,
-        anchors: &[],
-        scale,
-        px_per_bar: 20.0,
-        unit: ValueUnit::Price,
-        primary_band: true,
-        style: DrawingStyle::default(),
-        selected: false,
-        halo: false,
-        content_editing: false,
-        text: &crate::UNMEASURED,
-    }
+    DrawContext::base(payload, &[], scale)
 }
 
 /// Is a level line drawn at `price`, as the pointer sees it?
@@ -119,11 +106,16 @@ fn plate(payload: &FrvpPayload, name: &str) -> Option<Decimal> {
     let output = cache.output();
     let (profile, area) = output.profile.expect("the fixture folded a profile");
     let area = area.expect("the fixture has a value area");
-    level_plates(profile, area, payload, quantick_appearance::ResolvedTheme::bundled_dark())
-        .into_iter()
-        .flatten()
-        .find(|(plate, ..)| *plate == name)
-        .map(|(_, price, _)| price)
+    level_plates(
+        profile,
+        area,
+        payload,
+        quantick_appearance::ResolvedTheme::bundled_dark(),
+    )
+    .into_iter()
+    .flatten()
+    .find(|(plate, ..)| *plate == name)
+    .map(|(_, price, _)| price)
 }
 
 #[test]
@@ -141,7 +133,11 @@ fn profile_poc_plate_names_the_price_the_poc_line_marks() {
     // The regression in words, after the pin that would have caught it: the
     // plate used to read 95010, the low edge of bucket 9501, while the line
     // was drawn at 95015, the row's centre.
-    assert_eq!(poc.to_string(), "95015", "the POC plate names the row centre");
+    assert_eq!(
+        poc.to_string(),
+        "95015",
+        "the POC plate names the row centre"
+    );
 }
 
 #[test]

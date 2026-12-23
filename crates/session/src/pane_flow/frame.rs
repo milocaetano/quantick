@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::flow_geometry::ProjectedLayout;
-use quantick_chart::flow_scene::backdrop::HeatBackdrop;
 use quantick_chart::flow_scene::bubbles::PaintedBubbles;
 use quantick_chart::flow_scene::pane::{self, BubblePass, KeptFlow, TapeMemory};
 use quantick_chart::live_strip::{HistogramRow, forming_rows};
@@ -17,6 +16,7 @@ use quantick_orderflow::book_worker::BookCommand;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{PENDING_LANE_REFERENCE_MS, ProjectionRequest, VisibleOrderflow};
 use quantick_orderflow::frame_stages::{FrameLaps, FrameStage, StageMarks, StageReading};
+use quantick_orderflow::kept_screen::PaintAsk;
 use quantick_orderflow::projection::flow_tape::{FlowProgress, FlowTapeFrame};
 use quantick_orderflow::projection::{
     CarriedTape, HeldHeat, PaneGeometry, PastHeat, PastTape, PriceWindow,
@@ -45,6 +45,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.stage_timings.get_mut().close_frame();
         self.placed.get_mut().take();
         if !self.config.any_layer_enabled() {
+            self.kept.hide();
             return None;
         }
         self.sync_published();
@@ -74,14 +75,16 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         // only thing a gate here could add is a bar snapshot older than the
         // prints it is supposed to place — which is how a fresh print ends up
         // outside the timeline and drawn nowhere.
-        let opens = request.closed.iter().chain(&request.partial);
-        self.heat_backdrop
-            .note_bars(request.first_bar_index, opens.map(|bar| bar.open_time));
-        if let Some(frame) = &self.published.frame {
-            self.heat_backdrop.keep(frame);
-        }
+        let bars = request.closed.iter().chain(&request.partial);
+        let ask = PaintAsk {
+            first_slot: request.first_bar_index,
+            opens: bars.map(|bar| bar.open_time),
+            bucket: self.published.base_price_grouping,
+            axis: price_range,
+        };
+        let painted = (self.kept).open_paint(ask, self.published.frame.as_ref());
         marks.ended(FrameStage::Request, None);
-        let frame = self.complete_pending_frame(&request);
+        let frame = self.complete_pending_frame(&request, painted.as_ref());
         let key = (
             self.tape_end.past_ms().unwrap_or(i64::MAX),
             self.tape_bounds().0,
@@ -98,20 +101,13 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         })
     }
 
-    /// Sealed bars' heat from the frames painted, for the depth pass to
-    /// show on bars the frame on screen was not built over.
-    #[must_use]
-    pub fn heat_backdrop(&self) -> &HeatBackdrop {
-        &self.heat_backdrop
-    }
-
     /// What the pane keeps beside the frame for the depth pass: the held
-    /// tape's book ([`Self::held_heat`]) and the heat earlier frames drew.
+    /// tape's book ([`Self::held_heat`]) and what stays on screen.
     #[must_use]
     pub fn kept_flow<'a>(&'a self, held: Option<&'a HeldHeat>) -> KeptFlow<'a> {
         KeptFlow {
             held,
-            backdrop: Some(&self.heat_backdrop),
+            screen: &self.kept,
             depth_only_zoom: Some(&self.depth_only_zoom),
             bbo_fade: Some(&self.bbo_fade),
         }
@@ -128,14 +124,15 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.stage_timings.borrow().readings()
     }
 
-    /// The published frame, with the prints the worker has not published
+    /// `painted`, the frame this paint shows, with the prints the worker has not published
     /// yet overlaid ([`quantick_orderflow::pane_tape::PaneTape::complete_frame`]).
     pub(crate) fn complete_pending_frame(
         &mut self,
         request: &ProjectionRequest,
+        painted: Option<&Arc<VisibleOrderflow>>,
     ) -> Option<Arc<VisibleOrderflow>> {
         self.pane_tape
-            .complete_frame(&self.config, request, self.published.frame.as_ref())
+            .complete_frame(&self.config, request, painted)
     }
 
     /// The book beside a tape held in the past, and its shift onto the
@@ -170,6 +167,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             native_tape: self.config.native_tape(),
             tape_live: self.tape_end.is_live(),
             past_tape: self.published.past_tape.as_deref(),
+            screen: &self.kept,
             carried: self.carried_dots(self.tape_edge(frame), price_range),
             tape_edge: self.tape_edge(frame),
             feed_gaps: &self.feed_gaps,
@@ -196,11 +194,12 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// Whether the frame opened last moves the held tape
     /// ([`quantick_orderflow::projection::MovingTape::open_frame`]), or its
-    /// book still crossfades in ([`quantick_orderflow::projection::PlacedPastHeat::fading`]):
+    /// book still crossfades in ([`quantick_orderflow::projection::PlacedPastHeat::fading`]),
+    /// or the candles' does ([`quantick_orderflow::kept_screen::KeptScreen::fading`]):
     /// the shell paints again soon after one.
     #[must_use]
     pub fn tape_moving(&self) -> bool {
-        self.tape_motion.borrow().moving() || self.past_heat.borrow().fading()
+        self.tape_motion.borrow().moving() || self.past_heat.borrow().fading() || self.kept.fading()
     }
 
     /// The shell's word that a pointer is down, which keeps a held tape

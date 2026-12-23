@@ -242,10 +242,7 @@ fn flip_travel(mut app: QuantickApp) -> Option<f32> {
         .expect("the draw published the gutter")
         .egui()
         .center();
-    let press = vec![
-        egui::Event::PointerMoved(start),
-        pointer_button(start, true),
-    ];
+    let press = press_at(start, true);
     step_with(&mut h, [press]);
     let mut travel = 0.0;
     while travel < 2000.0 {

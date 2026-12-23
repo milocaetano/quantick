@@ -6,6 +6,7 @@ use std::sync::Arc;
 use quantick_appearance::scene::{Ink, ScenePrim};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
+use quantick_orderflow::kept_screen::KeptScreen;
 use quantick_orderflow::projection::{BboPath, HeldHeat, MarketTransform};
 use quantick_orderflow::{
     DisplayGrouping, EffectiveGrouping, HeatmapProjection, LiveEdge, RestingSide,
@@ -13,6 +14,7 @@ use quantick_orderflow::{
 use rust_decimal::Decimal;
 
 use super::bbo_lines::BboFade;
+use super::bubble_support::kept_only;
 use super::pane::{DepthPass, KeptFlow, depth_layers};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::viewport::Viewport;
@@ -130,10 +132,10 @@ fn quotes() -> Vec<i64> {
 fn quotes_never_show_or_hide_the_lines_at_an_unchanged_zoom() {
     let quotes = quotes();
     for window_ms in [15_000, 18_000, 300_000] {
-        let fade = BboFade::default();
+        let (fade, screen) = (BboFade::default(), KeptScreen::default());
         let kept = KeptFlow {
             bbo_fade: Some(&fade),
-            ..KeptFlow::default()
+            ..kept_only(&screen)
         };
         let frames: Vec<Drawn> = (0..1_200)
             .map(|frame| {
@@ -151,10 +153,10 @@ fn quotes_never_show_or_hide_the_lines_at_an_unchanged_zoom() {
 fn zooming_across_the_threshold_fades_the_lines_over_the_crossfade() {
     use quantick_orderflow::projection::HELD_CROSSFADE_FRAMES;
     let quotes = quotes();
-    let fade = BboFade::default();
+    let (fade, screen) = (BboFade::default(), KeptScreen::default());
     let kept = KeptFlow {
         bbo_fade: Some(&fade),
-        ..KeptFlow::default()
+        ..kept_only(&screen)
     };
     let draw = |window_ms| paint(kept, &quotes, 60_000, window_ms, true);
     let shown = draw(15_000);
@@ -184,7 +186,8 @@ fn zooming_across_the_threshold_fades_the_lines_over_the_crossfade() {
 #[test]
 fn the_switch_off_draws_neither_the_lines_nor_their_caption() {
     for window_ms in [15_000, 300_000] {
-        let off = paint(KeptFlow::default(), &quotes(), 60_000, window_ms, true);
+        let screen = KeptScreen::default();
+        let off = paint(kept_only(&screen), &quotes(), 60_000, window_ms, true);
         assert_eq!((off.alpha, off.caption), (0, None), "{window_ms} ms");
     }
 }

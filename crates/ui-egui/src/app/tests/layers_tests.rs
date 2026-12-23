@@ -14,24 +14,10 @@ fn test_app_on_layers_file(path: &std::path::Path) -> (QuantickApp, impl Sized) 
 /// Open a second market beside the first, the way a trader adds a tab; its
 /// feed's other ends come back for the caller to keep open.
 fn open_second_market(app: &mut QuantickApp) -> impl Sized + use<> {
-    let (evt_tx, evt_rx) = mpsc::channel(4);
-    let (book_tx, book_rx) = mpsc::channel(4);
-    let (cmd_tx, cmd_rx) = mpsc::channel(4);
-    app.arrangement_adapter().adopt_tab(
-        "binance".to_owned(),
-        "OTHERUSDT".to_owned(),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
-        None,
-    );
-    (evt_tx, book_tx, cmd_rx)
+    let (feed, ends) = stub_feed();
+    app.arrangement_adapter()
+        .adopt_tab("binance".to_owned(), "OTHERUSDT".to_owned(), feed, None);
+    ends
 }
 
 /// A tab opened later shows the same canvas as the one beside it: opening a
@@ -145,14 +131,7 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         let initial = menu_frame(ctx, app, Vec::new());
         let layers = painted_text_center(&initial, "chart layers")
             .expect("the chart layer submenu is offered");
-        menu_frame(
-            ctx,
-            app,
-            vec![
-                egui::Event::PointerMoved(layers),
-                pointer_button(layers, true),
-            ],
-        );
+        menu_frame(ctx, app, press_at(layers, true));
         menu_frame(ctx, app, vec![pointer_button(layers, false)]);
         menu_frame(ctx, app, Vec::new())
     };
@@ -189,14 +168,7 @@ fn the_layer_menu_offers_every_layer_and_its_switches_work() {
         .egui()
         .center();
     assert!(layer_on(&app, ChartLayer::Crosshair));
-    menu_frame(
-        &ctx,
-        &mut app,
-        vec![
-            egui::Event::PointerMoved(crosshair),
-            pointer_button(crosshair, true),
-        ],
-    );
+    menu_frame(&ctx, &mut app, press_at(crosshair, true));
     menu_frame(&ctx, &mut app, vec![pointer_button(crosshair, false)]);
     let calls = crate::app::canvas_wiring::settle_pane_asks(&mut app);
     quantick_shell_runtime::hand_calls::run_all(app.as_window(), calls);
@@ -314,14 +286,7 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
         "layer toggles stay out of the primary menu: {top_level:?}"
     );
 
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(layers),
-            pointer_button(layers, true),
-        ],
-    );
+    run_frame_with_events(&mut app, &ctx, press_at(layers, true));
     run_frame_with_events(&mut app, &ctx, vec![pointer_button(layers, false)]);
     let expanded = run_frame(&mut app, &ctx);
     let expanded_text = painted_text(&expanded);
@@ -726,29 +691,18 @@ fn the_time_pane_has_no_tape_and_no_flow_layers() {
 
 #[test]
 fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, _cmd_rx) = mpsc::channel(16);
+    let (feed, _ends) = stub_feed_with(FeedCapabilities {
+        transport: true,
+        ..FeedCapabilities::none()
+    });
+    // A broker-quoted instrument: prices, no traded size, no book.
     let mut app = QuantickApp::new(
         test_config(),
         "binance",
         "TESTUSDT",
         BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            // A broker-quoted instrument: prices, no traded size, no book.
-            capabilities: feed::fixed_capabilities(FeedCapabilities {
-                transport: true,
-                ..FeedCapabilities::none()
-            }),
-            commands: cmd_tx,
-            replay: None,
-            latency: feed::unsplit_latency(),
-        },
+        feed,
     );
-    let _ends = (evt_tx, book_tx);
 
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);

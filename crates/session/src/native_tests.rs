@@ -2,13 +2,13 @@
 //! interval, held across interval switches, paged by scrolling.
 
 use super::*;
+use quantick_engine::test_support::flat_bar;
 use quantick_engine::time_bucket::DAY_MS;
 use quantick_sources::candle_base::CandleAsk;
 use quantick_sources::candle_series::{
     CANDLE_PAGE_BARS, CandleSeries, REACH_BACK_MARGIN_BARS, SHORT_REPLY_RETRY_POLLS,
 };
 use quantick_sources::history_reach::{Outage, ReachBounds};
-use rust_decimal::Decimal;
 
 const MINUTE: i64 = 60_000;
 const QUARTER: i64 = 15 * MINUTE;
@@ -17,17 +17,7 @@ const TAB: u64 = 3;
 const EDGE: i64 = 20_000 * DAY_MS;
 
 fn candle(open_time: i64, interval_ms: i64) -> Bar {
-    Bar {
-        open_time,
-        close_time: open_time + interval_ms - 1,
-        open: Decimal::ONE,
-        high: Decimal::ONE,
-        low: Decimal::ONE,
-        close: Decimal::ONE,
-        buy_volume: Decimal::ONE,
-        sell_volume: Decimal::ZERO,
-        trade_count: 1,
-    }
+    flat_bar(open_time, open_time + interval_ms - 1)
 }
 
 /// `count` candles at `interval_ms`, the newest opening just before `end_ms`.

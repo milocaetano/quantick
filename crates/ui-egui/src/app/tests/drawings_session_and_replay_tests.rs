@@ -1,4 +1,4 @@
-use super::bare_canvas::app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::panel_test_support::ShowInRoot as _;
 use crate::panel_test_support::TestPass as _;
@@ -397,7 +397,7 @@ fn the_seam_and_the_backfill_divider_mark_different_slots() {
 #[test]
 fn the_same_handler_places_the_traders_object_and_the_agents() {
     let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(8);
+    let (mut app, _commands) = bare_app_with_history(8);
     run_frame(&mut app, &ctx);
     // The trader's own: the note hook takes the click path's own door.
     edit_chrome(&mut app).set_pending_text_note(true);
@@ -458,7 +458,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
     let trace_path = dir.join("20260316.csv.control-trace.jsonl");
 
     // First run: a human takes a mark while the session is linked.
-    let (mut app, _commands) = app_with_history(12);
+    let (mut app, _commands) = bare_app_with_history(12);
     crate::shell::play_detached(
         app.active_tab_mut(),
         replay_test_support::detached_link(session),
@@ -491,7 +491,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
     // Second run: the same recording with its sidecar. The frame loop
     // re-injects the mark at its logical time with no human present, and
     // the replayed mark names the same bar.
-    let (mut app, _commands) = app_with_history(12);
+    let (mut app, _commands) = bare_app_with_history(12);
     let recording = replay_test_support::detached_link(recording_at(&dir));
     let status = std::sync::Arc::clone(&recording.status);
     crate::shell::play_detached(app.active_tab_mut(), recording);
@@ -613,7 +613,7 @@ fn a_mark_during_replay_is_traced_and_replayed_at_the_same_logical_time() {
 fn a_replayed_mark_without_its_target_is_refused_and_an_unknown_version_is_named() {
     use quantick_control::error::codes;
 
-    let (mut app, _commands) = app_with_history(4);
+    let (mut app, _commands) = bare_app_with_history(4);
     let refused = app
         .control_action(
             quantick_control_wire::attention::MARK_CAPABILITY_ID,

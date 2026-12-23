@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::secondary_button;
 
 /// A frame nobody builds is a surface nobody draws. The strip and the
 /// lane's marks are the two surfaces that need the projection without
@@ -295,15 +296,7 @@ fn a_right_drag_survives_a_stale_divider_left_of_the_band() {
     let areas = test_areas(&pane, TEST_PLOT);
     pane.frame.lane_divider_x = Some(areas.chart.left() - 40.0);
     let pos = areas.chart.center();
-    let events = vec![
-        egui::Event::PointerMoved(pos),
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Secondary,
-            pressed: true,
-            modifiers: egui::Modifiers::default(),
-        },
-    ];
+    let events = vec![egui::Event::PointerMoved(pos), secondary_button(pos, true)];
     let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, events);
 }
 
