@@ -713,8 +713,9 @@ takes off what the terminal shows nowhere yet: not working, not dealt, not
 ended in the order history. `"working_closes"` counts these too. A smaller
 position settles none of them, since another order may have taken it down. A
 timeout, or no answer from the package, counts as sent. After 30 s without a
-trace the outcome is unknown: the next `state` names the close in
-`unknown_closes`, once, and it holds nothing back any more.
+trace, counted from when it was last listed, the outcome is unknown: the next
+`state` names the close in `unknown_closes`, once, and it holds nothing back
+any more.
 
 This is not a guarantee:
 

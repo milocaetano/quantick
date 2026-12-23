@@ -173,6 +173,8 @@ class ReplyCache:
         self.capacity = capacity
         self.replies: OrderedDict[str, dict] = OrderedDict()
         self.closes = OwnCloses()
+        # Closes of unknown outcome not told yet: a lost link must not eat one.
+        self.untold: list[int] = []
 
     def get(self, request_id: str) -> dict | None:
         reply = self.replies.get(request_id)
@@ -222,6 +224,7 @@ class ExecSession(TransportMixin):
         self.last_state_body: str | None = None
         self.last_state_at = 0.0
         self.digits_by_symbol: dict[str, int] = {}
+        self.close_identifier = 0
         # What the close being answered was sized on (`left_to_close`).
         self.close_facts: dict[str, str | None] = {}
 
@@ -255,6 +258,7 @@ class ExecSession(TransportMixin):
         self.kill.sweep(self.terminal)
         self.push_state()
         self.flush()
+        self.cache.untold.clear()
 
     # -- requests ----------------------------------------------------------
 
@@ -369,7 +373,7 @@ class ExecSession(TransportMixin):
             reply["error"] += "; the close may still have been sent"
         elif reply["retcode"] not in MAY_FILL:
             return
-        self.cache.closes.remember(trade_request, reply.get("order", 0))
+        self.cache.closes.remember(trade_request, reply.get("order", 0), self.close_identifier)
 
     def long_side(self, kind: str, request: dict) -> bool | None:
         """Whether the protection belongs to a long (True), a short (False),
@@ -545,6 +549,7 @@ class ExecSession(TransportMixin):
             raise RequestError(f"{names} already closes this position and is not done: nothing left to close")
         volume = min(need_number(request, "volume"), left)
         self.close_facts["sent_volume"] = _volume_text(volume)
+        self.close_identifier = int(getattr(position, "identifier", 0) or ticket)
         tick = t.symbol_info_tick(position.symbol)
         if tick is None:
             raise RequestError(f"no price for {position.symbol}: the terminal has no tick to close at")
@@ -639,12 +644,15 @@ class ExecSession(TransportMixin):
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
+        orders = self.terminal.orders_get(symbol=self.symbol)
+        self.cache.closes.note_listed(orders or ())
         unknown = self.cache.closes.forget_unknown(self.terminal)
         if unknown:
-            log("EXEC_CLOSE_UNKNOWN", orders=unknown, action="tell_and_forget")
-            state["unknown_closes"] = unknown
+            log("EXEC_CLOSE_UNKNOWN", orders=unknown, action="tell")
+            self.cache.untold += unknown
+        if self.cache.untold:
+            state["unknown_closes"] = list(self.cache.untold)
         positions = self.terminal.positions_get(symbol=self.symbol)
-        orders = self.terminal.orders_get(symbol=self.symbol)
         if state["account"] is not None and (positions is None or orders is None):
             # Not an empty list: an unread position is not a closed one.
             state.update(unread=True, positions=[], orders=[], deals=[], closed_orders=[])

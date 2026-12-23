@@ -24,14 +24,17 @@ REMEMBERED = 64
 #: still have reached the broker.
 MAY_FILL = frozenset((10008, 10009, 10010, 10012))
 
-#: Package errors that prove `order_send` handed nothing over: invalid
-#: parameters, no memory, wrong version, not authorised, unsupported, trading
+#: Package errors that say `order_send` handed nothing over: invalid
+#: parameters, wrong version, not authorised, unsupported, trading
 #: off, no connection to the terminal.
-NEVER_SENT = frozenset((-2, -3, -5, -6, -7, -8, -10003, -10004))
+NEVER_SENT = frozenset((-2, -5, -6, -7, -8, -10003, -10004))
 
 #: `ORDER_STATE_CANCELED`, `_PARTIAL`, `_REJECTED`, `_EXPIRED`: the rest of
 #: the order will never fill.
 ENDED = frozenset((2, 3, 5, 6))
+
+#: `ORDER_STATE_FILLED`: as good a proof as its deals.
+FILLED = 4
 
 
 @dataclass(eq=False)
@@ -42,7 +45,13 @@ class SentClose:
     order: int
     volume: float
     comment: str
-    sent_at: float
+    #: The position's `identifier`, by which history knows it.
+    identifier: int
+    #: When it was sent, or last listed as working.
+    seen_at: float
+
+    def is_old(self) -> bool:
+        return time.monotonic() - self.seen_at >= UNKNOWN_AFTER_S
 
 
 class OwnCloses:
@@ -51,19 +60,32 @@ class OwnCloses:
     def __init__(self) -> None:
         self.sent: deque[SentClose] = deque(maxlen=REMEMBERED)
 
-    def remember(self, trade: dict, order: int) -> None:
-        self.sent.append(
-            SentClose(trade["position"], trade["type"], order, trade["volume"], trade["comment"], time.monotonic())
+    def remember(self, trade: dict, order: int, identifier: int) -> None:
+        now = time.monotonic()
+        close = SentClose(
+            trade["position"], trade["type"], order, trade["volume"], trade["comment"], identifier, now
         )
+        self.sent.append(close)
+
+    def note_listed(self, orders) -> None:
+        """Every state's working orders: what is listed now was seen now."""
+        for close in self.sent:
+            for o in orders:
+                if int(o.ticket) == close.order or (close.comment and getattr(o, "comment", "") == close.comment):
+                    close.order = int(o.ticket)
+                    close.seen_at = time.monotonic()
 
     def unseen(self, terminal, position: int, orders) -> list[tuple[SentClose, float]]:
         """The closes sent for the position ticket `position` that are not
         accounted for, each with the volume that neither its deals, its order
         record nor `orders`, the listed ones, explain. To be asked before the
         position is read: a fill in between then counts twice, never not at
-        all."""
+        all. While `orders` could not be read (`None`), one past the time limit
+        holds no exit back."""
         waiting = []
         for close in [c for c in self.sent if c.position == position]:
+            if orders is None and close.is_old():
+                continue
             listed = self.listed(terminal, close, orders or ())
             left = self.not_dealt(terminal, close)
             if left <= 0.0:
@@ -78,7 +100,7 @@ class OwnCloses:
         """What of `close` still works, found by its request id when the
         answer named no ticket."""
         if not close.order and close.comment:
-            history = terminal.history_orders_get(position=close.position) or ()
+            history = terminal.history_orders_get(position=close.identifier) or ()
             named = [int(o.ticket) for o in (*orders, *history) if getattr(o, "comment", "") == close.comment]
             close.order = named[0] if named else 0
         return sum(float(o.volume_current) for o in orders if close.order and int(o.ticket) == close.order)
@@ -88,6 +110,8 @@ class OwnCloses:
             return close.volume
         can_fill = close.volume
         history = terminal.history_orders_get(ticket=close.order)
+        if history and int(history[0].state) == FILLED:
+            return 0.0
         if history and int(history[0].state) in ENDED:
             can_fill -= float(history[0].volume_current)
         deals = terminal.history_deals_get(ticket=close.order) or ()
@@ -97,8 +121,7 @@ class OwnCloses:
         """The order tickets of closes of unknown outcome, 0 for one without,
         each told once. One still working is not among them, so this waits for
         a list of orders that can be read."""
-        now = time.monotonic()
-        old = [close for close in self.sent if now - close.sent_at >= UNKNOWN_AFTER_S]
+        old = [close for close in self.sent if close.is_old()]
         orders = terminal.orders_get() if old else None
         if orders is None:
             return []

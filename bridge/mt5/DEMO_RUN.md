@@ -6,7 +6,7 @@ One contract at a time; end flat. Note the terminal build and the server name,
 never the login or balances.
 
 Every 20 ms, log in one line with one timestamp: `orders_get()` (ticket, type,
-state, `volume_current`), `positions_get()` (`ticket`, `identifier`, `magic`,
+state, `volume_current`, `comment`), `positions_get()` (`ticket`, `identifier`, `magic`,
 type, volume, `time_update_msc`) and the newest `history_deals_get` rows
 (ticket, order, position id, volume, `time_msc`).
 
@@ -25,6 +25,8 @@ What the answers decide:
   position. The bridge gets that check only if this gap is seen.
 - **3:** if it opens the other side, a close can never be sent larger than what
   is open on the strength of the terminal alone.
+- **1:** the bridge finds a timed-out close by its `comment`. Does the broker keep
+  it unchanged?
 - **5:** if a logout answers like a failed read, the two cannot be told apart by
   the lists.
 - **4, 6:** if the magic changes, the trading lock no longer sees a position

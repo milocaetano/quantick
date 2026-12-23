@@ -389,6 +389,64 @@ def test_a_close_the_package_gave_no_answer_for_may_have_been_sent():
         check("said so", ("may still have been sent" in reply["error"]) == (sent == 1), reply)
 
 
+def pushed(s) -> list[dict]:
+    """Two states, one after the other; the first try loses the link."""
+    s.read_requests = lambda: []
+
+    def lost():
+        raise OSError("link lost")
+
+    flush, s.flush = s.flush, lost
+    try:
+        s.pump()
+    except OSError:
+        s.flush = flush
+    s.lines.clear()
+    for _ in range(2):
+        s.last_state_body = None
+        s.pump()
+    return s.lines
+
+
+def test_a_close_past_the_limit_holds_no_exit_back_while_orders_cannot_be_read():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=1.0)]
+    broker.result = answered(0, 10012)
+    s = session(broker)
+    s.answer(close("x-40a", "1"))
+    broker.orders_get = lambda **_asked: None
+    check("held at first", s.answer(close("x-40b", "1"))["retcode"] is None and len(broker.sent) == 1, broker.sent)
+    s.cache.closes.sent[0].seen_at -= 30
+    s.answer(close("x-40c", "1"))
+    check("sent after 30 s", len(broker.sent) == 2, broker.sent)
+
+
+def test_a_close_that_rested_long_is_still_protected_when_it_leaves_the_list():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=1.0)]
+    s = session(broker)
+    s.answer(close("x-40d", "1"))
+    s.cache.closes.sent[0].seen_at -= 40
+    resting = ns(magic=MAGIC, price_open=0.0, sl=0.0, tp=0.0, time_setup_msc=0)
+    broker.orders = [ns(**vars(working(501, 1, 1.0)), **vars(resting))]
+    s.build_state()
+    broker.orders = []
+    check("not unknown yet", "unknown_closes" not in s.build_state(), s.cache.closes.sent)
+    s.answer(close("x-40e", "1"))
+    check("no second close", len(broker.sent) == 1, broker.sent)
+
+
+def test_an_order_history_calls_filled_is_settled_without_its_deals():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=3.0)]
+    s = session(broker)
+    s.answer(close("x-40f", "1"))
+    broker.positions = [position(side=0, volume=2.0)]
+    broker.history_orders[501] = ns(state=4, volume_current=0.0)
+    s.answer(close("x-40g", "2"))
+    check("the rest goes whole", volumes(broker) == [1.0, 2.0], broker.sent)
+
+
 def test_a_close_of_unknown_outcome_is_told_and_then_holds_nothing_back():
     for result in (answered(501), answered(0, 10012)):
         broker = FakeBroker()
@@ -396,11 +454,12 @@ def test_a_close_of_unknown_outcome_is_told_and_then_holds_nothing_back():
         broker.result = result
         s = session(broker)
         s.answer(close("x-37", "1"))
-        s.cache.closes.sent[0].sent_at -= 29
+        s.cache.closes.sent[0].seen_at -= 29
         check("nothing before 30 s", "unknown_closes" not in s.build_state(), s.cache.closes.sent)
-        s.cache.closes.sent[0].sent_at -= 1
+        s.cache.closes.sent[0].seen_at -= 1
         check("told", s.build_state().get("unknown_closes") == [result.order], s.cache.closes.sent)
-        check("once", "unknown_closes" not in s.build_state(), s.cache.closes.sent)
+        told = [line.get("unknown_closes") for line in pushed(s)]
+        check("once on the wire", told == [[result.order], None], told)
         s.answer(close("x-38", "3"))
         check("the next close goes whole", volumes(broker) == [1.0, 3.0], broker.sent)
 
@@ -411,7 +470,7 @@ def test_a_close_that_works_for_long_or_was_dealt_is_not_unknown():
         broker.positions = [position(side=0, volume=1.0)]
         s = session(broker)
         s.answer(close("x-39", "1"))
-        s.cache.closes.sent[0].sent_at -= 60
+        s.cache.closes.sent[0].seen_at -= 60
         broker.orders = orders
         broker.deals = deals
         told = s.cache.closes.forget_unknown(broker)
