@@ -350,3 +350,23 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     assert_eq!(flow(&mut refilled), expected, "FLOW across the hole");
     assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
 }
+
+/// The seen decimals belong to the market: a reconnect to it keeps them,
+/// anything else that replaces the feed starts the count over.
+#[test]
+fn only_a_reconnect_keeps_the_decimals_the_market_has_shown() {
+    for (row, reconnects, kept) in [("reconnect", true, 1), ("another market", false, 0)] {
+        let mut tab = tab();
+        let mut half = trade(1);
+        half.price = Decimal::new(54_005, 1);
+        tab.port.events.push_back(FeedEvent::Backfilled(vec![half]));
+        tab.drain_feed(0);
+        assert_eq!(tab.link.quote.tape_decimals, 1, "{row}: before");
+        if reconnects {
+            reconnect_onto_fresh_feed(&mut tab);
+        } else {
+            tab.attach_for_test(FakePort::default());
+        }
+        assert_eq!(tab.link.quote.tape_decimals, kept, "{row}");
+    }
+}

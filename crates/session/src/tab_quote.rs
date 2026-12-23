@@ -9,7 +9,8 @@
 use std::cmp::Ordering;
 
 use quantick_engine::Trade;
-use quantick_sources::day_reference::DayReference;
+use quantick_sources::day_reference::{DayReference, VenueQuote};
+use quantick_stores::config::FeedConfig;
 use rust_decimal::{Decimal, RoundingStrategy};
 
 /// The decimals a day's change is written in.
@@ -72,8 +73,8 @@ impl TabQuote {
 }
 
 /// The decimals a tab writes its market's price in, fixed for the tab: the
-/// configured `tick`'s, else the `venue`'s own, else the most the tape has
-/// printed in so far (`seen`, which never shrinks).
+/// configured `tick`'s, else the `venue`'s own, else the most its prices
+/// have shown so far (`seen`, which never shrinks).
 #[must_use]
 pub fn price_decimals(tick: Option<Decimal>, venue: Option<u32>, seen: u32) -> u32 {
     let configured = tick.filter(|tick| *tick > Decimal::ZERO);
@@ -83,8 +84,16 @@ pub fn price_decimals(tick: Option<Decimal>, venue: Option<u32>, seen: u32) -> u
         .unwrap_or(seen)
 }
 
+/// [`price_decimals`] for `symbol` on its `feed`, whose `venue` has said and
+/// shown what it has: the one lookup behind every text of a tab's price.
+#[must_use]
+pub fn market_decimals(feed: Option<&FeedConfig>, symbol: &str, venue: &VenueQuote) -> u32 {
+    let tick = feed.and_then(|feed| feed.widget_tick(symbol));
+    price_decimals(tick, venue.decimals, venue.tape_decimals)
+}
+
 /// The quote for a tab whose newest print is `last`, against the venue's
-/// `reference`, priced in `decimals` ([`price_decimals`]).
+/// `reference`, priced in `decimals` ([`market_decimals`]).
 #[must_use]
 pub fn quote(last: Option<&Trade>, reference: Option<&DayReference>, decimals: u32) -> TabQuote {
     let Some(last) = last else {

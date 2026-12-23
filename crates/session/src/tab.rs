@@ -209,7 +209,12 @@ impl<S: TabShell> Tab<S> {
             self.link.feed_integrity.feed_replaced();
         }
         self.port = port;
+        let seen = self.link.quote.tape_decimals;
         self.link.attach(recording, reading, self.core.now.wall_ms);
+        if keep_timeline {
+            // The same market's prices are still on the chart.
+            self.link.quote.tape_decimals = seen;
+        }
         // The journal records where a session's trades came from; the
         // attached handle is the single truth for that.
         self.paper

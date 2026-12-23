@@ -130,7 +130,7 @@ pub type MarketFace = (TabIcon, TabQuote);
 
 /// A tab's icon and quote: `symbol`'s icon on its `feed`, and its newest
 /// print `last` priced in the decimals
-/// [`price_decimals`](quantick_session::tab_quote::price_decimals) picks and
+/// [`market_decimals`](quantick_session::tab_quote::market_decimals) picks and
 /// read against the `venue`'s day reference whose window covers it. The chip
 /// and the scene both read a tab through this.
 #[must_use]
@@ -140,14 +140,9 @@ pub fn market_face(
     last: Option<&quantick_engine::Trade>,
     venue: &quantick_sources::day_reference::VenueQuote,
 ) -> MarketFace {
-    use quantick_session::tab_quote::{price_decimals, quote};
-    let tick = feed.and_then(|feed| feed.widget_tick(symbol));
+    use quantick_session::tab_quote::{market_decimals, quote};
     let icon = TabIcon::of(symbol, feed.and_then(|feed| feed.asset_icon(symbol)));
-    // A tab whose prints all came as history has folded none of them.
-    let seen = last.map_or(venue.tape_decimals, |last| {
-        venue.tape_decimals_with(last.price)
-    });
-    let decimals = price_decimals(tick, venue.decimals, seen);
+    let decimals = market_decimals(feed, symbol, venue);
     let day = last.and_then(|last| venue.day_at(last.timestamp_ms));
     (icon, quote(last, day, decimals))
 }
