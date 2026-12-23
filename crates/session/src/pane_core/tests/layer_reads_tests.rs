@@ -37,7 +37,7 @@ fn a_layer_is_blocked_only_by_a_capability_the_feed_lacks() {
     let mut pane = flow_pane();
     // Dots on the candles also wait for a price grid; print bubbles do not.
     let flow = pane.orderflow.as_mut().expect("a flow pane");
-    assert!(flow.apply_preset("dense tape"));
+    assert!(flow.edit_config(&mut crate::pane_flow::test_support::wear_prints));
     let rows = [
         (
             "heatmap without a book",

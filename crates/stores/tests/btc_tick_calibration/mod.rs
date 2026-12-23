@@ -9,16 +9,16 @@ use rust_decimal::prelude::ToPrimitive as _;
 fn btc_tick_spheres_preserve_exact_sides_membership_and_area_at_each_zoom() {
     for (name, csv, total) in recordings() {
         let prints = trades(csv);
-        let preset = if name.starts_with("spot") {
-            "Binance BTC Spot spheres"
-        } else {
-            "Binance BTC perpetual spheres"
-        };
-        let style = bubble_presets::embedded()
-            .get(preset)
+        let mut style = bubble_presets::embedded()
+            .get("Crypto default")
             .unwrap()
             .tick_bubbles
             .unwrap();
+        if name.starts_with("perpetual") {
+            // What an asset saved on the removed perpetual look still holds.
+            style.reference_quantity = 10.0;
+            style.max_radius = 36.0;
+        }
         let first_price = prints.iter().map(|trade| trade.price).min().unwrap() - Decimal::ONE;
         let last_price = prints.iter().map(|trade| trade.price).max().unwrap() + Decimal::ONE;
         let slots = prints.len().div_ceil(50);

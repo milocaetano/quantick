@@ -122,15 +122,13 @@ fn tick_style_edits_keep_retained_tape_membership_and_paint_unchanged() {
     let style = quantick_orderflow::TickBubbleStyle {
         max_radius: 25.0,
         opacity: 0.8,
-        ..quantick_orderflow::TickBubbleStyle::fixed(30.0)
+        ..quantick_orderflow::TickBubbleStyle::at_least(30.0)
     };
-    let visible = quantick_orderflow::TickBubbleStyle {
-        zoom_regions: false,
-        peak_spheres: None,
-        reference_mode: quantick_orderflow::TickReferenceMode::VisibleMax,
+    let rescaled = quantick_orderflow::TickBubbleStyle {
+        reference_quantity: 90.0,
         ..style
     };
-    for tick in [Some(style), Some(visible), Some(style), None] {
+    for tick in [Some(style), Some(rescaled), Some(style), None] {
         view.edit_config(|config| config.volume_dots.tick_bubbles = tick);
         assert_eq!(
             format!("{:?}", view.tape_dots.borrow()),

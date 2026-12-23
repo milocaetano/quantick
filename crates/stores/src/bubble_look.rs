@@ -13,9 +13,8 @@ use quantick_orderflow::{HeatmapConfig, LaneFold, LaneView, LaneWindow};
 
 use crate::bubble_asset_store::{Adoption, AssetBinding, RunHold, SaveSwitch};
 use crate::bubble_assets::AssetBubbles;
-use crate::bubble_presets::{
-    BubblePreset, BubblePresetFile, PresetSource, RETIRED_LOOK, opening_look, save_to,
-};
+use crate::bubble_presets::{BubblePreset, BubblePresetFile, PresetSource, opening_look, save_to};
+use crate::removed_looks::is_removed_look;
 mod preset;
 mod tick;
 pub use preset::PRESET_PAGE_MAX;
@@ -233,7 +232,6 @@ impl BubbleLook {
     ) {
         let (window, width_share) = (config.live_lane.window, config.live_lane.width_share);
         settings.look.apply_to(config);
-        self.adopt_preset_peaks(config);
         let marked = settings.look.live_lane.old_tape_fold.0;
         let spent = self.spend_old_tape_fold(&settings.look.name);
         if marked {
@@ -486,7 +484,7 @@ impl BubbleLook {
     }
 
     fn refused_preset_name(&mut self, name: &str) -> bool {
-        if name == RETIRED_LOOK {
+        if is_removed_look(name) {
             self.status = Some(format!("'{name}' was removed; pick another name"));
             return true;
         }

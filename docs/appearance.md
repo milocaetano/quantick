@@ -224,9 +224,8 @@ instead of washing out. `candle_casing_px` lays each candle on a plate that wide
 bubbles wear a white halo about three pixels wide in `separator`. Heat cells, preview and legend sample the same resolved
 ramp; the live strip and bubble controls read the same selected palette.
 
-Fresh order-flow settings, and the four shipped
-feed-declared startup looks (BTC Spot, BTC perpetual, live lane pie and mini index
-regions) explicitly inherit application appearance. A preset's `palette = { source = "inherited" }`
+Fresh order-flow settings, and the two shipped
+feed-declared startup looks (Crypto default and mini index regions) explicitly inherit application appearance. A preset's `palette = { source = "inherited" }`
 is source metadata, not a rule inferred from its name or RGB values. Files
 without this marker retain historical Bookmap. Other historical palette choices
 remain explicit. A manual preset selection captures its inherited palette at

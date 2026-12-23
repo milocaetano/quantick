@@ -24,13 +24,17 @@ fn projected(trades: &[Trade], reference: FlowReference, opening: bool) -> FlowT
 }
 
 #[test]
-fn visible_maximum_with_floor_restores_the_previous_typed_area_formula() {
+fn visible_maximum_with_floor_keeps_areas_proportional() {
     let trades = [
         trade(1_000, 95, 1_800, Side::Buy),
         trade(2_000, 105, 900, Side::Sell),
         trade(3_000, 100, 90, Side::Buy),
     ];
-    let fixed = projected(&trades, FlowReference::Typed(900.into()), false);
+    let floored = projected(
+        &trades,
+        FlowReference::VisibleRegionsAtLeast(3_600.into()),
+        false,
+    );
     let visible = projected(
         &trades,
         FlowReference::VisibleRegionsAtLeast(900.into()),
@@ -41,13 +45,12 @@ fn visible_maximum_with_floor_restores_the_previous_typed_area_formula() {
         visible.scale_basis,
         FlowScaleBasis::VisibleRegionMaxWithFloor
     );
-    assert_eq!(fixed.effective_reference, Some(900.into()));
-    assert_eq!(fixed.dots.iter().filter(|dot| dot.radius == 7.0).count(), 2);
-    for (fixed, visible) in fixed.dots.iter().zip(&visible.dots) {
+    assert_eq!(floored.effective_reference, Some(3_600.into()));
+    for (floored, visible) in floored.dots.iter().zip(&visible.dots) {
         use rust_decimal::prelude::ToPrimitive as _;
         let expected = 7.0 * (visible.mark.quantity.to_f64().unwrap() / 1_800.0).sqrt() as f32;
         assert_eq!(visible.radius, expected);
-        let mut resized = fixed.clone();
+        let mut resized = floored.clone();
         resized.radius = visible.radius;
         resized.mark.size = visible.mark.size;
         assert_eq!(
@@ -84,16 +87,6 @@ fn visible_floor_keeps_the_historical_excluded_opening_area() {
     let opening = visible.dots.iter().find(|dot| dot.opening_anchor).unwrap();
     assert!(opening.opening_oversized);
     assert_eq!(opening.radius, 14.0);
-    let fixed = projected(&trades, FlowReference::Typed(900.into()), true);
-    assert_eq!(
-        fixed
-            .dots
-            .iter()
-            .find(|dot| dot.opening_anchor)
-            .unwrap()
-            .radius,
-        7.0
-    );
 }
 
 #[test]
@@ -139,11 +132,8 @@ fn cached_visible_maximum_rescales_unchanged_windows_without_changing_their_fact
         resized.mark.size = current.mark.size;
         assert_eq!(&resized, current);
     }
-    for reference in [
-        FlowReference::Typed(900.into()),
-        FlowReference::VisibleRegionsAtLeast(900.into()),
-    ] {
-        view.reference = reference;
+    for floor in [5_000, 900] {
+        view.reference = FlowReference::VisibleRegionsAtLeast(floor.into());
         assert_eq!(
             source.project_cached(1, 0, 3, 0..3, view, openings),
             source.project(1, 0, 3, 0..3, view, openings)

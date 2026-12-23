@@ -77,11 +77,6 @@ impl Recording {
     fn with_display(name: &str, csv: &str, legacy: bool) -> Self {
         let prints = trades(csv);
         let perpetual = name.starts_with("perpetual");
-        let preset = if perpetual {
-            "Binance BTC perpetual spheres"
-        } else {
-            "Binance BTC Spot spheres"
-        };
         let mut config = HeatmapConfig {
             enabled: false,
             show_aggressions: true,
@@ -89,9 +84,15 @@ impl Recording {
             ..HeatmapConfig::default()
         };
         bubble_presets::embedded()
-            .get(preset)
+            .get("Crypto default")
             .unwrap()
             .apply_to(&mut config);
+        if perpetual {
+            // What an asset saved on the removed perpetual look still holds.
+            config.volume_dots.full_quantity = 10.0;
+            config.bubbles.size_reference_quantity = 80.0;
+            config.bubbles.display_scale = Default::default();
+        }
         // Retain the previous saved fixed-display policy as the comparator.
         // The viewport tests opt into the new shipped presentation explicitly.
         config.bubbles.viewport_scale = None;
