@@ -21,6 +21,23 @@ pub struct PluginExecution {
     pub flatten_cancels: FlattenCancels,
 }
 
+impl PluginExecution {
+    /// Check that this crate speaks the declared version.
+    ///
+    /// # Errors
+    ///
+    /// Returns the version when it is not [`PLUGIN_EXECUTION_VERSION_V1`].
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        if self.version == PLUGIN_EXECUTION_VERSION_V1 {
+            return Ok(());
+        }
+        Err(ProtocolError::new(format!(
+            "unsupported execution version {} (expected {PLUGIN_EXECUTION_VERSION_V1})",
+            self.version
+        )))
+    }
+}
+
 /// The order a triggered stop becomes at the venue.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -77,6 +94,17 @@ pub enum OrderStatus {
     Expired,
     /// The plugin cannot tell: the order may be live at the broker.
     Unknown,
+}
+
+impl OrderStatus {
+    /// Whether the order can no longer trade. [`OrderStatus::Unknown`] is not final.
+    #[must_use]
+    pub fn is_final(self) -> bool {
+        matches!(
+            self,
+            Self::Filled | Self::Cancelled | Self::Rejected | Self::Expired
+        )
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -290,6 +318,23 @@ pub struct OrderReport {
     pub triggered: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+}
+
+impl OrderReport {
+    /// Check that an order of the core is named by its id.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error for `own: true` without an `id`.
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        if self.own && self.id.is_none() {
+            return Err(ProtocolError::new(format!(
+                "order_report on '{}' says own: true without an id",
+                self.symbol
+            )));
+        }
+        Ok(())
+    }
 }
 
 /// Net position on one symbol: the fields of `position_report`, also nested in
