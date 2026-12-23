@@ -132,9 +132,9 @@ fn a_pan_across_window_widths_builds_no_tile() {
 
 #[test]
 fn each_bar_keeps_the_same_capped_bands_whatever_the_drag() {
-    // Three screens of rows share 3 × 40 cells: 30 a bar of a three-bar
+    // Four screens of rows share 4 × 40 cells: 40 a bar of a three-bar
     // slice, which shares them as four.
-    let (cap, share) = (40, 30);
+    let (cap, share) = (40, 40);
     let mut session = dragged_session(cap);
     let mut fresh = dragged_session(cap);
     let mut bands: BTreeMap<usize, Vec<HeatmapCell>> = BTreeMap::new();

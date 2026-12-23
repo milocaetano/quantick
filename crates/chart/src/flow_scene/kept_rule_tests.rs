@@ -44,6 +44,11 @@ const OPEN_BARS: usize = 100;
 const LATE: usize = 12;
 /// Pixel rows read across a bar.
 const ROWS: usize = 40;
+/// Rows in a run that make a band of canvas beside heat, not a seam or an
+/// empty price.
+const BAND_ROWS: usize = 3;
+/// Columns read across a live tape.
+const TAPE_COLUMNS: usize = 8;
 /// A bar showing less than this share of the ink it settles on is blank: a
 /// carried book paints near half of it, a bare canvas none.
 const BLANK: f32 = 0.2;
@@ -133,6 +138,9 @@ struct Seen {
     bubbles: BTreeSet<usize>,
     /// The opacities of the bubbles on each bar, added up.
     marks: BTreeMap<usize, f32>,
+    /// Which of its pixel rows each bar shows heat on, then each column read
+    /// on a live tape, named past any bar.
+    heated: BTreeMap<usize, [bool; ROWS]>,
     /// The first bar the frame shown had not sealed: prints land on it live.
     forming: usize,
 }
@@ -146,6 +154,7 @@ impl Seen {
             ink: slots(self.ink),
             bubbles: self.bubbles.into_iter().map(|at| at + bars).collect(),
             marks: slots(self.marks),
+            heated: BTreeMap::new(),
             forming: self.forming + bars,
         }
     }
@@ -457,6 +466,7 @@ fn layers(
         carried: None,
         tape_edge: None,
         feed_gaps: &[],
+        outgoing: None,
     };
     let bubbles = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
     layers.extend(
@@ -506,12 +516,9 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
         if left < 0.0 || right > TRAIL {
             continue;
         }
-        let ink = (0..ROWS)
-            .map(|row| {
-                let y = (row as f32 + 0.5) * HEIGHT / ROWS as f32;
-                distance(pixel(&heat, view.canvas, [x, y]), view.canvas)
-            })
-            .sum::<f32>();
+        let rows = rows_at(&heat, view.canvas, x);
+        seen.heated.insert(slot, rows.map(|ink| ink > 0.0));
+        let ink = rows.iter().sum::<f32>();
         seen.ink.insert(slot, ink / ROWS as f32);
         let here = marks.iter().filter(|(at, _)| left <= *at && *at < right);
         let drawn: f32 = here.map(|(_, opacity)| opacity).sum();
@@ -520,7 +527,29 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
         }
         seen.marks.insert(slot, drawn);
     }
+    for column in (0..TAPE_COLUMNS).filter(|_| view.tape_live && view.lane_px > 0.0) {
+        let x = TRAIL + view.lane_px * (column as f32 + 0.5) / TAPE_COLUMNS as f32;
+        let rows = rows_at(&heat, view.canvas, x).map(|ink| ink > 0.0);
+        seen.heated.insert(usize::MAX - column, rows);
+    }
     seen
+}
+
+/// How far each pixel row at `x` stands from the canvas.
+fn rows_at(heat: &[SceneLayer], canvas: [u8; 4], x: f32) -> [f32; ROWS] {
+    std::array::from_fn(|row| {
+        let y = (row as f32 + 0.5) * HEIGHT / ROWS as f32;
+        distance(pixel(heat, canvas, [x, y]), canvas)
+    })
+}
+
+/// Whether `shown` leaves a band bare that `settled` paints.
+fn bare_band(shown: &[bool; ROWS], settled: &[bool; ROWS]) -> bool {
+    let bare: Vec<bool> = (shown.iter().zip(settled))
+        .map(|(shown, settled)| *settled && !shown)
+        .collect();
+    bare.windows(BAND_ROWS)
+        .any(|run| run.iter().all(|bare| *bare))
 }
 
 /// The heat pixel `layers` leave at `at` over `canvas`.
@@ -565,6 +594,11 @@ fn repeat(step: Step, times: usize) -> Vec<Step> {
 fn events() -> Vec<(&'static str, Vec<Step>)> {
     use Step::*;
     let zoom = |sizes: &[f32]| sizes.iter().map(|&px| PxPerBar(px)).collect::<Vec<_>>();
+    // The axis closed on a tenth of the book, and the worker done reading it.
+    let deep = |steps: Vec<Step>| {
+        let settled = repeat(Wait, 2 * LATE + HELD_CROSSFADE_FRAMES as usize + 4);
+        [vec![PriceZoom(0.1)], settled, steps].concat()
+    };
     vec![
         ("slow pan", repeat(Pan(15.0), 20)),
         ("fast pan", repeat(Pan(90.0), 6)),
@@ -577,6 +611,23 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
         ("bar zoom in", zoom(&[11.0, 13.0, 16.0, 20.0, 26.0])),
         ("price zoom out", repeat(PriceZoom(1.25), 8)),
         ("price zoom in", repeat(PriceZoom(0.8), 6)),
+        (
+            "axis opened over a deep book",
+            deep(repeat(PriceZoom(1.3), 9)),
+        ),
+        (
+            "axis opened and closed over a deep book",
+            deep([repeat(PriceZoom(1.3), 6), repeat(PriceZoom(0.7), 6)].concat()),
+        ),
+        (
+            "axis opened at once over a deep book",
+            deep(vec![PriceZoom(10.0)]),
+        ),
+        ("axis moved past the rows read", deep(vec![PriceShift(3.0)])),
+        (
+            "axis moved over a deep book",
+            deep([repeat(PriceShift(0.25), 6), repeat(PriceShift(-0.5), 3)].concat()),
+        ),
         (
             "auto-fit step",
             vec![PriceShift(0.3), Wait, PriceShift(-0.5)],
@@ -668,7 +719,9 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
                 } else if pane.kept.fading_at(*slot).is_none() {
                     went_on.remove(slot);
                 }
-                let blank = shown < BLANK * settled && !went_on.contains(slot);
+                let band =
+                    pane.foreign.is_none() && bare_band(&seen.heated[slot], &settles.heated[slot]);
+                let blank = (shown < BLANK * settled || band) && !went_on.contains(slot);
                 let flash = !restyled && shown > FLASH * settled.max(before).max(theirs) + 2.0;
                 (blank || flash)
                     .then(|| format!("bar {slot} {shown:.0} of {settled:.0}, {before:.0} before"))
@@ -683,6 +736,11 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
                     && *slot != seen.forming
                     && step > JUMP * full + 0.02;
                 jumped.then(|| format!("bar {slot} bubbles jump {before:.2} to {now:.2}"))
+            }))
+            .chain((0..TAPE_COLUMNS).filter_map(|column| {
+                let of = |seen: &Seen| seen.heated.get(&(usize::MAX - column)).copied();
+                let bare = bare_band(&of(&seen)?, &of(&settles)?);
+                bare.then(|| format!("tape column {column} has a black band"))
             }))
             .chain(
                 (settles.bubbles.intersection(&drawn))
