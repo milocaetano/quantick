@@ -2,8 +2,8 @@
 //! rows grouped by the side they act on.
 //!
 //! Contract: the page is a table. [`page`] turns what the pane shows into
-//! blocks of rows; a press on a row is an [`Act`], and [`Act::call`] is the
-//! one named call it sends. A row keeps no setting of its own, so adding,
+//! blocks of rows; a press on a row is an [`Act`], and [`Act::calls`] the
+//! named calls it sends. A row keeps no setting of its own, so adding,
 //! moving or renaming one is an edit to [`page`] alone. No row, label or
 //! rule here names a market or a venue: what an asset is offered comes from
 //! what its feed and its looks declare.
@@ -14,18 +14,22 @@ use quantick_appearance::scene::ScenePrim;
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::flow_scene::bubble::bubble_colors;
 use quantick_chart::flow_scene::heatmap::palette_of;
-use quantick_chart::flow_scene::style_sample::{tape_sample, trail_sample};
+use quantick_chart::flow_scene::style_sample::{colours_sample, tape_sample, trail_sample};
 use quantick_chart::pane_header::{FlowHeaderState, LayerGlyph, LayerToggle};
 use quantick_control::wire::{WireU64, canonical_f32};
 use quantick_control_wire::bubble_preset::{ApplyInput, BUBBLE_PRESET_APPLY};
 use quantick_control_wire::bubble_scale::{BUBBLE_SCALE, BubbleScaleInput, BubbleScaleTarget};
 use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::heatmap_look_set::{
+    HEATMAP_LOOK_SET, HeatModelChoice, HeatmapLookSetInput,
+};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
+use quantick_control_wire::orderflow_settings::{LIGHTS, SettingsLightsInput};
 use quantick_control_wire::tape_view_set::{TAPE_VIEW_SET, TapeViewSetInput};
 use quantick_control_wire::tick_bubbles::{TICK_BUBBLES, TickBubblesInput};
 use quantick_layers::{ChartLayer, LayerBlock, blocks};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::{HeatmapConfig, LaneSide, LaneView, TickBubbleStyle};
+use quantick_orderflow::{HeatColours, HeatModel, HeatmapConfig, LaneSide, LaneView};
 use quantick_stores::bubble_look::BubbleLook;
 
 /// The grid a dragged size lands on, so a drag sends few calls.
@@ -40,6 +44,9 @@ const LAST_SIDE: &str = "the only side shown";
 const BUBBLES_OFF: &str = "bubbles are off";
 const MARKET_HOLDS_TAPE: &str = "the market holds the Tape away";
 const CUSTOM_SPHERES: &str = "Custom spheres";
+const APP_CONFIG_COLOURS: &str = "From the app config";
+const L2_OFF: &str = "L2 is off";
+const NO_WHITE_GROUND: &str = "this theme has no white ground";
 
 /// One layer's switch as the pane reads it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +85,17 @@ pub struct SideFacts {
     pub look_worn: String,
 }
 
+/// The L2's colours, which the Tape and the Trail share.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Heat {
+    /// The built-in colours on screen; `None` for ones the app config defines.
+    pub colours: Option<HeatColours>,
+    /// The live Tape averages its levels over time.
+    pub smooth: bool,
+    /// The white ground's switch; `None` while the theme has none.
+    pub lights: Option<bool>,
+}
+
 /// What the page reads of the flow pane this frame.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Facts {
@@ -90,6 +108,7 @@ pub struct Facts {
     pub held: bool,
     pub tape: SideFacts,
     pub trail: SideFacts,
+    pub heat: Heat,
     /// The asset whose looks and sizes are saved, when saving is on.
     pub saved_for: Option<String>,
 }
@@ -102,8 +121,10 @@ pub struct Reading<'a> {
     /// A layer's glyph as the pane's header reads it.
     pub glyph: &'a dyn Fn(LayerToggle) -> LayerGlyph,
     pub look: &'a BubbleLook,
-    /// The Trail's own style, when it wears one.
-    pub tick: Option<TickBubbleStyle>,
+    /// The settings worn: the Trail's own style and the L2's colours are read off them.
+    pub config: &'a HeatmapConfig,
+    /// The white ground's switch; `None` while the theme has none.
+    pub lights: Option<bool>,
 }
 
 impl Facts {
@@ -112,8 +133,17 @@ impl Facts {
     #[must_use]
     pub fn read(reading: Reading<'_>) -> Self {
         let Reading {
-            look, tick, header, ..
+            look,
+            config,
+            header,
+            ..
         } = reading;
+        let tick = config.volume_dots.tick_bubbles;
+        let heat = Heat {
+            colours: HeatColours::of(config.heat_profile),
+            smooth: config.heat_model() == HeatModel::Smoothed,
+            lights: reading.lights,
+        };
         let asset = look.asset();
         let worn_tick = look.tick_preset_worn(tick);
         let plain = Look {
@@ -159,6 +189,7 @@ impl Facts {
             view: header.view,
             shown: header.shown_view,
             held: header.market_held,
+            heat,
             tape: side(tape, tape_looks.collect(), look.look_name().to_owned()),
             trail: side(
                 trail,
@@ -172,30 +203,67 @@ impl Facts {
     }
 }
 
-/// The picture of a side's style, named as the row offers it, inside `rect`
-/// by the chart's own bubble painters; `None` when the Tape has no such look.
-#[must_use]
-pub fn sample(
-    (look, config, side, name): (&BubbleLook, &HeatmapConfig, LaneSide, Option<&str>),
-    rect: FlowRect,
-    canvas: [u8; 4],
-    theme: &ResolvedTheme,
-) -> Option<Vec<ScenePrim>> {
-    let preset = name.and_then(|name| look.presets().get(name));
-    Some(match side {
-        LaneSide::Tape => {
-            let mut config = config.clone();
-            preset?.apply_to(&mut config);
-            let mut style = OrderflowRenderStyle::from_config(&config, canvas).sanitized();
+/// What a picture shows: a side's style, named as the row offers it, or
+/// the L2 in one of its colour looks.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pictured {
+    Style(LaneSide, Option<String>),
+    Colours(HeatColours),
+}
+
+impl Pictured {
+    /// Whether it is drawn on the white ground while the pane's is `lights`:
+    /// black and white is made for white whatever the pane shows.
+    #[must_use]
+    pub fn lit(&self, lights: bool) -> bool {
+        lights || *self == Self::Colours(HeatColours::BlackAndWhite)
+    }
+
+    /// The picture inside `rect` by the chart's own painters, on the ground
+    /// `canvas` and `theme` paint; `None` when the Tape has no such look.
+    #[must_use]
+    pub fn prims(
+        &self,
+        (look, config): (&BubbleLook, &HeatmapConfig),
+        rect: FlowRect,
+        canvas: [u8; 4],
+        theme: &ResolvedTheme,
+    ) -> Option<Vec<ScenePrim>> {
+        let style_of = |config: &HeatmapConfig| {
+            let mut style = OrderflowRenderStyle::from_config(config, canvas).sanitized();
             style.resolve_palette(config.palette, &theme.orderflow);
-            let colors = bubble_colors(&palette_of(&style), &style.bubbles);
-            tape_sample(rect, &style.bubbles, &colors)
-        }
-        LaneSide::Trail => {
-            let tick = preset.and_then(|preset| preset.tick_bubbles);
-            trail_sample(rect, tick.map(|tick| (tick, config.palette)), canvas, theme)
-        }
-    })
+            style
+        };
+        let preset = |name: &Option<String>| look.presets().get(name.as_deref()?);
+        Some(match self {
+            Self::Style(LaneSide::Tape, name) => {
+                let mut config = config.clone();
+                preset(name)?.apply_to(&mut config);
+                let style = style_of(&config);
+                let colors = bubble_colors(&palette_of(&style), &style.bubbles);
+                tape_sample(rect, &style.bubbles, &colors)
+            }
+            Self::Style(LaneSide::Trail, name) => {
+                let tick = preset(name).and_then(|preset| preset.tick_bubbles);
+                trail_sample(rect, tick.map(|tick| (tick, config.palette)), canvas, theme)
+            }
+            Self::Colours(colours) => {
+                let mut config = config.clone();
+                (config.heat_colours, config.heat_profile) = (Some(*colours), colours.profile());
+                colours_sample(rect, &style_of(&config))
+            }
+        })
+    }
+}
+
+/// One picture a row offers: what it shows, the name under it, whether it
+/// is the one worn, and the press it is.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Picture {
+    pub what: Pictured,
+    pub label: String,
+    pub worn: bool,
+    pub act: Act,
 }
 
 /// The press of a size slider dragged from `from` to `to`: the size on the
@@ -215,6 +283,12 @@ pub enum Act {
     ShowTrail(bool),
     /// The side wears the look named; `None` is the Trail's plain style.
     Look(LaneSide, Option<String>),
+    /// The L2 wears these colours; `Some(true)` also turns the white ground
+    /// on, `None` leaves it where it stands.
+    Colours(HeatColours, Option<bool>),
+    /// The live Tape averages its L2 over time, or shows every level.
+    Smooth(bool),
+    WhiteGround(bool),
 }
 
 /// The layers and the size target one side's rows act on.
@@ -234,13 +308,53 @@ const fn side_parts(side: LaneSide) -> (ChartLayer, ChartLayer, BubbleScaleTarge
 }
 
 impl Act {
-    /// The named call this press sends to pane `pane_id` of tab `tab_id`
-    /// showing `view`; `None` when the press would change nothing or leave
-    /// nothing on screen.
+    /// The named calls this press sends to pane `pane_id` of tab `tab_id`
+    /// showing `view`, in order; none when the press would change nothing or
+    /// leave nothing on screen.
     #[must_use]
-    pub fn call(self, (tab_id, pane_id): (u64, u64), view: LaneView) -> Option<Invoke> {
+    pub fn calls(self, at: (u64, u64), view: LaneView) -> Vec<Invoke> {
+        let (tab_id, pane_id) = (WireU64::new(at.0), WireU64::new(at.1));
+        let heat = |colours: Option<HeatColours>, model| {
+            let input = HeatmapLookSetInput {
+                tab_id,
+                pane_id,
+                opacity: None,
+                gamma: None,
+                colours: colours.map(|colours| colours.name().to_owned()),
+                model,
+            };
+            Invoke::new(CommandId::new(HEATMAP_LOOK_SET.id), &input)
+        };
+        let lights = |on| {
+            Invoke::new(
+                CommandId::new(LIGHTS.id),
+                &SettingsLightsInput { tab_id, on },
+            )
+        };
+        match self {
+            Self::Colours(colours, ground) => {
+                let mut calls = vec![heat(Some(colours), None)];
+                calls.extend(ground.map(lights));
+                calls
+            }
+            Self::Smooth(on) => {
+                let model = if on {
+                    HeatModelChoice::Smoothed
+                } else {
+                    HeatModelChoice::Detailed
+                };
+                vec![heat(None, Some(model))]
+            }
+            Self::WhiteGround(on) => vec![lights(on)],
+            other => other.call(at, view).into_iter().collect(),
+        }
+    }
+
+    /// The one call of a press that sends one.
+    fn call(self, (tab_id, pane_id): (u64, u64), view: LaneView) -> Option<Invoke> {
         let (tab_id, pane_id) = (WireU64::new(tab_id), WireU64::new(pane_id));
         Some(match self {
+            Self::Colours(..) | Self::Smooth(_) | Self::WhiteGround(_) => return None,
             Self::Layer(layer, visible) => Invoke::new(
                 CommandId::new(SET_VISIBILITY.id),
                 &SetVisibilityInput {
@@ -298,6 +412,8 @@ impl Act {
 pub enum Turn {
     Layer(ChartLayer),
     Trail,
+    Smooth,
+    WhiteGround,
 }
 
 impl Turn {
@@ -306,6 +422,8 @@ impl Turn {
         match self {
             Self::Layer(layer) => Act::Layer(layer, on),
             Self::Trail => Act::ShowTrail(on),
+            Self::Smooth => Act::Smooth(on),
+            Self::WhiteGround => Act::WhiteGround(on),
         }
     }
 }
@@ -321,11 +439,12 @@ pub enum Control {
         side: LaneSide,
         scale: f32,
     },
-    /// Pictures to pick one of; `current` names the look worn when none of
+    /// Pictures to pick one of; `current` names what is worn when none of
     /// them is it.
-    Looks {
-        side: LaneSide,
-        looks: Vec<Look>,
+    Pictures {
+        pictures: Vec<Picture>,
+        /// How many share the row's width.
+        per_row: u8,
         current: Option<String>,
     },
 }
@@ -371,7 +490,8 @@ fn why_blocked(block: LayerBlock) -> &'static str {
     }
 }
 
-/// One side's rows: the same four on the Tape and on the Trail.
+/// One side's rows: the same four on the Tape and on the Trail, then the
+/// live Tape's smoothing.
 fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     let own = match side {
         LaneSide::Tape => &facts.tape,
@@ -404,9 +524,15 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     let size_off = waits.or(own.size.is_none().then_some(BUBBLES_OFF));
     let current = (!own.looks.iter().any(|look| look.worn) && !own.look_worn.is_empty())
         .then(|| own.look_worn.clone());
-    let looks = Control::Looks {
-        side,
-        looks: own.looks.clone(),
+    let pictures = own.looks.iter().map(|look| Picture {
+        what: Pictured::Style(side, look.name.clone()),
+        label: look.label().to_owned(),
+        worn: look.worn,
+        act: Act::Look(side, look.name.clone()),
+    });
+    let looks = Control::Pictures {
+        pictures: pictures.collect(),
+        per_row: 3,
         current,
     };
     let mut style = row("Bubble style", looks, waits);
@@ -414,11 +540,59 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     let follows = !facts.tick_chart && facts.trail.bubbles.blocked.is_none();
     style.note = (side == LaneSide::Tape && follows && facts.view == LaneView::Beside)
         .then_some("On these bars the Trail's dots follow this style too.");
-    vec![
+    let mut rows = vec![
         switch("Bubbles", own.bubbles, bubbles),
         row("Bubble size", Control::Size { side, scale }, size_off),
         style,
         switch("L2 (order book)", own.l2, l2),
+    ];
+    // Only the live Tape averages; the Trail always shows every level.
+    if side == LaneSide::Tape {
+        let (on, turns) = (facts.heat.smooth, Turn::Smooth);
+        let off = hidden.or(own.l2.blocked.map(why_blocked));
+        let off = off.or((!own.l2.on).then_some(L2_OFF));
+        let mut smooth = row("Smooth live L2", Control::Switch { on, turns }, off);
+        smooth.note = Some("Averages each level over time. Off shows every level as it stood.");
+        rows.push(smooth);
+    }
+    rows
+}
+
+/// The rows of the L2's colours, which both sides share.
+fn colour_rows(heat: Heat) -> Vec<Row> {
+    let row = |label, control, off| Row {
+        label,
+        control,
+        off,
+        note: None,
+    };
+    // Black and white is the look for the white ground, so its pick turns
+    // the ground on; any other pick leaves the ground where it stands.
+    let pictures = HeatColours::ALL.iter().map(|&colours| Picture {
+        what: Pictured::Colours(colours),
+        label: colours.label().to_owned(),
+        worn: heat.colours == Some(colours),
+        act: Act::Colours(
+            colours,
+            (heat.lights.is_some() && colours == HeatColours::BlackAndWhite).then_some(true),
+        ),
+    });
+    let colours = Control::Pictures {
+        pictures: pictures.collect(),
+        per_row: 4,
+        current: heat
+            .colours
+            .is_none()
+            .then(|| APP_CONFIG_COLOURS.to_owned()),
+    };
+    let ground = Control::Switch {
+        on: heat.lights.unwrap_or(false),
+        turns: Turn::WhiteGround,
+    };
+    let no_ground = heat.lights.is_none().then_some(NO_WHITE_GROUND);
+    vec![
+        row("Colours", colours, None),
+        row("White ground", ground, no_ground),
     ]
 }
 
@@ -443,7 +617,7 @@ pub fn page(facts: &Facts) -> Page {
     let scope = match &facts.saved_for {
         Some(asset) => format!(
             "Styles and sizes are saved for {asset}, on every chart that shows it. \
-             The Tape's Bubbles and L2 switches are the same on every market."
+             The Tape's Bubbles and L2 switches are kept with the workspace, not the asset."
         ),
         None => {
             "Saving is off for this asset: styles and sizes last until the chart closes.".to_owned()
@@ -454,6 +628,10 @@ pub fn page(facts: &Facts) -> Page {
         blocks: vec![
             block("TAPE", side_rows(LaneSide::Tape, facts)),
             block("TRAIL", trail),
+            block(
+                "L2 COLOURS · Tape and Trail together",
+                colour_rows(facts.heat),
+            ),
         ],
         scope,
     }
