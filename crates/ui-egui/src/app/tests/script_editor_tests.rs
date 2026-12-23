@@ -6,6 +6,7 @@ use quantick_control_wire::script::validate_script;
 use quantick_stores::script_library::{
     ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
 };
+use quantick_ui_model::script_editor::Declared;
 use std::time::Duration;
 
 fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
@@ -13,6 +14,10 @@ fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
 }
 fn edit(app: &mut QuantickApp, action: Action) {
     app.indicator_owners().script_editor(action).unwrap();
+}
+fn replace(app: &mut QuantickApp, source: &str) {
+    let source = source.to_owned();
+    edit(app, Action::ReplaceSource { source });
 }
 pub(super) fn editor_frame(app: &mut QuantickApp, elapsed_ms: u64) {
     let now = *(app.surfaces.script_editor.view.epoch).get_or_insert_with(Instant::now)
@@ -44,12 +49,7 @@ fn finish_validation(app: &mut QuantickApp, at: u64) {
     settle_indicators(app);
 }
 fn compile_edit(app: &mut QuantickApp, source: &str, at: u64) {
-    edit(
-        app,
-        Action::ReplaceSource {
-            source: source.into(),
-        },
-    );
+    replace(app, source);
     editor_frame(app, at);
     assert!(
         app.surfaces.script_editor.view.compilation.is_none(),
@@ -69,19 +69,9 @@ fn copy_fixture() -> (
     let directory = crate::scratch::ScratchDir::new("source-editor");
     std::fs::write(directory.join("base.pine"), BASE_PINE).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
-    edit(
-        &mut app,
-        Action::Open {
-            id: "base.pine".into(),
-        },
-    );
-    edit(
-        &mut app,
-        Action::Copy {
-            id: "base.pine".into(),
-            new_id: "my-ema.pine".into(),
-        },
-    );
+    let (id, new_id) = ("base.pine".to_owned(), "my-ema.pine".to_owned());
+    edit(&mut app, Action::Open { id: id.clone() });
+    edit(&mut app, Action::Copy { id, new_id });
     let index = app
         .runtime
         .indicators
@@ -227,15 +217,10 @@ fn script_editor_live_update() {
     // An older validation result arrives after a new edit. It must never reload.
     let old_revision = editor(&app).revision;
     let document = editor(&app).document.clone().unwrap();
-    edit(
-        &mut app,
-        Action::ReplaceSource {
-            source: "plot(close * 3)\n".into(),
-        },
-    );
+    replace(&mut app, "plot(close * 3)\n");
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender
-        .send((old_revision, document, None, Vec::new()))
+        .send((old_revision, document, None, Declared::default()))
         .unwrap();
     app.surfaces.script_editor.view.compilation = Some((old_revision, receiver));
     editor_frame(&mut app, 800);
@@ -251,19 +236,9 @@ fn script_editor_manual_save_waits_for_validation() {
     let (mut app, _directory, _commands) = copy_fixture();
     compile_edit(&mut app, "plot(close * 2)\n", 0);
     let good = values(&app);
-    edit(
-        &mut app,
-        Action::ReplaceSource {
-            source: "plot(unknown_value)\n".into(),
-        },
-    );
+    replace(&mut app, "plot(unknown_value)\n");
     edit(&mut app, Action::Save);
-    edit(
-        &mut app,
-        Action::ReplaceSource {
-            source: "plot(other_unknown_value)\n".into(),
-        },
-    );
+    replace(&mut app, "plot(other_unknown_value)\n");
     app.runtime.indicators.last_script_poll = Instant::now() - Duration::from_secs(2);
     assert!(
         app.runtime
@@ -398,12 +373,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let source = format!(
             "{declaration}\nfactor = input.int(5, \"Factor\", minval=1, maxval=30)\nplot(bar_index * length * factor)\n"
         );
-        edit(
-            &mut app,
-            Action::ReplaceSource {
-                source: source.clone(),
-            },
-        );
+        replace(&mut app, &source);
         edit(&mut app, Action::Save);
         assert!(
             app.indicator_owners()
@@ -420,7 +390,11 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let revision = editor(&app).revision;
         let inputs = validate_script(&source, &document.title).unwrap();
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        sender.send((revision, document, None, inputs)).unwrap();
+        let declared = Declared {
+            inputs,
+            strategy: false,
+        };
+        sender.send((revision, document, None, declared)).unwrap();
         app.surfaces.script_editor.view.compilation = Some((revision, receiver));
         editor_frame(&mut app, 500);
         // The reload may have finished on the worker, but publication has not
@@ -605,7 +579,11 @@ fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
     );
     let inputs = validate_script(&opened.source, &opened.title).unwrap();
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    sender.send((revision, opened, None, inputs)).unwrap();
+    let declared = Declared {
+        inputs,
+        strategy: false,
+    };
+    sender.send((revision, opened, None, declared)).unwrap();
     app.surfaces.script_editor.view.compilation = Some((revision, receiver));
     editor_frame(&mut app, 500);
     settle_indicators(&mut app);
@@ -650,11 +628,9 @@ fn script_editor_survives_workspace_layout_frame_stages() {
         run_frame(&mut app, &ctx);
     }
     assert_eq!(crate::dock::panel_rect(&ctx, id), Some(docked));
-    edit(
+    replace(
         &mut app,
-        Action::ReplaceSource {
-            source: "indicator(\"Frame reload\", overlay=true)\nplot(close * 3)\n".into(),
-        },
+        "indicator(\"Frame reload\", overlay=true)\nplot(close * 3)\n",
     );
     let now = Instant::now();
     let run = |app: &mut QuantickApp, now| {
@@ -800,4 +776,38 @@ fn script_editor_routes_its_editing_keys_and_never_saves_typing() {
     finish_validation(&mut app, 60_351);
     let on_file = std::fs::read_to_string(directory.join("my-ema.pine")).unwrap();
     assert_eq!(on_file, written);
+}
+
+/// The window's close asks while the panel holds edits. Its save goes through
+/// the check Run makes: one refused keeps the app and shows why.
+#[test]
+fn closing_the_window_asks_about_unsaved_script_edits() {
+    let (mut app, directory, _commands) = copy_fixture();
+    validate_open_editor(&mut app, 0);
+    let ctx = egui::Context::default();
+    let prompt = |app: &QuantickApp| {
+        let queue = &app.chrome.window_menu.tab_workspace.close;
+        quantick_control_handlers::workspace_book::close_prompt(queue)
+    };
+    let on_file = || std::fs::read_to_string(directory.join("my-ema.pine")).unwrap();
+    let written = on_file();
+    for (source, answer, saved) in [
+        ("plot(open)", egui::Key::Escape, false),
+        ("plot(unknown_value)", egui::Key::Enter, false),
+        ("plot(high)", egui::Key::Enter, true),
+    ] {
+        let typed = source.to_owned();
+        edit(&mut app, Action::Type { source: typed });
+        close_requested_frame(&mut app, &ctx);
+        assert!(prompt(&app).unwrap().body.starts_with("my-ema.pine"));
+        let output = run_frame_with_events(&mut app, &ctx, vec![key_press(answer)]);
+        let mut windows = output.viewport_output.values();
+        let closed = windows.any(|w| w.commands.contains(&egui::ViewportCommand::Close));
+        assert_eq!(closed, saved, "{source}");
+        assert_eq!(on_file(), if saved { source } else { &written });
+        let refused = prompt(&app).map(|prompt| prompt.note.unwrap());
+        let asks_again = answer == egui::Key::Enter && !saved;
+        assert_eq!(refused.is_some(), asks_again, "{source}: {refused:?}");
+        run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+    }
 }

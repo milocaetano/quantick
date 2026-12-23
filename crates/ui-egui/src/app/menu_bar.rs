@@ -18,7 +18,7 @@ use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::hand_calls::{
-    Hand as _, desk_act, layer_call, toast_refusal, window_act,
+    Hand as _, desk_act, layer_call, toast_refusal, window_act, workspace_row,
 };
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -406,7 +406,8 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         MenuCommand::Window(act) => window_act(window, act).err(),
         MenuCommand::Invoke(c) => window.invoke(c).err(),
         MenuCommand::Workspace(row) => {
-            app.workspace_calls().owners().workspace_row(row);
+            let owner = |w: &mut ControlWindow, r| w.workspace_calls().owners().workspace_row(r);
+            workspace_row(window, row, owner);
             None
         }
         MenuCommand::ToggleLayer(layer) => {

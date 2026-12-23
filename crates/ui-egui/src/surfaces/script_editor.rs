@@ -116,7 +116,7 @@ impl View {
                     }
                     let run = (ui.button(format!("{} Run", icons::PLAY)))
                         .on_hover_text("save and apply to the chart (Ctrl+Enter)");
-                    if run.clicked() || run_key {
+                    if run.clicked() || run_key || state.run_due() {
                         let source = self.source.clone();
                         intents.push(Intent::Run { source });
                     }

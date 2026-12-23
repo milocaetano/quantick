@@ -16,14 +16,17 @@ and the footer counts those charts. On a built-in, Run adds it.
 The name is a stable identity; menus and the script panel show readable titles.
 Existing names, path separators and directory traversal are refused.
 
-JavaScript source up to 8 KiB is coloured; a longer one is plain text. Enter keeps the indent and adds a level after an
-opening bracket, `}` at the start of a line closes one, Tab and Shift+Tab move
-the selected lines, and Ctrl+/ comments them out and back in. A level is four
-spaces. Each key is one step of undo.
+JavaScript source up to 64 KiB is coloured; a longer one, and Pine source, is
+plain text. Enter keeps the indent and adds a level after an opening bracket, `}`
+at the start of a line closes one, Tab and Shift+Tab move the selected lines, and
+Ctrl+/ comments them out and back in. A level is four spaces. Each key is one step
+of undo.
 
 Typing is checked after 350 ms but never saved: only Run writes it. A script
 with unsaved edits does not close, and no other opens over it, until Run saves
-them or **Discard edits** drops them. Closing quantick drops them without asking.
+them or **Discard edits** drops them. Closing quantick asks: **Save and close**
+saves them as Run does, and quantick stays open with the reason when that is
+refused; **Close without saving** drops them; **Cancel** keeps quantick open.
 When something else saves the open script, the panel shows the new text within a
 second; over unsaved edits it asks, and **Load the saved version** takes the file
 while Run replaces it.

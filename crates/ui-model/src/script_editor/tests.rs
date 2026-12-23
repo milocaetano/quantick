@@ -98,7 +98,10 @@ fn complete(
             revision,
             document,
             error: error.map(str::to_owned),
-            inputs: vec![spec("length")],
+            declared: Declared {
+                inputs: vec![spec("length")],
+                strategy: false,
+            },
         },
     )
 }
@@ -303,31 +306,39 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
     open(&mut state, &mut library);
     let document = state.editor().document.clone().unwrap();
     assert_eq!(state.status(), "Checking source…");
+    assert_eq!(
+        Model::update(&mut state, run()),
+        [],
+        "its kind is not known"
+    );
+    assert!(!state.run_due());
+    let (revision, checked, _) = due(&mut state, 0);
+    complete(&mut state, revision, checked, None);
+    assert!(state.run_due(), "the check the run waited for ended");
     let copy = EditorOperation::Copy {
         id: "copy".into(),
         new_id: "copy-copy.js".into(),
     };
     let new_id = "copy-copy.js".to_owned();
     for (intent, call) in [
-        (run(), run_by_hand(&document, "plot(open)")),
-        (Intent::MakeCopy { new_id }, by_hand(copy)),
-        (Intent::Close, by_hand(EditorOperation::Close)),
+        (run(), run_by_hand(&document, "plot(open)", false)),
+        (Intent::MakeCopy { new_id }, vec![by_hand(copy)]),
+        (Intent::Close, vec![by_hand(EditorOperation::Close)]),
     ] {
         let name = format!("{intent:?}");
         assert_eq!(
             Model::update(&mut state, intent),
-            [Effect::Hand(vec![call])],
+            [Effect::Hand(call)],
             "{name}"
         );
     }
+    assert!(!state.run_due());
     // A validated draft on file already is run and saved again all the same.
-    let (revision, saved, _) = due(&mut state, 0);
-    complete(&mut state, revision, saved, None);
     let source = document.source.clone();
-    let save = run_by_hand(&document, &source);
-    assert_eq!(save.id, "script.save");
+    let save = run_by_hand(&document, &source, false);
+    assert_eq!(save[0].id, "script.save");
     let ran = Model::update(&mut state, Intent::Run { source });
-    assert_eq!(ran, [Effect::Hand(vec![save])]);
+    assert_eq!(ran, [Effect::Hand(save)]);
     assert!(Model::update(&mut state, Intent::ToggleMaximized).is_empty());
     assert_eq!(state.width(900.0), (900.0, 900.0..=900.0));
     state.maximized = false;
@@ -410,5 +421,44 @@ fn the_panel_takes_the_keys_only_while_it_is_where_the_trader_is() {
         (false, Some(true), true, false, false),
     ] {
         assert_eq!(owns_keys(on_screen, focus, over, covered), owns);
+    }
+}
+
+/// A strategy is saved by the editor and added to the chart: `script.save`
+/// keeps one in the strategy library. A refused check forgets nothing.
+#[test]
+fn a_strategy_runs_and_saves_to_quit_from_its_own_file() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    assert_eq!(state.save_to_quit(), [], "nothing is unsaved");
+    let source = "strategy".to_owned();
+    let typed = ScriptEditorAction::Type { source };
+    action(&mut state, &mut library, typed);
+    let ids = |calls: &[Invoke]| calls.iter().map(|call| call.id).collect::<Vec<_>>();
+    assert_eq!(ids(&state.save_to_quit()), ["script.save"]);
+    assert_eq!(state.save_to_quit()[0].input["attach"], false);
+    for error in [None, Some("line 1".to_owned())] {
+        let (revision, document, _) = due(&mut state, 1000);
+        let declared = Declared {
+            inputs: vec![],
+            strategy: error.is_none(),
+        };
+        let checked = Intent::Completed {
+            revision,
+            document,
+            error,
+            declared,
+        };
+        Model::update(&mut state, checked);
+        let source = "strategy".to_owned();
+        let ran = Model::update(&mut state, Intent::Run { source });
+        let [Effect::Hand(calls)] = &ran[..] else {
+            panic!("{ran:?}")
+        };
+        assert_eq!(ids(calls), ["indicator.library.edit"; 3]);
+        let source = "strategy 2".to_owned();
+        let typed = ScriptEditorAction::Type { source };
+        action(&mut state, &mut library, typed);
+        assert_eq!(ids(&state.save_to_quit()), ["indicator.library.edit"; 2]);
     }
 }

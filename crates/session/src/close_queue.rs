@@ -13,6 +13,11 @@
 //! and in the stores, as it stood. The answered exit settles the saves (and
 //! the pending autosave writes) first and the discards last, so a save that
 //! fails ends the exit before anything is let go.
+//!
+//! An exit asks once more, after the tabs, when the script panel holds unsaved
+//! edits ([`CloseQueue::hold_script`]). Its save is a call the window makes, so
+//! the queue waits for the outcome before it settles any tab: a refused save
+//! puts the question back with the reason, and the app stays open.
 
 use std::collections::VecDeque;
 
@@ -54,6 +59,27 @@ pub struct CloseQuestion {
     pub followers: Vec<String>,
 }
 
+/// The script whose unsaved edits an exit would lose, as its question names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScriptQuestion {
+    pub name: String,
+    /// Why the save just asked for was refused.
+    pub refusal: Option<String>,
+}
+
+/// Where an exit is with the script panel's edits.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+enum ScriptStep {
+    /// None are held, or the trader let them go, or they are saved.
+    #[default]
+    Settled,
+    /// To be asked once every tab is answered.
+    Held(ScriptQuestion),
+    Asking(ScriptQuestion),
+    /// The window owes the save.
+    Saving(ScriptQuestion),
+}
+
 /// What the caller does next.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CloseStep {
@@ -66,6 +92,8 @@ pub enum CloseStep {
     },
     /// A question is up: wait for [`CloseQueue::answer`].
     Ask,
+    /// Save the script panel's edits, then [`CloseQueue::script_saved`].
+    SaveScript,
     /// Every tab settled: the scope's close goes ahead.
     Done(CloseScope),
     /// No close in flight.
@@ -82,6 +110,7 @@ struct Request {
     decided: Vec<(u64, Option<bool>)>,
     /// The exit's answers, carried out in order once the last is in.
     settling: Option<VecDeque<(u64, Option<bool>)>>,
+    script: ScriptStep,
 }
 
 /// The close in flight, across frames.
@@ -105,8 +134,51 @@ impl CloseQueue {
             answered: None,
             decided: Vec::new(),
             settling: None,
+            script: ScriptStep::Settled,
         });
         true
+    }
+
+    /// The exit just requested would lose the unsaved edits of script `name`.
+    pub fn hold_script(&mut self, name: String) {
+        let exit = |request: &&mut Request| request.scope == CloseScope::App;
+        if let Some(request) = self.request.as_mut().filter(exit) {
+            let refusal = None;
+            request.script = ScriptStep::Held(ScriptQuestion { name, refusal });
+        }
+    }
+
+    /// The question about the script panel's edits waiting for an answer.
+    #[must_use]
+    pub fn script_question(&self) -> Option<&ScriptQuestion> {
+        match &self.request.as_ref()?.script {
+            ScriptStep::Asking(asked) => Some(asked),
+            _ => None,
+        }
+    }
+
+    /// Whether the window owes the save of the script panel's edits.
+    #[must_use]
+    pub fn owes_script_save(&self) -> bool {
+        let step = self.request.as_ref().map(|request| &request.script);
+        matches!(step, Some(ScriptStep::Saving(_)))
+    }
+
+    /// The save the window owed was made, or refused with a reason: the
+    /// question is up again then, with it.
+    pub fn script_saved(&mut self, refusal: Option<String>) {
+        let Some(request) = self.request.as_mut() else {
+            return;
+        };
+        if let ScriptStep::Saving(asked) = &request.script {
+            request.script = match refusal {
+                None => ScriptStep::Settled,
+                refusal => ScriptStep::Asking(ScriptQuestion {
+                    name: asked.name.clone(),
+                    refusal,
+                }),
+            };
+        }
     }
 
     /// What the close in flight covers.
@@ -128,6 +200,13 @@ impl CloseQueue {
             return;
         };
         let Some(asked) = request.asking.take() else {
+            if let ScriptStep::Asking(asked) = &request.script {
+                match answer {
+                    CloseAnswer::Cancel => self.request = None,
+                    CloseAnswer::Save => request.script = ScriptStep::Saving(asked.clone()),
+                    CloseAnswer::CloseWithoutSaving => request.script = ScriptStep::Settled,
+                }
+            }
             return;
         };
         match answer {
@@ -177,6 +256,17 @@ impl CloseQueue {
         }
         if scope == CloseScope::Tabs {
             return self.finish(scope);
+        }
+        match std::mem::take(&mut request.script) {
+            ScriptStep::Settled => {}
+            ScriptStep::Held(asked) | ScriptStep::Asking(asked) => {
+                request.script = ScriptStep::Asking(asked);
+                return CloseStep::Ask;
+            }
+            saving @ ScriptStep::Saving(_) => {
+                request.script = saving;
+                return CloseStep::SaveScript;
+            }
         }
         // Saves and pending writes first, discards last: stable within each.
         let mut decided = std::mem::take(&mut request.decided);

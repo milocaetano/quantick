@@ -368,6 +368,57 @@ fn a_numeric_edit_that_overtakes_the_reload_keeps_the_other_inputs() {
     assert_eq!(reopened(&mut desk), expected);
 }
 
+/// The panel's idle check of the open script, due from `at` milliseconds
+/// after `epoch`, to its end.
+fn check(host: &mut ScriptEditorHost<'_, TestShell>, epoch: Instant, at: u64) {
+    for after in [at, at + 400] {
+        editor_host::tick(host, epoch, epoch + Duration::from_millis(after));
+    }
+    let started = Instant::now();
+    while host.state.editor().validation_pending() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the check ends"
+        );
+        std::thread::yield_now();
+        if let Some(intent) = editor_host::completion(host.compilation) {
+            editor_host::settle(host, intent);
+        }
+    }
+}
+
+/// A script that declares `strategy()` runs by the editor's own save and the
+/// library's add, which take one; `script.save` would refuse it here.
+#[test]
+fn a_run_of_a_strategy_script_is_never_sent_as_an_indicator() {
+    let mut desk = desk_running();
+    let source = "strategy(\"mine\");\nplot(close, \"p\");\n".to_owned();
+    std::fs::write(desk.dir.join("indicators").join("line.js"), &source).unwrap();
+    let (mut state, mut compilation) = (EditorState::default(), None);
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    let id = "line.js".to_owned();
+    editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
+    let run = || EditorIntent::Run {
+        source: source.clone(),
+    };
+    assert_eq!(host.update(run()), [], "its kind is not known yet");
+    check(&mut host, Instant::now(), 0);
+    assert_eq!(host.state.editor().diagnostics, None);
+    assert!(host.state.run_due());
+    let asked = host.update(run());
+    let [Effect::Hand(calls)] = &asked[..] else {
+        panic!("{asked:?}")
+    };
+    let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
+    assert_eq!(ids, ["indicator.library.edit"; 3]);
+}
+
 /// The script panel's Run on a script two charts run, with the draft still
 /// being typed and with the idle save already writing it: every chart moves to
 /// it by input name, and the check that ends last leaves them there.
@@ -389,9 +440,11 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
         };
         let (id, source) = ("line.js".to_owned(), REORDERED.to_owned());
         editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
+        // Its kind is known once the check of the opened file ends.
+        check(&mut host, epoch, 0);
         editor_host::apply(&mut host, ScriptEditorAction::ReplaceSource { source }).unwrap();
         if idle_save_first {
-            for after in [0, 350] {
+            for after in [1000, 1350] {
                 editor_host::tick(&mut host, epoch, epoch + Duration::from_millis(after));
             }
             assert!(host.compilation.is_some(), "saved, its check not read yet");
@@ -428,16 +481,7 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
         // The idle save's draft reads as unsaved until its check ends.
         assert_eq!(host.state.editor().dirty, idle_save_first);
         assert!(!host.state.editor().saved_elsewhere());
-        for after in [400, 800] {
-            editor_host::tick(&mut host, epoch, epoch + Duration::from_millis(after));
-        }
-        while host.state.editor().validation_pending() {
-            assert!(epoch.elapsed() < Duration::from_secs(30), "the check ends");
-            std::thread::yield_now();
-            if let Some(intent) = editor_host::completion(host.compilation) {
-                editor_host::settle(&mut host, intent);
-            }
-        }
+        check(&mut host, epoch, 1400);
         assert!(!state.editor().dirty);
         reads(&mut desk);
         assert_eq!(reopened(&mut desk), expected);

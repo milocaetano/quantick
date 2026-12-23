@@ -127,6 +127,11 @@ pub trait WorkspaceOwner: TabDirectory {
     fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
         None
     }
+    /// The script open in the script panel, when the panel holds edits its
+    /// file does not.
+    fn unsaved_script(&self) -> Option<String> {
+        None
+    }
     /// Close a market tab; `false` when it is its window's last. With `close`
     /// false nothing closes and the answer says whether it would: asked
     /// before anything is saved or flushed, so the refusal writes nothing.
@@ -218,15 +223,22 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             return None;
         }
         WorkspaceCommand::Close(scope, tabs) => {
-            if menu.close.request(scope, tabs)
-                && let Some(book) = host.workspace_book()
-            {
-                book.outvote_rivals();
+            if menu.close.request(scope, tabs) {
+                if let Some(book) = host.workspace_book() {
+                    book.outvote_rivals();
+                }
+                if let Some(script) = host.unsaved_script() {
+                    menu.close.hold_script(script);
+                }
             }
             return run_close(host, &mut to, &mut menu.close);
         }
         WorkspaceCommand::AnswerClose(answer) => {
             menu.close.answer(answer);
+            return run_close(host, &mut to, &mut menu.close);
+        }
+        WorkspaceCommand::ScriptSaved(refusal) => {
+            menu.close.script_saved(refusal);
             return run_close(host, &mut to, &mut menu.close);
         }
         WorkspaceCommand::Colour(intent) => {
@@ -737,9 +749,26 @@ pub fn close_question<H: WorkspaceOwner + ?Sized>(app: &mut H, tab: u64) -> Opti
 
 /// The window's words for the question up: `Close WINZ26`, what changed and
 /// who follows, then Cancel / Close without saving / Save to Scalp, with
-/// Enter on the save and Esc on Cancel.
+/// Enter on the save and Esc on Cancel. An exit's question about the script
+/// panel's edits answers the same three ways.
 #[must_use]
 pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
+    if let Some(asked) = queue.script_question() {
+        let label = |answer| match answer {
+            CloseAnswer::Cancel => text::CLOSE_CANCEL.to_owned(),
+            CloseAnswer::CloseWithoutSaving => text::CLOSE_WITHOUT_SAVING.to_owned(),
+            CloseAnswer::Save => text::EXIT_SAVE_SCRIPT.to_owned(),
+        };
+        return Some(Prompt {
+            id: "exit_script_prompt".to_owned(),
+            title: text::EXIT_TITLE.to_owned(),
+            body: text::exit_script_body(&asked.name),
+            note: (asked.refusal.as_deref()).map(text::exit_script_refused),
+            buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
+            enter: CloseAnswer::BUTTONS.len() - 1,
+            escape: 0,
+        });
+    }
     let asked = queue.question()?;
     let label = |answer| match answer {
         CloseAnswer::Cancel => text::CLOSE_CANCEL.to_owned(),

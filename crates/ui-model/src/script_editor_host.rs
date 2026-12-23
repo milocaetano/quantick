@@ -11,16 +11,16 @@
 use crate::error::ModelError;
 use crate::indicator_layout::{PaneAt, PaneReads, saved_inputs_for, view_at};
 use crate::input_orders::InputOrders;
-use crate::script_editor::{Effect, Intent};
+use crate::script_editor::{Declared, Effect, Intent};
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
 use quantick_control_wire::script_editor::{
     EditorResult, NumericValue, capture, capture_numeric_inputs, update_numeric_input,
 };
-use quantick_indicators::javascript::JsIndicator;
+use quantick_indicators::InputValue;
+use quantick_indicators::javascript::{JsScript, ScriptKind};
 use quantick_indicators::script_runtime::{ScriptLanguage, ScriptRuntime};
-use quantick_indicators::{Indicator, InputSpec, InputValue};
 use quantick_stores::script_editor::ScriptEditor;
 use quantick_stores::script_library::{
     ScriptDocument, ScriptEditorAction, ScriptEntry, ScriptLibrary, ScriptLibraryPort,
@@ -34,8 +34,8 @@ use std::time::Instant;
 #[path = "script_editor_host_tests.rs"]
 mod script_editor_host_tests;
 
-/// One finished validation: revision, document, error and declared inputs.
-pub type CompileResult = (u64, ScriptDocument, Option<String>, Vec<InputSpec>);
+/// One finished validation: revision, document, error and what it declares.
+pub type CompileResult = (u64, ScriptDocument, Option<String>, Declared);
 
 /// What the host lends the editor's effects.
 pub trait EditorHost {
@@ -155,19 +155,29 @@ pub fn validation(
     runtime: &'static dyn ScriptRuntime,
 ) -> CompileResult {
     let validated = match ScriptLanguage::of(&document.id) {
-        Some(ScriptLanguage::JavaScript) => JsIndicator::load(runtime, &document.source)
-            .map(|loaded| loaded.descriptor().inputs.clone())
+        Some(ScriptLanguage::JavaScript) => JsScript::load(runtime, &document.source)
+            .map(|loaded| {
+                let declared = loaded.declaration();
+                Declared {
+                    inputs: declared.inputs.clone(),
+                    strategy: declared.kind == ScriptKind::Strategy,
+                }
+            })
             .map_err(|error| error.to_string()),
         Some(ScriptLanguage::Pine) | None => {
             quantick_control_wire::script::validate_script(&document.source, &document.title)
+                .map(|inputs| Declared {
+                    inputs,
+                    strategy: false,
+                })
                 .map_err(|error| error.to_string())
         }
     };
-    let (inputs, error) = match validated {
-        Ok(inputs) => (inputs, None),
-        Err(error) => (Vec::new(), Some(error)),
+    let (declared, error) = match validated {
+        Ok(declared) => (declared, None),
+        Err(error) => (Declared::default(), Some(error)),
     };
-    (revision, document, error, inputs)
+    (revision, document, error, declared)
 }
 
 /// The pending validation's outcome, if it has one; clears `pending` then.
@@ -175,11 +185,11 @@ pub fn validation(
 pub fn completion(pending: &mut Option<(u64, Receiver<CompileResult>)>) -> Option<Intent> {
     let (revision, receiver) = pending.as_ref()?;
     let intent = match receiver.try_recv() {
-        Ok((revision, document, error, inputs)) => Intent::Completed {
+        Ok((revision, document, error, declared)) => Intent::Completed {
             revision,
             document,
             error,
-            inputs,
+            declared,
         },
         Err(TryRecvError::Disconnected) => Intent::Failed {
             revision: *revision,

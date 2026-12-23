@@ -41,6 +41,8 @@ pub enum WorkspaceCommand {
     Close(CloseScope, Vec<u64>),
     /// The close prompt's answer.
     AnswerClose(CloseAnswer),
+    /// The save the exit owed the script panel was made, or why it was refused.
+    ScriptSaved(Option<String>),
     /// A press in the header swatch's palette popover.
     Colour(ColourIntent),
     /// A press or key in Manage workspaces.

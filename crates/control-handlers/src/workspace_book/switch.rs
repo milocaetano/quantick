@@ -210,7 +210,7 @@ pub fn menu_prompt(menu: &WorkspaceMenuState) -> Option<Prompt> {
 /// What the button at `at` of [`menu_prompt`]'s question answers.
 #[must_use]
 pub fn prompt_answer(menu: &WorkspaceMenuState, at: usize) -> Option<WorkspaceCommand> {
-    if menu.close.question().is_some() {
+    if menu.close.question().is_some() || menu.close.script_question().is_some() {
         return CloseAnswer::BUTTONS
             .get(at)
             .copied()

@@ -42,15 +42,25 @@ fn run_saves_a_library_script_and_only_adds_a_built_in() {
         source: "old".into(),
         read_only,
     };
-    let add =
-        json!({"operation": {"action": "add_to_chart", "id": "ema.js"}, "offset": 0, "limit": 1});
+    let edit = |operation: Value| {
+        let input = json!({ "operation": operation, "offset": 0, "limit": 1 });
+        ("indicator.library.edit", input)
+    };
+    let add = edit(json!({"action": "add_to_chart", "id": "ema.js"}));
     let save = json!({"name": "ema.js", "source": "new", "role": "indicator",
         "replace": true, "attach": true, "tab_id": null});
-    for (read_only, expected) in [
-        (true, ("indicator.library.edit", add)),
-        (false, ("script.save", save)),
+    let strategy = vec![
+        edit(json!({"action": "replace_source", "source": "new"})),
+        edit(json!({"action": "save"})),
+        add.clone(),
+    ];
+    for (read_only, declares_strategy, expected) in [
+        (true, false, vec![add]),
+        (false, false, vec![("script.save", save)]),
+        (false, true, strategy),
     ] {
-        let call = run_by_hand(&document(read_only), "new");
-        assert_eq!((call.id, call.input), expected, "read_only {read_only}");
+        let calls = run_by_hand(&document(read_only), "new", declares_strategy);
+        let calls: Vec<_> = calls.into_iter().map(|c| (c.id, c.input)).collect();
+        assert_eq!(calls, expected, "{read_only} {declares_strategy}");
     }
 }

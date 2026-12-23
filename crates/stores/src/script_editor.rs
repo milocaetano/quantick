@@ -185,6 +185,11 @@ impl ScriptEditor {
     pub fn on_file(&self) -> &str {
         &self.on_file
     }
+    /// The open script, while its draft is not what its file holds.
+    #[must_use]
+    pub fn unsaved(&self) -> Option<&ScriptDocument> {
+        (self.document.as_ref()).filter(|file| !file.read_only && file.source != self.on_file)
+    }
     /// Something else saved the file under unsaved edits, and nobody has
     /// chosen between the two yet.
     #[must_use]

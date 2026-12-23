@@ -24,6 +24,7 @@ use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
 use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
+use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::error::ModelError;
 use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::market_list::PaletteIntent;
@@ -71,6 +72,26 @@ pub fn run_until_refused<H: Hand + Lend<Notify> + ?Sized>(
         let answer = host.invoke(call);
         toast_refusal(host, answer).is_some()
     });
+}
+
+/// Carry out a workspace row with `carry_out`, then the calls an exit owes the
+/// script panel. A refusal is toasted and handed back to the exit, which stays
+/// and asks again.
+pub fn workspace_row<H: Hand + Lend<Notify> + ?Sized>(
+    host: &mut H,
+    row: WorkspaceCommand,
+    carry_out: impl Fn(&mut H, WorkspaceCommand) -> Vec<Invoke>,
+) {
+    let owed = carry_out(host, row);
+    if owed.is_empty() {
+        return;
+    }
+    let refused = owed.into_iter().find_map(|call| host.invoke(call).err());
+    let refusal = refused.map(|refused| refused.message);
+    if let Some(reason) = &refusal {
+        notify::toast(host, reason.clone());
+    }
+    carry_out(host, WorkspaceCommand::ScriptSaved(refusal));
 }
 
 /// What the market palette asked: its calls as the trader's hand, or the

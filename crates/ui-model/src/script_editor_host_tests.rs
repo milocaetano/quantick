@@ -223,14 +223,14 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         source: source.into(),
         read_only: false,
     };
-    let (revision, _, error, inputs) = validation(
+    let (revision, _, error, declared) = validation(
         3,
         document("x = input.int(9, \"Length\")\nplot(close * x)"),
         &NoEngine,
     );
-    assert_eq!((revision, error, inputs.len()), (3, None, 1));
-    let (_, _, error, inputs) = validation(4, document("plot(unknown_value)"), &NoEngine);
-    assert!(error.is_some() && inputs.is_empty());
+    assert_eq!((revision, error, declared.inputs.len()), (3, None, 1));
+    let (_, _, error, declared) = validation(4, document("plot(unknown_value)"), &NoEngine);
+    assert!(error.is_some() && declared == Declared::default());
 }
 
 #[test]

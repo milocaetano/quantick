@@ -224,7 +224,7 @@ fn script_library_extension_contract() {
             revision,
             document,
             error: None,
-            inputs: vec![],
+            declared: Default::default(),
         },
     );
     editor.script_editor(ScriptEditorAction::Close).unwrap();
