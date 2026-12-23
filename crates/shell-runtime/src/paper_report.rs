@@ -85,16 +85,45 @@ impl ReportState {
         self.ledger_read = LatestRead::default();
     }
 
+    /// The session lists the trades of its live files itself. A read asked
+    /// for before one was opened would list them a second time: ask again.
+    fn renew_ledger_read(&mut self, env: &ReportEnv<'_>) {
+        let wanted = self.ledger_read.wanted();
+        if let Some(read) = wanted.filter(|read| !read.knows_live_files(env)) {
+            let again = read.again(env);
+            self.ledger_read.ask(again);
+        }
+    }
+
+    /// Tell the model the journal moved. A session's report being read is
+    /// read again instead of giving way to the ordinary one.
+    fn journal_moved(&mut self, intent: Intent, env: &ReportEnv<'_>) {
+        self.drop_ledger_read();
+        let wanted = self.report_read.wanted();
+        let session = wanted
+            .filter(|read| read.is_session())
+            .map(|read| read.again(env));
+        self.event(intent, env);
+        if let Some(read) = session {
+            self.report_read.ask(read);
+        }
+    }
+
     /// Show the journal reads that finished since the last call.
     fn land_reads(&mut self, env: &ReportEnv<'_>) {
+        self.renew_ledger_read(env);
         let answers = [self.report_read.poll(), self.ledger_read.poll()];
         self.land(answers, env);
     }
 
     /// Wait for the journal reads under way, for a caller that must answer now.
     pub fn finish_reads(&mut self, env: &ReportEnv<'_>) {
-        let answers = [self.report_read.finish(), self.ledger_read.finish()];
-        self.land(answers, env);
+        self.renew_ledger_read(env);
+        // A refused session report asks for the ordinary one.
+        while self.report_read.wanted().is_some() || self.ledger_read.wanted().is_some() {
+            let answers = [self.report_read.finish(), self.ledger_read.finish()];
+            self.land(answers, env);
+        }
     }
 
     fn land(&mut self, answers: [Option<JournalAnswer>; 2], env: &ReportEnv<'_>) {
@@ -177,18 +206,15 @@ impl ReportState {
     }
 
     pub fn journal_changed(&mut self, env: &ReportEnv<'_>) {
-        self.drop_ledger_read();
-        self.event(Intent::JournalChanged, env);
+        self.journal_moved(Intent::JournalChanged, env);
     }
 
     pub fn history_imported(&mut self, env: &ReportEnv<'_>) {
-        self.drop_ledger_read();
-        self.event(Intent::HistoryImported, env);
+        self.journal_moved(Intent::HistoryImported, env);
     }
 
     pub fn journal_edited(&mut self, env: &ReportEnv<'_>) {
-        self.drop_ledger_read();
-        self.event(Intent::JournalEdited, env);
+        self.journal_moved(Intent::JournalEdited, env);
     }
 
     pub fn selected_trade(&self) -> Option<usize> {

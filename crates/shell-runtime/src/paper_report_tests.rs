@@ -7,6 +7,9 @@ use std::time::{Duration, Instant};
 
 use quantick_engine::civil::TzOffset;
 use quantick_paper::pnl::PnlReader;
+use quantick_paper::report::ledger_state::SessionPress;
+use quantick_paper::report::scope::ReportRequest;
+use quantick_paper::report::sessions::SessionKey;
 use quantick_paper::report::snapshot::ReportEnv;
 use quantick_sim::history;
 use quantick_ui_model::paper_report::{Intent, LedgerIntent};
@@ -101,7 +104,7 @@ fn only_the_last_read_asked_for_is_shown() {
     let mut state = ReportState::default();
     state.open(&env);
     state.finish_reads(&env);
-    for symbol in ["Y", "X", "Y"] {
+    for symbol in ["Y", "X"] {
         let symbols = BTreeSet::from([symbol.to_owned()]);
         state.event(Intent::Symbols(symbols), &env);
     }
@@ -111,7 +114,7 @@ fn only_the_last_read_asked_for_is_shown() {
         std::thread::yield_now();
         state.event(Intent::DrainToast, &env);
     }
-    assert_eq!(rows(&state).0, Some(3), "Y's, the last one asked for");
+    assert_eq!(rows(&state).0, Some(1), "X's, the last one asked for");
 }
 
 /// A read asked for before the folder or the market changed is not shown.
@@ -126,6 +129,15 @@ fn a_read_of_the_old_folder_never_lands() {
     frame(&mut state, &env(&old));
     state.trades_dir_changed(&env(&new));
     frames_until(&mut state, &env(&new), 0);
+
+    // Nor when nothing asks the new folder after it.
+    let mut state = ReportState::default();
+    state.open(&env(&old));
+    frame(&mut state, &env(&old));
+    state.update(Intent::Close);
+    state.trades_dir_changed(&env(&new));
+    state.finish_reads(&env(&new));
+    assert_eq!(rows(&state), (None, None));
 }
 
 /// An export or a control call answers from the disk as it is now.
@@ -142,5 +154,70 @@ fn a_caller_that_needs_the_rows_waits_for_them() {
     state.journal_changed(&env);
     assert_eq!(state.saved_rows(&env).len(), 2);
     state.open(&env);
+    assert_eq!(state.change(None, TZ, &env).trade_count, 2);
+}
+
+/// The ledger's "report" button on the session saved in `file`.
+fn session_report(file: &str) -> Intent {
+    let session = SessionKey::parse(&format!("X/{file}")).unwrap();
+    let request = ReportRequest::Session { session, day: None };
+    Intent::Ledger(LedgerIntent::Session(SessionPress::Report(request)))
+}
+
+/// A trade closing while a session's report is read does not lose the request.
+#[test]
+fn a_session_report_asked_for_survives_a_close() {
+    let scratch = crate::scratch::ScratchDir::new("report-session-close");
+    let dir = scratch.join("paper");
+    save_trade(&dir, "X", "one.csv");
+    save_trade(&dir, "X", "two.csv");
+    let env = env(&dir);
+    // Many times: a read that lands before the close proves nothing.
+    for round in 0..40 {
+        let mut state = ReportState::default();
+        if round % 2 == 0 {
+            state.open(&env);
+            state.finish_reads(&env);
+        }
+        state.event(session_report("one.csv"), &env);
+        state.journal_changed(&env);
+        state.finish_reads(&env);
+        assert!(state.report_scope_label().is_some(), "round {round}");
+        assert!(state.report_open() && !state.report_reading());
+    }
+}
+
+/// The session lists the trades of the files it is still writing, so a read
+/// asked for before one was opened must not list them as saved too.
+#[test]
+fn a_trade_is_never_listed_twice() {
+    let scratch = crate::scratch::ScratchDir::new("report-live-file");
+    let dir = scratch.join("paper");
+    save_trade(&dir, "X", "one.csv");
+    save_trade(&dir, "X", "now.csv");
+    let before = env(&dir);
+    let live = [dir.join("X").join("now.csv")];
+    let since = ReportEnv {
+        session_journal_paths: &live,
+        ..env(&dir)
+    };
+    let mut state = ReportState::default();
+    state.event(Intent::Ledger(LedgerIntent::EnsureLoaded), &before);
+    assert_eq!(state.saved_rows(&since).len(), 1);
+}
+
+/// A session report that is refused took the place of the report's own read.
+#[test]
+fn a_caller_waits_for_the_report_after_a_refused_session() {
+    let scratch = crate::scratch::ScratchDir::new("report-refused");
+    let dir = scratch.join("paper");
+    save_trade(&dir, "X", "one.csv");
+    let env = env(&dir);
+    let mut state = ReportState::default();
+    state.open(&env);
+    state.finish_reads(&env);
+    save_trade(&dir, "X", "two.csv");
+    state.journal_changed(&env);
+    state.event(session_report("gone.csv"), &env);
     assert_eq!(state.change(None, TZ, &env).trade_count, 2);
 }

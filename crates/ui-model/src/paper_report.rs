@@ -171,7 +171,7 @@ impl LedgerAction {
         Self::Centre(trade.opened_ms, trade.closed_ms)
     }
 }
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Load {
     Scoped(ReportRequest, TzOffset),
     /// The chosen symbols' history and the rates store; empty reads all.

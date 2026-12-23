@@ -98,6 +98,24 @@ impl JournalRead {
         matches!(self.load, Load::Ledger(_))
     }
 
+    /// Whether this read answers a session's report, asked for by name.
+    #[must_use]
+    pub fn is_session(&self) -> bool {
+        matches!(self.load, Load::Scoped(..))
+    }
+
+    /// Whether it leaves out every file the session is writing now.
+    #[must_use]
+    pub fn knows_live_files(&self, env: &ReportEnv<'_>) -> bool {
+        self.live == env.session_journal_paths
+    }
+
+    /// The same read, of the journal as it is now.
+    #[must_use]
+    pub fn again(&self, env: &ReportEnv<'_>) -> Self {
+        Self::new(self.load.clone(), env)
+    }
+
     #[must_use]
     pub fn run(&self) -> JournalAnswer {
         let dir = &self.dir;

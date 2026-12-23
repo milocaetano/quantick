@@ -33,6 +33,12 @@ impl<R: Read> LatestRead<R> {
         }
     }
 
+    /// The read that will be shown: the last one asked for.
+    pub fn wanted(&self) -> Option<&R> {
+        let under_way = self.under_way.as_ref().map(|(read, _)| read.as_ref());
+        self.next.as_ref().or(under_way)
+    }
+
     fn start_next(&mut self) {
         let Some(read) = self.next.take().map(Arc::new) else {
             return;
