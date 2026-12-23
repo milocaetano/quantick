@@ -24,7 +24,9 @@ use quantick_session::{
     tab_shell::TabShell,
     workspace_menu::{WorkspaceCommand, WorkspaceMenuState},
 };
-use quantick_stores::{market_list::MarketSnapshot, script_alarms::ScriptAlarmEntry};
+use quantick_stores::{
+    config::AppConfig, market_list::MarketSnapshot, script_alarms::ScriptAlarmEntry,
+};
 use quantick_ui_model::toast::pick_settlement;
 use quantick_workspace::arrangement::Arrangement;
 
@@ -83,6 +85,22 @@ pub fn clean_up_unshown_strategies<S: TabShell>(tabs: &mut Arrangement<Tab<S>>, 
     for (id, tab) in tabs.iter_with_ids_mut() {
         if !shown.contains(&id) {
             tab.apply_strategy_cleanup();
+        }
+    }
+}
+
+/// Observe the connection of every tab `include` names by position that is
+/// due: the ones nobody is looking at.
+pub fn observe_connections<S: TabShell>(
+    tabs: &mut Arrangement<Tab<S>>,
+    config: &AppConfig,
+    now_ms: i64,
+    include: impl Fn(usize) -> bool,
+) {
+    for (index, tab) in tabs.iter_mut().enumerate() {
+        if include(index) && tab.core.connection.background_due(now_ms) {
+            let stall = tab.stall_at(config, now_ms);
+            tab.observe_connection(config, now_ms, stall.as_ref());
         }
     }
 }

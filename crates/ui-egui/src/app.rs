@@ -446,7 +446,7 @@ impl eframe::App for QuantickApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.presentation.native.pump.set_active(false);
+        native_windows::exit(self);
         if !self.runtime.lifetime.begin_shutdown() {
             return;
         }

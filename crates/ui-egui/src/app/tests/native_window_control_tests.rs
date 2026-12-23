@@ -97,21 +97,9 @@ fn native_window_requests_validate_authority_and_retry_without_repeating_the_eff
         success_result(&client.read().unwrap())["requested"],
         "normal"
     );
-    let commands: Vec<_> = output
-        .viewport_output
-        .values()
-        .flat_map(|viewport| &viewport.commands)
-        .collect();
-    assert!(
-        commands
-            .iter()
-            .any(|command| matches!(command, egui::ViewportCommand::Minimized(false)))
-    );
-    assert!(
-        commands
-            .iter()
-            .any(|command| matches!(command, egui::ViewportCommand::Maximized(false)))
-    );
+    let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
+    assert!(commands.contains(&egui::ViewportCommand::Minimized(false)));
+    assert!(commands.contains(&egui::ViewportCommand::Maximized(false)));
     assert_eq!(app.runtime.tabs.active_id(), identity);
     disable_test_gateway(&mut app, &ctx);
 }

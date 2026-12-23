@@ -99,15 +99,49 @@ pub(super) fn present(app: &mut QuantickApp, window: WindowId) {
 }
 
 /// One tick, painted after or not: what the last one owed when no paint
-/// settled it, the sources and workers, then the root window's close.
+/// settled it, the sources and workers, then what was asked of the windows.
 pub(super) fn tick(app: &mut QuantickApp, ctx: &egui::Context, now: Instant) {
     let focused = app.runtime.tabs.windows().focused();
     present(app, focused);
-    if std::mem::replace(&mut app.presentation.native.unpainted, true) {
+    let hidden = std::mem::replace(&mut app.presentation.native.unpainted, true);
+    if hidden {
+        app.health.frames.pause();
         super::frame::settle(app, ctx, now);
     }
     super::frame::process(app, ctx, now);
-    answer_close(app, ctx, WindowId::ROOT);
+    let live = app.runtime.tabs.windows().windows().iter();
+    let windows: Vec<_> = live.map(|window| window.id).collect();
+    for window in &windows {
+        let native = &mut app.presentation.native;
+        let title = if *window == native.current {
+            Some(&mut app.chrome.title_bar)
+        } else {
+            native.titles.get_mut(window)
+        };
+        if let Some(state) = title.and_then(|title| title.requests.take()) {
+            super::title_bar::send_state(ctx, viewport(*window), state);
+        }
+    }
+    answer_close(app, ctx, WindowId::ROOT, egui::ViewportId::ROOT);
+    // While nothing paints, no child answers for itself.
+    if hidden {
+        control::observe_hidden(&mut app.presentation.native, ctx);
+        for window in windows.into_iter().filter(|id| *id != WindowId::ROOT) {
+            if app.runtime.tabs.windows().window(window).is_some() {
+                answer_close(app, ctx, window, viewport(window));
+            }
+        }
+    }
+}
+
+/// The app exits: a last tick nothing painted after is still owed its settle.
+pub(super) fn exit(app: &mut QuantickApp) {
+    app.presentation.native.pump.set_active(false);
+    let owed = std::mem::take(&mut app.presentation.native.unpainted);
+    if let Some(ctx) = app.presentation.context.clone().filter(|_| owed) {
+        app.presentation.native.unpainted = true;
+        super::frame::settle(app, &ctx, super::instant_now());
+    }
 }
 
 pub(super) fn draw(app: &mut QuantickApp, ui: &mut egui::Ui, now: Instant) {
@@ -199,16 +233,25 @@ pub(super) fn prompt_answer(
         .flatten()
 }
 
-/// Answer a close of `window`: whether one was asked. An exit that has a
-/// question for the trader brings a minimised window back to ask it.
-fn answer_close(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) -> bool {
-    let asked = ctx.input(|input| input.viewport().close_requested());
+/// Answer a close of `window`, shown in `target`: whether one was asked. An
+/// exit that has a question for the trader brings a minimised window back to
+/// ask it.
+fn answer_close(
+    app: &mut QuantickApp,
+    ctx: &egui::Context,
+    window: WindowId,
+    target: egui::ViewportId,
+) -> bool {
+    let info = ctx.input(|input| input.raw.viewports.get(&target).cloned());
+    let info = info.unwrap_or_default();
+    let asked = info.close_requested();
+    let tell = |command| ctx.send_viewport_cmd_to(target, command);
     if app.runtime.tabs.windows().window(window).is_none() {
-        ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+        tell(egui::ViewportCommand::Visible(false));
         if app.presentation.native.final_exit {
-            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+            tell(egui::ViewportCommand::Close);
         } else if asked {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+            tell(egui::ViewportCommand::CancelClose);
         }
     } else if asked {
         if app.runtime.tabs.windows().windows().len() == 1 && !app.presentation.native.final_exit {
@@ -217,9 +260,9 @@ fn answer_close(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) ->
             apply_menu_command_on(app, ctx, MenuCommand::Workspace(exit));
             let close = &mut app.chrome.window_menu.tab_workspace.close;
             if !app.presentation.native.exit_when_settled(close, ctx) {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                if ctx.input(|input| input.viewport().minimized == Some(true)) {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Minimized(false));
+                tell(egui::ViewportCommand::CancelClose);
+                if info.minimized == Some(true) {
+                    tell(egui::ViewportCommand::Minimized(false));
                 }
             }
             return true;
@@ -228,15 +271,16 @@ fn answer_close(app: &mut QuantickApp, ctx: &egui::Context, window: WindowId) ->
             Ok(closed) => closed,
             Err(error) => {
                 tracing::error!(target: "quantick::app", schema_version = 1_u8, event_code = "NATIVE_CLOSE_REFUSED", window = window.0, ?error, action = "cancel_close", "a native window could not be closed");
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                tell(egui::ViewportCommand::CancelClose);
                 return true;
             }
         };
         match closed {
             Some(_) => {
-                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-                if window == WindowId::ROOT {
-                    ctx.send_viewport_cmd(egui::ViewportCommand::Visible(false));
+                tell(egui::ViewportCommand::CancelClose);
+                // A child told from a hidden tick has no paint to drop it.
+                if window == WindowId::ROOT || target != ctx.viewport_id() {
+                    tell(egui::ViewportCommand::Visible(false));
                 }
             }
             None => {
@@ -252,7 +296,7 @@ pub(super) fn paint(app: &mut QuantickApp, ui: &mut egui::Ui, window: WindowId, 
     let ctx = &ui.ctx().clone();
     if window != WindowId::ROOT {
         quantick_platform::attach_dpi_child(window.0);
-        if answer_close(app, ctx, window) {
+        if answer_close(app, ctx, window, ctx.viewport_id()) {
             return;
         }
     }

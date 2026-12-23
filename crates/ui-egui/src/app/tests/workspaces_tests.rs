@@ -294,10 +294,8 @@ fn a_restored_workspace_puts_the_window_back() {
     );
 }
 
-/// The automatic tier: a trader who never opens the Workspace menu still
-/// reopens where they left off. Without this the feature is only the
-/// explicit half, and the half most people would never find.
-/// A minimised window closes from the taskbar with nothing painted.
+/// A trader who never opens the Workspace menu still reopens where they left
+/// off. A minimised window closes from the taskbar with nothing painted.
 #[test]
 fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
     for minimised in [false, true] {
@@ -306,8 +304,8 @@ fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
         let files = &mut app.runtime.workspace.files;
         files.set_ui_state_path(scratch_ui_state("exit-save"));
         files.session_mut().set_save_on_exit(true);
-        run_frame(&mut app, &ctx);
         app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+        run_frame(&mut app, &ctx);
         if minimised {
             let commands = hidden_tick(&mut app, &ctx, true);
             assert!(!commands.contains(&egui::ViewportCommand::CancelClose));
