@@ -51,7 +51,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.tape.view.set",
         title: "Show the trail and tape, the trail alone or the tape alone",
-        reach: "pane header's Trail and Tape switches; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane",
+        reach: "pane header's Trail and Tape switches; Order flow settings, Show Trail; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane",
         keys: &[
             (Source::Hotkey, "TAPE_VIEW_SHORTCUT"),
             (Source::Hotkey, "TRAIL_VIEW_SHORTCUT"),

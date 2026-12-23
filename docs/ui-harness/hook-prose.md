@@ -108,7 +108,7 @@ and the one thing a grep of the source cannot supply.
 | `QUANTICK_PAPER_STATE=<toml>` | the paper sidecar: the picked journal folder and the cmd-trading settings. **Point at a scratchpad file** — an unhooked run reads and rewrites the trader's real `paper-state.toml`, and startup consolidation may clear their stored folder pick. |
 | `QUANTICK_TRADING_LOCK=<toml>`, `QUANTICK_TRADING_LOCK_DAY=<toml>` | the trading lock's rules and day ledger. **Point both at scratchpad files**: an unhooked run counts its closes into the trader's real day. |
 | `QUANTICK_INSTRUMENTS=<toml>` | the trader's `instruments.toml` over the shipped catalog; point at scratch |
-| `QUANTICK_DOCK_TAB=<l2\|bubbles\|session\|trading\|trades\|strategies>` | the dock open on that tab — `trading` is the ticket (with the CMD TRADING block), `trades` the ledger |
+| `QUANTICK_DOCK_TAB=<flow\|l2\|bubbles\|session\|trading\|trades\|strategies>` | the dock open on that tab — `flow` is the order-flow panel on its simple page, `l2` and `bubbles` the same panel scrolled to that section, `trading` the ticket (with the CMD TRADING block), `trades` the ledger |
 | `QUANTICK_STRATEGY_WINDOW=<summary\|code\|history>` | the strategy window on that page, over the first armed instance |
 | `QUANTICK_PAPER_REPORT_AUTOSTART=1` | Trading performance; also `session:<key>` or `day:<YYYY-MM-DD>:<key>` via `session.report.open`. |
 | `QUANTICK_PAPER_DEMO=1` | scripted deterministic trade sequence — real journaled trades for every paper surface; pair with `QUANTICK_TRADES_DIR` at scratch |

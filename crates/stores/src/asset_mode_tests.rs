@@ -847,10 +847,12 @@ fn a_pick_never_files_the_lane_navigation_shows() {
     let (mut look, mut screen) = open();
     let lane = |screen: &HeatmapConfig| (screen.live_lane.window, screen.live_lane.width_share);
     let (filed, setting) = (lane(&screen), look.lane_window_setting());
-    screen.live_lane.width_share = 0.37;
+    let moved = (quantick_orderflow::LaneWindow::Fixed { ms: 6_000 }, 0.37);
+    assert_ne!(moved.0, filed.0);
+    (screen.live_lane.window, screen.live_lane.width_share) = moved;
     assert!(look.apply_preset("mini index regions", &mut screen));
     look.sync(&screen, false, false);
-    assert_eq!(screen.live_lane.width_share, 0.37, "kept on screen");
+    assert_eq!(lane(&screen), moved, "kept on screen");
     assert_eq!(look.lane_window_setting(), setting);
     let (reopened, saved) = open();
     assert_eq!(
@@ -858,5 +860,5 @@ fn a_pick_never_files_the_lane_navigation_shows() {
         "mini index regions",
         "the look is filed"
     );
-    assert_eq!(lane(&saved), filed, "the navigated width is not");
+    assert_eq!(lane(&saved), filed, "the navigated lane is not");
 }
