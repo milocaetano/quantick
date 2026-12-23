@@ -1,6 +1,6 @@
+use quantick_engine::test_support::dec;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
-use std::str::FromStr as _;
 
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSide, BookSnapshot};
@@ -11,10 +11,6 @@ use crate::capture::CaptureConfig;
 use crate::history::LiquidityHistory;
 use crate::history::fixtures::btc_depth_updates;
 use crate::interaction::LiquidityEvidence;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
 
 fn level(price: &str, quantity: &str) -> BookLevel {
     BookLevel::new(dec(price), dec(quantity)).unwrap()

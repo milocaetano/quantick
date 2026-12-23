@@ -228,10 +228,7 @@ fn a_stale_column_reopens_and_widens_from_the_floor_and_a_drag_stays_on_its_tab(
     let grab = (h.state().active_tab().ui.canvas_divider)
         .expect("the first tab's divider was registered")
         .center();
-    step_events(
-        &mut h,
-        vec![egui::Event::PointerMoved(grab), pointer_button(grab, true)],
-    );
+    step_events(&mut h, press_at(grab, true));
     // Ctrl+Tab mid-gesture, with the button still down.
     h.state_mut().arrangement_adapter().cycle_tab(1);
     let moved = egui::pos2(grab.x + 120.0, grab.y);
@@ -450,12 +447,7 @@ fn pane_layouts_create_switch_and_delete_on_the_addressed_pane_with_their_own_fo
     h.step();
     let output = frame(&mut h);
     let cancel = painted_text_center(&output, "Cancel").expect("actual cancel button");
-    let primary = |pressed| egui::Event::PointerButton {
-        pos: cancel,
-        button: egui::PointerButton::Primary,
-        pressed,
-        modifiers: egui::Modifiers::NONE,
-    };
+    let primary = |pressed| pointer_button(cancel, pressed);
     step_events(
         &mut h,
         vec![egui::Event::PointerMoved(cancel), primary(true)],

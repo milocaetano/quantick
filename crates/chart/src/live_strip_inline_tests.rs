@@ -1,10 +1,6 @@
 use super::*;
 use quantick_engine::Side;
-use std::str::FromStr as _;
-
-fn dec(value: &str) -> Decimal {
-    Decimal::from_str(value).unwrap()
-}
+use quantick_engine::test_support::dec;
 
 /// A minimal cluster: only the fields the histogram reads carry data.
 fn cluster(side: Side, bucket: &str, quantity: &str, last_ms: i64) -> AggressionPrimitive {

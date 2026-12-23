@@ -2,7 +2,7 @@
 //! pane's own values, its drawings land on that pane, and a press on a
 //! divider or a drag into the candles never crosses bands.
 
-use super::bare_canvas::app_with_history as bare_app_with_history;
+use super::bare_canvas::bare_app_with_history;
 use super::*;
 use crate::surfaces::drawing_chrome::QuickRangeAction as Action;
 

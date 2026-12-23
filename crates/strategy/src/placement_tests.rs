@@ -2,7 +2,7 @@
 //! and the kernel reading it through the one gate the alarm and the order
 //! share.
 
-use core::str::FromStr;
+use quantick_engine::test_support::dec;
 
 use quantick_engine::{Bar, Side};
 use quantick_trading::{Bracket, Command};
@@ -12,10 +12,6 @@ use crate::{
     Anywhere, ArmedStrategy, BreakPolicy, CrossDirection, Execution, FixedRange, ForceParams,
     ForceTrigger, LineCross, Opportunity, Placement, Reach, Rearm, StrategyParams,
 };
-
-fn dec(s: &str) -> Decimal {
-    Decimal::from_str(s).expect("fixture decimal")
-}
 
 /// A bar whose shadows run one point past its body, so only the body can
 /// decide a verdict.

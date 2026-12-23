@@ -10,30 +10,20 @@ use serde_json::{Value, json};
 /// The shipped Binance BTCUSDT tab, holding a book and a tape.
 fn live_btc_tab() -> QuantickApp {
     quantick_stores::home::next_test_home();
-    let (evt_tx, evt_rx) = mpsc::channel(64);
-    let (_book_tx, book_rx) = mpsc::channel(64);
-    let (cmd_tx, mut cmd_rx) = mpsc::channel(16);
+    let (feed, mut ends) = stub_feed();
     let mut app = QuantickApp::new(
         shipped_config(),
         "binance",
         "BTCUSDT",
         BarSpec::Tick(50),
-        FeedHandle {
-            events: evt_rx,
-            book_events: book_rx,
-            notices: feed::silent_notices(),
-            capabilities: feed::fixed_capabilities(ProviderKind::Binance.capabilities()),
-            latency: feed::unsplit_latency(),
-            commands: cmd_tx,
-            replay: None,
-        },
+        feed,
     );
     let level = |price: i64, size: i64| BookLevel::new(price.into(), size.into()).unwrap();
     let tape = app.active_tab_mut().tape_mut();
     tape.switch_layer(OrderflowSwitch::Depth, true);
     tape.handle_depth_event(DepthEvent::Snapshot {
         symbol: "BTCUSDT".to_owned(),
-        generation: take_capture_start(&mut cmd_rx),
+        generation: take_capture_start(&mut ends.commands),
         observed_at_ms: 1_100,
         effective_at_ms: 999,
         price_step: None,
@@ -59,7 +49,7 @@ fn live_btc_tab() -> QuantickApp {
         print(2, 5, quantick_engine::Side::Sell),
         print(3, 4, quantick_engine::Side::Buy),
     ];
-    evt_tx.try_send(FeedEvent::Backfilled(trades)).unwrap();
+    ends.events.try_send(FeedEvent::Backfilled(trades)).unwrap();
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
     app

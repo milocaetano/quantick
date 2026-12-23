@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::pointer_button;
 
 /// The invariant the whole feature rests on: a band's drawings are
 /// projected through the range its *curve* was drawn with, which is the
@@ -316,12 +317,7 @@ fn the_axis_menu_entry_switches_the_layer_it_names() {
     for pressed in [true, false] {
         let events = vec![
             egui::Event::PointerMoved(checkbox),
-            egui::Event::PointerButton {
-                pos: checkbox,
-                button: egui::PointerButton::Primary,
-                pressed,
-                modifiers: egui::Modifiers::default(),
-            },
+            pointer_button(checkbox, pressed),
         ];
         let _ = drive_navigation(&mut pane, &ctx, TEST_PLOT, events);
     }

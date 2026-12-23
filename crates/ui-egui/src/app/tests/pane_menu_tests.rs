@@ -220,15 +220,7 @@ fn remove_clicked_answer_wins_over_simultaneous_escape() {
     let position = drawn(&app, "remove_chart.minimize_instead")
         .unwrap()
         .center();
-    run_sized_frame(
-        &mut app,
-        &ctx,
-        TEST_WINDOW,
-        vec![
-            egui::Event::PointerMoved(position),
-            pointer_button(position, true),
-        ],
-    );
+    run_sized_frame(&mut app, &ctx, TEST_WINDOW, press_at(position, true));
     run_sized_frame(
         &mut app,
         &ctx,
