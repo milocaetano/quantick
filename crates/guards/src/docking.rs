@@ -221,7 +221,8 @@ pub const SCOPED: &[Scoped] = &[
         under: "crates/control-handlers/src/",
         except: &["crates/control-handlers/src/call.rs"],
         remedy: "Only `call.rs` registers a handler. Write the capability as a `Call` and dock it \
-            from the family's `register` fn with `dock_call`.",
+            from the family's `register` fn with `dock_call`, or with `dock_resolved` when \
+            its input is settled against the window.",
     },
     Scoped {
         token: "spec_descriptor",
