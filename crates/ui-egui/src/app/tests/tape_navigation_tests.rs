@@ -23,7 +23,7 @@ fn native_split(app: &mut QuantickApp) {
     assert!(
         app.active_tab_mut()
             .tape_mut()
-            .apply_preset("mini index regions", false)
+            .apply_preset("mini index regions")
     );
     let config = app.active_tab().tape().cached_config();
     assert!(config.native_tape() && !config.tape_only());
@@ -403,7 +403,7 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
     let (mut h, _, _) = tape_split();
     // `tape_split` already wears the mini index look; any other one is put on.
     if preset != "mini index regions" {
-        assert!((h.state_mut().active_tab_mut().tape_mut()).apply_preset(preset, false));
+        assert!((h.state_mut().active_tab_mut().tape_mut()).apply_preset(preset));
     }
     h.step();
     open_bubbles(h.state_mut());

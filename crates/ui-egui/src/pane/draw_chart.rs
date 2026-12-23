@@ -131,8 +131,10 @@ impl ChartPane {
         if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
         }
-        let pointed = self.price_view_of(self.pointed_side());
-        let pointer_scale = pointed.scale(auto_range, chart_rect.top(), chart_rect.bottom());
+        let scales = [LaneSide::Trail, LaneSide::Tape].map(|side| {
+            (self.price_view_of(side)).scale(auto_range, chart_rect.top(), chart_rect.bottom())
+        });
+        let pointer_scale = scales[self.pointed_side() as usize];
         if let Some(wait) = self.price_view.moves_in() {
             let wait = std::time::Duration::from_secs_f64(wait);
             painter.ctx().request_repaint_after(wait);
@@ -319,7 +321,7 @@ impl ChartPane {
         self.frame.bands = carved;
         super::lane_rail::paint_lane_rail(self, painter, chart_rect);
         self.paper_hud_anchor = self
-            .paint_paper(&frame, layout.areas.price_gutter, chrome)
+            .paint_paper(&frame, layout.areas.price_gutter, scales, chrome)
             .map(|(rect, scale)| (pixel_rect(rect), scale));
         self.paint_axis_marks(&frame, axis_x, &levels, time_chip, chrome, &time_marks);
         let clock = layout
@@ -709,6 +711,7 @@ impl ChartPane {
         &self,
         frame: &DrawFrame<'_>,
         gutter: egui::Rect,
+        scales: [PriceScale; 2],
         chrome: &mut PaneChrome<'_>,
     ) -> Option<(egui::Rect, PriceScale)> {
         let mut hud_anchor = None;
@@ -736,15 +739,19 @@ impl ChartPane {
         let tag_right = crate::paper_trading::paint_ctx::tag_band(candles, chart_rect).right();
         // Hover affordances paint only on the pane whose pointer feeds the paper input, and
         // not under an armed drawing tool (its press draws); others keep display-only tags.
-        // Every pane paints the lines: an order is a fact about the account, on any chart.
         let drawing = chrome.toolrail.tool().drawing_tool().is_some();
+        // This pane's own aim stands on the axis it was priced on, the rest on the gutter's.
+        let lines = scales[self.axis_side() as usize];
+        let aim = (chrome.paper.desk.gesture.cmd_preview).filter(|_| chrome.paper_takes_input);
+        let aim_scale = aim.map_or(lines, |aim| scales[usize::from(aim.tape)]);
         self.layer_renderers.paper(&mut PaperPass {
             paper: chrome.paper,
             painter: frame.painter,
             rect: chart_rect,
             tag_right,
             gutter,
-            scale: frame.scale,
+            scale: lines,
+            aim_scale,
             reserved_chip_y,
             pointer: self.hover_pos.map(pos).filter(|_| !drawing),
             takes_input: chrome.paper_takes_input,
@@ -912,7 +919,8 @@ impl ChartPane {
             ..
         } = frame;
         let account = chrome.paper.account();
-        let (trades, selected) = account.chart_trades(self.price_view.trades());
+        let shown = self.price_view_of(self.axis_side()).trades();
+        let (trades, selected) = account.chart_trades(shown);
         let palette = crate::theme::get(painter.ctx());
         let frame = trade_scene::TradeFrame {
             chart: crate::scene_painter::flow_rect(chart_rect),

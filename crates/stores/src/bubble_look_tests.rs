@@ -27,7 +27,7 @@ impl Screen {
     /// The preset `name`, then the tape's opening scale.
     fn edited(name: &str) -> (Self, BubblePreset) {
         let mut screen = Self::open(embedded());
-        assert!(screen.look.apply_preset(name, &mut screen.config, false));
+        assert!(screen.look.apply_preset(name, &mut screen.config));
         screen.ignore_opening(true);
         let win = screen.appearance();
         (screen, win)
@@ -304,13 +304,13 @@ fn a_reset_before_the_sync_sees_the_window_just_set() {
 fn deliberate_same_name_btc_preset_selection_replaces_old_saved_lane_flags() {
     let mut screen = Screen::open(embedded());
     let name = "Binance BTC perpetual spheres";
-    assert!(screen.look.apply_preset(name, &mut screen.config, false));
+    assert!(screen.look.apply_preset(name, &mut screen.config));
     let approved_tick = screen.config.volume_dots.tick_bubbles;
     screen.config.live_lane.native_tape = false;
     screen.config.volume_dots.enabled = false;
     screen.config.live_lane.depth_time_averaging = false;
     assert_eq!(screen.look.look_name(), name);
-    assert!(screen.look.apply_preset(name, &mut screen.config, false));
+    assert!(screen.look.apply_preset(name, &mut screen.config));
     assert!(screen.config.live_lane.native_tape);
     assert!(screen.config.volume_dots.enabled);
     // The heat's model is the L2 settings' choice, not the preset's.
@@ -457,7 +457,7 @@ fn the_reset_keeps_tape_only_and_wears_the_factory_native_tape() {
     assert!(factory.live_lane.native_tape, "the mini index's tape");
     let mut screen = bound(&AssetBubblesStore::default().shared(), win, &embedded());
     let picked = "consumption focus";
-    assert!(screen.look.apply_preset(picked, &mut screen.config, false));
+    assert!(screen.look.apply_preset(picked, &mut screen.config));
     assert!(!screen.config.live_lane.native_tape, "{picked} has none");
     assert!(screen.look.restore_factory(&mut screen.config));
     assert!(
