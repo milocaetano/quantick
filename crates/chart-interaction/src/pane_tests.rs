@@ -492,10 +492,10 @@ fn clear_requires_a_live_question_and_nonempty_store() {
 /// stops the live follow only once the press set off up or down.
 #[test]
 fn a_lane_drag_pans_the_tape_and_only_a_price_drag_stops_the_follow() {
-    let mut pan = Intent::Pan {
+    let pan = |tape| Intent::Pan {
         delta: [5.0, 2.0],
         total: 100,
-        tape: true,
+        tape,
         tape_price: true,
         span_px: Some(300.0),
         height: 600.0,
@@ -516,7 +516,7 @@ fn a_lane_drag_pans_the_tape_and_only_a_price_drag_stops_the_follow() {
         span_px: 300.0,
     };
     assert_eq!(
-        update(&mut model, pan.clone()),
+        update(&mut model, pan(true)),
         [tape.clone(), price_pan(false)]
     );
     assert_eq!(
@@ -525,13 +525,9 @@ fn a_lane_drag_pans_the_tape_and_only_a_price_drag_stops_the_follow() {
         "candles untouched"
     );
     model.tape_drag.moves_time(Some(2.0), [1.0, 8.0]);
-    assert_eq!(update(&mut model, pan.clone()), [tape, price_pan(true)]);
+    assert_eq!(update(&mut model, pan(true)), [tape, price_pan(true)]);
     // A lane with no time of its own pans the candles', and still its prices.
-    let Intent::Pan { tape, .. } = &mut pan else {
-        unreachable!("a pan")
-    };
-    *tape = false;
-    assert_eq!(update(&mut model, pan), [price_pan(true)]);
+    assert_eq!(update(&mut model, pan(false)), [price_pan(true)]);
 }
 /// A price drag's wobble never takes a live side off live; candles already
 /// held in the past pan both ways.
