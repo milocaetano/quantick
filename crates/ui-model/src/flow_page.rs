@@ -15,7 +15,7 @@ use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::flow_scene::bubble::bubble_colors;
 use quantick_chart::flow_scene::heatmap::palette_of;
 use quantick_chart::flow_scene::style_sample::{tape_sample, trail_sample};
-use quantick_chart::pane_header::FlowHeaderState;
+use quantick_chart::pane_header::{FlowHeaderState, LayerGlyph, LayerToggle};
 use quantick_control::wire::{WireU64, canonical_f32};
 use quantick_control_wire::bubble_preset::{ApplyInput, BUBBLE_PRESET_APPLY};
 use quantick_control_wire::bubble_scale::{BUBBLE_SCALE, BubbleScaleInput, BubbleScaleTarget};
@@ -99,8 +99,8 @@ pub struct Facts {
 pub struct Reading<'a> {
     pub tick_chart: bool,
     pub header: FlowHeaderState,
-    /// Bubbles and L2 of the Tape, then of the Trail.
-    pub layers: [(Layer, Layer); 2],
+    /// A layer's glyph as the pane's header reads it.
+    pub glyph: &'a dyn Fn(LayerToggle) -> LayerGlyph,
     pub look: &'a BubbleLook,
     /// The Trail's own style, when it wears one.
     pub tick: Option<TickBubbleStyle>,
@@ -130,7 +130,18 @@ impl Facts {
             worn: preset.name == look.look_name(),
             name: Some(preset.name.clone()),
         });
-        let [tape, trail] = reading.layers;
+        let layer = |toggle| {
+            let glyph = (reading.glyph)(toggle);
+            Layer {
+                on: glyph.on,
+                blocked: glyph.blocked,
+            }
+        };
+        let tape = (
+            layer(LayerToggle::TapeBubbles),
+            layer(LayerToggle::TapeHeatmap),
+        );
+        let trail = (layer(LayerToggle::Bubbles), layer(LayerToggle::Heatmap));
         let (tape, trail) = ((tape, header.tape_sample), (trail, header.candle_sample));
         // Spheres no stored look carries still have a name to show.
         let trail_worn = worn_tick

@@ -3,12 +3,11 @@
 //! pane into its facts, draws each row by its kind and hands back the acts.
 
 use eframe::egui;
-use quantick_chart::pane_header::LayerToggle;
 use quantick_orderflow::{
     HeatmapConfig, LaneSide, MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE,
 };
 use quantick_stores::bubble_look::BubbleLook;
-use quantick_ui_model::flow_page::{self, Act, Control, Facts, Layer, Look, Reading, Row};
+use quantick_ui_model::flow_page::{self, Act, Control, Facts, Look, Reading, Row};
 
 use crate::pane::ChartPane;
 use crate::scene_painter::{self, flow_rect};
@@ -24,24 +23,10 @@ pub(super) fn facts(
     capabilities: quantick_stores::config::FeedCapabilities,
 ) -> Option<Facts> {
     let view = pane.orderflow.as_ref()?;
-    let header = pane.flow_header_state()?;
-    let layer = |toggle| {
-        let glyph = pane.header_glyph(toggle, style, capabilities);
-        Layer {
-            on: glyph.on,
-            blocked: glyph.blocked,
-        }
-    };
     Some(Facts::read(Reading {
         tick_chart: pane.series.state.tick_membership().is_some(),
-        header,
-        layers: [
-            (
-                layer(LayerToggle::TapeBubbles),
-                layer(LayerToggle::TapeHeatmap),
-            ),
-            (layer(LayerToggle::Bubbles), layer(LayerToggle::Heatmap)),
-        ],
+        header: pane.flow_header_state()?,
+        glyph: &|toggle| pane.header_glyph(toggle, style, capabilities),
         look: view.look(),
         tick: view.cached_config().volume_dots.tick_bubbles,
     }))
