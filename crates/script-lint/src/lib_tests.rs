@@ -167,3 +167,22 @@ fn only_the_first_findings_are_placed() {
     assert_eq!(found.len(), MAX_FINDINGS);
     assert_eq!(found.last().map(|d| (d.line, d.column)), Some((1, 199)));
 }
+
+#[test]
+fn what_would_make_a_promise_is_an_error_at_its_line() {
+    for source in [
+        "async function f() {}",
+        "async function* g() {}",
+        "const f = async () => 1;",
+        "const o = { async m() {} };",
+        "import('x');",
+        "function f() { await 1; }\nasync () => { for await (const a of []) {} };",
+    ] {
+        let source = format!("const a = 1;\n{source}");
+        assert!(!errors(&source).is_empty(), "{source}");
+        assert_eq!(first_promise(&source).map(|d| d.line), Some(2), "{source}");
+    }
+    assert_eq!(errors("import('x');")[0].message, NO_PROMISES);
+    let words = "// async await import\nconst note = 'import';\nconst asyncly = note;";
+    assert_eq!(first_promise(words), None);
+}

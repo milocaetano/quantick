@@ -4,12 +4,16 @@
 //!
 //! - Each loaded script gets its own engine runtime, so its memory cap and its
 //!   fuel are its own.
-//! - The context is built without `Date`, `Performance` and `WeakRef`, and
-//!   `Math.random`, `queueMicrotask`, `Promise` and `AsyncDisposableStack` are deleted before the
-//!   source runs. The promise type itself stays: without it an `async`
-//!   function or an `import()` ends the whole process. No promise job is ever
-//!   run, so what waits on a promise never happens. QuickJS itself has no
-//!   timers and no I/O; those live in its libc layer, which is not linked.
+//! - The context is built without `Date`, `Performance` and `WeakRef`.
+//! - **A script never has a promise.** QuickJS turns a spent limit inside
+//!   promise code into a rejection and runs on, and without the promise type an
+//!   `async` function ends the process. So a source with `async`, `await` or
+//!   `import` is refused at its line, `eval`, `Function` and the function
+//!   constructors are deleted so no code is built past that check, and every
+//!   builtin that answers a promise is deleted with `Math.random` and
+//!   `queueMicrotask`. The type itself stays, so a promise nobody foresaw is
+//!   an idle object, not an abort. QuickJS itself has no timers and no I/O;
+//!   those live in its libc layer, which is not linked.
 //! - Fuel is counted in the engine's interrupt polls. QuickJS polls once every
 //!   ten thousand branches and calls, so one unit is a fixed slice of work,
 //!   the same on every run. Spent fuel raises an exception the script cannot
@@ -48,9 +52,15 @@ use rquickjs::{Context, Ctx, Function, Runtime, Value};
 #[derive(Debug, Clone, Copy, Default)]
 pub struct QuickJs;
 
-/// Globals the base objects carry that would let a script read something other
-/// than its input. Deleted before the source runs.
-const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrotask; delete globalThis.Promise; delete globalThis.AsyncDisposableStack;";
+/// What the base objects carry that a script must not have: a way to read
+/// something other than its input, to build code, or to make a promise. Deleted
+/// before the source runs.
+const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrotask;
+    delete globalThis.Promise; delete globalThis.AsyncDisposableStack;
+    delete Array.fromAsync; delete Atomics.waitAsync;
+    delete globalThis.eval; delete globalThis.Function;
+    delete Object.getPrototypeOf(() => {}).constructor;
+    delete Object.getPrototypeOf(function* () {}).constructor;";
 
 /// The message QuickJS throws when an allocation passes the memory limit.
 const OUT_OF_MEMORY: &str = "out of memory";
@@ -79,6 +89,14 @@ impl QuickJs {
         limits: ScriptLimits,
         stop: impl Fn() -> bool + 'static,
     ) -> Result<Box<dyn Script>, ScriptFault> {
+        // QuickJS turns a spent limit inside promise code into a rejection and
+        // runs on, for ever. So no source that could make a promise is run.
+        if let Some(found) = quantick_script_lint::first_promise(source) {
+            return Err(ScriptFault::Syntax {
+                message: found.message,
+                lines: vec![usize::try_from(found.line).unwrap_or(usize::MAX)],
+            });
+        }
         let fuel = Fuel::new(Rc::new(stop));
         let runtime = Runtime::new_with_alloc(Stoppable(fuel.clone()))
             .map_err(|_| ScriptFault::OutOfMemory)?;
