@@ -181,7 +181,7 @@ increasing within it, and a new session may start again at 1. The plugin sends
 | `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The order a flatten creates to close the position is reported `own: false`, `role: "close"`. |
 | `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. |
 | `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the message that carried `request`. |
-| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order of the trading day the plugin received from the core, final ones included, and every foreign order still working. After a plugin restart, an order it refused without sending to the broker may be missing. |
+| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core. After a plugin restart, an order it never sent to the broker may be missing. |
 | `quote_reference` | as above | The existing message, carrying the watched symbol's last price. |
 
 ### Execution Enumerations
@@ -242,7 +242,8 @@ increasing within it, and a new session may start again at 1. The plugin sends
   flatten's result.
 - It repeats a `flatten`, under a new `request`, only after an `exec_snapshot`
   with `complete: true`, requested after the previous flatten, shows the position
-  still open and nothing closing it.
+  still open and nothing closing it. A closing order that is `"queued"` or
+  `"unknown"` counts as closing it.
 
 ### Conformance
 
