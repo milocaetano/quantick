@@ -242,6 +242,13 @@ impl PaneTape {
         epoch
     }
 
+    /// Begin an epoch of another look or grouping, the unpublished prints
+    /// kept. Returns the epoch the worker must hear.
+    pub fn restyle(&mut self) -> u64 {
+        self.frame = None;
+        self.pending.restyle()
+    }
+
     /// The frame to draw now: `published`, or — while a native tape of
     /// volume dots holds prints the worker has not published — that frame
     /// with them overlaid. `None` when the overlay cannot be placed.

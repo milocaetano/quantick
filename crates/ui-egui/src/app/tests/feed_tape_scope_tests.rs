@@ -15,7 +15,7 @@ fn appearance(app: &QuantickApp) -> BubblePreset {
 
 fn customize_crypto(app: &mut QuantickApp) -> BubblePreset {
     let tape = app.active_tab_mut().tape_mut();
-    assert!(tape.apply_preset("dense tape", false));
+    assert!(tape.apply_preset("dense tape"));
     tape.set_live_lane_window(LaneWindow::Fixed { ms: 17_000 });
     appearance(app)
 }

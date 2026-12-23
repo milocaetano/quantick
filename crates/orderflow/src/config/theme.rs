@@ -2,7 +2,6 @@
 
 pub use super::palette::PaletteChoice;
 use super::{BubbleStyle, HeatmapConfig, HeatmapTheme, LiveLaneStyle};
-use crate::HeatRamp as _;
 pub use crate::constants::{HEAT_LEVELS, PRESENCE_INTENSITY};
 use quantick_orderbook::BookSide;
 
@@ -92,10 +91,9 @@ pub struct OrderflowRenderStyle {
     /// Follows the chart canvas so the deterministic preview sits on the same
     /// ground as the live chart.
     pub canvas_background: [u8; 4],
-    /// The asset's heat profile when it paints its own ramp over the
-    /// palette's ([`HeatRamp::owns_ramp`](crate::HeatRamp::owns_ramp));
-    /// never over a palette bound to its surface (the lit pane's white ground).
-    pub heat_ramp: Option<crate::heat_profile::HeatProfile>,
+    /// The heat profile whose ramp paints over the palette's
+    /// ([`HeatRamp::ramp_rgb`](crate::HeatRamp::ramp_rgb)).
+    pub heat_profile: crate::heat_profile::HeatProfile,
 }
 
 /// The chart header's own row at the canvas's top-left corner: the floor
@@ -131,7 +129,7 @@ impl Default for OrderflowRenderStyle {
             legend_max_width: 690.0,
             legend_top_inset: LEGEND_HEADER_CLEARANCE_PX,
             canvas_background: [19, 23, 34, 255],
-            heat_ramp: None,
+            heat_profile: Default::default(),
         }
     }
 }
@@ -178,12 +176,17 @@ impl OrderflowRenderStyle {
             show_unattributed: config.show_unattributed_reductions,
             show_gaps: config.show_gaps,
             canvas_background,
-            heat_ramp: config
-                .heat_profile
-                .owns_ramp()
-                .then_some(config.heat_profile),
+            heat_profile: config.heat_profile,
             ..Self::default()
         }
+    }
+
+    /// This style in the colours `projection`'s bands were ranked for: a frame
+    /// built before a switch keeps its own until the worker replaces it.
+    #[must_use]
+    pub fn painting(mut self, projection: &crate::projection::HeatmapProjection) -> Self {
+        self.heat_profile = projection.heat_profile.unwrap_or(self.heat_profile);
+        self
     }
 
     #[must_use]

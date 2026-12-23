@@ -43,6 +43,10 @@ pub(super) struct ViewAsk {
     /// The price rows a shadow engine opens on: those its original held.
     #[cfg(test)]
     pub(super) rows: Option<super::price_rows::PriceRows>,
+    /// A shadow engine reads its held book as wide as its original did after
+    /// a colour switch ([`BookEngine::with_beside`]).
+    #[cfg(test)]
+    pub(super) reads_beside: bool,
 }
 
 /// The held tape published.
@@ -300,6 +304,17 @@ impl BookEngine {
             lead,
             (bubbles, self.view.held_fold_pieces()),
             |blocks| {
+                let recoloured = held.is_some_and(|held| {
+                    held.heat.heat_profile != Some(self.config.heat_profile)
+                        || (held.reads_beside() && held.from_ms == blocks.0)
+                });
+                #[cfg(test)]
+                let recoloured = recoloured || self.view.reads_beside;
+                let blocks = if recoloured {
+                    self.with_beside(blocks, lead.0)
+                } else {
+                    blocks
+                };
                 let heat = book(&self.history, blocks, lead, window_ms, grouping);
                 // The same bands keep their address, so nothing downstream
                 // places them again.
@@ -311,5 +326,22 @@ impl BookEngine {
             tape.projection = Arc::clone(&held.projection);
         }
         Some((Arc::new(tape), outcome, pass))
+    }
+
+    /// `blocks` and one read of them a side, no further than the newest
+    /// book: all a held tape may still draw of other reads. Every read in
+    /// other colours covers it whole until the tape leaves its blocks, as the
+    /// pane may miss any one of them: bands in the colours it replaces
+    /// never stand beside its own, and a drag right after a switch would show
+    /// its edges carried where a book was already read.
+    fn with_beside(&self, (from_ms, until_ms): (i64, i64), lead_ms: i64) -> (i64, i64) {
+        let span = (until_ms - from_ms).saturating_add(2 * lead_ms.max(0));
+        // The read adds the lead: reaching past the newest book, it would be
+        // read again at every update.
+        let newest = (self.history.latest_book_ms()).map_or(until_ms, |newest| newest - lead_ms);
+        (
+            from_ms.saturating_sub(span),
+            until_ms.max(newest.min(until_ms.saturating_add(span))),
+        )
     }
 }

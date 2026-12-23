@@ -117,6 +117,22 @@ impl BubbleLook {
         &self.look_name
     }
 
+    /// The stored looks a hand may pick here: the asset's venue's
+    /// ([`AssetBinding::offers`]) with those its own feed declares first, and
+    /// always the one worn.
+    #[must_use]
+    pub fn offered_looks(&self) -> Vec<&BubblePreset> {
+        let asset = self.asset.as_ref();
+        let declared = |preset: &&BubblePreset| asset.is_some_and(|a| a.declares(&preset.name));
+        let mut looks: Vec<_> = (self.presets.presets.iter())
+            .filter(|preset| {
+                preset.name == self.look_name || asset.is_none_or(|a| a.offers(&preset.name))
+            })
+            .collect();
+        looks.sort_by_key(|preset| !declared(preset));
+        looks
+    }
+
     #[must_use]
     pub fn name_draft(&self) -> &str {
         &self.name_draft
@@ -194,6 +210,7 @@ impl BubbleLook {
             flow_ignore_opening,
             fold: self.old_tape_kept(config),
             fold_market_closed: config.live_lane.fold_market_closed,
+            heat_colours: config.heat_colours,
             look: BubblePreset::capture(&self.look_name, config),
         }
     }
@@ -236,6 +253,7 @@ impl BubbleLook {
             }
         }
         config.live_lane.fold_market_closed = settings.fold_market_closed;
+        config.heat_colours = settings.heat_colours;
         config.show_aggressions = settings.bubbles;
         self.held.wear(config);
         self.look_name.clone_from(&settings.look.name);
@@ -350,14 +368,12 @@ impl BubbleLook {
     }
 
     /// Apply the stored preset `name` to `config` and file it for the asset;
-    /// an unknown name changes nothing and returns `false`. `spheres` is the
-    /// tick sphere rule's verdict (`TickSpherePane::may_choose`): when false
-    /// the look keeps the spheres it wears.
-    pub fn apply_preset(&mut self, name: &str, config: &mut HeatmapConfig, spheres: bool) -> bool {
+    /// an unknown name changes nothing and returns `false`. The Trail keeps
+    /// the style it wears and stays shown or hidden as it was.
+    pub fn apply_preset(&mut self, name: &str, config: &mut HeatmapConfig) -> bool {
         self.apply_preset_with(
             name,
             config,
-            spheres,
             &quantick_appearance::ResolvedTheme::bundled_dark().orderflow,
         )
     }
@@ -365,20 +381,20 @@ impl BubbleLook {
         &mut self,
         name: &str,
         config: &mut HeatmapConfig,
-        spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> bool {
         let Some(preset) = self.presets.pick(name).cloned() else {
             return false;
         };
-        dress(&preset, config, spheres, appearance);
+        dress(&preset, config, appearance);
         if self.spend_old_tape_fold(&preset.name) {
             config.live_lane.set_view(LaneView::CandlesOnly);
         }
         self.look_name = preset.name.clone();
         self.name_draft = preset.name.clone();
         self.status = Some(format!("'{}' applied", preset.name));
-        self.note_lane_set(config);
+        // The lane on screen may be navigation: a pick files the look alone.
+        self.note_edit();
         true
     }
 
@@ -539,25 +555,30 @@ fn unbound_look(presets: &BubblePresetFile) -> BubblePreset {
     look
 }
 
-/// Dress `config` in a whole-preset pick: its spheres only when `spheres`,
-/// else the look keeps the spheres it wears.
+/// Dress `config` in a whole-preset pick. What is the trader's and not the
+/// style's stays as worn: the Trail's own style
+/// (`orderflow.bubbles.tick.set`), whether it shows
+/// (`orderflow.tape.view.set`), the Tape's window and width, and the heat's
+/// model, which is the L2 settings' choice.
 fn dress(
     preset: &BubblePreset,
     config: &mut HeatmapConfig,
-    spheres: bool,
     appearance: &quantick_appearance::orderflow::OrderflowAppearance,
 ) {
-    let worn = config.volume_dots.tick_bubbles;
+    let (worn, model) = (config.volume_dots.tick_bubbles, config.heat_model());
+    let lane = config.live_lane.clone();
     preset.apply_to(config);
+    config.set_heat_model(model);
+    config.live_lane.tape_only = lane.tape_only;
+    config.live_lane.window = lane.window;
+    config.live_lane.width_share = lane.width_share;
     // A palette bound to the lit flow pane is that pane's, never a look's.
     if config.palette == quantick_orderflow::config::theme::PaletteChoice::Inherited
         && !appearance.surface_bound
     {
         config.palette = quantick_orderflow::config::theme::PaletteChoice::Snapshot(*appearance);
     }
-    if !spheres {
-        config.volume_dots.tick_bubbles = worn;
-    }
+    config.volume_dots.tick_bubbles = worn;
 }
 
 fn log_unreadable(message: &str) {

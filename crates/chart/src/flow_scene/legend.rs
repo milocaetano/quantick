@@ -23,6 +23,7 @@ use crate::flow_execution::{
     place_flow_chrome,
 };
 use crate::flow_geometry::FlowRect;
+use crate::geometry::lerp;
 
 use super::{dashed_vertical, rgba, stroke};
 
@@ -273,8 +274,4 @@ fn around(center: [f32; 2], size: [f32; 2]) -> [f32; 4] {
         center[0] + half[0],
         center[1] + half[1],
     ]
-}
-
-fn lerp(start: f32, end: f32, t: f32) -> f32 {
-    (1.0 - t) * start + t * end
 }

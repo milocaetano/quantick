@@ -34,14 +34,13 @@ fn look_mut(window: &mut FakeWindow) -> &mut FakeBubbles {
 }
 
 #[test]
-fn a_whole_look_brings_spheres_only_where_the_rule_admits_them() {
+fn a_whole_look_is_worn_on_every_chart_and_never_asks_the_sphere_rule() {
     let input = json!({"tab_id": "1", "pane_id": "2", "preset": "mini index"});
     for (tick_chart, asset_mode) in [(false, true), (true, false), (true, true)] {
         let mut pane = window(TickSpherePane::new(tick_chart, asset_mode));
         let answer = call_as_assistant::<Apply, _>(&mut pane, &input).unwrap();
         assert_eq!(answer["changed"], true);
-        let worn = Some(("mini index".to_owned(), tick_chart && asset_mode));
-        assert_eq!(look(&pane).preset, worn);
+        assert_eq!(look(&pane).preset.as_deref(), Some("mini index"));
         let address = json!({"tab_id": "1", "pane_id": "2"});
         let reset = call_as_assistant::<Reset, _>(&mut pane, &address).unwrap();
         assert_eq!(reset["changed"], true);
@@ -177,7 +176,7 @@ impl BubblePane for Shelf {
 }
 
 impl BubbleLook<()> for Shelf {
-    fn wear_preset(&mut self, _: &str, _: bool, _: &()) -> Result<bool, OwnerFault> {
+    fn wear_preset(&mut self, _: &str, _: &()) -> Result<bool, OwnerFault> {
         unreachable!("a listing wears nothing")
     }
     fn restore_factory_look(&mut self) -> bool {

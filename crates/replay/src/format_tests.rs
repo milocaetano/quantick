@@ -160,14 +160,26 @@ fn short_rows_report_the_line() {
 
 #[test]
 fn impossible_dates_are_rejected() {
-    for date in ["2026-02-30", "2026-13-01", "16/03/2026", "2026-3-16"] {
+    for date in [
+        "2026-02-29",
+        "1900-02-29",
+        "2026-02-30",
+        "2026-00-01",
+        "2026-13-01",
+        "2026-08-00",
+        "2026-08-32",
+        "16/03/2026",
+        "2026-3-16",
+    ] {
         let text = format!("Date,Time,Price,Volume,Side\n{date},09:00:00,1,1,B\n");
         let err = parse_file(&text, ParseOptions::default()).unwrap_err();
         assert_eq!(err.kind, FormatErrorKind::Date, "{date}");
     }
     // A real leap day still loads.
-    let text = "Date,Time,Price,Volume,Side\n2028-02-29,09:00:00,1,1,B\n";
-    assert!(parse_file(text, ParseOptions::default()).is_ok());
+    for date in ["2028-02-29", "2000-02-29"] {
+        let text = format!("Date,Time,Price,Volume,Side\n{date},09:00:00,1,1,B\n");
+        assert!(parse_file(&text, ParseOptions::default()).is_ok(), "{date}");
+    }
 }
 
 #[test]

@@ -12,6 +12,7 @@ use rust_decimal::prelude::FromPrimitive;
 
 use crate::LiquidityHistory;
 use crate::grouping::EffectiveGrouping;
+use crate::heat_profile::HeatProfile;
 use crate::projection::MarketTransform;
 use crate::projection::bbo_lines::{BboLine, StepPoint};
 use crate::projection::model::{
@@ -50,6 +51,9 @@ pub struct PastHeat {
     /// The price window the bands' `y` were normalized on.
     pub prices: PriceWindow,
     pub effective_grouping: EffectiveGrouping,
+    /// The heat profile the bands were ranked in
+    /// ([`HeatmapProjection::heat_profile`]).
+    pub heat_profile: Option<HeatProfile>,
     /// Resting runs; `x` in `[0, 1]` over `[from_ms, until_ms]`.
     pub cells: Vec<HeatmapCell>,
     /// Where no book was recorded; `x` likewise.
@@ -76,9 +80,18 @@ impl PastHeat {
             recorded_until_ms: until_ms,
             prices,
             effective_grouping,
+            heat_profile: None,
             cells: Vec::new(),
             gaps: Vec::new(),
             bbo_lines: Vec::new(),
+        }
+    }
+
+    /// The projection these bands are placed in, empty.
+    fn blank(&self) -> HeatmapProjection {
+        HeatmapProjection {
+            heat_profile: self.heat_profile,
+            ..HeatmapProjection::empty(true, self.effective_grouping)
         }
     }
 
@@ -97,6 +110,7 @@ impl PastHeat {
         let unit = |x: f64| ((x - lane_x0) / lane_width).clamp(0.0, 1.0);
         let in_lane = |x0: f64, x1: f64| x1 > lane_x0 && x1 > x0;
         let mut heat = Self::empty(from_ms, until_ms, prices, projection.effective_grouping);
+        heat.heat_profile = projection.heat_profile;
         heat.cells = (projection.cells.iter())
             .filter(|cell| !cell.current_book && cell.lead_span.is_none())
             .filter(|cell| in_lane(cell.x0, cell.x1))
@@ -144,6 +158,7 @@ impl PastHeat {
                 .is_none_or(|latest| latest <= self.recorded_until_ms);
         self.prices == prices
             && self.effective_grouping == grouping
+            && self.heat_profile == Some(history.config().heat_profile)
             && self.lead_ms >= lead_ms
             && self.lead_capped == capped
             && recorded
@@ -162,7 +177,7 @@ impl PastHeat {
     /// cut at its cap leaves the inset farther out a [`BOOK_BEYOND_LEAD`] gap.
     #[must_use]
     pub fn placed(&self, end_ms: i64, window_ms: i64, slot_count: usize) -> HeatmapProjection {
-        let mut projection = HeatmapProjection::empty(true, self.effective_grouping);
+        let mut projection = self.blank();
         let Some(place) = Placement::new(
             (self.from_ms, self.until_ms),
             (end_ms, window_ms),
@@ -263,13 +278,14 @@ impl PastHeat {
     /// These bands with `older`'s beside them where `older` was read and these
     /// were not, up to one span of these a side: the book a held tape drew
     /// stays drawn while the reply read for another stretch arrives. `None`
-    /// when `older` adds nothing: another grouping or rows, a stretch apart
+    /// when `older` adds nothing: another grouping, rows or heat profile, a stretch apart
     /// from these, or nothing outside them; never past a right edge these
     /// mark not current.
     fn beside(&self, older: &Self) -> Option<Self> {
-        let same_rows =
-            older.effective_grouping == self.effective_grouping && older.prices == self.prices;
-        if !same_rows || older.from_ms > self.until_ms || older.until_ms < self.from_ms {
+        let alike = older.effective_grouping == self.effective_grouping
+            && older.prices == self.prices
+            && older.heat_profile == self.heat_profile;
+        if !alike || older.from_ms > self.until_ms || older.until_ms < self.from_ms {
             return None;
         }
         let span = (self.until_ms - self.from_ms).max(1);
@@ -336,6 +352,7 @@ impl PastHeat {
             },
             prices: self.prices,
             effective_grouping: self.effective_grouping,
+            heat_profile: self.heat_profile,
             cells,
             gaps,
             bbo_lines: self.bbo_lines.iter().cloned().chain(older_lines).collect(),
@@ -577,7 +594,8 @@ impl PlacedPastHeat {
             let beside = (self.last.as_deref()).and_then(|last| heat.beside(last));
             if let Some(last) = self.last.as_ref().filter(|_| self.held.is_some()) {
                 // Same rows over the same stretch replace nothing drawn.
-                let regrouped = last.effective_grouping != heat.effective_grouping;
+                let regrouped = last.effective_grouping != heat.effective_grouping
+                    || last.heat_profile != heat.heat_profile;
                 let widened = heat.from_ms < last.from_ms || heat.until_ms > last.until_ms;
                 if regrouped || widened {
                     self.fading = Some(Fade {
@@ -679,7 +697,7 @@ impl PlacedPastHeat {
                 } else {
                     fading.extend(book.cells.iter().cloned());
                 }
-                let mut placed = HeatmapProjection::empty(true, book.effective_grouping);
+                let mut placed = book.blank();
                 placed.lane_ms = Some(reference);
                 placed.price_window = Some(book.prices);
                 placed.cells = Arc::new(book.on_reference(fading.iter(), window_ms, slot_count));
@@ -727,7 +745,7 @@ impl PlacedPastHeat {
             }
         };
         let reference = heat.reference(window_ms);
-        let mut projection = HeatmapProjection::empty(true, heat.effective_grouping);
+        let mut projection = heat.blank();
         projection.lane_ms = Some(reference);
         projection.price_window = Some(heat.prices);
         let painted = heat.painted_span(window_ms);

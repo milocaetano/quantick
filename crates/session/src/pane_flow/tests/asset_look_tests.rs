@@ -16,7 +16,7 @@ fn from_document(document: BubblePresetFile) -> OrderflowPane<TestThreads> {
         &mut HeatmapConfig::default(),
     );
     let active = view.look.presets().active.clone();
-    assert!(view.apply_preset(&active, false));
+    assert!(view.apply_preset(&active));
     view
 }
 
@@ -37,16 +37,16 @@ fn whole_preset_api_matches_picker_navigation_visibility_and_save_scope() {
     let name = "mini index regions";
     for view in [&mut api, &mut ui] {
         view.edit_config(|config| {
-            config.live_lane.width_share = 0.4;
+            // No lane navigation here: a pick never files it (the stores tests own that).
             config.show_aggressions = false;
             config.live_lane.stable_size = false;
         });
     }
     api.set_save_asset_changes(false).unwrap();
     let before = ui.config.clone();
-    assert!(ui.apply_preset(name, false));
+    assert!(ui.apply_preset(name));
     ui.commit_config_changes(before);
-    assert!(api.apply_named_preset(name, false).unwrap());
+    assert!(api.apply_named_preset(name).unwrap());
     assert_eq!(
         api.config, ui.config,
         "same picker operation and worker commit"
@@ -82,7 +82,7 @@ fn whole_preset_api_matches_picker_navigation_visibility_and_save_scope() {
         chosen,
         "save-on follows the existing asset persistence path"
     );
-    assert!(!api.apply_named_preset(name, false).unwrap());
+    assert!(!api.apply_named_preset(name).unwrap());
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn whole_preset_api_commits_the_changed_configuration_to_the_actual_worker() {
     }
     let before = revision(&mut view);
     assert!(
-        view.apply_named_preset("Binance BTC perpetual spheres", true)
+        view.apply_named_preset("Binance BTC perpetual spheres")
             .unwrap()
     );
     assert!(
@@ -108,7 +108,7 @@ fn whole_preset_api_commits_the_changed_configuration_to_the_actual_worker() {
     let after = revision(&mut view);
     assert!(
         !view
-            .apply_named_preset("Binance BTC perpetual spheres", true)
+            .apply_named_preset("Binance BTC perpetual spheres")
             .unwrap()
     );
     assert_eq!(
