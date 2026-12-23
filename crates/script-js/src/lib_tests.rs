@@ -302,3 +302,17 @@ fn async_code_is_bounded_like_any_other() {
         );
     }
 }
+
+/// The names `script-lint` accepts beyond the script model's are exactly the
+/// engine's own globals, so the list cannot drift from the sandbox.
+#[test]
+fn the_checker_knows_exactly_the_engines_globals() {
+    let source = "function names() { return Object.getOwnPropertyNames(globalThis); }";
+    let names = call(source, "names", Value::Null).expect("the engine answers");
+    let mut engine: Vec<&str> = (names.as_array().expect("a list").iter())
+        .filter_map(Value::as_str)
+        .filter(|name| *name != "names")
+        .collect();
+    engine.sort_unstable();
+    assert_eq!(engine, quantick_script_lint::JS_GLOBALS);
+}

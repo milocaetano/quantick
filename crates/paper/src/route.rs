@@ -1,10 +1,11 @@
-//! Where orders go: the simulator, or the broker account the MetaTrader
-//! terminal is logged into, demo or real.
+//! Where orders go: the simulator, or the account the broker venue is logged
+//! into, demo or real.
 //!
 //! One global route, decided here with no clock and no window: the host hands over
 //! [`RouteFacts`] and the time, and carries out the [`RouteChange`] it gets back.
 //! Every run starts on the simulator; REAL arms only by a held row; an agent never arms.
 
+use quantick_trading::broker::FEED_CANNOT_ROUTE;
 use quantick_trading::{AccountFacts, TradeMode, VenueNotice};
 
 mod desk;
@@ -121,7 +122,8 @@ pub enum Actor {
 pub struct RouteFacts {
     /// `[broker.metatrader] enabled`.
     pub broker_enabled: bool,
-    /// The active chart's source can route orders (`FeedCapabilities`).
+    /// The venue takes orders from the active chart
+    /// ([`quantick_trading::BrokerConnector::route_block`]).
     pub source_routes: bool,
     /// The broker route the terminal's account allows, once it has said.
     pub account: Option<Route>,
@@ -139,6 +141,8 @@ pub struct RouteFacts {
 pub enum Refusal {
     BrokerOff,
     SourceCannotRoute,
+    /// [`Self::SourceCannotRoute`] in the venue's own sentence.
+    VenueCannotRoute(&'static str),
     NoAccount,
     LinkDown,
     NotThisAccount,
@@ -158,7 +162,7 @@ impl Refusal {
     pub const fn code(self) -> &'static str {
         match self {
             Self::BrokerOff => "route.broker_off",
-            Self::SourceCannotRoute => "route.source_cannot_route",
+            Self::SourceCannotRoute | Self::VenueCannotRoute(_) => "route.source_cannot_route",
             Self::NoAccount => "route.no_account",
             Self::LinkDown => "route.link_down",
             Self::NotThisAccount => "route.not_this_account",
@@ -178,16 +182,16 @@ impl Refusal {
     pub const fn sentence(self) -> &'static str {
         match self {
             Self::BrokerOff => {
-                "broker routes are off - set [broker.metatrader] enabled = true to offer them"
+                "broker routes are off - enable a venue under [broker] in the config"
             }
-            Self::SourceCannotRoute => "this source does not route orders",
-            Self::NoAccount => "the execution bridge has not reported an account yet",
+            Self::SourceCannotRoute => FEED_CANNOT_ROUTE,
+            Self::NoAccount => "the broker has not reported an account yet",
             Self::LinkDown => "no link to the broker",
-            Self::NotThisAccount => "the terminal is not logged into that kind of account",
+            Self::NotThisAccount => "the broker is not logged into that kind of account",
             Self::AgentCannotArm => "only the trader's own hand arms a broker account",
             Self::AgentCannotClearKill => "only the trader's own hand clears the kill switch",
             Self::AgentCannotAckReconcile => "only the trader acknowledges a broker mismatch",
-            Self::Reconcile(sentence) => sentence,
+            Self::Reconcile(sentence) | Self::VenueCannotRoute(sentence) => sentence,
             Self::RealNeedsHold => {
                 "a REAL account arms only by holding its row in the Trading panel"
             }
@@ -195,7 +199,7 @@ impl Refusal {
                 "a position or orders are open at the broker - flatten them first or leave them there"
             }
             Self::AgentOrdersOff => {
-                "agents may not place broker orders - set [broker.metatrader] allow_agent_orders = true to allow it"
+                "agents may not place broker orders - set allow_agent_orders = true on the venue under [broker] in the config"
             }
             Self::ParkedAtBroker => {
                 "orders left at the broker answer only the trader's own hand - close them in the window, or arm the account again"
@@ -224,7 +228,7 @@ impl Disarm {
     pub const fn sentence(self) -> &'static str {
         match self {
             Self::LinkLost => "no link with the broker - disarmed",
-            Self::AccountChanged => "the terminal changed account - disarmed",
+            Self::AccountChanged => "the broker account changed - disarmed",
             Self::AccountRefused(sentence) => sentence,
             Self::SourceCannotRoute => "this source does not route orders - disarmed",
             Self::BrokerOff => "broker routes are off - disarmed",

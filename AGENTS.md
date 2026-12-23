@@ -29,6 +29,7 @@ Load only relevant `.agents/skills/` adapters.
 | `pine` | "Quantick Pine", a Pine v5 subset; zero external dependencies. |
 | `strategy` | Regions, brackets, `SignalAlarm`, presets, drawing anchors, the `ScriptRuntime` port. |
 | `script-js` | The QuickJS engine behind `ScriptRuntime`; linked only by `shell-runtime`. |
+| `script-lint` | Syntax errors and unknown names of a script, without running it. |
 | `control-local` | Instance directory and loopback client. |
 | `control-host` | Projections, admission, idempotency, event journal; told the time. |
 | `gateway` | Shell-layer loopback control listener, threads, clock. |

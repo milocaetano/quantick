@@ -88,7 +88,7 @@ groups are:
 | `flow_key_lit_dot`, `flow_key_up_ink` | A shown side's key: its glowing dot and white word; the gear's ink while hovered or open |
 | `flow_key_unlit_dot`, `flow_key_unlit_ink` | A hidden side's key: its grey dot and muted word |
 | `flow_gear_ink`, `flow_key_down`, `flow_key_down_shade` | The bare gear's ink, and the well with its top shade it sinks into while the settings are open |
-| `flow_bulb_lit` | The bulb beside the gear while the flow pane's lights are on; at rest it wears `flow_gear_ink` |
+| `flow_bulb_lit` | No longer painted; kept so a theme that authors it still reads |
 | `paper_tag_gain`, `paper_tag_loss` | Light's paper plates: the edge of a white plate under a buy or sell level under the hand, the aim or a pending leg, and the fill of its price-axis chip (white digits); Dark mirrors `buy` and `sell` and lays no paper plate |
 | `readout_edge` | The edge of Light's measurement readout plate; Dark's is transparent |
 | `panel_ground`, `panel_block`, `panel_block_edge` | The settings panels' ground, their section blocks (and trade cards) and the blocks' border |
@@ -213,11 +213,11 @@ at a dark ground. Both are absent from Dark and from Light's paper and island.
 ## Lit flow surface
 
 The optional `[lit_flow]` table is the order-flow pane with its lights on, picked
-by the bulb beside the band's gear (`orderflow.settings.lights.set`). Its
+by White ground in the order-flow settings (`orderflow.settings.lights.set`). Its
 `[lit_flow.colors]` and `[lit_flow.orderflow]` derive from the root theme, not
 from `[bookmap]`, so drawings, VWAP and plot inks are the root's paper colors.
 Its order-flow palette outranks a palette the pane picked for the island. A theme
-without the table offers no bulb; the bundled Light authors it, Dark does not.
+without the table offers no white ground; the bundled Light authors it, Dark does not.
 Light's `[lit_flow.orderflow]` sets `heat_gamma = 0.7` and `heat_fade_below = 0.1`,
 the mock's mapping, so weak and mid book levels read as grey on the white plot
 instead of washing out. `candle_casing_px` lays each candle on a plate that wide in `casing`; rimmed
