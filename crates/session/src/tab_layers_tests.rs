@@ -19,6 +19,7 @@ use quantick_workspace::canvas_layout::{CanvasLayout, PaneIdAllocator};
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::lifetime::WorkspaceId;
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use rust_decimal::Decimal;
 
 use super::TabLayers;
@@ -326,15 +327,16 @@ fn layer_visibility_survives_a_restart() {
     assert!(!text.contains("lane_marks"), "{text}");
 }
 
-/// What every chart opens with is written from the `Default` workspace alone:
-/// a saved workspace laying its Trail and heat map on the active tab, or the
-/// trader switching them there, used to show both on every `Default` tab at
-/// the next launch, where they were hidden.
+/// What every chart opens with takes the switches flipped on the `Default`
+/// workspace alone: a saved workspace laying its Trail and heat map on the
+/// active tab used to show both on every `Default` tab at the next launch,
+/// where they were hidden. A switch no recipe speaks for is filed anywhere.
 #[test]
 fn a_saved_workspaces_layers_never_become_every_charts() {
-    for (row, workspace, hidden_after) in [
-        ("a saved workspace", Some("Scalp"), true),
-        ("Default", None, false),
+    for (row, workspace, back, hidden_after) in [
+        ("a saved workspace", Some("Scalp"), false, true),
+        ("a saved workspace, then Default", Some("Scalp"), true, true),
+        ("Default", None, false, false),
     ] {
         let dir = ScratchDir::new("workspace-layers");
         let path = dir.join("chart-layers.toml");
@@ -352,6 +354,12 @@ fn a_saved_workspaces_layers_never_become_every_charts() {
         window.switch_layer(ChartLayer::Heatmap, true);
         window.switch_layer(ChartLayer::TapeChart, true);
         window.maintain();
+        if back {
+            let book = window.files.book_mut().book_mut();
+            book.set(id, DEFAULT_WORKSPACE).unwrap();
+        }
+        window.switch_layer(ChartLayer::Drawings, false);
+        window.maintain();
 
         assert!(window.layer_on(ChartLayer::TapeChart), "{row}: on screen");
         let mut next = Window::on_layers_file(path);
@@ -359,6 +367,7 @@ fn a_saved_workspaces_layers_never_become_every_charts() {
         for layer in [ChartLayer::Heatmap, ChartLayer::TapeChart] {
             assert_eq!(!next.layer_on(layer), hidden_after, "{row}: {}", layer.id());
         }
+        assert!(!next.layer_on(ChartLayer::Drawings), "{row}: drawings");
     }
 }
 
