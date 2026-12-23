@@ -468,6 +468,9 @@ mod commit_tests;
 mod fold_tests;
 
 #[cfg(test)]
+mod unwatched_tests;
+
+#[cfg(test)]
 mod held_fold_tests;
 
 #[cfg(test)]
