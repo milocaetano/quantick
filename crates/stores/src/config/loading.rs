@@ -1,5 +1,6 @@
 //! Loading: config sources, load and startup-selection errors, and parsing with added symbols.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use super::{AppConfig, CONFIG_FILENAME, EMBEDDED_DEFAULT};
@@ -142,9 +143,10 @@ pub(super) fn parse(
     Ok(config)
 }
 
-/// Point every feed that declares a removed look at its venue's kept one.
-/// [`RETIRED_LOOK`] keeps reading as the active look.
+/// Point every feed that declares a removed look at its venue's kept one, in
+/// one line however many do. [`RETIRED_LOOK`] keeps reading as the active look.
 fn redirect_declared_looks(config: &mut AppConfig) {
+    let mut moved = BTreeSet::new();
     for feed in &mut config.feeds {
         let kept = venue_look(Some(feed.provider));
         let declared = feed.bubble_preset.iter_mut();
@@ -152,12 +154,15 @@ fn redirect_declared_looks(config: &mut AppConfig) {
             if name == RETIRED_LOOK || !is_removed_look(name) {
                 continue;
             }
-            tracing::info!(target: "quantick::app", schema_version = 1_u8,
-                event_code = "FEED_BUBBLE_PRESET_REPLACED", feed = feed.id.as_str(),
-                from = name.as_str(), to = kept, action = "use_the_venue_look",
-                "the feed config names a bubble look that was removed");
+            moved.insert(format!("{}: {name} -> {kept}", feed.id));
             kept.clone_into(name);
         }
+    }
+    if !moved.is_empty() {
+        let moved = moved.into_iter().collect::<Vec<_>>().join(", ");
+        tracing::info!(target: "quantick::app", schema_version = 1_u8,
+            event_code = "FEED_BUBBLE_PRESET_REPLACED", moved, action = "use_the_venue_look",
+            "the feed config names bubble looks that were removed");
     }
 }
 

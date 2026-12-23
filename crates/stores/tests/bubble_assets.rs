@@ -857,8 +857,14 @@ fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
         };
         assert_eq!(mine(new), mine(old), "{key}");
         assert_eq!(new.look.palette, old.look.palette, "{key}");
+        let presets = bubble_presets::embedded();
+        let drawn = &presets.get(look).unwrap().live_lane;
         let mut lane = old.look.live_lane.clone();
-        lane.native_tape = true;
+        lane.native_tape = drawn.native_tape;
+        lane.cluster_ms = drawn.cluster_ms;
+        lane.radius_scale = drawn.radius_scale;
+        lane.stable_size = drawn.stable_size;
+        lane.forward_book_preview = drawn.forward_book_preview;
         assert_eq!(new.look.live_lane, lane, "{key}");
         if !old.look.bubbles.display_scale.is_identity() {
             assert_eq!(

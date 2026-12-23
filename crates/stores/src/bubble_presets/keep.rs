@@ -1,5 +1,7 @@
 //! What stays the trader's when a kept look takes the place of a removed one.
 
+use quantick_orderflow::LiveLaneStyle;
+
 use super::{BubblePreset, opening_look, shipped};
 use crate::removed_looks::SavedLook;
 
@@ -7,20 +9,46 @@ use crate::removed_looks::SavedLook;
 /// trader's.
 const REMOVED_LOOK_FRONT: [u8; 3] = [255, 246, 205];
 
-/// `look` with what is the trader's in `mine`: the palette, the lane, the
-/// burst rule, the bubble colours and the display scale, when `saved` had one.
-/// The lane's `native_tape` stays `look`'s, which is drawn on it; the tick
-/// spheres stay `look`'s for the caller to decide.
+/// `mine`'s choices for the lane, drawn as `drawn` draws it. Every field is
+/// named, so a new one does not build until it is given a side.
+fn keep_lane(drawn: &LiveLaneStyle, mine: &LiveLaneStyle) -> LiveLaneStyle {
+    LiveLaneStyle {
+        // The trader's: what the lane shows, how wide and over which time.
+        width_share: mine.width_share,
+        window: mine.window,
+        show_marks: mine.show_marks,
+        enabled: mine.enabled,
+        show_depth: mine.show_depth,
+        show_aggressions: mine.show_aggressions,
+        bbo_lines: mine.bbo_lines,
+        tape_only: mine.tape_only,
+        fold_market_closed: mine.fold_market_closed,
+        old_tape_fold: mine.old_tape_fold,
+        // His heat model, which no look pick changes either.
+        depth_time_averaging: mine.depth_time_averaging,
+        // The look's: how the lane draws.
+        cluster_ms: drawn.cluster_ms,
+        radius_scale: drawn.radius_scale,
+        native_tape: drawn.native_tape,
+        forward_book_preview: drawn.forward_book_preview,
+        stable_size: drawn.stable_size,
+        // The running view's, in no file.
+        market_hold: mine.market_hold,
+        drag_close: mine.drag_close,
+    }
+}
+
+/// `look` with what is the trader's in `mine`: the palette, the lane's
+/// choices ([`keep_lane`]), the burst rule, the bubble colours and the display
+/// scale, when `saved` had one. The tick spheres stay `look`'s for the caller
+/// to decide.
 pub(crate) fn keep_own(
     mut look: BubblePreset,
     mine: &BubblePreset,
     saved: &SavedLook,
 ) -> BubblePreset {
     look.palette = mine.palette;
-    look.live_lane = quantick_orderflow::LiveLaneStyle {
-        native_tape: look.live_lane.native_tape,
-        ..mine.live_lane.clone()
-    };
+    look.live_lane = keep_lane(&look.live_lane, &mine.live_lane);
     look.volume_dot_ignore_opening_burst_in_scale = mine.volume_dot_ignore_opening_burst_in_scale;
     let own = &mine.bubbles;
     if saved.sized || !own.display_scale.is_identity() {

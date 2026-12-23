@@ -15,7 +15,9 @@ use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore};
 use quantick_stores::bubble_assets::{self, AssetBubbles, AssetBubblesFile, AssetSource};
 use quantick_stores::bubble_look::BubbleLook;
 use quantick_stores::bubble_presets::{self, BubblePreset, PresetSource};
-use quantick_stores::config::{AppConfig, ConfigSource, EMBEDDED_DEFAULT, parse_config_source};
+use quantick_stores::config::{
+    AppConfig, ConfigSource, EMBEDDED_DEFAULT, load_with_private_section, parse_config_source,
+};
 
 mod scratch {
     quantick_test_support::scratch!();
@@ -90,12 +92,21 @@ fn shipped(name: &str) -> BubblePreset {
     bubble_presets::embedded().get(name).unwrap().clone()
 }
 
-/// The saved lane, but for the processing each kept look asks for itself.
-fn lane(settings: &AssetBubbles) -> LiveLaneStyle {
+/// `mine` drawn as `kept` draws its lane: what a moved look's lane is.
+fn lane_on(mine: &LiveLaneStyle, kept: &LiveLaneStyle) -> LiveLaneStyle {
     LiveLaneStyle {
-        native_tape: true,
-        ..settings.look.live_lane.clone()
+        native_tape: kept.native_tape,
+        stable_size: kept.stable_size,
+        forward_book_preview: kept.forward_book_preview,
+        radius_scale: kept.radius_scale,
+        cluster_ms: kept.cluster_ms,
+        ..mine.clone()
     }
+}
+
+/// The saved lane, but for how it draws.
+fn lane(settings: &AssetBubbles) -> LiveLaneStyle {
+    lane_on(&settings.look.live_lane, &LiveLaneStyle::default())
 }
 
 /// What of `settings` is the trader's whatever the look.
@@ -179,7 +190,8 @@ fn each_removed_look_gives_way_to_its_venues_and_keeps_what_is_the_traders() {
         assert_eq!(new.look.bubbles.display_scale, scale, "{key}");
         assert_eq!(new.look.cluster_ms, kept.cluster_ms, "{key}");
         assert_eq!(new.look.overlap_merge, kept.overlap_merge, "{key}");
-        assert!(new.look.live_lane.native_tape, "{key}");
+        let drawn = lane_on(&old.look.live_lane, &kept.live_lane);
+        assert_eq!(new.look.live_lane, drawn, "{key}");
         assert_eq!(new.look.bubbles.max_radius, kept.bubbles.max_radius);
         let line = lines
             .lines()
@@ -348,6 +360,54 @@ fn a_saved_palette_window_and_tape_view_stay() {
     }
 }
 
+/// Of a moved asset's lane the trader's choices stay and the drawing is the
+/// kept look's, on every removed look and on one the trader made, with each
+/// field saved unlike both looks' own.
+#[test]
+fn a_moved_lane_keeps_the_choices_and_draws_like_the_kept_look() {
+    for (key, to) in [
+        ("BTCUSDT", CRYPTO),
+        ("WIN*", REGIONS),
+        ("hyperliquid:SOL", CRYPTO),
+        ("US500", REGIONS),
+    ] {
+        let kept = shipped(to).live_lane;
+        let saved = LiveLaneStyle {
+            width_share: 0.61,
+            window: LaneWindow::Auto { zoom: 2.5 },
+            cluster_ms: Some(137),
+            radius_scale: 1.7,
+            show_marks: !kept.show_marks,
+            enabled: !kept.enabled,
+            show_depth: !kept.show_depth,
+            show_aggressions: !kept.show_aggressions,
+            native_tape: !kept.native_tape,
+            depth_time_averaging: !kept.depth_time_averaging,
+            forward_book_preview: !kept.forward_book_preview,
+            bbo_lines: !kept.bbo_lines,
+            stable_size: !kept.stable_size,
+            tape_only: !kept.tape_only,
+            fold_market_closed: !kept.fold_market_closed,
+            ..kept.clone()
+        };
+        let mine = ["US500", "hyperliquid:SOL"].contains(&key);
+        for name in if mine { &["my own"][..] } else { &REMOVED[..] } {
+            let mut text: toml::Table = SAVED.parse().unwrap();
+            let look = &mut text["assets"][key]["look"];
+            look["name"] = toml::Value::from(*name);
+            look["live_lane"] = toml::Value::try_from(&saved).unwrap();
+            let dir = scratch::ScratchDir::new("moved-lane");
+            let path = dir.path().join("bubble-assets.toml");
+            std::fs::write(&path, toml::to_string(&text).unwrap()).unwrap();
+            let (written, after, _) = launch(&path);
+            assert_eq!(written, Some(true));
+            let look = &after.get(key).unwrap().look;
+            assert_eq!(look.name, to, "{key}: {name}");
+            assert_eq!(look.live_lane, lane_on(&saved, &kept), "{key}: {name}");
+        }
+    }
+}
+
 /// Peak spheres load as off, with no line about them.
 #[test]
 fn saved_peak_spheres_load_as_off_in_silence() {
@@ -398,10 +458,12 @@ fn a_made_look_stays_unless_it_asks_for_a_removed_drawing() {
             (
                 (bubbles.min_radius, bubbles.max_radius),
                 (bubbles.label_min_radius, bubbles.front_color),
-                (look.live_lane.radius_scale, look.palette),
+                look.palette,
             )
         };
         assert_eq!(sizes(&new.look), sizes(&old.look), "{key}");
+        let drawn = lane_on(&old.look.live_lane, &shipped(to).live_lane);
+        assert_eq!(new.look.live_lane, drawn, "{key}");
         // None was saved, so the size is the kept look's.
         assert_eq!(
             new.look.bubbles.display_scale,
@@ -559,6 +621,69 @@ fn a_feed_config_naming_a_removed_look_opens_on_its_venues() {
             lines.contains("FEED_BUBBLE_PRESET_REPLACED") && lines.contains(name),
             "{lines}"
         );
+    }
+}
+
+/// A trader's own config file naming a removed look, for a whole feed and for
+/// one symbol, loads as a launch loads it: each opens on its venue's look with
+/// nothing on screen and one line in the log, the file is left as it is, and a
+/// name that never existed still warns.
+#[test]
+fn a_users_config_file_naming_a_removed_look_opens_without_a_warning() {
+    let text = EMBEDDED_DEFAULT
+        .replace(
+            &format!("\nbubble_preset = \"{REGIONS}\""),
+            "\nbubble_preset = \"live lane pie\"",
+        )
+        .replace(
+            &format!("\"BTCUSDT\" = \"{CRYPTO}\""),
+            "\"BTCUSDT\" = \"live lane pie\"",
+        )
+        .replace(
+            &format!("\"WIN*\" = \"{REGIONS}\""),
+            "\"WIN*\" = \"never a look\"",
+        );
+    assert_eq!(text.matches("\"live lane pie\"").count(), 3);
+    assert_eq!(text.matches("\"never a look\"").count(), 1);
+    let dir = scratch::ScratchDir::new("user-config");
+    let path = dir.path().join("my-feeds.toml");
+    std::fs::write(&path, &text).unwrap();
+    let ((config, source, ()), lines) = logged(|| {
+        let added = dir.path().join("no-added-symbols.toml");
+        let admit = |_: toml::Table| Ok(());
+        load_with_private_section(Some(&path), &added, "private", admit).unwrap()
+    });
+    assert_eq!(source, ConfigSource::EnvPath(path.clone()));
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+    assert_eq!(lines.lines().count(), 1, "{lines}");
+    assert!(lines.contains(" INFO ") && lines.contains("live lane pie"));
+    assert!(lines.contains("FEED_BUBBLE_PRESET_REPLACED"), "{lines}");
+    for (feed, symbol, look, known) in [
+        ("binance", "BTCUSDT", CRYPTO, true),
+        ("metatrader-b3", "WDO$N", REGIONS, true),
+        ("metatrader-b3", "WDOX26", REGIONS, true),
+        ("metatrader-tickmill", "XAUUSD", REGIONS, true),
+        ("metatrader-b3", "WINV26", REGIONS, false),
+    ] {
+        let ((name, status, source), lines) = logged(|| {
+            let presets = bubble_presets::embedded();
+            let store = AssetBubblesStore::default().shared();
+            let (binding, settings) =
+                AssetBinding::bind(store, &config, (feed, symbol), &presets, false);
+            let source = binding.source();
+            let mut screen = HeatmapConfig::default();
+            let loaded = (presets, PresetSource::Embedded, None);
+            let mut worn = BubbleLook::open(loaded, &mut screen);
+            worn.bind(binding);
+            worn.wear(&settings, false, &mut screen);
+            let status = worn.status().map(str::to_owned);
+            (worn.look_name().to_owned(), status, source)
+        });
+        assert_eq!((name.as_str(), status), (look, None), "{symbol}");
+        assert_eq!(source == AssetSource::Declared, known, "{symbol}");
+        let warned = lines.contains("FEED_BUBBLE_PRESET_UNKNOWN");
+        assert_eq!(warned, !known, "{symbol}: {lines}");
+        assert_eq!(lines.contains(" WARN "), !known, "{symbol}: {lines}");
     }
 }
 
