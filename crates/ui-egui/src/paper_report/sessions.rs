@@ -364,7 +364,7 @@ pub(super) fn draw_inline(
                     if std::mem::take(focus) {
                         field.request_focus();
                     }
-                    hold_escape(ui, &field, true);
+                    hold_escape(ui, &field);
                     // Enter ends the field's focus as it commits; nothing
                     // asks for the focus again before this reads it.
                     let enter =
@@ -384,19 +384,16 @@ pub(super) fn draw_inline(
                     label,
                     trades,
                 } => {
-                    *focus = false;
                     let question = format!("Delete \"{label}\"? {trades} trade(s)");
                     let hover =
                         "moves the file to .deleted in the trades folder - recoverable by hand";
-                    match confirm_row(ui, &question, "Delete session", hover) {
-                        Some(true) => {
-                            press = Some(SessionPress::Apply(JournalEdit::Delete {
-                                session: session.clone(),
-                            }));
-                        }
-                        Some(false) => press = Some(SessionPress::Cancel),
-                        None => {}
-                    }
+                    let answer = confirm_row(ui, &question, "Delete session", hover);
+                    press = answer.map(|delete| match delete {
+                        true => SessionPress::Apply(JournalEdit::Delete {
+                            session: session.clone(),
+                        }),
+                        false => SessionPress::Cancel,
+                    });
                 }
             }
         },
@@ -404,15 +401,14 @@ pub(super) fn draw_inline(
     press
 }
 
-/// Keep the keyboard on `held` through Esc. egui drops the focus on Esc
-/// before any panel draws, and the chart's Esc would then act on the same
-/// press; held, the inline row answers it alone. `arrows` keeps the arrow
-/// keys a text field's.
-fn hold_escape(ui: &egui::Ui, held: &egui::Response, arrows: bool) {
+/// Keep the keyboard on a text field through Esc, and its arrow keys. egui
+/// drops the focus on Esc before any panel draws, and the chart's Esc would
+/// then act on the same press.
+fn hold_escape(ui: &egui::Ui, held: &egui::Response) {
     let filter = egui::EventFilter {
         escape: true,
-        horizontal_arrows: arrows,
-        vertical_arrows: arrows,
+        horizontal_arrows: true,
+        vertical_arrows: true,
         tab: false,
     };
     ui.memory_mut(|memory| memory.set_focus_lock_filter(held.id, filter));

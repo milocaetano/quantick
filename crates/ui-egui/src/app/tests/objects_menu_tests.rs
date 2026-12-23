@@ -212,6 +212,14 @@ fn clear_objects_asks_first_and_one_ctrl_z_brings_everything_back() {
     assert!(app.active_tab().flow_pane.model.menu.confirm_clear);
     run_frame(&mut app, &ctx);
     assert_eq!(count(&app), 2, "the click only asks");
+    // The row is painted, and its Esc is read before the drawing ladder.
+    app.active_tab_mut().flow_pane.drawings.select(Some(0));
+    assert!(painted_text(&run_frame(&mut app, &ctx)).contains(&"Keep".to_owned()));
+    let escape = vec![crate::event_test_support::key_press(egui::Key::Escape)];
+    run_frame_with_events(&mut app, &ctx, escape);
+    assert!(!app.active_tab().flow_pane.model.menu.confirm_clear);
+    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
+    app.active_tab_mut().flow_pane.model.menu.confirm_clear = true;
 
     answer_confirm(&mut app, &menu, "Keep");
     run_frame(&mut app, &ctx);
@@ -328,31 +336,4 @@ fn an_empty_chart_offers_a_disabled_clear() {
         .center();
     menu_frame(&mut app, &menu, click_at(clear));
     assert!(!app.active_tab().flow_pane.model.menu.confirm_clear);
-}
-
-/// Esc on a standing question keeps: the drawing ladder, which reads the key
-/// first, stops there, and only the next press deselects.
-#[test]
-fn escape_answers_a_standing_question_before_it_deselects() {
-    let ctx = egui::Context::default();
-    let (mut app, _events, _commands, _book) = test_app();
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-    place_rectangles(&mut app, 2);
-    app.active_tab_mut().flow_pane.drawings.select(Some(0));
-    app.active_tab_mut().flow_pane.model.menu.confirm_clear = true;
-    run_frame(&mut app, &ctx);
-    let escape = || vec![crate::event_test_support::key_press(egui::Key::Escape)];
-    run_frame_with_events(&mut app, &ctx, escape());
-    assert!(!app.active_tab().flow_pane.model.menu.confirm_clear);
-    assert_eq!(count(&app), 2);
-    let selected = |app: &QuantickApp| app.active_tab().flow_pane.drawings.selected();
-    assert_eq!(
-        selected(&app),
-        Some(0),
-        "the question's Esc, not the ladder's"
-    );
-    run_frame(&mut app, &ctx);
-    run_frame_with_events(&mut app, &ctx, escape());
-    assert_eq!(selected(&app), None);
 }

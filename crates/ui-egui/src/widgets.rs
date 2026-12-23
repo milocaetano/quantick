@@ -9,6 +9,7 @@
 use eframe::egui;
 use quantick_appearance::chrome_widgets::{self, IconGlyph};
 use quantick_appearance::scene::Ink;
+use quantick_ui_model::confirm::Questions;
 
 use crate::scene_painter::{self, boxed, premultiplied};
 use crate::theme;
@@ -350,11 +351,9 @@ pub(crate) fn ask_noting(
     }
 }
 
-/// The one inline confirm row: the question, Keep in the accent as the
-/// modal marks Enter's answer, then the `deed` in the warning ink. Enter and
-/// Esc keep. The row takes no keyboard focus, so the chart's and the desk's
-/// hotkeys stay live while it asks. `Some(true)` only when the deed's own
-/// button was chosen, `Some(false)` to keep, `None` while unanswered.
+/// The one inline confirm row: the question, Keep in the accent as the modal
+/// marks Enter's answer, then the `deed`. It takes no keyboard focus, so the
+/// hotkeys stay live while it asks; [`Questions::row`] decides the answer.
 pub(crate) fn confirm_row(
     ui: &mut egui::Ui,
     question: &str,
@@ -364,71 +363,56 @@ pub(crate) fn confirm_row(
     let palette = theme::get(ui.ctx());
     // A focused widget answers its own keys: a field, or a button tabbed to.
     let free = ui.memory(|memory| memory.focused().is_none());
-    let pressed = |key| free && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key));
-    let dismissed = pressed(egui::Key::Enter) | pressed(egui::Key::Escape);
-    let answer = ui
+    let dismissed = [egui::Key::Enter, egui::Key::Escape]
+        .map(|key| free && ui.input_mut(|input| input.consume_key(egui::Modifiers::NONE, key)))
+        .contains(&true);
+    let (keep, delete) = ui
         .horizontal(|ui| {
             ui.label(egui::RichText::new(question).small());
-            let keep = ui.add(accent_button(&palette, "Keep").small());
-            let mut delete = ui.small_button(egui::RichText::new(deed).color(palette.warn()));
+            let keep = ui.add(accent_button(&palette, "Keep").small()).clicked();
+            let deed = egui::RichText::new(deed).color(palette.warn());
+            let mut delete = ui.small_button(deed);
             if !deed_hover.is_empty() {
                 delete = delete.on_hover_text(deed_hover);
             }
-            if keep.clicked() || dismissed {
-                Some(false)
-            } else {
-                delete.clicked().then_some(true)
-            }
+            (keep, delete.clicked())
         })
         .inner;
-    let (standing, pass) = (pending_id(ui.ctx()), ui.ctx().cumulative_pass_nr());
-    ui.data_mut(|data| match answer {
-        Some(_) => data.remove_temp::<u64>(standing),
-        None => {
-            data.insert_temp(standing, pass);
-            None
-        }
-    });
-    answer
+    questions(ui.ctx(), |asked, pass| {
+        asked.row(pass, dismissed, keep, delete)
+    })
 }
 
-fn pending_id(ctx: &egui::Context) -> egui::Id {
-    egui::Id::unique(("confirm_pending", ctx.viewport_id()))
+/// This window's [`Questions`], with the pass it is on.
+fn questions<T>(ctx: &egui::Context, told: impl FnOnce(&mut Questions, u64) -> T) -> T {
+    let id = egui::Id::unique(("delete_questions", ctx.viewport_id()));
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data_mut(|data| told(data.get_temp_mut_or_default(id), pass))
 }
 
-/// Whether a confirm row stands in this window. Esc is then the row's, to
-/// keep: a handler that reads it earlier in the frame leaves it alone.
+/// Whether a confirm row stands in this window: Esc is then the row's.
 pub(crate) fn confirm_pending(ctx: &egui::Context) -> bool {
-    let painted = ctx.data(|data| data.get_temp::<u64>(pending_id(ctx)));
-    painted.is_some_and(|painted| painted + 1 >= ctx.cumulative_pass_nr())
+    questions(ctx, |asked, pass| asked.pending(pass))
 }
 
 /// Raise the delete question on `name` under `id`, for [`asked_delete`].
 pub(crate) fn ask_delete(ui: &egui::Ui, id: egui::Id, name: &str) {
-    let raised = (name.to_owned(), ui.ctx().cumulative_pass_nr());
-    ui.data_mut(|data| data.insert_temp(id, raised));
+    questions(ui.ctx(), |asked, pass| asked.ask(id.value(), name, pass));
 }
 
-/// The name the question under `id` was raised on, while it still stands.
-pub(crate) fn asked_name(ui: &egui::Ui, id: egui::Id) -> Option<String> {
-    let (name, _) = ui.data(|data| data.get_temp::<(String, u64)>(id))?;
-    Some(name)
-}
-
-/// The question raised under `id`, painted while it stands for `name`:
-/// `None` when none does, `Some(true)` once the delete is chosen. Another
-/// `name`, or a pass that did not paint it (its window closed, its row hidden),
-/// drops it, so it never comes back to one unread.
-pub(crate) fn asked_delete(ui: &mut egui::Ui, id: egui::Id, name: &str) -> Option<bool> {
-    let (asked, painted) = ui.data(|data| data.get_temp::<(String, u64)>(id))?;
-    let pass = ui.ctx().cumulative_pass_nr();
-    let answer = (asked == name && painted + 1 >= pass)
-        .then(|| confirm_row(ui, &format!("Delete \"{name}\"?"), "Delete", ""));
-    ui.data_mut(|data| match answer {
-        Some(None) => _ = data.insert_temp(id, (asked, pass)),
-        _ => data.remove::<(String, u64)>(id),
-    });
-    answer.map(|answer| answer == Some(true))
+/// The question raised under `id` on `name`, painted on a line of its own
+/// while it stands; `true` once the delete is chosen.
+pub(crate) fn asked_delete(ui: &mut egui::Ui, id: egui::Id, name: &str) -> bool {
+    if !questions(ui.ctx(), |asked, pass| asked.asked(id.value(), name, pass)) {
+        return false;
+    }
+    ui.end_row();
+    let answer = confirm_row(ui, &format!("Delete \"{name}\"?"), "Delete", "");
+    ui.end_row();
+    if answer.is_some() {
+        questions(ui.ctx(), |asked, _| asked.answered(id.value()));
+    }
+    answer == Some(true)
 }
 
 /// A button in the accent: Enter's answer, or the Save held edits wait for.

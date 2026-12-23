@@ -102,7 +102,7 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui, spheres: bo
             }
         });
     let draft = panel.look.name_draft_mut().clone();
-    if crate::widgets::asked_delete(ui, asking, &draft) == Some(true) {
+    if crate::widgets::asked_delete(ui, asking, &draft) {
         panel.look.delete_preset(save_presets);
     }
     if let Some(index) = chosen

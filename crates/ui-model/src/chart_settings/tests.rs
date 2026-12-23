@@ -253,23 +253,3 @@ fn startup_hook_preserves_an_existing_pin_and_stale_sitting() {
     assert!(state.editor.stale);
     assert!(state.is_open_on(ChartSettingsTab::Footprint));
 }
-
-#[test]
-fn a_saved_look_is_deleted_only_after_the_answer() {
-    let mut state = ready();
-    let ask = Intent::AskDeleteCandle(Some("mine".into()));
-    assert_eq!(Model::update(&mut state, ask), Effects::default());
-    assert_eq!(state.deleting_candle.as_deref(), Some("mine"));
-    Model::update(&mut state, Intent::AskDeleteCandle(None));
-    assert_eq!(state.deleting_candle, None);
-    Model::update(&mut state, Intent::AskDeleteCandle(Some("mine".into())));
-    Model::update(&mut state, Intent::Close);
-    assert_eq!(state.deleting_candle, None, "closing keeps the look");
-    Model::update(&mut state, Intent::AskDeleteCandle(Some("mine".into())));
-    Model::update(&mut state, Intent::SelectTab(ChartSettingsTab::Candles));
-    assert_eq!(state.deleting_candle, None, "a tab press drops the question");
-    Model::update(&mut state, Intent::AskDeleteCandle(Some("mine".into())));
-    let effects = Model::update(&mut state, Intent::DeleteCandle("mine".into()));
-    assert_eq!(effects.persistence, [Persistence::DeleteCandle("mine".into())]);
-    assert_eq!(state.deleting_candle, None);
-}

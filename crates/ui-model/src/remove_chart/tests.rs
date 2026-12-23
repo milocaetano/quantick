@@ -46,6 +46,11 @@ fn enter_and_escape_both_keep_the_chart() {
     assert_eq!(asked.buttons[asked.enter], "Cancel");
     assert_eq!(asked.buttons[asked.escape], "Cancel");
     assert_eq!(asked.buttons.len(), RemoveAnswer::ALL.len());
+    assert_eq!(
+        Model::update(&mut state, Intent::Chose(asked.enter)),
+        Effects::Act(None)
+    );
+    assert_eq!(state.pending(), None, "kept");
 }
 
 #[test]

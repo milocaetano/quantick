@@ -38,7 +38,8 @@ const PRESET_NAME_FIELD_WIDTH_PX: f32 = 110.0;
 
 use quantick_ui_model::UpdateSession;
 use quantick_ui_model::indicator_settings::{
-    DEFAULT_PRESET, Intent, Model, NumericControl, NumericInput, SettingsOutcome, row_order,
+    DEFAULT_PRESET, Intent, Model, NumericControl, NumericInput, SettingsOutcome, close_words,
+    row_order,
 };
 pub(crate) use quantick_ui_model::indicator_settings::{
     DISPLAY_SECTION, SettingsTab, split_section,
@@ -189,16 +190,7 @@ fn draw_buttons(ui: &mut egui::Ui, previewed: bool, outcome: &mut SettingsOutcom
         {
             *outcome = SettingsOutcome::Apply;
         }
-        // While a preview is pending the same button destroys work, and its
-        // name must say so (trader-ux review).
-        let (close_label, close_hover) = if previewed {
-            (
-                "Discard",
-                "close and revert the chart to the applied values",
-            )
-        } else {
-            ("Close", "close without applying the current edits")
-        };
+        let (close_label, close_hover) = close_words(previewed);
         if ui.button(close_label).on_hover_text(close_hover).clicked() {
             *outcome = SettingsOutcome::Close;
         }
@@ -441,7 +433,7 @@ fn preset_row(
                         *outcome = SettingsOutcome::LoadPreset(Some(name.clone()));
                     }
                     if row.secondary_clicked() {
-                        crate::widgets::ask_delete(ui, asking, name);
+                        crate::widgets::ask_delete(ui, asking.with(name), name);
                     }
                 }
             });
@@ -459,11 +451,10 @@ fn preset_row(
             *outcome = SettingsOutcome::SavePreset(preset_name_draft.trim().to_owned());
         }
     });
-    // A preset this indicator does not hold is never asked about.
-    if let Some(name) = crate::widgets::asked_name(ui, asking).filter(|name| names.contains(name))
-        && crate::widgets::asked_delete(ui, asking, &name) == Some(true)
-    {
-        *outcome = SettingsOutcome::DeletePreset(name);
+    for name in names {
+        if crate::widgets::asked_delete(ui, asking.with(name), name) {
+            *outcome = SettingsOutcome::DeletePreset(name.clone());
+        }
     }
 }
 

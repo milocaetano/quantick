@@ -1,3 +1,0 @@
-# The shared inline confirm row is a window widget: its safe default, its lifetime and the drawing
-# Esc ladder stopping at it can be pinned nowhere but here.
-crates/ui-egui +58

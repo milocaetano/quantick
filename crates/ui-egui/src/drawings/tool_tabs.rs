@@ -232,21 +232,14 @@ pub(super) fn preset_picker(
         edited = true;
     }
     let asking = selected_id.with("delete");
-    // The question takes a line of its own: the picker's row has no room.
-    if crate::widgets::asked_name(ui, asking).is_some() {
-        ui.end_row();
+    if ui
+        .add_enabled(has_selection, egui::Button::new("Delete").small())
+        .clicked()
+    {
+        crate::widgets::ask_delete(ui, asking, &selected);
     }
-    match crate::widgets::asked_delete(ui, asking, &selected) {
-        Some(true) => host.delete_custom_preset(tool_id, &selected),
-        Some(false) => {}
-        None => {
-            if ui
-                .add_enabled(has_selection, egui::Button::new("Delete").small())
-                .clicked()
-            {
-                crate::widgets::ask_delete(ui, asking, &selected);
-            }
-        }
+    if crate::widgets::asked_delete(ui, asking, &selected) {
+        host.delete_custom_preset(tool_id, &selected);
     }
     (has_selection.then_some(selected), edited)
 }

@@ -95,6 +95,8 @@ pub enum Intent {
         escape: bool,
         snapshot: Box<Snapshot>,
     },
+    /// The dialog's button at `question`'s index, clicked or its key.
+    Chose(usize),
     Answer {
         clicked: Option<RemoveAnswer>,
         escaped: bool,
@@ -161,6 +163,10 @@ impl crate::Model for Model {
                     state.snapshot = Some(*snapshot);
                 }
                 Effects::Act(act)
+            }
+            Intent::Chose(at) => {
+                let clicked = RemoveAnswer::ALL.get(at).copied();
+                Self::update(state, Intent::Answer { clicked, escaped: false })
             }
             Intent::Answer { clicked, escaped } => {
                 let Some(answer) = clicked.or(escaped.then_some(RemoveAnswer::Cancel)) else {

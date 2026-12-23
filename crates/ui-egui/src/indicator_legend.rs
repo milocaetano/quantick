@@ -385,7 +385,7 @@ fn draw_row(
             crate::widgets::ask_delete(ui, asking, view.label());
         }
     });
-    if crate::widgets::asked_delete(ui, asking, view.label()) == Some(true) {
+    if crate::widgets::asked_delete(ui, asking, view.label()) {
         actions.push(LegendAction::Remove(view.slot));
     }
 }

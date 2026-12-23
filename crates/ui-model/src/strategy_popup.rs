@@ -23,8 +23,6 @@ pub struct Popup {
     pub drawing: DrawingId,
     pub form: StoredPreset,
     pub preset_choice: Option<String>,
-    /// The chosen preset's Delete waits for its answer.
-    pub confirming_delete: bool,
     pub save_name: String,
     pub error: Option<String>,
 }
@@ -98,9 +96,6 @@ pub enum Intent {
     SelectPreset(String),
     SaveName(String),
     SavePreset,
-    /// The window's Delete asks first (`true`), or the trader keeps the
-    /// preset (`false`).
-    AskDeletePreset(bool),
     DeletePreset,
     Submit,
     Cancel,
@@ -159,7 +154,6 @@ impl crate::Model for Model {
                     drawing,
                     form: *form,
                     preset_choice: None,
-                    confirming_delete: false,
                     save_name: String::new(),
                     error: None,
                 });
@@ -199,7 +193,6 @@ impl crate::Model for Model {
                         if let Some((_, form)) = state.rows.iter().find(|(row, _)| *row == name) {
                             popup.form = form.clone();
                             popup.preset_choice = Some(name);
-                            popup.confirming_delete = false;
                         }
                     }
                     Intent::SaveName(name) => popup.save_name = name,
@@ -211,12 +204,9 @@ impl crate::Model for Model {
                                 form: Box::new(popup.form.clone()),
                             });
                             popup.preset_choice = Some(name.to_owned());
-                            popup.confirming_delete = false;
                         }
                     }
-                    Intent::AskDeletePreset(asking) => popup.confirming_delete = asking,
                     Intent::DeletePreset => {
-                        popup.confirming_delete = false;
                         effects.bank = popup.preset_choice.take().map(BankEffect::Remove);
                     }
                     Intent::Submit => {

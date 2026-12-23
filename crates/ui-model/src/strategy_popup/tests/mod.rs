@@ -124,15 +124,6 @@ fn preset_choice_trimmed_name_and_custom_have_existing_precedence() {
         })
     );
     assert_eq!(
-        update(&mut state, Intent::AskDeletePreset(true)),
-        Effects::default(),
-        "asking writes nothing"
-    );
-    assert!(state.popup().unwrap().confirming_delete);
-    update(&mut state, Intent::AskDeletePreset(false));
-    assert!(!state.popup().unwrap().confirming_delete);
-    update(&mut state, Intent::AskDeletePreset(true));
-    assert_eq!(
         update(&mut state, Intent::DeletePreset).bank,
         Some(BankEffect::Remove("draft".into()))
     );

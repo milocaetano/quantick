@@ -135,7 +135,6 @@ impl CustomPresetRows<'_> {
             let trimmed = name.trim();
             let valid = !trimmed.is_empty() && trimmed.len() <= MAX_LEVEL_LABEL_LEN;
             if pending {
-                ui.end_row();
                 if let Some(overwrite) =
                     crate::widgets::confirm_row(ui, "Overwrite?", "Overwrite", "")
                 {

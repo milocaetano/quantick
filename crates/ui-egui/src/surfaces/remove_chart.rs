@@ -50,8 +50,5 @@ pub(crate) fn draw(
         let id = format!("remove_chart.{}", choice.id());
         menus.publish(id, choice.label(), rect, answer_capability(choice));
     });
-    answer.map(|at| Intent::Answer {
-        clicked: Some(RemoveAnswer::ALL[at]),
-        escaped: false,
-    })
+    answer.map(Intent::Chose)
 }
