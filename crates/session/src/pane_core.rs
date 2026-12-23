@@ -834,6 +834,13 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         }
     }
 
+    /// [`Self::price_view_of`], to write.
+    pub fn price_view_mut(&mut self, side: LaneSide) -> &mut PriceView {
+        match side {
+            LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
+        }
+    }
+
     /// The side the pane's price axis is of where no pointer names one: the
     /// trail while it is shown, else the tape.
     #[must_use]

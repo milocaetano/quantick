@@ -59,7 +59,8 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             .ok_or_else(|| ControlError::invalid_request(UNKNOWN_PANE))?;
         let seat = (&mut tab.core.market.strategies, &mut *tab.paper);
         let window = MenuWindow::new(settings, seat, presets, false, instant_now());
-        let missed = apply_menu(PaneMenuWrite::of(&mut **pane), window, choice).missed;
+        let side = pane.axis_side();
+        let missed = apply_menu(PaneMenuWrite::of(&mut **pane, side), window, choice).missed;
         Ok((index, missed))
     }
 }

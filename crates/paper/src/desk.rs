@@ -29,6 +29,8 @@ mod trade_bar;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
+mod side_axis_tests;
+#[cfg(test)]
 mod still_hand_tests;
 #[cfg(test)]
 mod tests;
@@ -320,7 +322,7 @@ impl Desk {
 
     /// Carry the held key's aim to this frame's pointer. The axis is read
     /// afresh only when the aim starts: a key newly held, or a pointer newly
-    /// over this pane.
+    /// over this side of this pane, whose price axis is its own.
     ///
     /// A docked pane and a floating chart each run a pass in one frame, so a
     /// pass starts an aim only where one may show, and a pane that does not
@@ -331,7 +333,8 @@ impl Desk {
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) {
-        let held = self.gesture.aim_hold.filter(|held| held.pane == frame.pane);
+        let own = self.gesture.aim_hold.filter(|held| held.pane == frame.pane);
+        let held = own.filter(|held| held.tape == frame.tape);
         let aiming = self.cmd_trading.enabled
             && self.cmd_trading.aimed_side(frame.keys).is_some()
             && !frame.on_chrome
@@ -350,10 +353,11 @@ impl Desk {
             );
             self.gesture.aim_hold = Some(AimHold {
                 pane: frame.pane,
+                tape: frame.tape,
                 hand,
                 price,
             });
-        } else if held.is_some() {
+        } else if own.is_some() {
             self.gesture.aim_hold = None;
         }
     }
@@ -418,7 +422,9 @@ impl Desk {
         }
         let mark = account.venue().mark_price()?;
         let raw_price = match self.gesture.aim_hold {
-            Some(held) if !forced && held.pane == frame.pane => held.price,
+            Some(held) if !forced && (held.pane, held.tape) == (frame.pane, frame.tape) => {
+                held.price
+            }
             _ => axis.price_at(pointer.y),
         };
         let price = account.snap(raw_price);
@@ -452,6 +458,7 @@ impl Desk {
             price,
             raw_price,
             pointer,
+            tape: frame.tape,
             forced,
             bracket: account.aim_bracket(
                 side,
@@ -576,7 +583,7 @@ impl Desk {
         }
 
         // An armed placement takes the next chart click, anywhere the aim
-        // could live: over candles or the tape lane, which reads the same price axis.
+        // could live: over candles or the tape lane.
         if let Some(armed) = self.armed
             && frame.primary_pressed
             && let Some(pointer) = frame.pointer

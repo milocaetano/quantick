@@ -24,13 +24,16 @@ use quantick_chart::price_view::PriceView;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::{Effect, Intent, MenuIntent, Model, ObjectAction, update};
 use quantick_chart_interaction::pane_menu::TapeFact;
+use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_drawings::gesture::{PaneGestures, PlacementDefaults};
 use quantick_drawings::{
     DRAWING_TOOLS, DeleteOutcome, Drawing, DrawingBand, DrawingId, DrawingTool, Drawings,
     ObjectEdit, PresetHost,
 };
 use quantick_layers::{LayerActions, set_visible};
+use quantick_orderflow::LaneSide;
 use quantick_paper::PaperAccount;
+use quantick_session::pane_core::PaneCore;
 use quantick_session::pane_flow::OrderflowPane;
 use quantick_session::paper::TabPaper;
 use quantick_session::strategies::{PaneStrategies, TabStrategies};
@@ -81,8 +84,9 @@ pub struct PaneMenuWrite<'a, F> {
 }
 
 impl<'a, F> PaneMenuWrite<'a, F> {
-    /// The writable fields of a headless pane, borrowed one by one.
-    pub fn of<T: WorkerThreads>(core: &'a mut quantick_session::pane_core::PaneCore<T, F>) -> Self {
+    /// The writable fields of a headless pane, borrowed one by one, with the
+    /// price view of `side` ([`PaneCore::price_view_of`]).
+    pub fn of<T: WorkerThreads>(core: &'a mut PaneCore<T, F>, side: LaneSide) -> Self {
         PaneMenuWrite {
             layer: PaneLayerWrite {
                 pane: core.id,
@@ -94,7 +98,9 @@ impl<'a, F> PaneMenuWrite<'a, F> {
             },
             model: &mut core.model,
             gestures: &mut core.gestures,
-            price_view: &mut core.price_view,
+            price_view: match side {
+                LaneSide::Trail | LaneSide::Tape => &mut core.price_view,
+            },
             series: core.series.read(&core.spec),
             drawings_key: core.layout.drawings_key.as_ref(),
         }
@@ -363,7 +369,7 @@ pub struct MenuPane<'a, F> {
     /// The tape's reference time the last frame drew at.
     pub lane_reference_ms: Option<i64>,
     pub drawings_key: Option<&'a DrawingKey>,
-    pub price_view: &'a PriceView,
+    pub trades: TradeDisplay,
 }
 
 /// The canvas menu's read: the tape's section only when it opened on the
@@ -399,7 +405,7 @@ pub fn menu_read<'a, F: PaneMenuFlow>(
         flow_opening,
         flow_settings: flow.is_some(),
         tape,
-        trades: pane.price_view.trades(),
+        trades: pane.trades,
     }
 }
 
