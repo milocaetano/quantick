@@ -427,13 +427,9 @@ impl<H: ScriptStrategyHost + ?Sized> Call<H> for CheckInput {
     }
 }
 
-/// The most findings a check answers, errors first.
-pub const MAX_DIAGNOSTICS: usize = 100;
-
 /// `answer` with what reading `source` found, its errors ahead of the run's.
 fn linted(mut answer: CheckResult, source: &str) -> CheckResult {
-    let mut diagnostics = quantick_script_lint::check(source);
-    diagnostics.truncate(MAX_DIAGNOSTICS);
+    let diagnostics = quantick_script_lint::check(source);
     let too_long = source.len() > quantick_script_lint::MAX_BYTES;
     let found: Vec<String> = (diagnostics.iter())
         .filter(|found| found.severity == Severity::Error)

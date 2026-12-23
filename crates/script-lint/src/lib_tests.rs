@@ -158,3 +158,12 @@ fn a_byte_order_mark_takes_no_column() {
     let first = errors("\u{feff}const b = ;").first().map(|d| d.column);
     assert_eq!(first, Some(11));
 }
+
+/// A position costs the length of its line, so a long line of findings must
+/// not be placed one by one.
+#[test]
+fn only_the_first_findings_are_placed() {
+    let found = check(&filled("a;"));
+    assert_eq!(found.len(), MAX_FINDINGS);
+    assert_eq!(found.last().map(|d| (d.line, d.column)), Some((1, 199)));
+}
