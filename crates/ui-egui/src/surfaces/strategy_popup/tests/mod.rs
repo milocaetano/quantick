@@ -300,6 +300,9 @@ fn painted_preset_save_and_delete_refresh_the_real_bank() {
         assert_eq!(surface.model_state.rows()[0].1.quantity, "25");
         let (painted, _) = frame(&mut surface, &ctx, vec![]);
         click(&mut surface, &ctx, text_center(&painted, "Delete preset"));
+        assert_eq!(surface.model_state.rows().len(), 1, "the click only asks");
+        let (painted, _) = frame(&mut surface, &ctx, vec![]);
+        click(&mut surface, &ctx, text_center(&painted, "Delete"));
         assert!(surface.model_state.rows().is_empty());
         assert!(StrategyBank::load_from(path).get("remembered").is_none());
         assert!(surface.model_state.is_open());

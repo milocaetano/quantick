@@ -47,8 +47,8 @@ fn the_embedded_force_bar_paints_candles_through_the_whole_chain() {
 
     let source = EMBEDDED_SCRIPTS
         .iter()
-        .find(|(name, _)| *name == "force_bar.pine")
-        .expect("force_bar.pine is embedded")
+        .find(|(name, _)| *name == "force_bar.js")
+        .expect("force_bar.js is embedded")
         .1;
 
     let worker = spawn();
@@ -57,7 +57,7 @@ fn the_embedded_force_bar_paints_candles_through_the_whole_chain() {
     worker.send(IndicatorCommand::Add {
         slot,
         source: IndicatorSource::Script {
-            name: "force_bar.pine".to_owned(),
+            name: "force_bar.js".to_owned(),
             text: source.to_owned(),
         },
     });

@@ -24,10 +24,9 @@
 use eframe::egui;
 use egui_phosphor::regular as icons;
 
-use quantick_replay::download_selection::{
-    DaySelection, DayStatus, days_in_month, month_name, next_month, previous_month, prints,
-    weekday_monday_first,
-};
+use quantick_engine::civil::CivilDate;
+use quantick_paper::report::calendar::month_name;
+use quantick_replay::download_selection::{DaySelection, DayStatus, prints};
 
 use crate::theme;
 use quantick_feed::replay_desk::{BROKER_CLOCKS, CONTEXT_CHOICES, DayBeforeStage, Phase};
@@ -193,22 +192,23 @@ fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
         .inner_margin(8.0)
         .corner_radius(4.0)
         .show(ui, |ui| {
-            let (year, month) = panel.month;
+            let shown = panel.month;
             ui.horizontal(|ui| {
                 if ui.small_button(icons::CARET_LEFT).clicked() {
-                    panel.month = previous_month(year, month);
+                    panel.month = shown.offset_months(-1);
                 }
+                let (year, month, _) = shown.ymd();
                 ui.label(
                     egui::RichText::new(format!("{} {year}", month_name(month)))
                         .color(palette.text_primary()),
                 );
                 if ui.small_button(icons::CARET_RIGHT).clicked() {
-                    panel.month = next_month(year, month);
+                    panel.month = shown.offset_months(1);
                 }
             });
             ui.add_space(4.0);
 
-            let (year, month) = panel.month;
+            let first = panel.month;
             egui::Grid::new("replay_get_data_calendar")
                 .num_columns(7)
                 .spacing([2.0, 2.0])
@@ -219,18 +219,16 @@ fn draw_calendar(panel: &mut GetDataPanel, ui: &mut egui::Ui) {
                     ui.end_row();
 
                     // Monday-first, which is how a trading week reads.
-                    let lead = weekday_monday_first(year, month, 1);
-                    for _ in 0..lead {
+                    for _ in 0..first.weekday() {
                         ui.label("");
                     }
-                    let mut column = lead;
                     let selection = &mut panel.days.selection;
-                    for day in 1..=days_in_month(year, month) {
-                        let iso = format!("{year:04}-{month:02}-{day:02}");
+                    let end = first.offset_months(1).day_number();
+                    for date in (first.day_number()..end).map(CivilDate::from_day_number) {
+                        let iso = date.iso();
                         let on_disk = panel.days.held.contains(&iso);
-                        draw_day_cell(ui, selection, &available, day, &iso, on_disk);
-                        column += 1;
-                        if column.is_multiple_of(7) {
+                        draw_day_cell(ui, selection, &available, date.ymd().2, &iso, on_disk);
+                        if date.weekday() == 6 {
                             ui.end_row();
                         }
                     }
@@ -561,7 +559,7 @@ fn draw_day_cell(
     ui: &mut egui::Ui,
     selection: &mut DaySelection,
     offered: &std::collections::BTreeSet<String>,
-    day: u32,
+    day: i64,
     iso: &str,
     on_disk: bool,
 ) {

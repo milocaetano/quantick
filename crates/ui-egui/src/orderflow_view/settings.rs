@@ -45,6 +45,7 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
     // The picker reads the looks while applying one mutates them, so it
     // hands back the picked name.
     let mut chosen = None;
+    let asking = egui::Id::unique("bubble_preset_delete");
     ui.horizontal(|ui| {
         ui.label("preset");
         let selected = if panel.look.look_name().is_empty() {
@@ -95,9 +96,13 @@ fn draw_bubble_presets(panel: &mut PanelEdit<'_>, ui: &mut egui::Ui) {
                 .on_hover_text("remove this preset from the file")
                 .clicked()
             {
-                panel.look.delete_preset(save_presets);
+                crate::widgets::ask_delete(ui, asking, panel.look.name_draft_mut());
             }
         });
+    let draft = panel.look.name_draft_mut().clone();
+    if crate::widgets::asked_delete(ui, asking, &draft) {
+        panel.look.delete_preset(save_presets);
+    }
     if let Some(name) = chosen {
         let theme = crate::theme::get(ui.ctx());
         (panel.look).apply_preset_with(&name, panel.config, &theme.resolved.orderflow);

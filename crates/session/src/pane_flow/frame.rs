@@ -46,11 +46,13 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.placed.get_mut().take();
         if !self.config.any_layer_enabled() {
             self.kept.hide();
+            self.outgoing = None;
             return None;
         }
         self.sync_published();
         // Zoom, retention and the live edge all move under a held end.
         self.clamp_tape_end(self.tape_end);
+        self.advance_outgoing(lane);
         let request = ProjectionRequest {
             timeline_revision: timeline.revision,
             first_bar_index: timeline.first_bar_index,
@@ -171,6 +173,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             carried: self.carried_dots(self.tape_edge(frame), price_range),
             tape_edge: self.tape_edge(frame),
             feed_gaps: &self.feed_gaps,
+            outgoing: self.shown_outgoing(),
         }
     }
 
@@ -195,11 +198,15 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Whether the frame opened last moves the held tape
     /// ([`quantick_orderflow::projection::MovingTape::open_frame`]), or its
     /// book still crossfades in ([`quantick_orderflow::projection::PlacedPastHeat::fading`]),
-    /// or the candles' does ([`quantick_orderflow::kept_screen::KeptScreen::fading`]):
+    /// or the candles' does ([`quantick_orderflow::kept_screen::KeptScreen::fading`]),
+    /// or a tape of another look has not gone yet:
     /// the shell paints again soon after one.
     #[must_use]
     pub fn tape_moving(&self) -> bool {
-        self.tape_motion.borrow().moving() || self.past_heat.borrow().fading() || self.kept.fading()
+        self.tape_motion.borrow().moving()
+            || self.past_heat.borrow().fading()
+            || self.kept.fading()
+            || self.outgoing.is_some()
     }
 
     /// The shell's word that a pointer is down, which keeps a held tape
@@ -221,6 +228,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// and keeps them: the tape never drops the dots it drew. A past tape
     /// folded over the whole window is believed when it holds none.
     fn project_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
+        *self.tape_style.borrow_mut() = Some(pass.style.clone());
         let painted = pane::painted_bubbles(pass);
         let landed = |painted: &PaintedBubbles| {
             painted
@@ -391,11 +399,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// where its retained tape begins.
     #[must_use]
     pub fn tape_bounds(&self) -> (i64, Option<i64>) {
-        let edge = self
-            .published
-            .frame
-            .as_ref()
-            .and_then(|frame| frame.live_edge);
+        let edge = self.last_frame().and_then(|frame| frame.live_edge);
         let reference = edge.map_or(PENDING_LANE_REFERENCE_MS, |edge| edge.reference_ms);
         (
             self.config.lane_window_ms(reference),
@@ -409,7 +413,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         bar_open_ms: Option<i64>,
         forming: Option<&BarFootprint>,
     ) -> Vec<HistogramRow> {
-        let frame = self.published.frame.as_deref().map(|f| &*f.projection);
+        let frame = self.last_frame().map(|f| &*f.projection);
         let footprint = forming.filter(|_| self.config.native_tape());
         let grouping = self.published.base_price_grouping;
         forming_rows(frame, grouping, bar_open_ms, footprint)
@@ -419,21 +423,19 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.flow_execution.clear();
         self.flow_paint.get_mut().clear();
     }
-    pub fn flow_execution_replaces_history(&self) -> bool {
-        self.flow_execution.replaces_history(&self.config)
-    }
     #[cfg(any(test, feature = "test-support"))]
     pub fn flow_execution_frame(&self) -> Option<&FlowTapeFrame> {
         self.flow_execution.frame()
     }
+    /// The executions FLOW draws, once it draws the candles' in the pane's place.
     pub fn flow_execution_handle(&self) -> Option<&std::sync::Arc<FlowTapeFrame>> {
-        self.flow_execution.frame_handle()
+        (self.flow_execution.frame_handle()).filter(|_| self.flow_execution_replaces_history())
     }
     pub fn flow_execution_snapshot_frame(&self) -> Option<std::sync::Arc<FlowTapeFrame>> {
         self.flow_paint.borrow().frame_for(
             self.flow_execution_handle()?,
-            self.config.tick_look(),
-            self.config.bubbles.display_scale.candle,
+            self.flow_config().tick_look(),
+            self.flow_config().bubbles.display_scale.candle,
         )
     }
     pub fn note_flow_paint(
@@ -444,8 +446,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.flow_paint.borrow_mut().record(
             source,
             frame,
-            self.config.tick_look(),
-            self.config.bubbles.display_scale.candle,
+            self.flow_config().tick_look(),
+            self.flow_config().bubbles.display_scale.candle,
         );
     }
     pub fn flow_execution_progress(&self) -> FlowProgress {
@@ -459,6 +461,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         range: (f64, f64),
         clip: (f64, f64),
     ) {
+        let tick_bubbles = self.flow_config().volume_dots.tick_bubbles;
         quantick_chart::flow_execution::project_styled_flow_executions(
             self.flow_execution_active(),
             state,
@@ -468,7 +471,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                 pixels,
                 range,
                 clip,
-                tick_bubbles: self.config.volume_dots.tick_bubbles,
+                tick_bubbles,
             },
         );
     }

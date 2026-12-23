@@ -212,6 +212,16 @@ fn clear_objects_asks_first_and_one_ctrl_z_brings_everything_back() {
     assert!(app.active_tab().flow_pane.model.menu.confirm_clear);
     run_frame(&mut app, &ctx);
     assert_eq!(count(&app), 2, "the click only asks");
+    // The row is painted, and its Esc is read before the drawing ladder.
+    app.active_tab_mut().flow_pane.drawings.select(Some(0));
+    assert!(painted_text(&run_frame(&mut app, &ctx)).contains(&"Keep".to_owned()));
+    // No focus taken: a focused widget switches the trading hotkeys off.
+    assert_eq!(ctx.memory(|memory| memory.focused()), None);
+    let escape = vec![crate::event_test_support::key_press(egui::Key::Escape)];
+    run_frame_with_events(&mut app, &ctx, escape);
+    assert!(!app.active_tab().flow_pane.model.menu.confirm_clear);
+    assert_eq!(app.active_tab().flow_pane.drawings.selected(), Some(0));
+    app.active_tab_mut().flow_pane.model.menu.confirm_clear = true;
 
     answer_confirm(&mut app, &menu, "Keep");
     run_frame(&mut app, &ctx);

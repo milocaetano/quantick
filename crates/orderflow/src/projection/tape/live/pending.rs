@@ -25,7 +25,11 @@ use crate::projection::pending_overlay::{OverlayCells, OverlayFrame};
 #[derive(Default)]
 pub struct PendingTape {
     epoch: u64,
+    /// Counts on through every epoch, so no receipt of an older one retires a
+    /// print of this one.
     next_ordinal: u64,
+    /// A print was recorded since the last [`reset`](Self::reset).
+    started: bool,
     trades: VecDeque<(u64, Trade)>,
     retained: VecDeque<(u64, i64, i64)>,
     newest_ms: Option<i64>,
@@ -52,7 +56,7 @@ impl PendingTape {
         self.newest_ms
     }
     pub fn started(&self) -> bool {
-        self.next_ordinal != 0
+        self.started
     }
 
     /// A new worker/display epoch invalidates receipts, retaining the source's
@@ -62,14 +66,24 @@ impl PendingTape {
         let opening_bursts = std::mem::take(&mut self.opening_bursts);
         *self = Self {
             epoch,
+            next_ordinal: self.next_ordinal,
             opening_bursts,
             ..Self::default()
         };
         epoch
     }
 
+    /// Another look of the same prints: frames of the old one are refused, and
+    /// the prints the worker has not published stay to be drawn.
+    pub fn restyle(&mut self) -> u64 {
+        self.epoch = self.epoch.wrapping_add(1);
+        self.overlay_cells.get_mut().take();
+        self.epoch
+    }
+
     pub fn record(&mut self, trade: &Trade, config: &HeatmapConfig) -> u64 {
         self.observe_opening_burst(trade.timestamp_ms);
+        self.started = true;
         self.next_ordinal = self.next_ordinal.saturating_add(1);
         let ordinal = self.next_ordinal;
         let newest = self
@@ -101,9 +115,11 @@ impl PendingTape {
     }
 
     /// A small mirror also observes ordinary-mode admissions, so enabling a
-    /// tape mid-session cannot mistake the newest visible print for its opening.
+    /// tape mid-session cannot mistake the newest visible print for its opening
+    /// nor what that tape replaces for older than it was.
     pub fn observe_opening_burst(&mut self, timestamp_ms: i64) {
         self.opening_bursts.observe(timestamp_ms);
+        self.newest_ms = self.newest_ms.max(Some(timestamp_ms));
     }
 
     /// Source/session resets clear facts; display and worker epochs do not.
