@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::route::UnwatchedNotice;
-use crate::trading_lock::{ClockTime, LockHandle, LockMode, LockRules, TradingLock};
+use crate::trading_lock::{ClockTime, LockHandle, LockMode, LockRules, RouteAsset, TradingLock};
 
 const REPLAY: SourceFacts = SourceFacts {
     source_routes: false,
@@ -152,6 +152,31 @@ fn a_position_the_lock_would_not_close_gets_only_a_toast() {
     }
 }
 
+/// The lock closes once a day: after that it has nothing left to promise.
+#[test]
+fn a_lock_that_used_its_close_is_not_named() {
+    let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
+    let account = tabs.active();
+    let lock = account.trading_lock().expect("a lock").clone();
+    let asset = account.lock_at().asset.to_owned();
+    let at = RouteAsset {
+        route: Route::Real,
+        asset: &asset,
+    };
+    let seat = lock.seat();
+    seat.tell_open(at, Some(Decimal::from(-1_100)));
+    assert!(lock.check_flatten(at).is_some(), "fired");
+    assert!(lock.closes(at), "due and not claimed");
+    assert!(lock.claim_flatten(at));
+    assert!(!lock.closes(at));
+    quiet(&mut desk, &mut tabs, LIVE, 200);
+    tabs.active = 2;
+    quiet(&mut desk, &mut tabs, LIVE, 1_000);
+    let toast = desk.take_toast().unwrap_or_default();
+    assert!(toast.contains("no longer reads WINZ26"), "{toast}");
+    assert_eq!(script.borrow().writes, 0, "it sends nothing");
+}
+
 /// Logged out on WIN, logged in again with WDO on screen: the logout is no
 /// longer what hides the position.
 #[test]
@@ -231,6 +256,7 @@ fn a_close_read_once_before_a_switch_says_nothing() {
     let (mut desk, mut tabs, script) = long_on_win(TradeMode::Real);
     script.borrow_mut().position_on = Some("nothing".to_owned());
     assert_eq!(said(&mut desk, &mut tabs, LIVE, 200), None);
+    script.borrow_mut().silent = true;
     tabs.active = 2;
     quiet(&mut desk, &mut tabs, LIVE, 300);
 }

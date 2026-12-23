@@ -57,7 +57,7 @@ struct Held {
     ticket: Option<u64>,
     side: Side,
     quantity: Decimal,
-    /// The lock closed it by itself while it was in sight.
+    /// The lock could close it by itself while it was in sight.
     locked: bool,
     /// One state came without it: closed, unless the account goes next. A
     /// terminal that is logging out can list nothing first.
@@ -125,9 +125,12 @@ impl Unwatched {
         if (self.watched.as_ref()).is_some_and(|held| held.account != account) {
             self.lose(Why::OtherAccount);
         }
-        // Logged in again: what keeps the others out of sight is another thing.
+        // Read again somewhere: what keeps the others out of sight is another thing.
         for (held, why) in &mut self.lost {
-            if !matches!(why, Why::LoggedOut | Why::LoggedOutToSimulated) {
+            if !matches!(
+                why,
+                Why::LoggedOut | Why::LoggedOutToSimulated | Why::NoChart
+            ) {
                 continue;
             }
             if held.account != account {

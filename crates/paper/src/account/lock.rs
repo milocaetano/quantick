@@ -116,10 +116,10 @@ impl PaperAccount {
             .map_or_else(LockMode::default, |seat| seat.handle().mode(seat.asset()))
     }
 
-    /// Whether the lock would close this account's position by itself
+    /// Whether the lock can still close this account's position by itself
     /// ([`crate::trading_lock::TradingLock::closes`]).
     pub(crate) fn lock_closes(&self) -> bool {
-        (self.lock.as_ref()).is_some_and(|seat| seat.handle().closes(seat.asset()))
+        (self.lock.as_ref()).is_some_and(|seat| seat.handle().closes(self.lock_at()))
     }
 
     /// The lock this account answers to, once the host handed one.

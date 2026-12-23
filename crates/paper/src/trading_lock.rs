@@ -777,13 +777,21 @@ impl TradingLock {
         self.due.get(&at.into().key()).copied()
     }
 
-    /// Whether the day's rules close a position in `asset` by themselves:
-    /// refuse mode, with the daily limit and its auto-flatten on.
+    /// Whether the lock can still close a position on `at` by itself today:
+    /// refuse mode, with the daily limit and its auto-flatten on, and its one
+    /// close not used up.
     #[must_use]
-    pub fn closes(&self, asset: &str) -> bool {
+    pub fn closes<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        let at = at.into();
+        let key = at.key();
+        let waits = self.due.contains_key(&key) && !self.sent.contains(&key);
         (self.day.as_ref()).is_some_and(|day| {
-            let rules = day.rules.for_asset(asset);
-            rules.mode == LockMode::Refuse && rules.daily_loss.enabled && rules.auto_flatten.enabled
+            let rules = day.rules.for_asset(at.asset);
+            let fired = (day.ledger(at)).is_some_and(|ledger| ledger.flattened.is_some());
+            rules.mode == LockMode::Refuse
+                && rules.daily_loss.enabled
+                && rules.auto_flatten.enabled
+                && (waits || !fired)
         })
     }
 
@@ -1164,8 +1172,8 @@ impl LockHandle {
 
     /// [`TradingLock::closes`].
     #[must_use]
-    pub fn closes(&self, asset: &str) -> bool {
-        self.0.borrow().closes(asset)
+    pub fn closes<'a>(&self, at: impl Into<RouteAsset<'a>>) -> bool {
+        self.0.borrow().closes(at)
     }
 
     /// [`TradingLock::claim_flatten`].
