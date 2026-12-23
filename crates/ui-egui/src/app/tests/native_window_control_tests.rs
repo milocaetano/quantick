@@ -87,11 +87,11 @@ fn native_window_requests_validate_authority_and_retry_without_repeating_the_eff
         .unwrap()
         .minimized = Some(true);
     let output = ctx.test_pass(input, |ctx| {
-        ctx.root_ui(|ui| app.draw_frame(ui, frame_instant(ctx)))
+        eframe::App::logic(&mut app, ctx, &mut eframe::Frame::_new_kittest());
     });
     assert!(
         client.reply_pending(GATEWAY_TEST_WAIT),
-        "minimized frame services the gateway"
+        "a minimised window services the gateway"
     );
     assert_eq!(
         success_result(&client.read().unwrap())["requested"],
