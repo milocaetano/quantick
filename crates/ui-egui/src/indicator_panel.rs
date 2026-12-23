@@ -144,16 +144,12 @@ pub(crate) fn draw(
                             ui.label("");
                             ui.end_row();
                         }
-                        let Some(dialog) = session.state().dialog() else {
-                            break;
+                        let Some((draft, committed)) = session.state().values_at(index) else {
+                            continue;
                         };
-                        let mut value = dialog.draft[index].clone();
-                        changed |= input_row(ui, spec, &mut value, &dialog.committed[index], label);
-                        if session
-                            .state()
-                            .dialog()
-                            .is_some_and(|dialog| value != dialog.draft[index])
-                        {
+                        let mut value = draft.clone();
+                        changed |= input_row(ui, spec, &mut value, committed, label);
+                        if value != *draft {
                             session.update(Intent::EditInput { index, value });
                         }
                         ui.end_row();

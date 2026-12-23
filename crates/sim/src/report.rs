@@ -12,7 +12,7 @@ use quantick_engine::Side;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::{FromPrimitive, ToPrimitive};
 
-use quantick_trading::{ClosedTrade, ExitReason, Positions};
+use quantick_trading::{ClosedTrade, ExitReason, Positions, Tally, deepest_drawdown};
 
 /// Every exit reason, in the fixed order the report presents them.
 const EXIT_REASONS: [ExitReason; 6] = [
@@ -139,43 +139,16 @@ pub struct ReasonReport {
     pub net_points: Decimal,
 }
 
-/// Win/loss/net accumulator shared by the whole-book and per-side walks.
-#[derive(Default)]
-struct Tally {
-    trades: u64,
-    wins: u64,
-    losses: u64,
-    net: Decimal,
-    gross_profit: Decimal,
-    gross_loss: Decimal,
-}
-
-impl Tally {
-    fn add(&mut self, points: Decimal) {
-        self.trades += 1;
-        self.net = self.net.saturating_add(points);
-        if points > Decimal::ZERO {
-            self.wins += 1;
-            self.gross_profit = self.gross_profit.saturating_add(points);
-        } else if points < Decimal::ZERO {
-            self.losses += 1;
-            self.gross_loss = self.gross_loss.saturating_add(-points);
-        }
-    }
-
-    fn side_report(&self) -> SideReport {
-        SideReport {
-            trades: self.trades,
-            net_points: self.net,
-            win_rate_pct: ratio(
-                Decimal::from(self.wins).saturating_mul(Decimal::ONE_HUNDRED),
-                Decimal::from(self.trades),
-            ),
-            profit_factor: ratio(self.gross_profit, self.gross_loss),
-            avg_win: ratio(self.gross_profit, Decimal::from(self.wins)),
-            avg_loss: ratio(self.gross_loss, Decimal::from(self.losses)),
-            expectancy_points: ratio(self.net, Decimal::from(self.trades)),
-        }
+/// One side's figures, or the whole book's, from its tally.
+fn side_report(tally: &Tally) -> SideReport {
+    SideReport {
+        trades: tally.count,
+        net_points: tally.net,
+        win_rate_pct: tally.win_rate_pct(),
+        profit_factor: ratio(tally.gross_profit, tally.gross_loss),
+        avg_win: ratio(tally.gross_profit, Decimal::from(tally.wins)),
+        avg_loss: ratio(tally.gross_loss, Decimal::from(tally.losses)),
+        expectancy_points: ratio(tally.net, Decimal::from(tally.count)),
     }
 }
 
@@ -210,25 +183,16 @@ impl PerformanceReport {
     /// is their grouping, made over `trades` in the same order.
     #[must_use]
     pub fn from_positions(trades: &[ClosedTrade], positions: &Positions) -> Self {
-        let mut all = Tally::default();
+        let all = positions.tally();
         let mut long = Tally::default();
         let mut short = Tally::default();
-        let mut scratches = 0u64;
-        let mut largest_win = Decimal::ZERO;
-        let mut largest_loss = Decimal::ZERO;
 
-        let mut equity = Decimal::ZERO;
-        let mut peak = Decimal::ZERO;
-        let mut peak_index = 0u64;
+        // The equity curve E_0..E_n, one point per exit.
+        let curve = positions.equity_curve();
         let mut trough = Decimal::ZERO;
-        let mut max_drawdown = Decimal::ZERO;
-        let mut max_drawdown_span = None;
         let mut max_runup = Decimal::ZERO;
 
-        let mut consecutive_wins = 0u64;
-        let mut consecutive_losses = 0u64;
-        let mut max_consecutive_wins = 0u64;
-        let mut max_consecutive_losses = 0u64;
+        let (max_consecutive_wins, max_consecutive_losses) = positions.longest_runs();
 
         let mut durations: Vec<i64> = Vec::with_capacity(positions.len());
         let mut duration_sum = 0i128;
@@ -247,7 +211,6 @@ impl PerformanceReport {
             let trade = &position.total;
             let points = trade.net_points();
             fees_points = fees_points.saturating_add(trade.fees_points);
-            all.add(points);
             match trade.side {
                 Side::Buy => long.add(points),
                 Side::Sell => short.add(points),
@@ -258,50 +221,27 @@ impl PerformanceReport {
             duration_sum += i128::from(duration);
 
             if points > Decimal::ZERO {
-                largest_win = largest_win.max(points);
                 win_duration_sum += i128::from(duration);
-                consecutive_wins += 1;
-                consecutive_losses = 0;
-                max_consecutive_wins = max_consecutive_wins.max(consecutive_wins);
                 if let Some(mae) = trade.mae_points {
                     winner_mae_sum = winner_mae_sum.saturating_add(mae);
                     winners_with_mae += 1;
                 }
             } else if points < Decimal::ZERO {
-                largest_loss = largest_loss.max(-points);
                 loss_duration_sum += i128::from(duration);
-                consecutive_losses += 1;
-                consecutive_wins = 0;
-                max_consecutive_losses = max_consecutive_losses.max(consecutive_losses);
                 if let Some(mfe) = trade.mfe_points {
                     loser_mfe_sum = loser_mfe_sum.saturating_add(mfe);
                     losers_with_mfe += 1;
                 }
-            } else {
-                scratches += 1;
-                // A scratch breaks both runs: it is neither.
-                consecutive_wins = 0;
-                consecutive_losses = 0;
             }
         }
 
-        for (index, trade) in trades.iter().enumerate() {
-            let points = trade.net_points();
-            // The equity curve E_0..E_n, where this exit lands at k.
-            let k = u64::try_from(index).unwrap_or(u64::MAX).saturating_add(1);
-            equity = equity.saturating_add(points);
-            if equity > peak {
-                peak = equity;
-                peak_index = k;
-            }
-            let drawdown = peak.saturating_sub(equity);
-            if drawdown > max_drawdown {
-                max_drawdown = drawdown;
-                max_drawdown_span = Some((peak_index, k));
-            }
+        for &equity in &curve {
             trough = trough.min(equity);
             max_runup = max_runup.max(equity.saturating_sub(trough));
+        }
 
+        for trade in trades {
+            let points = trade.net_points();
             if let Some(slot) = EXIT_REASONS
                 .iter()
                 .position(|reason| *reason == trade.exit_reason)
@@ -311,7 +251,9 @@ impl PerformanceReport {
             }
         }
 
-        let total = Decimal::from(all.trades);
+        let drawdown = deepest_drawdown(&curve);
+        let max_drawdown = drawdown.map_or(Decimal::ZERO, |(_, _, depth)| depth);
+        let total = Decimal::from(all.count);
         let avg_win = ratio(all.gross_profit, Decimal::from(all.wins));
         let avg_loss = ratio(all.gross_loss, Decimal::from(all.losses));
 
@@ -334,20 +276,17 @@ impl PerformanceReport {
             .collect();
 
         Self {
-            trades: all.trades,
+            trades: all.count,
             wins: all.wins,
             losses: all.losses,
-            scratches,
-            long_trades: long.trades,
-            short_trades: short.trades,
+            scratches: all.scratches(),
+            long_trades: long.count,
+            short_trades: short.count,
             net_points: all.net,
             fees_points,
             gross_profit: all.gross_profit,
             gross_loss: all.gross_loss,
-            win_rate_pct: ratio(
-                Decimal::from(all.wins).saturating_mul(Decimal::ONE_HUNDRED),
-                total,
-            ),
+            win_rate_pct: all.win_rate_pct(),
             loss_rate_pct: ratio(
                 Decimal::from(all.losses).saturating_mul(Decimal::ONE_HUNDRED),
                 total,
@@ -359,17 +298,17 @@ impl PerformanceReport {
             },
             expectancy_points: ratio(all.net, total),
             max_drawdown_points: max_drawdown,
-            max_drawdown_span,
+            max_drawdown_span: drawdown.map(|(peak, trough, _)| (peak as u64, trough as u64)),
             max_runup_points: max_runup,
             recovery_factor: ratio(all.net, max_drawdown),
             max_consecutive_wins,
             max_consecutive_losses,
             stddev_points: stddev(positions, all.net, total),
-            largest_win,
-            largest_loss,
+            largest_win: all.largest_win,
+            largest_loss: all.largest_loss,
             avg_win,
             avg_loss,
-            avg_duration_ms: mean_ms(duration_sum, all.trades),
+            avg_duration_ms: mean_ms(duration_sum, all.count),
             median_duration_ms,
             avg_win_duration_ms: mean_ms(win_duration_sum, all.wins),
             avg_loss_duration_ms: mean_ms(loss_duration_sum, all.losses),
@@ -377,8 +316,8 @@ impl PerformanceReport {
             winners_with_mae,
             avg_loser_mfe_points: ratio(loser_mfe_sum, Decimal::from(losers_with_mfe)),
             losers_with_mfe,
-            long: long.side_report(),
-            short: short.side_report(),
+            long: side_report(&long),
+            short: side_report(&short),
             by_exit_reason,
         }
     }

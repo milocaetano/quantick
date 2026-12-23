@@ -12,7 +12,7 @@ use std::sync::Arc;
 
 use quantick_engine::civil::{CivilDate, ClockPrecision, DateRange, TzOffset, fmt_clock};
 use quantick_sim::history::{self, SessionSource};
-use quantick_trading::{ClosedTrade, Positions};
+use quantick_trading::{ClosedTrade, Positions, Tally};
 use rust_decimal::Decimal;
 
 use super::{SourceFilter, SourceSelection};
@@ -156,16 +156,15 @@ impl SessionInfo {
         } else {
             parsed.source
         };
+        let tally = Positions::group(parsed.trades.iter().map(|trade| ((), trade))).tally();
         Self {
             key,
             symbol,
             source,
             name: parsed.name.clone(),
             live,
-            trades: Positions::group(parsed.trades.iter().map(|trade| ((), trade))).len(),
-            net: parsed.trades.iter().fold(Decimal::ZERO, |net, trade| {
-                net.saturating_add(trade.net_points())
-            }),
+            trades: tally.count as usize,
+            net: tally.net,
             first_closed_ms: parsed.trades.iter().map(|trade| trade.closed_ms).min(),
             span: span_of(&parsed.trades),
             tags: parsed.tags.clone(),
@@ -569,7 +568,7 @@ pub fn summarize_sessions<'a>(
 ) -> (Vec<SessionSummary<'a>>, usize) {
     let labels = session_labels(Some(history), std::iter::empty(), tz);
     let matcher = filter.matcher(tz);
-    let mut kept: BTreeMap<&SessionKey, (usize, Decimal, i64)> = BTreeMap::new();
+    let mut kept: BTreeMap<&SessionKey, (Tally, i64)> = BTreeMap::new();
     let mut hidden = 0usize;
     for position in super::positions::of_rows(&history.rows).all() {
         let Some(key) = history.rows[position.exits[0]].session.as_ref() else {
@@ -579,14 +578,13 @@ pub fn summarize_sessions<'a>(
             hidden += 1;
             continue;
         }
-        let entry = kept.entry(key).or_insert((0, Decimal::ZERO, i64::MIN));
-        entry.0 += 1;
-        entry.1 = entry.1.saturating_add(position.total.net_points());
-        entry.2 = entry.2.max(position.total.closed_ms);
+        let entry = kept.entry(key).or_insert((Tally::default(), i64::MIN));
+        entry.0.add(position.total.net_points());
+        entry.1 = entry.1.max(position.total.closed_ms);
     }
     let mut sessions: Vec<SessionSummary<'a>> = kept
         .into_iter()
-        .filter_map(|(key, (trades, net, newest_closed_ms))| {
+        .filter_map(|(key, (tally, newest_closed_ms))| {
             let info = history.sessions.get(key)?;
             Some(SessionSummary {
                 info,
@@ -595,8 +593,8 @@ pub fn summarize_sessions<'a>(
                     .map(|label| label.text.clone())
                     .unwrap_or_default(),
                 live: live.contains(key),
-                trades,
-                net,
+                trades: tally.count as usize,
+                net: tally.net,
                 newest_closed_ms,
             })
         })
