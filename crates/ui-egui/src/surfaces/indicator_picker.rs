@@ -41,7 +41,9 @@ impl super::View<Model> for View {
     }
     #[cfg(any(feature = "scenario-harness", test))]
     fn apply_env_hook(&mut self, env: &SurfaceEnv<'_>) -> Option<Intent> {
-        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER").is_some_and(|v| v == "1") {
+        if quantick_feed::hooks::captured::var("QUANTICK_INDICATOR_PICKER")
+            .is_some_and(|v| v == "1")
+        {
             Some(Intent::Open((env.active_tab, env.picker_pane_id)))
         } else {
             None
@@ -176,7 +178,9 @@ impl super::View<Model> for View {
         }
         // The chart paints after surfaces; it must never see this modal's keys.
         ctx.input_mut(|input| {
-            input.events.retain(|event| !crate::widgets::keyboard_event(event));
+            input
+                .events
+                .retain(|event| !crate::widgets::keyboard_event(event));
             input.keys_down.clear();
         });
         for intent in intents {
@@ -218,7 +222,8 @@ fn draw_entry(
     let hovered = ui.rect_contains_pointer(rect);
     let visuals = ui.style().interact_selectable(&row, selected);
     if selected || hovered {
-        ui.painter().rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
+        ui.painter()
+            .rect_filled(rect, visuals.corner_radius, visuals.weak_bg_fill);
     }
     ui.painter().text(
         rect.left_center() + egui::vec2(8.0, 0.0),
