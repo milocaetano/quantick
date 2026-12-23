@@ -10,7 +10,6 @@ use quantick_trading::LinkState;
 use super::super::auto_flatten::{BLOCK_WAIT_MS, LockCloseNotice};
 use super::*;
 use crate::fake_broker::Script;
-use crate::route::Route;
 
 const NO_STATE: &str = "no state yet";
 const NOT_NETTING: &str = "this account hedges positions";
@@ -35,7 +34,7 @@ fn due_with_the_link_down(dir: &ScratchDir) -> (PaperAccount, LockHandle, Rc<Ref
     let (mut account, lock, script) = long(dir);
     drop_link(&script);
     account.on_trade(&print(3, 8_900));
-    assert!(lock.flatten_unclaimed(Route::Demo), "due and kept");
+    assert!(lock.flatten_unclaimed(account.lock_at()), "due and kept");
     (account, lock, script)
 }
 
@@ -113,7 +112,7 @@ fn a_state_that_wrongly_reads_flat_never_makes_two_flattens() {
     script.borrow_mut().reads_flat = true;
     first_state(&script);
     assert_eq!(frames(&mut account, &script, 0).0, 0);
-    assert!(lock.flatten_unclaimed(Route::Demo), "kept");
+    assert!(lock.flatten_unclaimed(account.lock_at()), "kept");
     for (reads_flat, from_ms) in [(false, 500), (true, 1_000), (false, 1_500)] {
         script.borrow_mut().reads_flat = reads_flat;
         assert_eq!(frames(&mut account, &script, from_ms).0, 1);
@@ -174,6 +173,6 @@ fn a_venue_that_takes_no_close_is_said_once_after_a_short_wait() {
         assert_eq!(notice.title, "DEMO: LOCKX is open, nothing was sent");
         assert!(notice.message.contains(NOT_NETTING), "{}", notice.message);
         assert_eq!(script.borrow().flattens, 0, "nothing was sent");
-        assert!(lock.flatten_unclaimed(Route::Demo), "kept");
+        assert!(lock.flatten_unclaimed(account.lock_at()), "kept");
     }
 }
