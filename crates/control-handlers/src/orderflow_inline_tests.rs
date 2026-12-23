@@ -127,12 +127,12 @@ fn the_settings_scope_reads_the_tab_and_the_revision_moves_with_it() {
     let mut port = fake();
     let before = revision(&port);
     port.panel.open_on(None);
-    port.folds.set("WIN", PanelSection::L2, false);
+    port.folds.set("WIN", PanelSection::L2, true);
     assert!(revision(&port) != before);
     let rows = settings_rows(&port);
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].asset, "WIN");
-    assert!(rows[0].open && !rows[0].l2_open && rows[0].bubbles_open);
+    assert!(rows[0].open && rows[0].l2_open && !rows[0].bubbles_open);
 }
 
 #[test]

@@ -191,6 +191,20 @@ pub trait BrokerVenue: TradingVenue {
     }
 }
 
+/// Why a chart takes no orders when the venue only follows its feed.
+pub const FEED_CANNOT_ROUTE: &str = "this source does not route orders";
+
+/// The active chart, as a venue judges whether it takes orders from it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChartRoute<'a> {
+    /// The chart's symbol; empty while no chart is open.
+    pub symbol: &'a str,
+    /// The chart's own feed can route orders.
+    pub feed_routes: bool,
+    /// The chart plays a recording.
+    pub replay: bool,
+}
+
 /// What builds the one broker venue the first time a route needs it, with
 /// whatever it needs running beside it (a bridge process, a socket).
 ///
@@ -198,6 +212,19 @@ pub trait BrokerVenue: TradingVenue {
 /// account that routes orders never learns which broker answers or what it
 /// takes to reach it. Ending the implementor ends what it started.
 pub trait BrokerConnector {
+    /// The venue's name, shown until its account says a better one.
+    fn label(&self) -> &'static str {
+        "broker"
+    }
+
+    /// Why the venue takes no orders from `chart`, in the sentence the trader
+    /// reads, or `None` when it does. Asked every frame, before a venue is
+    /// built too: it answers from what is known and starts nothing. By
+    /// default the chart's own feed decides.
+    fn route_block(&self, chart: ChartRoute<'_>) -> Option<&'static str> {
+        (!chart.feed_routes).then_some(FEED_CANNOT_ROUTE)
+    }
+
     /// A venue trading `symbol`, or `None` when it cannot be built now (the
     /// implementor says why in its log). Asked again the next time a route
     /// needs one.

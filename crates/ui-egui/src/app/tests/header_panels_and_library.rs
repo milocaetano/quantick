@@ -111,7 +111,6 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
     let looks = [
         (LayerToggle::Bubbles, PanelSection::Bubbles),
         (LayerToggle::Heatmap, PanelSection::L2),
-        (LayerToggle::LiveStrip, PanelSection::L2),
     ];
     for (toggle, section) in looks {
         let fold = json!({ "section": section.id(), "open": false });
@@ -121,8 +120,8 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
         secondary_click(&mut h, glyph);
         assert!(panel_open(h.state()), "{toggle:?}");
         assert!(
-            unfolded(h.state(), section),
-            "{toggle:?} unfolds {section:?}"
+            !unfolded(h.state(), section),
+            "{toggle:?} lands on the page: {section:?} stays folded under it"
         );
         assert_eq!(
             layers(h.state()),
@@ -132,6 +131,21 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
         settings_call(h.state_mut(), CLOSE_CAPABILITY_ID, json!({})).unwrap();
         h.step();
     }
+    // Asked while the panel is open and scrolled to a section, the page
+    // comes back to the top.
+    let bubbles = json!({ "section": PanelSection::Bubbles.id() });
+    settings_call(h.state_mut(), OPEN_CAPABILITY_ID, bubbles).unwrap();
+    h.run_steps(30);
+    let page_top =
+        |h: &mut AppHarness| painted_text_center(&frame(h), "Show Trail (candles)").map(|at| at.y);
+    let away = page_top(&mut h);
+    let glyph = flow_control(h.state(), layer(LayerToggle::Bubbles)).center();
+    secondary_click(&mut h, glyph);
+    h.run_steps(30);
+    let back = page_top(&mut h).expect("the page is on screen again");
+    assert!(away.is_none_or(|away| away < back), "{away:?} {back}");
+    settings_call(h.state_mut(), CLOSE_CAPABILITY_ID, json!({})).unwrap();
+    h.step();
     for section in PanelSection::ALL {
         let fold = json!({ "section": section.id(), "open": false });
         settings_call(h.state_mut(), SECTION_CAPABILITY_ID, fold).unwrap();
@@ -145,7 +159,10 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
         click(&mut h, entry);
         h.run_steps(30);
         assert!(panel_open(h.state()), "{section:?}");
-        assert!(unfolded(h.state(), section), "{section:?} comes unfolded");
+        assert!(
+            !unfolded(h.state(), section),
+            "{section:?} lands on the page, its section as it was left"
+        );
         assert_eq!(
             layers(h.state()),
             before,

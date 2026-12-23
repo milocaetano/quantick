@@ -12,5 +12,9 @@ quantick-indicators = { path = "../indicators" }
 rquickjs = { workspace = true }
 serde_json = { workspace = true }
 
+[dev-dependencies]
+# The checker whose list of engine globals the tests hold to the engine.
+quantick-script-lint = { path = "../script-lint" }
+
 [lints]
 workspace = true

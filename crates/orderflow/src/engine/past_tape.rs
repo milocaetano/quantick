@@ -40,9 +40,6 @@ pub(super) struct ViewAsk {
     /// unless they ask for all at once, the oracle a resumed fold equals.
     #[cfg(test)]
     pub(super) folds_whole: bool,
-    /// The price rows a shadow engine opens on: those its original held.
-    #[cfg(test)]
-    pub(super) rows: Option<super::price_rows::PriceRows>,
     /// A shadow engine reads its held book as wide as its original did after
     /// a colour switch ([`BookEngine::with_beside`]).
     #[cfg(test)]

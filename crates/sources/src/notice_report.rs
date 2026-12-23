@@ -146,8 +146,8 @@ impl<'a> From<Result<&'a str, &'a str>> for RollNote<'a> {
 /// `PaperTrading::on_timeline_reset`. What is not acceptable is the trader
 /// learning about it afterwards, which is what happened while the only button
 /// on offer said "Try again" and quietly reset the timeline.
-pub const RELOAD_CAPTION: &str = "Reload rebuilds the chart from scratch: it closes any open paper position and \
-     disarms every strategy.";
+pub const RELOAD_CAPTION: &str = "Reload rebuilds the chart from scratch: it erases the recorded L2, \
+     closes any open paper position and disarms every strategy.";
 
 /// What a roll off an unlisted contract does, on the hover of the control
 /// that runs it.
