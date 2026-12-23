@@ -2,8 +2,8 @@
 //!
 //! There is deliberately no `Signal`, `Rule` or `Entry` abstraction beside
 //! it. A strategy is asked one question — *this bar just closed; what do you
-//! want to do?* — and answers with the simulator's own [`Command`] vocabulary.
-//! Everything it may look at travels in the [`BarView`] it is handed, so a
+//! want to do?* — and acts through the port it is lent, in the simulator's own
+//! command vocabulary. Everything it may look at travels with the call, so a
 //! strategy cannot reach for state the harness would not be able to give a
 //! live bot later.
 //!
@@ -18,8 +18,8 @@
 
 use quantick_engine::Bar;
 use quantick_indicators::{Indicator, IndicatorHost, InstanceId, PlotId};
-use quantick_strategy::runner::{StrategyPort, apply_and_echo};
-use quantick_trading::{Command, Order, Position, VenueEvent};
+use quantick_strategy::runner::StrategyPort;
+use quantick_trading::{Order, Position, VenueEvent};
 use rust_decimal::Decimal;
 
 /// A trading rule the harness can run.
@@ -44,72 +44,31 @@ pub trait Strategy {
         Vec::new()
     }
 
-    /// A bar just closed. Return zero or more commands, applied in order.
+    /// A print's simulator events (fills, placements, rejections,
+    /// closures), with the simulator lent through `port` to answer them.
     ///
-    /// Commands take effect from the **next** print onwards: this bar has
-    /// already happened. A strategy that returns nothing is the common case
-    /// and costs nothing — an empty `Vec` does not allocate.
-    ///
-    /// The default returns nothing: a strategy that steps through the port
-    /// itself overrides [`Strategy::on_closed_bar`] instead.
-    fn on_bar(&mut self, view: &BarView<'_>) -> Vec<Command> {
-        let _ = view;
-        Vec::new()
-    }
-
-    /// What the simulator reported — fills, placements, rejections,
-    /// closures — in tape order: once after each print, and once after the
-    /// commands a bar's [`Strategy::on_bar`] issued were applied.
-    ///
-    /// The returned commands are the strategy protecting itself mid-print —
-    /// the kernel closes an operation whose bracket the simulator dropped
-    /// at fill time. The run loop applies them immediately; applying such a
-    /// command emits no events of its own, so one echo settles it. The
-    /// default returns nothing, which is exactly right for the stateless
-    /// signal-followers.
-    fn on_events(&mut self, events: &[VenueEvent]) -> Vec<Command> {
-        let _ = events;
-        Vec::new()
-    }
-
-    /// A print's simulator events, with the simulator lent through `port`
-    /// to answer them.
-    ///
-    /// The default hands them to [`Strategy::on_events`], applies each
-    /// answer and echoes its events back once. The `force-region` kernel
-    /// overrides it to run the strategy crate's shared runner — the very
-    /// step the live chart feeds its armed instances through, so it behaves
-    /// identically under both consumers.
+    /// The default ignores them, which is exactly right for the stateless
+    /// signal-followers. The `force-region` kernel overrides it to run the
+    /// strategy crate's shared runner, the very step the live chart feeds its
+    /// armed instances through, so it behaves identically under both
+    /// consumers.
     fn on_print_events(&mut self, events: &[VenueEvent], port: &mut dyn SimPort) {
-        let commands = self.on_events(events);
-        apply_and_echo(port, commands, |echoed| {
-            let _ = self.on_events(echoed);
-        });
+        let _ = (events, port);
     }
 
-    /// A bar just closed, with the simulator lent through `port`.
+    /// Bar `index` of this session just closed: the same `bar` the chart
+    /// would render, the indicator `signals` committed through it, and the
+    /// simulator lent through `port`.
     ///
-    /// The default builds the [`BarView`], asks [`Strategy::on_bar`], and
-    /// applies each command in order, echoing its events through
-    /// [`Strategy::on_events`]. A strategy that steps itself through the
-    /// shared runner overrides this instead.
+    /// Commands applied to the port take effect from the **next** print
+    /// onwards: this bar has already happened.
     fn on_closed_bar(
         &mut self,
         bar: &Bar,
         index: usize,
         signals: Signals<'_>,
         port: &mut dyn SimPort,
-    ) {
-        let commands = self.on_bar(&BarView {
-            bar,
-            index,
-            signals,
-            account: port.account(),
-        });
-        apply_and_echo(port, commands, |echoed| {
-            let _ = self.on_events(echoed);
-        });
-    }
+    );
 
     /// Called once after the last print of a session, before the next one.
     /// The default does nothing; a stateful rule resets here.
@@ -118,24 +77,10 @@ pub trait Strategy {
 
 /// The simulator as the run loop lends it for one step: the strategy
 /// crate's [`StrategyPort`] — apply a command, read the flat gate — plus the
-/// read-only [`Account`] a [`BarView`] carries.
+/// read-only [`Account`] view.
 pub trait SimPort: StrategyPort {
     /// What the simulator holds right now.
     fn account(&self) -> Account<'_>;
-}
-
-/// Everything a strategy may look at when a bar closes.
-pub struct BarView<'a> {
-    /// The bar that just closed — the same `Bar` the chart would render.
-    pub bar: &'a Bar,
-    /// Its index among this session's closed bars, 0-based. Also the row
-    /// index of every indicator reading for this bar.
-    pub index: usize,
-    /// Committed indicator columns, in the order [`Strategy::indicators`]
-    /// declared them.
-    pub signals: Signals<'a>,
-    /// What the simulator holds right now.
-    pub account: Account<'a>,
 }
 
 /// Read access to the committed indicator columns.
@@ -211,8 +156,8 @@ impl<'a> Signals<'a> {
 
 /// The simulator's state, as a strategy sees it.
 ///
-/// Read-only by construction: a strategy changes the account by returning
-/// commands, never by reaching into it.
+/// Read-only by construction: a strategy changes the account by applying
+/// commands to the port, never by reaching into it.
 #[derive(Clone, Copy)]
 pub struct Account<'a> {
     /// The open net position, if any.

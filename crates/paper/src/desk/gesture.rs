@@ -106,6 +106,8 @@ pub enum CursorHint {
 /// Everything the input pass needs from the frame, gathered by the host.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ChartFrame {
+    /// The pane this pass runs for, one address per pane of the desk's tab.
+    pub pane: usize,
     /// The candles' band, left of any tape lane. The tags, their ✕ and the
     /// bracket handles anchor in it while it has room ([`Self::tag_band`]);
     /// presses, grabs and the aim test against `aim_area`.
@@ -205,28 +207,43 @@ impl InputOutcome {
 /// One line as this frame paints it: where it sits and the price it says.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ShownLevel {
-    /// The hand holds this line, so it follows the pointer.
+    /// The hand holds this line.
     pub held: bool,
-    /// Where it paints, as a raw price: the pointer's while held.
+    /// Where it paints: always [`Self::level`], so line and label never part.
     pub price: f64,
     /// The price it says: the drag snapped to a price the instrument can
-    /// print while held, else its own level. What the trader sees moving is
-    /// what the release will submit.
+    /// print once it is a pull, else its own level. What the trader sees
+    /// moving is what the release will submit.
     pub level: Decimal,
+}
+
+/// The held key's aim: the raw price it stands at and the pointer that put
+/// it there. Only that pointer's travel moves it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AimHold {
+    /// The pane it stands over ([`ChartFrame::pane`]).
+    pub pane: usize,
+    pub hand: Point,
+    pub price: f64,
 }
 
 /// The chart gesture's per-frame state.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Gesture {
     pub drag: PaperDrag,
-    /// Where the hand is holding it, as a raw price.
+    /// The raw price the hand has carried it to; only the hand's own travel
+    /// changes it, never the axis moving under a still pointer.
     pub drag_price: Option<f64>,
+    /// The pointer's row when the line in the hand last read it, in pixels.
+    pub hand_y: Option<f32>,
     /// Where the press that took the line landed, in pixels; `None` once it is a
     /// drag. A release while it stands is a click, not a move.
     pub press_y: Option<f32>,
     /// Whether last frame's held keys were aiming. The release of the aim
     /// is what puts the ruler away: its distance was for that one trade.
     pub aim_held: bool,
+    /// The held key's aim, while one stands over this pane.
+    pub aim_hold: Option<AimHold>,
     /// This frame's cmd preview: input computes, paint reads.
     pub cmd_preview: Option<CmdPreview>,
     /// This frame's opened order tags: input computes, paint and press read.
@@ -256,8 +273,10 @@ impl Default for Gesture {
         Self {
             drag: PaperDrag::None,
             drag_price: None,
+            hand_y: None,
             press_y: None,
             aim_held: false,
+            aim_hold: None,
             cmd_preview: None,
             open_tags: Vec::new(),
             layer_visible: true,
@@ -281,6 +300,7 @@ impl Gesture {
     /// there was one.
     pub fn drop_drag(&mut self) -> bool {
         self.drag_price = None;
+        self.hand_y = None;
         self.press_y = None;
         std::mem::take(&mut self.drag) != PaperDrag::None
     }
@@ -307,19 +327,15 @@ impl Gesture {
                 if (owner, leg) == (held_owner, held_leg)
         ) && level.is_none();
         let held = line != PaperDrag::None && (self.drag == line || creating);
-        let resting = level.map(|level| level.to_f64().unwrap_or_default());
-        if held {
-            let price = self.drag_price.or(resting)?;
-            return Some(ShownLevel {
-                held,
-                price,
-                level: account.snap(price),
-            });
-        }
+        // Not yet a pull (`press_y`): the line rests at its own level.
+        let carried = self
+            .drag_price
+            .filter(|_| held && (self.press_y.is_none() || level.is_none()));
+        let level = carried.map(|price| account.snap(price)).or(level)?;
         Some(ShownLevel {
             held,
-            price: resting?,
-            level: level?,
+            price: level.to_f64().unwrap_or_default(),
+            level,
         })
     }
 
@@ -538,27 +554,28 @@ impl Gesture {
         }
     }
 
-    /// Turn a pending entry-line press into the leg the pull chose, once it
-    /// travelled far enough to mean it.
-    pub(super) fn decide_pending_leg(
-        &mut self,
-        account: &PaperAccount,
-        pointer_y: f32,
-        axis: &dyn PriceAxis,
-    ) {
+    /// Turn a pending entry-line press into the leg the pull chose, once the
+    /// price in the hand stands clear of the entry.
+    pub(super) fn decide_pending_leg(&mut self, account: &PaperAccount) {
         let Some(position) = account.venue().position() else {
             self.drag = PaperDrag::Blocked;
             return;
         };
-        let entry_y = axis.y(position.avg_price.to_f64().unwrap_or_default());
-        let delta = pointer_y - entry_y;
-        if delta.abs() < CREATE_DECIDE_THRESHOLD_PX {
+        let Some(price) = self.drag_price else {
+            return;
+        };
+        // The leg is chosen by *price*, not screen direction: on an inverted
+        // chart up is the loss side for a long. The price it would say has to
+        // be on that side too: a leg on the entry itself is no leg.
+        let entry = position.avg_price.to_f64().unwrap_or_default();
+        let above_entry = price > entry;
+        let said = account.snap(price);
+        if price == entry
+            || said == position.avg_price
+            || (said > position.avg_price) != above_entry
+        {
             return;
         }
-        // The leg is chosen by *price*, not screen direction: on an inverted
-        // chart up is the loss side for a long.
-        let above_entry =
-            axis.price_at(pointer_y) > position.avg_price.to_f64().unwrap_or_default();
         let profit_side = match position.side {
             Side::Buy => above_entry,
             Side::Sell => !above_entry,
@@ -610,6 +627,59 @@ impl Gesture {
                 Some(CursorHint::ResizeVertical)
             }
             PaperDrag::None | PaperDrag::CreateLeg { .. } => None,
+        }
+    }
+}
+
+/// `price` after the hand moved from row `from` to row `to` of `area`: the
+/// travel's worth on this frame's axis, added to the price it was at. A line
+/// the axis left away from the pointer keeps its distance rather than jumping
+/// to it. The move stops at the last `tick` that paints inside the area; a
+/// line the axis already left outside stays there until the hand brings it back.
+pub(super) fn carried(
+    price: f64,
+    [from, to]: [f32; 2],
+    area: Bounds,
+    tick: Decimal,
+    axis: &dyn PriceAxis,
+) -> f64 {
+    // The rows go on past the edge as far as a grab may sit off its line, or
+    // that line could never reach the edge.
+    let slack = LINE_GRAB_RADIUS_PX + CREATE_DECIDE_THRESHOLD_PX;
+    let row = |y: f32| axis.price_at(y.max(area.top() - slack).min(area.bottom() + slack));
+    let travel = row(to) - row(from);
+    if travel == 0.0 {
+        return price;
+    }
+    // Half a pixel in, so the last tick's row never rounds past the edge.
+    let edges = [area.top() + 0.5, area.bottom() - 0.5].map(|y| axis.price_at(y));
+    let tick = tick.to_f64().filter(|tick| *tick > 0.0).unwrap_or(1.0);
+    let low = (edges[0].min(edges[1]) / tick).ceil() * tick;
+    let high = (edges[0].max(edges[1]) / tick).floor() * tick;
+    (price + travel).clamp(low.min(price), high.max(price))
+}
+
+/// Where the line a drag names rests in the account: the price the trader
+/// reads before the hand moves it. `None` for a leg being created and for a
+/// line that is gone.
+pub(super) fn resting_level(account: &PaperAccount, line: PaperDrag) -> Option<Decimal> {
+    match line {
+        PaperDrag::None | PaperDrag::CreateLeg { .. } => None,
+        PaperDrag::Order(id) => {
+            let orders = account.venue().working_orders();
+            orders.iter().find(|order| order.id == id)?.price
+        }
+        PaperDrag::Leg { owner, leg } => leg.level(account.bracket_owner(owner)?.2),
+        PaperDrag::Rung { order, index, leg } => {
+            let (.., bracket, _) = account.bracket_owner(BracketTarget::Order(order))?;
+            let rung = bracket.parts().nth(index)?;
+            match leg {
+                Leg::StopLoss => rung.stop_loss,
+                Leg::TakeProfit => rung.take_profit,
+            }
+        }
+        PaperDrag::Blocked | PaperDrag::CreatePending => {
+            Some(account.venue().position()?.avg_price)
         }
     }
 }

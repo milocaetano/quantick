@@ -81,7 +81,8 @@
 use std::fs;
 use std::path::Path;
 
-use crate::{Finding, size};
+use crate::walk::{self, Links, Listing};
+use crate::{Finding, lex, size};
 
 /// The crates `CLAUDE.md`'s headless sentence names, in the order it names
 /// them.
@@ -364,81 +365,43 @@ fn sources(root: &Path, findings: &mut Vec<Finding>) -> Vec<String> {
         .chain(TOLD_TIME_CRATES)
         .copied()
         .collect();
-    let (paths, unlisted) = rust_sources(root, &crates, &in_scope);
-    for problem in unlisted {
-        findings.push(Finding::new(format!("{problem} — {RULE}"), REMEDY));
+    let listing = rust_sources(root, &crates, &in_scope);
+    for missed in &listing.missed {
+        findings.push(Finding::new(format!("{missed} — {RULE}"), REMEDY));
     }
-    paths
+    listing.files
 }
 
 /// Every workspace-relative file under `crates/<name>/src/` for each of
-/// `crates` that `in_scope` accepts, sorted; and each directory that would
-/// not list, as `<dir>/: directory could not be listed: <error>`.
+/// `crates` that `in_scope` accepts, sorted; and each path the walk could not
+/// look at.
 ///
 /// Shared with [`crate::durable_write`], so the two source scans cannot
 /// disagree about what a walk that failed to open a directory owes the
 /// author.
+///
+/// A crate that is not there is not this scan's finding to make. A renamed or
+/// removed crate is what `graph`'s coverage check and
+/// `the_scanned_crates_are_the_ones_the_rule_names` are for, and reporting it
+/// twice would give the tree two voices on one problem.
 pub(crate) fn rust_sources(
     root: &Path,
     crates: &[&str],
     in_scope: &dyn Fn(&str) -> bool,
-) -> (Vec<String>, Vec<String>) {
-    let mut paths = Vec::new();
-    let mut unlisted = Vec::new();
+) -> Listing {
+    let mut found = Listing::default();
     for name in crates {
-        let dir = root.join("crates").join(name).join("src");
-        collect(&dir, root, in_scope, &mut paths, &mut unlisted);
-    }
-    paths.sort();
-    (paths, unlisted)
-}
-
-fn collect(
-    dir: &Path,
-    root: &Path,
-    in_scope: &dyn Fn(&str) -> bool,
-    paths: &mut Vec<String>,
-    unlisted: &mut Vec<String>,
-) {
-    let entries = match fs::read_dir(dir) {
-        Ok(entries) => entries,
-        // A directory that is not there is not this guard's finding to
-        // make. A renamed or removed crate is what `graph`'s coverage check
-        // and `the_scanned_crates_are_the_ones_the_rule_names` are for, and
-        // reporting it twice would give the tree two voices on one problem.
-        // Every other error still speaks: a locked or unreadable directory
-        // must not produce a green verdict over sources nobody opened.
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return,
-        Err(e) => {
-            unlisted.push(format!(
-                "{}/: directory could not be listed: {e}",
-                relative_to(dir, root)
-            ));
-            return;
-        }
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect(&path, root, in_scope, paths, unlisted);
+        let src = format!("crates/{name}/src");
+        if matches!(root.join(&src).try_exists(), Ok(false)) {
             continue;
         }
-        let relative = relative_to(&path, root);
-        // Through `in_scope`, so the walk and `check_file` cannot disagree --
-        // which they did while this arm carried its own `.rs` test.
-        if in_scope(&relative) {
-            paths.push(relative);
-        }
+        // Through `in_scope`, so the walk and `check_file` cannot disagree.
+        let listing = walk::files(root, &src, Links::Follow, &|_| true, in_scope);
+        found.files.extend(listing.files);
+        found.missed.extend(listing.missed);
     }
-}
-
-/// A workspace-relative path with forward slashes, so a finding reads the
-/// same on either platform.
-fn relative_to(path: &Path, root: &Path) -> String {
-    path.strip_prefix(root)
-        .unwrap_or(path)
-        .to_string_lossy()
-        .replace('\\', "/")
+    found.files.sort();
+    found
 }
 
 /// Whether a workspace-relative path is one this guard reads.
@@ -458,13 +421,10 @@ fn relative_to(path: &Path, root: &Path) -> String {
 /// code -- a finding against a file compiled out of the binary entirely.
 ///
 /// Both spellings, because both are this repository's: `app/tests/` holds
-/// twelve `*_tests.rs` files beside its `mod.rs`. [`crate::cycle::module_of`]
-/// is the existing owner of that pair and the rule copied here; excluding
-/// only the directory would leave the guard blind to the other half the day
-/// a headless crate splits a suite the way `ui-egui` did.
+/// `*_tests.rs` files beside its `mod.rs`. [`lex::is_test_file`] owns the pair.
 fn in_scope(relative: &str) -> bool {
     relative.ends_with(".rs")
-        && !is_test_path(relative)
+        && !lex::is_test_file(relative)
         && (HEADLESS_CRATES.iter())
             .chain(TOOLKIT_FREE_CRATES)
             .chain(TOLD_TIME_CRATES)
@@ -527,16 +487,6 @@ fn toolkit_dependencies(root: &Path, relative: &str) -> Vec<Finding> {
             )
         })
         .collect()
-}
-
-/// Whether a crate-relative path holds test code rather than shipping source.
-///
-/// The same pair [`crate::cycle::module_of`] excludes. Stated once here so
-/// the two arms of `in_scope` read as one rule.
-pub(crate) fn is_test_path(relative: &str) -> bool {
-    relative.split('/').any(|part| part == "tests")
-        || relative.ends_with("/tests.rs")
-        || relative.ends_with("_tests.rs")
 }
 
 /// Every hit in one file's production source.

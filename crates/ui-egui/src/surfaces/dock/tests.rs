@@ -375,6 +375,7 @@ mod cases {
         let scale = crate::chart::PriceScale::from_range(90.0, 110.0, 0.0, 400.0);
         for pressed in [true, false] {
             paper.handle_chart_input(&crate::paper_trading::ChartInput {
+                pane: 0,
                 chart,
                 aim_area: chart,
                 scale: Some(&scale),

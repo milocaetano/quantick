@@ -292,6 +292,14 @@ impl LockRules {
         let rules = self.assets.get(asset).unwrap_or(self);
         if rules.enabled { rules } else { &OFF }
     }
+
+    /// Whether `asset`'s orders are refused or only warned: its section's
+    /// mode, else these rules'. Read even while that section's rules are
+    /// off, since it also decides the risk per trade.
+    #[must_use]
+    pub fn mode_for(&self, asset: &str) -> LockMode {
+        self.assets.get(asset).unwrap_or(self).mode
+    }
 }
 
 #[expect(clippy::trivially_copy_pass_by_ref, reason = "serde's signature")]
@@ -647,6 +655,14 @@ impl TradingLock {
             let rules = day.rules.for_asset(RouteAsset::asset_of(key));
             self.changed |= route_day.trip_cutoff(rules, self.time);
         }
+    }
+
+    /// The mode `asset` trades under now: today's rules, else the rules
+    /// wanted before any day began ([`LockRules::mode_for`]).
+    #[must_use]
+    pub fn mode(&self, asset: &str) -> LockMode {
+        let rules = self.day.as_ref().map_or(&self.wanted, |day| &day.rules);
+        rules.mode_for(asset)
     }
 
     /// Judge an order that would open or grow exposure on `at`; `None`
@@ -1033,6 +1049,12 @@ impl LockHandle {
     /// A number the rules cannot hold.
     pub fn set_rules(&self, rules: LockRules) -> Result<(), PaperError> {
         self.0.borrow_mut().set_rules(rules)
+    }
+
+    /// [`TradingLock::mode`].
+    #[must_use]
+    pub fn mode(&self, asset: &str) -> LockMode {
+        self.0.borrow().mode(asset)
     }
 
     /// [`TradingLock::set_rules_by`].

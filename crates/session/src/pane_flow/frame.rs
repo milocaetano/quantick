@@ -49,7 +49,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         }
         self.sync_published();
         // Zoom, retention and the live edge all move under a held end.
-        self.set_tape_end(self.tape_end);
+        self.clamp_tape_end(self.tape_end);
         let request = ProjectionRequest {
             timeline_revision: timeline.revision,
             first_bar_index: timeline.first_bar_index,
@@ -334,6 +334,14 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Hold the tape at `end`, clamped to now and the retained tape; the
     /// engine hears only a move.
     pub fn set_tape_end(&mut self, end: TapeEnd) {
+        let before = self.tape_end;
+        self.clamp_tape_end(end);
+        if self.tape_end != before {
+            self.tape_end_moves = self.tape_end_moves.wrapping_add(1);
+        }
+    }
+
+    fn clamp_tape_end(&mut self, end: TapeEnd) {
         let live = self
             .cached_live_end_ms()
             .filter(|_| self.config.native_tape());

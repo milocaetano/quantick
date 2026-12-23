@@ -81,14 +81,14 @@ impl PresetEditor<'_> {
                 if !self.presets.insert(kind, &name, inputs) {
                     return None;
                 }
-                self.presets.save(self.path);
+                let _ = self.presets.save(self.path);
                 Some(Intent::PresetSaved { target, name })
             }
             LocalOperation::Delete { name, .. } => {
                 if !self.presets.remove(self.kind?, &name) {
                     return None;
                 }
-                self.presets.save(self.path);
+                let _ = self.presets.save(self.path);
                 Some(Intent::PresetDeleted { target, name })
             }
         }

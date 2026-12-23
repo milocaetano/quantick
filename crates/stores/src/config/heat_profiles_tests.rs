@@ -1,5 +1,5 @@
 use crate::StoreError;
-use crate::config::{AppConfig, EMBEDDED_DEFAULT};
+use crate::config::AppConfig;
 use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE};
 use quantick_orderflow::{HeatProfile, HeatRamp as _};
 
@@ -82,7 +82,7 @@ fn a_taken_name_or_a_key_matching_nothing_is_refused() {
 /// Every asset the shipped config offers opens bluish, B3's included.
 #[test]
 fn the_shipped_config_reads_every_asset_bluish() {
-    let shipped: AppConfig = toml::from_str(EMBEDDED_DEFAULT).unwrap();
+    let shipped: AppConfig = crate::config::embedded();
     shipped.validate().unwrap();
     for (feed, symbol) in [
         ("binance", "BTCUSDT"),

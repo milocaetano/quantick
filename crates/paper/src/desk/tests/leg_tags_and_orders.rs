@@ -171,8 +171,8 @@ fn the_panes_chrome_stands_every_paper_press_down() {
     assert!(
         desk.gesture
             .drag_price
-            .is_some_and(|price| (price - 92.0).abs() < 1e-6),
-        "the drag follows across the chrome"
+            .is_some_and(|price| (price - 92.4).abs() < 1e-4),
+        "the drag follows across the chrome, less the 4 px that made it one"
     );
 
     let released = ChartFrame {
@@ -286,10 +286,10 @@ fn a_click_on_the_position_or_a_leg_flips_money_and_points() {
     assert_eq!(account.pnl_primary(), before, "and back");
 }
 
-/// A line in the hand follows the pointer and says the snapped price; a line
+/// A line in the hand sits on the snapped price it says; a line
 /// at rest, or one beside the dragged one, keeps its own level.
 #[test]
-fn a_dragged_line_follows_the_pointer_and_says_the_snapped_price() {
+fn a_dragged_line_sits_on_the_snapped_price_it_says() {
     let dir = ScratchDir::new("desk-shown-level");
     let mut account = marked_account(&dir);
     let mut desk = Desk::default();
@@ -314,8 +314,8 @@ fn a_dragged_line_follows_the_pointer_and_says_the_snapped_price() {
             .expect("a held line shows");
         assert!(shown.held, "{row}: the hand holds it");
         assert!(
-            (shown.price - 97.4).abs() < 1e-9,
-            "{row}: it follows the pointer"
+            (shown.price - 97.0).abs() < 1e-9,
+            "{row}: it sits on the price it says"
         );
         assert_eq!(
             shown.level,

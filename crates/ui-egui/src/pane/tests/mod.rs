@@ -123,10 +123,18 @@ const TEST_PLOT: egui::Rect = egui::Rect {
     },
 };
 
+/// A flow pane whose bubbles are discs on the candles, no native tape beside.
+fn print_pane() -> ChartPane {
+    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let flow = pane.orderflow.as_mut().expect("a flow pane has an engine");
+    assert!(flow.apply_preset("dense tape", false));
+    pane
+}
+
 /// Build a pane holding one *overlay* indicator, with the projection a
 /// frame would have cached, so the pick can be asked where its line is.
 fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = print_pane();
     // Plot rows map 1:1 onto bar slots, so the fixture needs the bars the
     // columns describe — without them the x mapping has nothing to place
     // the curve on, which is exactly what a chart before its first bar is.
@@ -177,7 +185,7 @@ fn pane_with_overlay(values: Vec<f64>) -> ChartPane {
 /// last — so a test can ask what time a slot is and get an answer that
 /// could only have come from that slot.
 fn pane_with_timed_bars(count: usize) -> ChartPane {
-    let mut pane = ChartPane::flow(1, BarSpec::Tick(50), "TESTUSDT".to_owned());
+    let mut pane = print_pane();
     pane.series.history_prefix = (0..count)
         .map(|index| quantick_engine::Bar {
             open_time: BAR_ZERO_MS + index as i64 * 60_000,

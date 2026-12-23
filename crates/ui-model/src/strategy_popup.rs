@@ -118,8 +118,12 @@ impl BankEffect {
     /// Run the requested write through the authoritative bank; its rows after.
     pub fn apply(self, bank: &mut StrategyBank) -> Intent {
         match self {
-            Self::Save { name, form } => bank.save(&name, *form),
-            Self::Remove(name) => bank.remove(&name),
+            Self::Save { name, form } => {
+                let _ = bank.save(&name, *form);
+            }
+            Self::Remove(name) => {
+                let _ = bank.remove(&name);
+            }
         }
         Intent::BankSnapshot(bank.rows())
     }

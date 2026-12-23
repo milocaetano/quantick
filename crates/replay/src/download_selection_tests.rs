@@ -305,7 +305,7 @@ fn the_estimate_counts_every_selected_day() {
     let estimate = days.estimate(5);
     assert!(estimate.contains("2 of 3 days"), "{estimate}");
     assert!(estimate.contains("1 already here"), "{estimate}");
-    assert!(estimate.contains("93 MB"), "two tapes' worth: {estimate}");
+    assert!(estimate.contains("93.5 MB"), "two tapes' worth: {estimate}");
     assert!(estimate.contains("5 session(s)"), "{estimate}");
 
     let all = [
@@ -553,7 +553,7 @@ fn counts_and_sizes_read_at_a_glance() {
     assert_eq!(prints(389_622), "389,622");
     assert_eq!(prints(1_000_000), "1,000,000");
     assert_eq!(prints(7), "7");
-    assert_eq!(size_label(49_000_000), "46 MB");
+    assert_eq!(size_label(49_000_000), "46.7 MB");
 }
 
 #[test]

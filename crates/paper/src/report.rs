@@ -3,7 +3,7 @@
 //! [`load_history`] reads every session file under the journal folder into one
 //! closing-order timeline; [`ReportView::cut`] filters it by source and a period
 //! (measured back from the newest trade, never a clock) or picked civil days.
-//! The window and its colours stay in `app`.
+//! The window and its colours stay in `ui-egui`.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -470,25 +470,6 @@ impl HeatmapConfig {
         };
     }
 
-    /// Restore the bubble layer's defaults. The native tape and tape only
-    /// are the pane's mode, and the heat's model is the depth map's: they stay.
-    pub fn reset_bubble_visuals(&mut self) {
-        let defaults = Self::default();
-        self.bubble_cluster_ms = defaults.bubble_cluster_ms;
-        self.bubble_dust_merge_ms = defaults.bubble_dust_merge_ms;
-        self.bubble_candle_summary = defaults.bubble_candle_summary;
-        self.volume_dots = defaults.volume_dots;
-        self.bubble_region_rows = defaults.bubble_region_rows;
-        self.bubble_region_ms = defaults.bubble_region_ms;
-        self.bubbles = defaults.bubbles;
-        self.live_lane = LiveLaneStyle {
-            native_tape: self.live_lane.native_tape,
-            tape_only: self.live_lane.tape_only,
-            depth_time_averaging: self.live_lane.depth_time_averaging,
-            ..defaults.live_lane
-        };
-    }
-
     /// Whether any pane still draws the depth map.
     ///
     /// Hiding the map on the candles while the tape still shows it never stops the

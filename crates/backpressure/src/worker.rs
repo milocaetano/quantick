@@ -1,4 +1,4 @@
-//! The worker-thread port. A crate below `app` describes what its worker
+//! The worker-thread port. A crate below the shell layer describes what its worker
 //! does and when one starts; the host that may own threads and a clock
 //! starts it and tells it the time.
 

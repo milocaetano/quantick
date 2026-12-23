@@ -32,15 +32,12 @@ fn captured(name: &str) -> Option<std::ffi::OsString> {
 pub(crate) fn home() -> Option<PathBuf> {
     runtime::home()
 }
-pub(crate) fn resolve(file: &str) -> PathBuf {
-    runtime::resolve(file, captured)
-}
 pub(crate) fn path(file: &str) -> PathBuf {
     runtime::path(file, SCRATCH, captured)
 }
 
-/// Where the trader's own files live this run: the scratch, else the home.
-pub(crate) const TRADER_FILES: runtime::TraderFiles = (SCRATCH, resolve);
+/// The trader's own files follow [`path`], like every store.
+pub(crate) const TRADER_FILES: runtime::TraderFiles = (SCRATCH.is_some(), path);
 
 #[cfg(not(test))]
 pub(crate) const SCRATCH: Option<fn(&str) -> PathBuf> = None;

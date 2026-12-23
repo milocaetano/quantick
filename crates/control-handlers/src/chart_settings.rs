@@ -7,8 +7,8 @@
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_control::error::{ControlError, codes};
+use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
-use quantick_control::{id::ErrorCode, registry::RegistryError};
 use quantick_control_wire::chart_settings::{
     CHART_SETTINGS, CHART_SETTINGS_EVENT_KIND, ChartSettingsInput, ChartSettingsResult,
 };
@@ -132,10 +132,8 @@ fn preset_error(error: PresetError) -> ControlError {
     match error {
         PresetError::Refused(reason) => ControlError::invalid_request(reason),
         PresetError::NotWritten(_) => {
-            let code = quantick_control_wire::held::static_id(ErrorCode::new(
-                codes::CAPABILITY_UNAVAILABLE,
-            ));
-            let mut refused = ControlError::new(code, error.message(), true);
+            let mut refused =
+                ControlError::known(codes::CAPABILITY_UNAVAILABLE, error.message(), true);
             refused.context.details = Some(json!({ "reason": "presets_not_written" }));
             refused
         }

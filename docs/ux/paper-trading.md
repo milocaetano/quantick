@@ -180,6 +180,11 @@ drawings' halo):
   back ("a long's stop loss must sit below the price it protects…"). While
   an SL/TP drags, its tag reads the points distance and the live `R:R`
   against the other leg — the read that turns a drag into a decision.
+- **The price in the hand changes only when the hand moves.** The line starts
+  on its own level and travels as far as the pointer does after the 4 px that
+  tell a pull from a click; an axis that rescales or slides under a still
+  pointer changes nothing. The held key's aim obeys the same rule and starts
+  afresh under the pointer each time the key goes down.
 - **Dragging away from the entry line creates the missing bracket leg** —
   the TradingView gesture: pull to the profit side and a take profit is
   born dashed under the pointer, pull to the losing side for the stop;
@@ -338,11 +343,13 @@ the ruler's step and remembered the same way. Half a declaration is no
 declaration — the symbol goes back to unsized rather than being sized off a
 number still being typed.
 
-**The lock is on.** With a risk per trade set, there is no entry that
-exceeds it: the entry pair disables and the click is refused with the same
-sentence. Where even the smallest tradable size loses more than the budget,
-that is what happens — and the way past it is to raise the risk or turn the
-lock off, both deliberate acts. The kernel itself refuses nothing; it
+**The lock is on.** With a risk per trade set and the trading lock in
+refuse mode (its default), there is no entry that exceeds it: the entry pair
+disables and the click is refused with the same sentence. Where even the
+smallest tradable size loses more than the budget, that is what happens —
+and the way past it is to raise the risk or set the trading lock to warn,
+both deliberate acts. The trading lock's one mode decides for its own rules
+and for the risk per trade alike. The kernel itself refuses nothing; it
 *reports* the over-budget floor with the real number, and the lock is the
 policy that acts on it. That split is what lets a future account-level
 ceiling reuse the same arithmetic.
@@ -364,7 +371,7 @@ Named calls: `trade.risk.set` and `trade.instrument.set_money`, beside
 `risk_amount`, `risk_currency`, `risk_blocks_entry` and `risk_sentence` —
 the last produced by the same function that renders the line on screen, so
 an operator and a trader read one sentence. Launch hook:
-`QUANTICK_PAPER_RISK=<amount>[:<point value>:<size step>:<currency>][:unlocked]`,
+`QUANTICK_PAPER_RISK=<amount>[:<point value>:<size step>:<currency>]`,
 or `<percent>%@<capital>` in place of the amount.
 
 ### Named exit strategies

@@ -29,8 +29,8 @@
 //! `quantick_trading::TradingVenue`, these actions reach it unchanged, and
 //! the permission that guards them is already carved out.
 //!
-//! The family reaches the desk through the window's [`PaperOwner`], lent by
-//! [`PaperHost`] — a blanket over the window's one
+//! The family reaches the desk through the window's [`PaperOwner`], lent as
+//! [`Paper`] by the one blanket over the window's
 //! [`WorkspaceLender`](crate::lend::WorkspaceLender), so the window names no
 //! paper impl: the active tab's paper desk as [`TradeDesk`] — the account,
 //! the ruler and the one `execute` the tab's own buttons trade through — and
@@ -74,8 +74,9 @@ use std::ops::DerefMut;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::invalid;
-use crate::lend::lent_host;
+use crate::lend::{Family, Lend};
 use quantick_control::registry::IdempotencyPolicy::{Forbidden, Optional};
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::readback::{Readback, TRADE_UNREACHABLE_TEST, journal, snapshot};
 use quantick_control_wire::session::PAPER_SCOPE_ID;
 
@@ -102,6 +103,37 @@ pub const CANCEL_CAPABILITY_ID: &str = "trade.order.cancel";
 pub const FLATTEN_CAPABILITY_ID: &str = "trade.position.flatten";
 
 pub const REVERSE_CAPABILITY_ID: &str = "trade.position.reverse";
+
+pub const PLACE_COMMAND: CommandId<PlaceInput> = CommandId::new(PLACE_CAPABILITY_ID);
+pub const FLATTEN_COMMAND: CommandId<FlattenInput> = CommandId::new(FLATTEN_CAPABILITY_ID);
+pub const REVERSE_COMMAND: CommandId<ReverseInput> = CommandId::new(REVERSE_CAPABILITY_ID);
+
+/// BUY or SELL as the toolbar and Shift+B or Shift+S press it: a market
+/// order the ticket sizes.
+#[must_use]
+pub fn market_by_ticket(side: quantick_engine::Side) -> Invoke {
+    let input = PlaceInput {
+        side: side.into(),
+        kind: ActionEntryKind::Market,
+        quantity: None,
+        price: None,
+        stop_loss: None,
+        take_profit: None,
+    };
+    Invoke::new(PLACE_COMMAND, &input)
+}
+
+/// Shift+R and the toolbar's Reverse.
+#[must_use]
+pub fn reverse() -> Invoke {
+    Invoke::new(REVERSE_COMMAND, &ReverseInput {})
+}
+
+/// Shift+F.
+#[must_use]
+pub fn flatten() -> Invoke {
+    Invoke::new(FLATTEN_COMMAND, &FlattenInput {})
+}
 
 /// The order vocabulary the trade calls state, from its owner.
 pub use quantick_trading::{ActionEntryKind, ActionSide};
@@ -211,8 +243,9 @@ pub struct SetRiskInput {
     /// The currency `capital` is in.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub currency: Option<String>,
-    /// Whether an entry over the risk per trade is refused. Left out, the
-    /// lock stays as it is.
+    /// Retired: any value is refused. The trading lock's mode decides
+    /// whether an entry over the risk per trade is refused, set with
+    /// `trade.lock.set`. Kept so the published schema still reads.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub lock: Option<bool>,
 }
@@ -436,12 +469,19 @@ pub trait PaperOwner {
     }
 }
 
-lent_host! {
-    /// The window lends its [`PaperOwner`] for one call.
-    pub trait PaperHost {
-        fn paper(&mut self) -> Box<dyn PaperOwner + '_>;
+/// The paper family: the trade, P&L, Trades ledger and journal export calls
+/// borrow the window's [`PaperOwner`] for their length.
+pub struct Paper;
+
+impl Family for Paper {
+    type Lent<'a> = Box<dyn PaperOwner + 'a>;
+}
+
+/// Lent calls that are themselves the owner convert as they are.
+impl<'a, T: PaperOwner + 'a> From<T> for Box<dyn PaperOwner + 'a> {
+    fn from(owner: T) -> Self {
+        Box::new(owner)
     }
-    impl From;
 }
 
 /// The active desk's answer to `events`, whatever the call was.
@@ -477,9 +517,7 @@ fn run(
 ) -> Result<TradeResult, ControlError> {
     // A broker order from anyone but the trader's hand is the config's to
     // allow; refused before it reaches the desk.
-    if let Some(refusal) = paper.broker_write_block(crate::trade_account::actor_of(actor)) {
-        return Err(crate::trade_account::refusal_error(refusal));
-    }
+    crate::trade_account::write_allowed(paper, actor)?;
     let outcome = paper
         .active_desk_mut()
         .ok_or_else(no_chart_open)?
@@ -515,7 +553,7 @@ fn paused_error(gate: &quantick_sources::sync::Desync) -> ControlError {
 
 /// Every order and position call runs the command its input states where a
 /// click runs it.
-fn order<C, H: PaperHost + ?Sized>(
+fn order<C, H: Lend<Paper> + ?Sized>(
     call: C,
     host: &mut H,
     actor: &ActorContext,
@@ -524,14 +562,14 @@ where
     TradeCommand: TryFrom<C, Error = quantick_session::error::SessionError>,
 {
     let command = TradeCommand::try_from(call).map_err(invalid)?;
-    run(&mut *host.paper(), actor, command)
+    run(&mut *host.lend(), actor, command)
 }
 
 /// Place a simulated order, over [`PlaceInput`]: a local marker, since the wire
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct PlaceOrder;
 
-impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
+impl<H: Lend<Paper> + ?Sized> Call<H> for PlaceOrder {
     type Input = PlaceInput;
     type Answer = TradeResult;
 
@@ -549,7 +587,7 @@ impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
             pagination: None,
         },
         event: Some(PLACE_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
+        replay: ReplayTrace::AgentsOnly,
     };
 
     fn run<A: JournalAccess>(
@@ -569,7 +607,7 @@ impl<H: PaperHost + ?Sized> Call<H> for PlaceOrder {
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct AttachBracket;
 
-impl<H: PaperHost + ?Sized> Call<H> for AttachBracket {
+impl<H: Lend<Paper> + ?Sized> Call<H> for AttachBracket {
     type Input = BracketInput;
     type Answer = TradeResult;
 
@@ -607,7 +645,7 @@ impl<H: PaperHost + ?Sized> Call<H> for AttachBracket {
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct CancelOrder;
 
-impl<H: PaperHost + ?Sized> Call<H> for CancelOrder {
+impl<H: Lend<Paper> + ?Sized> Call<H> for CancelOrder {
     type Input = CancelInput;
     type Answer = TradeResult;
 
@@ -645,7 +683,7 @@ impl<H: PaperHost + ?Sized> Call<H> for CancelOrder {
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct FlattenPosition;
 
-impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
+impl<H: Lend<Paper> + ?Sized> Call<H> for FlattenPosition {
     type Input = FlattenInput;
     type Answer = TradeResult;
 
@@ -663,7 +701,7 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
             pagination: None,
         },
         event: Some(FLATTEN_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
+        replay: ReplayTrace::AgentsOnly,
     };
 
     fn run<A: JournalAccess>(
@@ -683,7 +721,7 @@ impl<H: PaperHost + ?Sized> Call<H> for FlattenPosition {
 /// input's crate is not this one (the orphan rule; the marker keeps a `Call` move legal).
 pub struct ReversePosition;
 
-impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
+impl<H: Lend<Paper> + ?Sized> Call<H> for ReversePosition {
     type Input = ReverseInput;
     type Answer = TradeResult;
 
@@ -701,7 +739,7 @@ impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
             pagination: None,
         },
         event: Some(REVERSE_EVENT_KIND),
-        replay: ReplayTrace::Recorded,
+        replay: ReplayTrace::AgentsOnly,
     };
 
     fn run<A: JournalAccess>(
@@ -719,12 +757,12 @@ impl<H: PaperHost + ?Sized> Call<H> for ReversePosition {
 
 /// Edit the active desk's ticket with `edit`, persist `change` when it
 /// names one, and answer what the desk now shows.
-fn ticket<H: PaperHost + ?Sized>(
+fn ticket<H: Lend<Paper> + ?Sized>(
     host: &mut H,
     change: Option<SharedChange>,
     edit: impl FnOnce(&mut dyn TradeDesk) -> Result<(), ControlError>,
 ) -> Result<TradeResult, ControlError> {
-    let mut owner = host.paper();
+    let mut owner = host.lend();
     let paper = &mut *owner;
     edit(paper.active_desk_mut().ok_or_else(no_chart_open)?)?;
     if let Some(change) = change {
@@ -733,7 +771,7 @@ fn ticket<H: PaperHost + ?Sized>(
     answer(paper, &[])
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SelectStrategyInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SelectStrategyInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -779,7 +817,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SelectStrategyInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SetRulerInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetRulerInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -816,7 +854,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRulerInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetRiskInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -825,7 +863,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
             id: SET_RISK_CAPABILITY_ID,
             module: TRADE_MODULE_ID,
             title: "Set the risk per trade",
-            description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - and whether an entry whose stop risks more than that is refused - with the lock on, an entry on an instrument trading in another currency than a fixed amount's is refused too, since nothing here converts. An agent may only tighten it: taking the lock down, moving the basis off the one in force, raising the amount or percent in force, stamping the amount with another currency, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
+            description: "Says what one trade may lose - a fixed amount, or a share of the capital declared for the instrument's currency - an entry whose stop risks more than that is refused while the trading lock's mode is refuse, and only warned while it is warn (trade.lock.set sets it; a `lock` field here is refused) - in refuse mode an entry on an instrument trading in another currency than a fixed amount's is refused too, since nothing here converts. An agent may only tighten it: moving the basis off the one in force, raising the amount or percent in force, stamping the amount with another currency, or raising or clearing the capital a percent risk is sized on is refused as control.permission_denied for anyone but the trader. Shapes the size the next order would carry; changes no order that exists and never touches an open position.",
             permissions: &[TRADE_PERMISSION_ID],
             stale_input_safety: Some(
                 "The call answers with the risk that is now set and with what it makes of the entry the ticket is holding, including the reason when it can name no size, so a caller sees the same sentence the trader is reading. It changes nothing that is already working.",
@@ -856,7 +894,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetRiskInput {
     }
 }
 
-impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
+impl<H: Lend<Paper> + ?Sized> Call<H> for SetInstrumentMoneyInput {
     type Input = Self;
     type Answer = TradeResult;
 
@@ -897,7 +935,7 @@ impl<H: PaperHost + ?Sized> Call<H> for SetInstrumentMoneyInput {
 /// else opens.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: PaperHost + ?Sized,
+    H: Lend<Paper> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<SelectStrategyInput, _, _>(registry)?;

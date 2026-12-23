@@ -156,8 +156,7 @@ default_symbols = ["WINFUT", "WINZ26"]
         .expect("disable second plugin");
 
     let registry = PluginRegistry::discover(&plugins_root);
-    let mut config: crate::config::AppConfig =
-        toml::from_str(crate::config::EMBEDDED_DEFAULT).expect("embedded config parses");
+    let mut config: crate::config::AppConfig = crate::config::embedded();
     config.register_installed_plugins(&registry);
 
     let (venues, markets) = config.market_catalog(&crate::symbols_file::AddedSymbols::default());
@@ -191,10 +190,10 @@ default_symbols = ["WINFUT", "WINZ26"]
         .iter_mut()
         .find(|feed| feed.id == "cedro-crystal")
         .expect("registered plugin feed");
-    configured.bubble_preset = Some("default".to_string());
+    configured.bubble_preset = Some("dense tape".to_string());
     let win = config.bubble_asset("cedro-crystal", "WINZ26");
     assert_eq!(win.key, "WINZ26");
-    assert_eq!(win.preset.as_deref(), Some("default"));
+    assert_eq!(win.preset.as_deref(), Some("dense tape"));
     assert!(win.mode.is_none());
 
     assert!(

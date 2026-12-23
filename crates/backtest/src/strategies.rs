@@ -18,7 +18,9 @@ use quantick_strategy::runner;
 use quantick_trading::{Bracket, Command};
 use rust_decimal::Decimal;
 
-use crate::strategy::{Account, BarView, Signals, SimPort, Strategy};
+use quantick_strategy::runner::apply_and_echo;
+
+use crate::strategy::{Account, Signals, SimPort, Strategy};
 
 /// Protective distances in points, applied to each entry.
 ///
@@ -164,15 +166,21 @@ impl Strategy for EmaCross {
         ]
     }
 
-    fn on_bar(&mut self, view: &BarView<'_>) -> Vec<Command> {
-        let fast_now = view.signals.latest(Self::FAST, VALUE);
-        let slow_now = view.signals.latest(Self::SLOW, VALUE);
-        let fast_before = view.signals.back(Self::FAST, VALUE, 1);
-        let slow_before = view.signals.back(Self::SLOW, VALUE, 1);
+    fn on_closed_bar(
+        &mut self,
+        _bar: &Bar,
+        _index: usize,
+        signals: Signals<'_>,
+        port: &mut dyn SimPort,
+    ) {
+        let fast_now = signals.latest(Self::FAST, VALUE);
+        let slow_now = signals.latest(Self::SLOW, VALUE);
+        let fast_before = signals.back(Self::FAST, VALUE, 1);
+        let slow_before = signals.back(Self::SLOW, VALUE, 1);
         // `na` during warmup. A comparison against NaN is false either way,
         // but reading it explicitly says the absence was considered.
         if fast_now.is_nan() || slow_now.is_nan() || fast_before.is_nan() || slow_before.is_nan() {
-            return Vec::new();
+            return;
         }
 
         let crossed_up = fast_now > slow_now && fast_before <= slow_before;
@@ -182,11 +190,11 @@ impl Strategy for EmaCross {
         } else if crossed_down {
             Side::Sell
         } else {
-            return Vec::new();
+            return;
         };
 
         if self.confirm_with_flow {
-            let flow = view.signals.latest(Self::FLOW, VALUE);
+            let flow = signals.latest(Self::FLOW, VALUE);
             let agrees = match side {
                 Side::Buy => flow > 0.0,
                 Side::Sell => flow < 0.0,
@@ -194,10 +202,11 @@ impl Strategy for EmaCross {
             // NaN flow fails both comparisons, so an unknown reading is
             // treated as "not confirmed" rather than as agreement.
             if !agrees {
-                return Vec::new();
+                return;
             }
         }
-        follow(Some(side), self.quantity, self.protection, &view.account)
+        let commands = follow(Some(side), self.quantity, self.protection, &port.account());
+        apply_and_echo(port, commands, |_| {});
     }
 }
 

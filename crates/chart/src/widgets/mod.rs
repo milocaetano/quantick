@@ -4,7 +4,6 @@
 //! same values, so the screen and the read cannot disagree.
 
 use quantick_appearance::Token;
-use quantick_engine::civil::{TzOffset, civil_utc};
 use rust_decimal::Decimal;
 
 use crate::footprint_projection::fmt_qty;
@@ -72,10 +71,4 @@ fn amount(value: Decimal, unit: big_trades::NotionalUnit) -> String {
         fmt_qty(value)
     };
     format!("{}{figure}", unit.prefix)
-}
-
-/// `00:13:52` in `tz`.
-fn clock_text(timestamp_ms: i64, tz: TzOffset) -> String {
-    let (_, _, _, hour, minute, second) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
-    format!("{hour:02}:{minute:02}:{second:02}")
 }

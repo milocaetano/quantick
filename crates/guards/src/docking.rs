@@ -5,15 +5,15 @@
 //! same registry an agent reaches. The older mechanisms were a hand-written
 //! host trait per family (`lent_host!`), a `UiCommand` variant with its
 //! `execute` arm, a hand-written handler registered outside `call.rs`, and a
-//! `HostEffect` arm settling a surface's ask. Trade alone still docks through
-//! the first two; the host traits and effect arms left are kept on purpose,
+//! `HostEffect` arm settling a surface's ask. No family docks through the
+//! first three; the host traits and effect arms left are kept on purpose,
 //! for the reasons in `docs/architecture/docking-shape.md`.
 //!
 //! Three parts. The ratchet keeps one recorded count per [`TOKENS`] entry in
 //! the manifest's `[docking]` section, with a `!budget` over their sum:
 //! growth fails, a fall asks for `--tighten`, and a raise is a signed
 //! fragment like any other ratchet's. The hold keeps each [`FINISHED`] way at
-//! zero outside the one file that may still use it, and no raise lifts it.
+//! zero in every file, and no raise lifts it.
 //! The ban holds every [`CONVERTED`] family at zero: its files may not hold
 //! the tokens it was converted away from, and its retired tokens may not
 //! appear anywhere under `crates/`, tests included. A converted family is one
@@ -30,6 +30,7 @@ use crate::Finding;
 use crate::error::GuardError;
 use crate::lex;
 use crate::ratchet::{self, Policy, Unmeasured};
+use crate::walk::{self, Links, Missed};
 
 /// The recorded counts and their budget.
 pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
@@ -64,8 +65,8 @@ pub const CONVERTED_REMEDY: &str = "A family converted to the one docking shape 
     There is no exception list: a converted family stays converted.";
 
 /// What the guard asks for when a finished way of docking is used again.
-pub const FINISHED_REMEDY: &str = "This way of docking is finished: only the trade family's own \
-    file may still use it, and no raise allows another. Write the capability as a `Call` bound \
+pub const FINISHED_REMEDY: &str = "This way of docking is finished: no file may use it, and no \
+    raise allows one. Write the capability as a `Call` bound \
     `H: Lend<F>`, dock it with `dock_call`, and have the UI invoke it by its `CommandId`.";
 
 /// This guard's ratchet: the shared mechanism, with this guard's wording.
@@ -132,28 +133,8 @@ pub const TOKENS: [Token; 5] = [
     },
 ];
 
-/// A counted way no family but trade may use again: its token's label, and
-/// the one file that may still hold it with how many it may hold there.
-pub struct Finished {
-    pub label: &'static str,
-    pub except: Option<(&'static str, usize)>,
-}
-
-/// Every finished way.
-pub const FINISHED: [Finished; 3] = [
-    Finished {
-        label: "lent_host",
-        except: Some(("crates/control-handlers/src/trade.rs", 1)),
-    },
-    Finished {
-        label: "ui_command_variant",
-        except: Some(("crates/ui-model/src/command.rs", 1)),
-    },
-    Finished {
-        label: "handler_registration",
-        except: None,
-    },
-];
+/// The counted ways no family may use again, by their token's label.
+pub const FINISHED: [&str; 3] = ["lent_host", "ui_command_variant", "handler_registration"];
 
 /// A family converted to the one shape: its files and the tokens they may
 /// no longer hold, and the tokens it retired from every file under `crates/`.
@@ -533,6 +514,20 @@ pub const CONVERTED: &[Converted] = &[
         refused: &["lent_host!", ".register(", "PaperHost"],
         retired: &[],
     },
+    Converted {
+        family: "trade",
+        files: &[
+            "crates/control-handlers/src/session_journal_export.rs",
+            "crates/control-handlers/src/trade.rs",
+            "crates/control-handlers/src/trade_account.rs",
+            "crates/control-handlers/src/trade_kill.rs",
+            "crates/control-handlers/src/trade_lock.rs",
+            "crates/control-handlers/src/trade_position.rs",
+            "crates/control-handlers/src/trade_reconcile.rs",
+        ],
+        refused: &["lent_host!", ".register("],
+        retired: &["PaperHost"],
+    },
     // The last untyped doors: what registered a handler by hand, and the host
     // that let a window run a `UiCommand` of any family.
     Converted {
@@ -694,10 +689,17 @@ fn host_effect_arms(text: &[u8]) -> usize {
 /// order; an error naming every path that could not be read, never a
 /// smaller count.
 pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
-    let (mut found, mut missed) = (Vec::new(), Vec::new());
-    lex::files(root, "crates", &mut found, &mut missed);
+    let production = |path: &str| path.ends_with(".rs") && !lex::is_test_file(path);
+    let listing = walk::files(
+        root,
+        "crates",
+        Links::Follow,
+        &walk::outside_tests,
+        &production,
+    );
+    let mut missed: Vec<String> = listing.missed.iter().map(Missed::line).collect();
     let mut counts: BTreeMap<&str, usize> = TOKENS.iter().map(|t| (t.label, 0)).collect();
-    for relative in &found {
+    for relative in &listing.files {
         let applies: Vec<&Token> = TOKENS
             .iter()
             .filter(|t| relative.starts_with(t.under) && t.except != Some(relative.as_str()))
@@ -730,48 +732,20 @@ pub fn measured(root: &Path) -> Result<usize, Unmeasured> {
     inventory(root).map(|counts| ratchet::total(&counts))
 }
 
-/// Every `.rs` file under `dir`, test files included, sorted.
-fn all_sources(root: &Path, dir: &str, found: &mut Vec<String>) -> Result<(), GuardError> {
-    let entries = fs::read_dir(root.join(dir))
-        .map_err(|error| GuardError::located(dir, format!("unreadable directory: {error}")))?;
-    let mut names = Vec::new();
-    for entry in entries {
-        let entry = entry
-            .map_err(|error| GuardError::located(dir, format!("unreadable entry: {error}")))?;
-        names.push(entry.file_name().to_string_lossy().into_owned());
-    }
-    names.sort();
-    for name in names {
-        let path = format!("{dir}/{name}");
-        if root.join(&path).is_dir() {
-            if name != "target" {
-                all_sources(root, &path, found)?;
-            }
-        } else if name.ends_with(".rs") {
-            found.push(path);
-        }
-    }
-    Ok(())
-}
-
 /// The finished ways one file's production code uses past what it may hold.
 fn held_in(relative: &str, source: &str) -> Vec<Finding> {
     if lex::is_test_file(relative) {
         return Vec::new();
     }
     let text = lex::production(source);
-    let over = |way: &Finished| {
-        let token = TOKENS.iter().find(|token| token.label == way.label)?;
+    let over = |way: &&str| {
+        let token = TOKENS.iter().find(|token| token.label == *way)?;
         if !relative.starts_with(token.under) || token.except == Some(relative) {
             return None;
         }
-        let allowed = (way.except).map_or(0, |(file, most)| most * usize::from(file == relative));
         let count = (token.count)(&text);
-        let line = format!(
-            "  {relative}: {count} {}, a finished way of docking ({allowed} allowed here)",
-            way.label
-        );
-        (count > allowed).then(|| Finding::new(line, FINISHED_REMEDY))
+        let line = format!("  {relative}: {count} {way}, a finished way of docking");
+        (count > 0).then(|| Finding::new(line, FINISHED_REMEDY))
     };
     FINISHED.iter().filter_map(over).collect()
 }
@@ -833,12 +807,12 @@ pub fn converted(root: &Path) -> Vec<Finding> {
             Finding::new(line, CONVERTED_REMEDY)
         })
         .collect();
-    let mut sources = Vec::new();
-    if let Err(error) = all_sources(root, "crates", &mut sources) {
-        findings.push(Finding::new(format!("  {error}"), UNMEASURED_REMEDY));
-        return findings;
-    }
-    for relative in sources {
+    let rust = |path: &str| path.ends_with(".rs");
+    let listing = walk::files(root, "crates", Links::Follow, &walk::outside_target, &rust);
+    findings.extend(
+        (listing.missed.iter()).map(|missed| Finding::new(missed.line(), UNMEASURED_REMEDY)),
+    );
+    for relative in listing.files {
         findings.extend(banned_in(root, &relative));
     }
     findings

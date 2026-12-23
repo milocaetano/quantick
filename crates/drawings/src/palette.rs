@@ -1,5 +1,5 @@
 //! The window theme's tokens a mark paints with, as the chart's own colour
-//! type; `app` pins each copy to its token with a test.
+//! type; `ui-egui` pins each copy to its token with a test.
 
 use quantick_chart::style::PremultipliedRgba;
 

@@ -1,55 +1,25 @@
 # Architecture in one page
 
-quantick is a Cargo workspace of small crates in `crates/`. This page is the
-newcomer's map: how the crates stack, where a new feature goes, how a trade
-reaches the chart and where tests live. Deeper design notes are in
-[architecture/](architecture/). [AGENTS.md](../AGENTS.md) says what every crate
-owns, and the [glossary](glossary.md) defines the terms used here.
+quantick is a Cargo workspace of small crates in `crates/`. This page says
+how the crates stack, how a trade reaches the chart and where tests live.
+Deeper design notes are in [architecture/](architecture/).
+[AGENTS.md](../AGENTS.md) says what every crate owns, and the
+[glossary](glossary.md) defines the terms used here.
 
 ## The layers
 
-Higher crates use lower ones, never the reverse. This diagram is copied from
-`RANK` in `crates/guards/src/graph.rs`, which is the authority.
-
-```text
-rank 9  ui-egui                         the desktop window (egui painting, input)
-rank 8  shell-runtime                   the window's non-egui runtime (workers, sound, homes)
-rank 7  gateway  ui-model  cli          control listener, UI logic, headless shell
-rank 6  control-handlers                what each control call does
-rank 5  control-wire  session  backtest
-rank 4  drawings  stores
-rank 3  chart  feed  paper  strategy
-rank 2  pine  sim  mcp  alerts  chart-interaction  broker-mt5
-        feed-binance  feed-hyperliquid  feed-plugin
-rank 1  indicators  trading  replay  sources  orderflow  workspace
-        control-host  control-local  feed-mt5
-rank 0  engine  orderbook  control  appearance  layers  backpressure
-        operability  platform  test-support  guards
-```
-
-**The rank rule.** Every dependency edge must point to a strictly lower rank, so
-no cycle can form. The `guards` crate fails the build on a reverse edge or a
-module cycle.
+Higher crates use lower ones, never the reverse. Each crate's rank is in
+`RANK` in [`crates/guards/src/graph.rs`](../crates/guards/src/graph.rs). Every
+dependency edge must point to a strictly lower rank, so no cycle can form; the
+`guards` crate fails the build on a reverse edge or a module cycle.
 
 ## Where a feature goes
 
 A feature is a new file plus one registration line, not edits spread through
-`ui-egui`. The full recipe is
-[.claude/skills/new-extension/SKILL.md](../.claude/skills/new-extension/SKILL.md).
-
-- **An indicator** (script): add `crates/ui-egui/scripts/<name>.pine`, then list
-  it in `crates/stores/src/script_library/catalog.rs`: one pair in
-  `EMBEDDED_SCRIPTS` (for example `"rsi.pine"`) and one `ScriptMetadata` in
-  `POPULAR_INDICATORS`.
-- **An indicator** (native Rust): add a file such as
-  `crates/indicators/src/native/ema.rs`, then one `pub use` and one `Native`
-  entry in `NATIVES` in `crates/indicators/src/native/mod.rs`.
-- **A bar type**: a file such as `crates/engine/src/bar_registry/definitions/dollar.rs`
-  plus one row in the `register!` block of `definitions/mod.rs`
-  (`dollar => DOLLAR,`).
-- **A UI surface**: a model in `crates/ui-model/src/`, a view in
-  `crates/ui-egui/src/surfaces/`, one row in `crates/ui-model/src/catalog.rs`
-  (see [headless-ui.md](../.claude/skills/new-extension/references/headless-ui.md)).
+`ui-egui`. The recipe for each kind is
+[.claude/skills/new-extension/SKILL.md](../.claude/skills/new-extension/SKILL.md);
+[CONTRIBUTING.md](../CONTRIBUTING.md#your-first-change-add-an-indicator) walks
+through one.
 
 ## How a trade flows
 

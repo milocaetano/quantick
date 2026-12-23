@@ -4,13 +4,13 @@
 //! `<stamp>.rerun-N.csv` when the same tape was traded again), so three replays of one
 //! recording are three sessions. This module names a session ([`SessionKey`]), reads
 //! its file ([`SessionInfo`]), filters rows ([`LedgerFilter`]) and groups them by day
-//! and session ([`group_by_day_and_session`]); the painting stays in `app`.
+//! and session ([`group_by_day_and_session`]); the painting stays in `ui-egui`.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use quantick_engine::civil::{CivilDate, DateRange, TzOffset, civil_utc};
+use quantick_engine::civil::{CivilDate, ClockPrecision, DateRange, TzOffset, fmt_clock};
 use quantick_sim::history::{self, SessionSource};
 use quantick_trading::{ClosedTrade, Positions};
 use rust_decimal::Decimal;
@@ -294,15 +294,13 @@ fn widen(span: Option<(i64, i64)>, trade: &ClosedTrade) -> Option<(i64, i64)> {
 /// `HH:MM` of `timestamp_ms` in the display timezone.
 #[must_use]
 pub fn clock_minute(timestamp_ms: i64, tz: TzOffset) -> String {
-    let (.., hour, minute, _) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
-    format!("{hour:02}:{minute:02}")
+    fmt_clock(timestamp_ms, tz, ClockPrecision::Minute)
 }
 
 /// `HH:MM:SS` of `timestamp_ms` in the display timezone.
 #[must_use]
 pub fn clock_second(timestamp_ms: i64, tz: TzOffset) -> String {
-    let (.., hour, minute, second) = civil_utc(timestamp_ms.saturating_add(tz.offset_ms()));
-    format!("{hour:02}:{minute:02}:{second:02}")
+    fmt_clock(timestamp_ms, tz, ClockPrecision::Second)
 }
 
 /// The word a session's source reads as.

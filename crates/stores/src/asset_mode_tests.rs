@@ -16,7 +16,7 @@ const SPOT_SPHERES: &str = "Binance BTC Spot spheres";
 const CRYPTO_DEFAULT: &str = "Crypto default";
 
 fn shipped() -> AppConfig {
-    toml::from_str(crate::config::EMBEDDED_DEFAULT).unwrap()
+    crate::config::embedded()
 }
 
 fn mode(unit: &str) -> AssetMode {
@@ -476,7 +476,7 @@ fn legacy_look_survives_a_moved_key_through_spot_edits_resets_and_restarts() {
     let config = venue_config();
     let mut file = AssetBubblesFile::default();
     let mut legacy =
-        AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+        AssetBubbles::declared(bubble_presets::embedded().get("3d spheres").unwrap(), false);
     legacy.look.bubbles.max_radius = 21.0;
     file.assets.insert("BTCUSDT".to_owned(), legacy.clone());
     save_to(&path, &file).unwrap();
@@ -553,7 +553,8 @@ fn a_moved_key_keeps_a_look_already_stored_under_it() {
     let config = venue_config();
     let key = config.bubble_asset("hyperliquid", "BTCUSDT").key;
     let mut file = AssetBubblesFile::default();
-    let legacy = AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+    let legacy =
+        AssetBubbles::declared(bubble_presets::embedded().get("3d spheres").unwrap(), false);
     let scoped =
         AssetBubbles::declared(bubble_presets::embedded().get("dense tape").unwrap(), false);
     file.assets.insert("BTCUSDT".to_owned(), legacy);
@@ -621,7 +622,7 @@ fn the_move_runs_at_load_and_writes_only_when_a_copy_lands() {
     let dir = ScratchDir::new("asset-mode-move-at-load");
     let path = dir.join(ASSETS_FILE);
     let mut legacy =
-        AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+        AssetBubbles::declared(bubble_presets::embedded().get("3d spheres").unwrap(), false);
     legacy.look.bubbles.max_radius = 23.0;
     let mut file = AssetBubblesFile::default();
     file.assets.insert("BTCUSDT".to_owned(), legacy.clone());
@@ -669,7 +670,8 @@ fn the_move_runs_at_load_and_writes_only_when_a_copy_lands() {
 fn a_mode_added_after_the_first_migration_still_moves_its_look() {
     let dir = ScratchDir::new("asset-mode-added-later");
     let path = dir.join(ASSETS_FILE);
-    let mut btc = AssetBubbles::declared(bubble_presets::embedded().get("default").unwrap(), false);
+    let mut btc =
+        AssetBubbles::declared(bubble_presets::embedded().get("3d spheres").unwrap(), false);
     btc.look.bubbles.max_radius = 23.0;
     let mut eth = btc.clone();
     eth.look.bubbles.max_radius = 27.0;

@@ -1,20 +1,22 @@
 //! The masked view the lexical guards take of a Rust file: comments and
 //! literal contents blanked to spaces, newlines kept, so a banned word in a
 //! comment or a string is never a finding. [`is_test_file`] says which files
-//! those guards skip whole; [`production`] also blanks `#[cfg(test)]` items
-//! and [`files`] lists a tree's production files.
+//! every guard counts as test code; [`production`] also blanks `#[cfg(test)]`
+//! items, and [`production_lines`] drops the lines they fill.
 
-/// `is_test_file`: a file only tests compile — under a `tests` directory, a
-/// `tests.rs` or `*_tests.rs` sidecar, or inside a `*_tests` directory.
+use std::ops::Range;
+
+/// `is_test_file`: a file only tests compile — under a `tests` directory, or a
+/// `tests.rs` or `*_tests.rs` sidecar. The one answer every guard uses.
+///
+/// A `*_tests` directory alone is not enough: nothing stops a production module
+/// from living in one, so its files carry the suffix themselves.
 pub(crate) fn is_test_file(relative: &str) -> bool {
     let parts: Vec<&str> = relative.split('/').collect();
     let Some((name, dirs)) = parts.split_last() else {
         return false;
     };
-    dirs.contains(&"tests")
-        || *name == "tests.rs"
-        || name.ends_with("_tests.rs")
-        || dirs.iter().any(|dir| dir.ends_with("_tests"))
+    dirs.contains(&"tests") || *name == "tests.rs" || name.ends_with("_tests.rs")
 }
 
 /// `is_ident_char`: what Python's `str.isalnum()` or `_` accepts.
@@ -133,39 +135,6 @@ pub(crate) fn mask(source: &[char]) -> Vec<char> {
     out
 }
 
-/// Every production `.rs` file under `dir`, sorted; directories that could
-/// not be listed go to `missed`, never read as empty.
-pub(crate) fn files(
-    root: &std::path::Path,
-    dir: &str,
-    found: &mut Vec<String>,
-    missed: &mut Vec<String>,
-) {
-    let listed = std::fs::read_dir(root.join(dir)).and_then(|entries| {
-        entries
-            .map(|entry| Ok(entry?.file_name().to_string_lossy().into_owned()))
-            .collect::<std::io::Result<Vec<_>>>()
-    });
-    let mut names = match listed {
-        Ok(names) => names,
-        Err(e) => {
-            missed.push(format!("  {dir}/: directory could not be listed: {e}"));
-            return;
-        }
-    };
-    names.sort();
-    for name in names {
-        let path = format!("{dir}/{name}");
-        if root.join(&path).is_dir() {
-            if !matches!(name.as_str(), "tests" | "target") {
-                files(root, &path, found, missed);
-            }
-        } else if name.ends_with(".rs") && !is_test_file(&path) {
-            found.push(path);
-        }
-    }
-}
-
 /// The items a bare `#[cfg(test)]` may stand on: blanking one of these
 /// removes test code, while a field, argument or statement under the same
 /// attribute stays counted rather than risk hiding what follows it.
@@ -184,16 +153,61 @@ const ITEMS: [&str; 12] = [
     "macro_rules",
 ];
 
+/// One file as bytes, comments and literal contents blanked, newlines kept.
+fn masked(source: &str) -> Vec<u8> {
+    let source: Vec<char> = source.replace("\r\n", "\n").chars().collect();
+    let masked: String = mask(&source).into_iter().collect();
+    masked.into_bytes()
+}
+
 /// One file's production view as bytes: comments and literal contents
 /// blanked, then every item under a bare `#[cfg(test)]`, newlines kept.
 pub(crate) fn production(source: &str) -> Vec<u8> {
-    let source: Vec<char> = source.replace("\r\n", "\n").chars().collect();
-    let masked: String = mask(&source).into_iter().collect();
-    let mut text = masked.into_bytes();
+    let mut text = masked(source);
+    for item in test_items(&text) {
+        for byte in &mut text[item] {
+            if *byte != b'\n' {
+                *byte = b' ';
+            }
+        }
+    }
+    text
+}
+
+/// The lines of a file that hold more than items under a bare `#[cfg(test)]`,
+/// numbered from 1 and as written: for a guard that reads the literals
+/// [`production`] blanks. A line an item shares with other code is kept whole.
+pub(crate) fn production_lines(source: &str) -> Vec<(usize, &str)> {
+    let text = masked(source);
+    let items = test_items(&text);
+    let mut start = 0;
+    let mut kept = Vec::new();
+    for ((index, line), code) in source.lines().enumerate().zip(text.split(|b| *b == b'\n')) {
+        let span = start..start + code.len();
+        start = span.end + 1;
+        let inside = |at: usize| items.iter().any(|item| item.contains(&at));
+        let touched = items
+            .iter()
+            .any(|item| item.start < span.end.max(span.start + 1) && span.start < item.end);
+        if !touched
+            || span
+                .zip(code)
+                .any(|(at, b)| !b.is_ascii_whitespace() && !inside(at))
+        {
+            kept.push((index + 1, line));
+        }
+    }
+    kept
+}
+
+/// Every item under a bare `#[cfg(test)]` in a [`masked`] file, attribute
+/// included, in order.
+fn test_items(text: &[u8]) -> Vec<Range<usize>> {
+    let mut items = Vec::new();
     let mut from = 0;
-    while let Some(at) = find_bytes(&text, b"#[", from) {
+    while let Some(at) = find_bytes(text, b"#[", from) {
         from = at + 2;
-        let Some(end) = closing_bracket(&text, at + 1) else {
+        let Some(end) = closing_bracket(text, at + 1) else {
             continue;
         };
         let inner: String = String::from_utf8_lossy(&text[at + 2..end])
@@ -203,16 +217,12 @@ pub(crate) fn production(source: &str) -> Vec<u8> {
         if inner != "cfg(test)" {
             continue;
         }
-        if let Some(item_end) = item_end(&text, end + 1) {
-            for byte in &mut text[at..=item_end] {
-                if *byte != b'\n' {
-                    *byte = b' ';
-                }
-            }
+        if let Some(item_end) = item_end(text, end + 1) {
+            items.push(at..item_end + 1);
             from = item_end + 1;
         }
     }
-    text
+    items
 }
 
 fn find_bytes(text: &[u8], needle: &[u8], from: usize) -> Option<usize> {

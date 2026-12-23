@@ -119,7 +119,7 @@ pub(super) fn handle_lane_divider(pane: &mut ChartPane, ui: &egui::Ui, chart: eg
             _ => handle.drag_delta().x,
         };
         let resize = Intent::Axis(AxisGesture::ResizeTape { delta, width });
-        super::canvas_gestures::navigate(pane, resize);
+        pane.core.navigate(resize);
     }
 }
 

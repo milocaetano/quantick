@@ -30,6 +30,7 @@
 //! With the scope `None` nothing but the pick paints; nothing is forgotten
 //! either — the trades stay in the ledger and on disk.
 
+use quantick_engine::civil::fmt_duration;
 use std::fmt::Write as _;
 
 use quantick_appearance::color::rgba_unmultiplied;
@@ -44,7 +45,7 @@ use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
-use quantick_paper::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
+use quantick_paper::format::{exit_reason_word, fmt_decimal, position_word};
 use quantick_paper::pnl::SymbolPnl;
 use quantick_paper::report::chart_trades::{ChartPick, JournaledTrades};
 use quantick_paper::report::{HistoryRow, SessionSource};
@@ -453,7 +454,7 @@ fn tooltip(
         "{} · {} · {}",
         exit_reason_word(trade.exit_reason),
         fmt_time(trade.closed_ms, frame.tz),
-        fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
+        fmt_duration(trade.closed_ms.saturating_sub(trade.opened_ms)),
     );
     let [head_width, head_height] = measure.measure(&head, FontRole::ChartAxis, 11.0);
     let [detail_width, detail_height] = measure.measure(&detail, FontRole::ChartAxis, 10.0);

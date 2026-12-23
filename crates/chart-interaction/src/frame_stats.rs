@@ -1,7 +1,7 @@
 //! A rolling window of frame durations: the mean, the rate and the worst.
 //!
 //! The app records one interval per frame and reads these back for its
-//! health summary; the math reads no clock, so it lives below `app`.
+//! health summary; the math reads no clock, so it lives below `ui-egui`.
 
 use std::collections::VecDeque;
 use std::time::Instant;

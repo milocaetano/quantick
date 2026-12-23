@@ -178,6 +178,23 @@ pub struct PaneCore<T: WorkerThreads, F> {
     pub presentation: PanePresentation,
     /// Manual price-axis pan/zoom (auto-fit until the user drags vertically).
     pub price_view: PriceView,
+    pub(crate) hand: PaneHand,
+    /// It has an order in it ([`Self::keep_hand`]).
+    pub(crate) hand_keeps: bool,
+    /// The pane's own bars at the last hand, and the time of the first.
+    pub(crate) hand_bars: (usize, Option<i64>),
+}
+
+/// What the trader's hand does on a pane, and when, on the host's monotonic
+/// clock in seconds.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct PaneHand {
+    /// It holds something drawn there: a button down, a drawing half placed,
+    /// an order aimed.
+    pub held: bool,
+    /// It works there: held, or the wheel turning, a menu or a text open.
+    pub busy: bool,
+    pub now: f64,
 }
 
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
@@ -226,6 +243,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             menu_layers: Vec::new(),
             presentation: PanePresentation::default(),
             price_view,
+            hand: PaneHand::default(),
+            hand_keeps: false,
+            hand_bars: (0, None),
         }
     }
 

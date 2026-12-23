@@ -444,7 +444,7 @@ fn window_page(
         in_progress_bar,
         omitted_modules: OMITTED_WINDOW_MODULE_IDS
             .into_iter()
-            .map(|id| quantick_control_wire::held::static_id(ModuleId::new(id)))
+            .map(|id| quantick_control::id::static_id(ModuleId::new(id)))
             .collect(),
     })
 }

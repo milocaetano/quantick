@@ -14,6 +14,7 @@ use std::path::Path;
 use crate::Finding;
 use crate::error::GuardError;
 use crate::ratchet::{Policy, SHAPE_DIRECTIVE, directive};
+use crate::walk::{self, Links};
 
 /// The root caps with their `!budget`, and one `!shape <target>\t<shape>`
 /// line per protected declaration with its amendment notes beside it.
@@ -52,7 +53,17 @@ pub struct Inventory {
 pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
     let mut paths = Vec::new();
     for source in SOURCES {
-        walk(root, source, &mut paths)?;
+        // The walk names a file the guard cannot vouch for rather than reading
+        // around it, and a linked source would be the same file under two paths.
+        let rust = |path: &str| path.ends_with(".rs");
+        let listing = walk::files(root, source, Links::Refuse, &walk::outside_tests, &rust);
+        if let Some(missed) = listing.missed.first() {
+            return Err(GuardError::located(
+                &missed.path,
+                format!("unreadable source directory: {}", missed.reason),
+            ));
+        }
+        paths.extend(listing.files);
     }
     paths.sort();
     let mut result = Inventory::default();
@@ -101,35 +112,6 @@ pub fn inventory(root: &Path) -> Result<Inventory, GuardError> {
     }
     result.counts = totals.into_iter().collect();
     Ok(result)
-}
-
-fn walk(root: &Path, relative: &str, paths: &mut Vec<String>) -> Result<(), GuardError> {
-    let entries = fs::read_dir(root.join(relative)).map_err(|error| {
-        GuardError::located(relative, format!("unreadable source directory: {error}"))
-    })?;
-    for entry in entries {
-        let entry = entry.map_err(|error| {
-            GuardError::located(relative, format!("unreadable directory entry: {error}"))
-        })?;
-        let name = entry
-            .file_name()
-            .to_str()
-            .ok_or_else(|| GuardError::located(relative, "non-UTF-8 source path"))?
-            .to_owned();
-        let path = format!("{relative}/{name}");
-        let kind = entry.file_type().map_err(|error| {
-            GuardError::located(&path, format!("unreadable file type: {error}"))
-        })?;
-        if kind.is_symlink() {
-            return Err(GuardError::located(&path, "unsupported source symlink"));
-        }
-        if kind.is_dir() && name != "tests" && name != "target" {
-            walk(root, &path, paths)?;
-        } else if kind.is_file() && name.ends_with(".rs") {
-            paths.push(path);
-        }
-    }
-    Ok(())
 }
 
 fn shapes(root: &Path) -> Result<BTreeMap<String, String>, GuardError> {

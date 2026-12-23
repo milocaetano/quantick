@@ -19,14 +19,15 @@ impl Screen {
         Self { look, config }
     }
 
-    /// The edited mini index look: its preset, then the tape's opening scale.
+    /// The edited mini index look.
     fn edited_win() -> (Self, BubblePreset) {
+        Self::edited("mini index regions")
+    }
+
+    /// The preset `name`, then the tape's opening scale.
+    fn edited(name: &str) -> (Self, BubblePreset) {
         let mut screen = Self::open(embedded());
-        assert!(
-            screen
-                .look
-                .apply_preset("mini index regions", &mut screen.config, false)
-        );
+        assert!(screen.look.apply_preset(name, &mut screen.config, false));
         screen.ignore_opening(true);
         let win = screen.appearance();
         (screen, win)
@@ -76,21 +77,19 @@ fn opening_wears_the_files_active_preset_and_drafts_its_name() {
 }
 
 #[test]
-fn saving_the_win_look_keeps_the_files_default_for_every_other_asset() {
-    let (mut screen, win) = Screen::edited_win();
+fn saving_an_edited_look_keeps_the_files_default_for_every_other_asset() {
+    let (mut screen, edited) = Screen::edited("Crypto default");
     let stored = screen.save();
     assert_eq!(
         stored.active,
         embedded().active,
         "the file's default is untouched"
     );
-    assert_eq!(stored.get("mini index regions"), Some(&win));
-    assert_eq!(screen.appearance(), win, "the WIN pane stays put");
+    assert_eq!(stored.get("Crypto default"), Some(&edited));
+    assert_eq!(screen.appearance(), edited, "the pane stays put");
 
     let fresh = Screen::open(stored);
     assert_eq!(fresh.look.look_name(), embedded().active);
-    assert!(!fresh.config.native_tape());
-    assert!(!fresh.config.volume_dots.enabled);
     assert!(!fresh.config.volume_dots.ignore_opening_burst_in_scale);
 }
 
@@ -557,22 +556,32 @@ fn without_a_shipped_declared_preset_the_reset_wears_what_the_operator_file_open
     assert_eq!(eth.config.bubbles.max_radius, active.bubbles.max_radius);
 }
 
-/// No asset bound: the reset restores the code defaults, as it always did.
+/// No asset bound: the reset returns to the look the view opened on.
 #[test]
-fn an_unbound_view_resets_to_the_code_defaults() {
+fn an_unbound_view_resets_to_its_opening_look() {
+    for presets in [embedded(), BubblePresetFile::default()] {
+        let mut screen = Screen::open(presets);
+        let opened = screen.config.clone();
+        assert_eq!(screen.look.look_name(), "mini index regions");
+        assert_eq!(opened.volume_dots.tick_bubbles, None, "no mode, no spheres");
+        tune(&mut screen);
+        assert!(screen.look.restore_factory(&mut screen.config));
+        assert_eq!(screen.config.bubbles, opened.bubbles);
+        assert_eq!(screen.config.volume_dots, opened.volume_dots);
+        assert_eq!(screen.look.look_name(), "mini index regions");
+        assert!(!screen.look.restore_factory(&mut screen.config));
+    }
+}
+
+/// The removed look cannot be saved back: the next load would drop it.
+#[test]
+fn no_look_is_saved_under_the_retired_name() {
     let mut screen = Screen::open(embedded());
-    tune(&mut screen);
-    let mut expected = screen.config.clone();
-    expected.reset_bubble_visuals();
-    expected.sanitize();
-    assert!(screen.look.restore_factory(&mut screen.config));
-    assert_eq!(screen.config, expected);
-    assert_eq!(screen.look.look_name(), "");
-    assert_eq!(
-        screen.look.status(),
-        Some("bubble defaults restored for the asset on screen")
-    );
-    assert!(!screen.look.restore_factory(&mut screen.config));
+    *screen.look.name_draft_mut() = RETIRED_LOOK.to_owned();
+    screen
+        .look
+        .save_preset(&screen.config, |_| panic!("nothing is written"));
+    assert!(screen.look.status().unwrap().contains("was removed"));
 }
 
 /// Reloading the presets keeps the look an asset made its own: nothing is

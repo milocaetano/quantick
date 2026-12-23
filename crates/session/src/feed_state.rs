@@ -10,10 +10,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use quantick_engine::civil::{ClockPrecision, TzOffset, fmt_clock};
 use quantick_operability::drain_time::DrainTime;
 use quantick_replay::Session;
 use quantick_replay::clock::{Playback, position_at_fraction};
-use quantick_replay::format::{FileHeader, civil_parts};
+use quantick_replay::format::FileHeader;
 use quantick_sources::config::{FeedCapabilities, ProviderKind};
 use quantick_sources::day_reference::VenueQuote;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedIntegrity, FeedNotice};
@@ -109,8 +110,8 @@ impl ReplayView {
         let position_ms = held.map_or(status.position_ms, |fraction| {
             position_at_fraction(status.start_ms, status.end_ms, fraction)
         });
-        let civil = civil_parts(position_ms, self.session.timezone());
-        format!("{:02}:{:02}:{:02}", civil.hour, civil.minute, civil.second)
+        let tz = TzOffset::new(self.session.timezone().minutes());
+        fmt_clock(position_ms, tz, ClockPrecision::Second)
     }
 
     /// The instrument being replayed.

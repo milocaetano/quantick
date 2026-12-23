@@ -339,7 +339,12 @@ const EDITS: &[Edit] = &[
         apply: |app, _| {
             panel_value(app);
             let tape = app.active_tab_mut().tape_mut();
-            for name in ["default", "mini index regions", "live lane pie"] {
+            for name in [
+                "default",
+                "Crypto default",
+                "mini index regions",
+                "live lane pie",
+            ] {
                 tape.set_preset_name_draft_for_test(name);
                 tape.press_save_preset_for_test(refused(name));
                 tape.press_delete_preset_for_test(refused(name));

@@ -1,0 +1,620 @@
+# quantick — bubble settings per asset, written by the app.
+#
+# One entry per asset whose bubble settings were changed from the look the
+# feed config declares for it (`symbol_bubble_presets` in feeds.toml). Delete
+# an entry and that asset opens on its declared look again. An asset listed
+# in `save_changes_off` keeps what is changed on screen for the session only.
+
+version = 1
+moved_keys = ["binance-futures:BTCUSDT.p", "binance:ETHUSDT", "hyperliquid:BTC", "hyperliquid:ETH", "hyperliquid:HYPE", "hyperliquid:SOL", "hyperliquid:ZEC"]
+
+[assets.BTC]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = false
+
+[assets.BTC.look]
+name = "dense tape"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = false
+overlap_merge = false
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets.BTC.look.palette]
+source = "historical"
+value = "bookmap"
+
+[assets.BTC.look.bubbles]
+min_radius = 1.6049
+max_radius = 11.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.08
+detail_min_radius = 2.5967
+readable_min_radius = 4.2016
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_p99"
+size_reference_quantity = 100.0
+min_quantity = 0.0
+side_offset = 4.5
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = false
+show_trade_count = false
+label_min_radius = 9.9
+
+[assets.BTC.look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+
+[assets.BTCBRL]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = false
+
+[assets.BTCBRL.look]
+name = "default"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = true
+overlap_merge = false
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets.BTCBRL.look.palette]
+source = "inherited"
+
+[assets.BTCBRL.look.bubbles]
+min_radius = 2.1885
+max_radius = 15.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.1
+detail_min_radius = 3.541
+readable_min_radius = 5.7295
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_p99"
+size_reference_quantity = 100.0
+min_quantity = 0.0
+side_offset = 3.0
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = true
+show_trade_count = true
+label_min_radius = 13.5
+
+[assets.BTCBRL.look.bubbles.display_scale]
+tape = 1.0499999523162842
+candle = 1.0
+
+[assets.BTCBRL.look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+
+[assets.BTCUSDT]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = false
+
+[assets.BTCUSDT.look]
+name = "Crypto default"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = true
+overlap_merge = true
+volume_dot_full_quantity = 1.0
+volume_dot_auto_full = false
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets.BTCUSDT.look.palette]
+source = "inherited"
+
+[assets.BTCUSDT.look.bubbles]
+min_radius = 2.1885
+max_radius = 15.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.1
+detail_min_radius = 3.541
+readable_min_radius = 5.7295
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "fixed"
+size_reference_quantity = 8.0
+min_quantity = 0.0
+side_offset = 3.0
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = true
+show_trade_count = true
+label_min_radius = 13.5
+
+[assets.BTCUSDT.look.bubbles.viewport_scale]
+x_units_per_pixel = 200.0
+price_units_per_pixel = 1.0
+
+[assets.BTCUSDT.look.bubbles.display_scale]
+tape = 1.4200003147125244
+candle = 0.8500000238418579
+
+[assets.BTCUSDT.look.tick_bubbles]
+reference_quantity = 1.0
+reference_mode = "visible_max"
+max_radius = 32.0
+label_min_radius = 8.0
+opacity = 0.9
+
+[assets.BTCUSDT.look.tick_bubbles.viewport_scale]
+x_units_per_pixel = 0.045454545454545456
+price_units_per_pixel = 1.0
+
+[assets.BTCUSDT.look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+native_tape = true
+depth_time_averaging = true
+stable_size = true
+
+[assets.ETHUSDT]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = true
+
+[assets.ETHUSDT.look]
+name = "default"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = true
+overlap_merge = false
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets.ETHUSDT.look.palette]
+source = "snapshot"
+
+[assets.ETHUSDT.look.palette.value]
+crown_backing = [0, 0, 0, 110]
+separator = [0, 0, 0, 170]
+buy = [46, 224, 150, 255]
+sell = [255, 82, 96, 255]
+consumption = [255, 246, 205, 255]
+depth_only = [184, 130, 240, 255]
+bubble_text = [255, 255, 255, 255]
+gap_fill = [21, 24, 32, 20]
+gap_boundary = [157, 167, 188, 115]
+lane_now = [226, 234, 250, 150]
+muted_text = [186, 194, 209, 255]
+legend_text = [225, 230, 239, 255]
+legend_background = [8, 12, 23, 225]
+legend_border = [130, 145, 170, 90]
+bid_tint = [0, 174, 231, 255]
+ask_tint = [255, 90, 108, 255]
+preview_grid = [16, 16, 16, 16]
+preview_path = [145, 145, 145, 145]
+ramp = [[0, 0, 0], [4, 10, 40], [10, 46, 120], [0, 120, 196], [0, 194, 196], [60, 208, 120], [208, 220, 60], [250, 158, 44], [255, 250, 232]]
+
+[assets.ETHUSDT.look.bubbles]
+min_radius = 2.1885
+max_radius = 15.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.1
+detail_min_radius = 3.541
+readable_min_radius = 5.7295
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_p99"
+size_reference_quantity = 100.0
+min_quantity = 0.0
+side_offset = 3.0
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = true
+show_trade_count = true
+label_min_radius = 13.5
+
+[assets.ETHUSDT.look.bubbles.display_scale]
+tape = 1.399999976158142
+candle = 1.0
+
+[assets.ETHUSDT.look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+window_ms = 300000
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+tape_only = true
+
+[assets."WIN*"]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = true
+
+[assets."WIN*".look]
+name = "mini index regions"
+cluster_ms = 300
+dust_merge_ms = 1500
+candle_summary = true
+overlap_merge = true
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 4
+region_ms = 1500
+
+[assets."WIN*".look.palette]
+source = "historical"
+value = "bookmap"
+
+[assets."WIN*".look.bubbles]
+min_radius = 2.6262
+max_radius = 18.0
+opacity = 0.9
+outline_width = 1.0
+halo_strength = 0.0
+detail_min_radius = 4.2492
+readable_min_radius = 6.8754
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_max"
+size_reference_quantity = 1500.0
+min_quantity = 0.0
+side_offset = 0.0
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = true
+show_trade_count = false
+label_min_radius = 12.6
+
+[assets."WIN*".look.bubbles.display_scale]
+tape = 0.7499999403953552
+candle = 1.3499999046325684
+
+[assets."WIN*".look.tick_bubbles]
+reference_quantity = 1.0
+reference_mode = "visible_max"
+zoom_regions = true
+peak_spheres = true
+max_radius = 18.0
+label_min_radius = 8.0
+opacity = 0.9
+
+[assets."WIN*".look.tick_bubbles.viewport_scale]
+x_units_per_pixel = 0.045454545454545456
+price_units_per_pixel = 1.0
+
+[assets."WIN*".look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+native_tape = true
+tape_only = true
+
+[assets."binance-futures:BTCUSDT.p"]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = false
+
+[assets."binance-futures:BTCUSDT.p".look]
+name = "default"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = true
+overlap_merge = false
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets."binance-futures:BTCUSDT.p".look.palette]
+source = "historical"
+value = "bookmap"
+
+[assets."binance-futures:BTCUSDT.p".look.bubbles]
+min_radius = 2.1885
+max_radius = 15.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.1
+detail_min_radius = 3.541
+readable_min_radius = 5.7295
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_p99"
+size_reference_quantity = 100.0
+min_quantity = 0.0
+side_offset = 3.0
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = true
+show_trade_count = true
+label_min_radius = 13.5
+
+[assets."binance-futures:BTCUSDT.p".look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+window_ms = 300000
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+
+[assets."binance:ETHUSDT"]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = true
+
+[assets."binance:ETHUSDT".look]
+name = "default"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = true
+overlap_merge = false
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets."binance:ETHUSDT".look.palette]
+source = "snapshot"
+
+[assets."binance:ETHUSDT".look.palette.value]
+crown_backing = [0, 0, 0, 110]
+separator = [0, 0, 0, 170]
+buy = [46, 224, 150, 255]
+sell = [255, 82, 96, 255]
+consumption = [255, 246, 205, 255]
+depth_only = [184, 130, 240, 255]
+bubble_text = [255, 255, 255, 255]
+gap_fill = [21, 24, 32, 20]
+gap_boundary = [157, 167, 188, 115]
+lane_now = [226, 234, 250, 150]
+muted_text = [186, 194, 209, 255]
+legend_text = [225, 230, 239, 255]
+legend_background = [8, 12, 23, 225]
+legend_border = [130, 145, 170, 90]
+bid_tint = [0, 174, 231, 255]
+ask_tint = [255, 90, 108, 255]
+preview_grid = [16, 16, 16, 16]
+preview_path = [145, 145, 145, 145]
+ramp = [[0, 0, 0], [4, 10, 40], [10, 46, 120], [0, 120, 196], [0, 194, 196], [60, 208, 120], [208, 220, 60], [250, 158, 44], [255, 250, 232]]
+
+[assets."binance:ETHUSDT".look.bubbles]
+min_radius = 2.1885
+max_radius = 15.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.1
+detail_min_radius = 3.541
+readable_min_radius = 5.7295
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_p99"
+size_reference_quantity = 100.0
+min_quantity = 0.0
+side_offset = 3.0
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = true
+show_trade_count = true
+label_min_radius = 13.5
+
+[assets."binance:ETHUSDT".look.bubbles.display_scale]
+tape = 1.399999976158142
+candle = 1.0
+
+[assets."binance:ETHUSDT".look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+window_ms = 300000
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+
+[assets.cakeusdt]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = false
+
+[assets.cakeusdt.look]
+name = "default"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = true
+overlap_merge = false
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets.cakeusdt.look.palette]
+source = "inherited"
+
+[assets.cakeusdt.look.bubbles]
+min_radius = 2.1885
+max_radius = 15.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.1
+detail_min_radius = 3.541
+readable_min_radius = 5.7295
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_p99"
+size_reference_quantity = 100.0
+min_quantity = 0.0
+side_offset = 3.0
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = true
+show_trade_count = true
+label_min_radius = 13.5
+
+[assets.cakeusdt.look.bubbles.display_scale]
+tape = 1.0
+candle = 0.25
+
+[assets.cakeusdt.look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true
+
+[assets."hyperliquid:BTC"]
+bubbles = true
+candle_aggression = false
+flow_ignore_opening = false
+
+[assets."hyperliquid:BTC".look]
+name = "dense tape"
+cluster_ms = 500
+dust_merge_ms = 1500
+candle_summary = false
+overlap_merge = false
+volume_dot_full_quantity = 20000.0
+volume_dot_auto_full = true
+volume_dot_ignore_opening_burst_in_scale = false
+region_rows = 1
+region_ms = 1000
+
+[assets."hyperliquid:BTC".look.palette]
+source = "historical"
+value = "bookmap"
+
+[assets."hyperliquid:BTC".look.bubbles]
+min_radius = 1.6049
+max_radius = 11.0
+opacity = 0.9
+outline_width = 0.0
+halo_strength = 0.08
+detail_min_radius = 2.5967
+readable_min_radius = 4.2016
+hollow_small_buys = false
+render_mode = "sphere"
+sphere_shading = 0.34
+sphere_highlight = 0.18
+size_reference = "visible_p99"
+size_reference_quantity = 100.0
+min_quantity = 0.0
+side_offset = 4.5
+consumption_mark = "crown"
+front_width = 1.6
+front_length_scale = 0.618
+show_impact_ring = false
+impact_ring_width = 1.4
+trail_length = 0.0
+trail_opacity = 0.45
+show_quantity_labels = false
+show_trade_count = false
+label_min_radius = 9.9
+
+[assets."hyperliquid:BTC".look.live_lane]
+width_share = 0.3499999940395355
+time_zoom = 1.0
+radius_scale = 1.0
+show_marks = true
+enabled = true
+show_depth = true
+show_aggressions = true

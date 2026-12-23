@@ -8,9 +8,10 @@ use super::sessions::{
     place_session_rows, session_title, source_word, span_of,
 };
 use super::snapshot::OpenRow;
-use crate::format::{exit_reason_word, fmt_decimal, fmt_duration_ms, position_word};
+use crate::format::{exit_reason_word, fmt_decimal, position_word};
 use crate::pnl::{PnlReader, SymbolPnl};
 use quantick_engine::Side;
+use quantick_engine::civil::fmt_duration;
 use quantick_engine::civil::sanitize_symbol;
 use quantick_engine::civil::{CivilDate, TzOffset};
 use quantick_sim::history::SessionSource;
@@ -145,7 +146,7 @@ impl<'a> TradeWords<'a> {
         let exit = open.mark_price.map_or_else(|| "…".to_owned(), fmt_decimal);
         let held = open
             .held_ms
-            .map_or_else(String::new, |ms| format!("open {}", fmt_duration_ms(ms)));
+            .map_or_else(String::new, |ms| format!("open {}", fmt_duration(ms)));
         let figures: (String, String) = summary
             .open_points
             .map(|points| pnl.row_split(points, summary.quantity))
@@ -278,7 +279,7 @@ pub fn trade_detail(trade: &ClosedTrade, tz: TzOffset) -> String {
 pub fn trade_detail_parts(trade: &ClosedTrade, tz: TzOffset) -> [String; 3] {
     [
         clock_second(trade.closed_ms, tz),
-        fmt_duration_ms(trade.closed_ms.saturating_sub(trade.opened_ms)),
+        fmt_duration(trade.closed_ms.saturating_sub(trade.opened_ms)),
         exit_reason_word(trade.exit_reason),
     ]
 }

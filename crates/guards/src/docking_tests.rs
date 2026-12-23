@@ -67,6 +67,16 @@ fn tree(baseline: &str) -> ScratchDir {
         ("crates/control-handlers/src/call.rs", CALL),
         ("crates/control-handlers/src/lend.rs", LEND),
         ("crates/control-handlers/src/alerts.rs", ALERTS),
+        (
+            "crates/control-handlers/src/session_journal_export.rs",
+            ALERTS,
+        ),
+        ("crates/control-handlers/src/trade.rs", ALERTS),
+        ("crates/control-handlers/src/trade_account.rs", ALERTS),
+        ("crates/control-handlers/src/trade_kill.rs", ALERTS),
+        ("crates/control-handlers/src/trade_lock.rs", ALERTS),
+        ("crates/control-handlers/src/trade_position.rs", ALERTS),
+        ("crates/control-handlers/src/trade_reconcile.rs", ALERTS),
         ("crates/control-handlers/src/notify.rs", ALERTS),
         ("crates/control-handlers/src/widgets.rs", ALERTS),
         ("crates/control-handlers/src/drawing_magnet.rs", ALERTS),
@@ -256,34 +266,29 @@ fn the_converted_handler_families_refuse_a_hand_registration() {
     }
 }
 
-/// Trade's own file may hold one lent host and the vocabulary one variant;
-/// anywhere else, and one more even there, is refused whatever is recorded.
+/// A finished way is refused in every file, trade's included, whatever is
+/// recorded.
 #[test]
-fn a_finished_way_is_refused_outside_trades_own_file_whatever_the_ceiling() {
+fn a_finished_way_is_refused_in_every_file_whatever_the_ceiling() {
     let root = tree(EXACT);
-    let lent = "lent_host! {\n    pub trait PaperHost {}\n}\n";
     let write = |path: &str, source: &str| fs::write(root.join(path), source).unwrap();
-    let trade = "crates/control-handlers/src/trade.rs";
-    write(trade, lent);
-    write(
-        "crates/ui-model/src/command.rs",
-        "pub enum UiCommand { Trade(T) }\n",
-    );
     write(
         "crates/control-handlers/src/lib.rs",
         "pub fn register() {}\n",
     );
+    write("crates/ui-model/src/command.rs", "pub enum Other { A }\n");
     assert!(converted(root.path()).is_empty());
 
-    write(trade, &lent.repeat(2));
+    let lent = "lent_host! {\n    pub trait AlarmHost {}\n}\n";
+    write("crates/control-handlers/src/trade.rs", lent);
     write("crates/control-handlers/src/lib.rs", HANDLERS);
     write("crates/ui-model/src/command.rs", COMMAND);
     let found = crate::lines(&converted(root.path()));
     for line in [
-        "trade.rs: 2 lent_host, a finished way of docking (1 allowed here)",
-        "lib.rs: 1 lent_host, a finished way of docking (0 allowed here)",
-        "lib.rs: 3 handler_registration, a finished way of docking (0 allowed here)",
-        "command.rs: 3 ui_command_variant, a finished way of docking (1 allowed here)",
+        "trade.rs: 1 lent_host, a finished way of docking",
+        "lib.rs: 1 lent_host, a finished way of docking",
+        "lib.rs: 3 handler_registration, a finished way of docking",
+        "command.rs: 3 ui_command_variant, a finished way of docking",
     ] {
         assert!(found.contains(line), "{line} missing from {found}");
     }
@@ -325,13 +330,8 @@ fn every_registration_door_is_refused_in_a_handler_file() {
 /// Each finished way names a counted token, and a file under its tree.
 #[test]
 fn every_finished_way_is_a_counted_token() {
-    for way in &FINISHED {
-        let token = TOKENS.iter().find(|token| token.label == way.label);
-        let token = token.expect("a counted token");
-        assert!(
-            way.except
-                .is_none_or(|(file, _)| file.starts_with(token.under))
-        );
+    for way in FINISHED {
+        assert!(TOKENS.iter().any(|token| token.label == way), "{way}");
     }
 }
 

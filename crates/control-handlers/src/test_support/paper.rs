@@ -1,6 +1,6 @@
 use super::FakeWindow;
 use crate::lend::WorkspaceLender;
-use crate::trade::{DeskReport, PaperHost, PaperOwner, TradeDesk};
+use crate::trade::{DeskReport, PaperOwner, TradeDesk};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
@@ -12,13 +12,7 @@ use rust_decimal::Decimal;
 
 /// The fake window keeps no paper desk: every trade action finds no
 /// chart open.
-impl PaperHost for FakeWindow {
-    fn paper(&mut self) -> Box<dyn PaperOwner + '_> {
-        Box::new(NoDesk)
-    }
-}
-
-impl crate::lend::Lend<crate::journal_sessions::Ledger> for FakeWindow {
+impl crate::lend::Lend<crate::trade::Paper> for FakeWindow {
     fn lend(&mut self) -> Box<dyn PaperOwner + '_> {
         Box::new(NoDesk)
     }

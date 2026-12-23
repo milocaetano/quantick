@@ -10,6 +10,10 @@ use quantick_stores::bubble_look::BubbleLook;
 use quantick_stores::bubble_presets::{self, BubblePresetFile, PresetSource};
 use quantick_stores::config::{AppConfig, BubbleAsset};
 
+mod scratch {
+    quantick_test_support::scratch!();
+}
+
 const NATIVE_PRESET: &str = "mini index regions";
 /// The look every crypto market opens on.
 const CRYPTO_PRESET: &str = "Crypto default";
@@ -786,4 +790,91 @@ fn a_file_without_known_heat_colours_loads_whole() {
         assert_eq!(entry.heat_colours, None);
         assert!(!entry.bubbles, "the rest of the entry is kept");
     }
+}
+
+/// A file saved while five assets wore the removed look opens with each on
+/// the look its market gets now, what the trader set kept, every other asset
+/// untouched, once, in the same format version.
+#[test]
+fn assets_saved_on_the_removed_look_move_once_and_keep_what_is_the_traders() {
+    let saved = include_str!("fixtures/bubble-assets-retired-look.toml");
+    // The mini index too, filed under its family's key.
+    let mut before = bubble_assets::parse(saved).unwrap();
+    let mut old_look = before.get("binance:ETHUSDT").unwrap().clone();
+    old_look.look.volume_dot_ignore_opening_burst_in_scale ^= true;
+    old_look.look.live_lane.show_marks ^= true;
+    old_look.look.live_lane.bbo_lines ^= true;
+    before.assets.insert("WIN*".to_owned(), old_look);
+    let dir = scratch::ScratchDir::new("retired-look");
+    let path = dir.path().join("bubble-assets.toml");
+    std::fs::write(&path, toml::to_string_pretty(&before).unwrap()).unwrap();
+    let config = shipped_config();
+    let mut store = AssetBubblesStore::load(path.clone());
+    store.migrate_identities(&config);
+    assert_eq!(store.flush(), Some(Ok(())));
+
+    let after = bubble_assets::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    assert_eq!(after.version, before.version);
+    assert!(before.assets.keys().all(|key| after.get(key).is_some()));
+    let moves = [
+        ("BTCBRL", NATIVE_PRESET, false),
+        ("ETHUSDT", CRYPTO_PRESET, false),
+        ("WIN*", NATIVE_PRESET, true),
+        ("binance:ETHUSDT", CRYPTO_PRESET, true),
+        ("binance-futures:BTCUSDT.p", CRYPTO_PRESET, true),
+        ("cakeusdt", NATIVE_PRESET, false),
+    ];
+    for (key, old) in &before.assets {
+        let new = after.get(key).unwrap();
+        let Some((_, look, spheres)) = moves.iter().find(|(moved, ..)| moved == key) else {
+            assert_eq!(new, old, "{key} did not wear the removed look");
+            continue;
+        };
+        assert_eq!(new.look.name, *look, "{key}");
+        assert_eq!(new.look.tick_bubbles.is_some(), *spheres, "{key}");
+        assert!(
+            new.look.overlap_merge && new.look.live_lane.native_tape,
+            "{key}"
+        );
+        let mine = |settings: &AssetBubbles| {
+            let lane = &settings.look.live_lane;
+            (
+                (
+                    settings.bubbles,
+                    settings.candle_aggression,
+                    settings.flow_ignore_opening,
+                ),
+                (lane.window, lane.width_share, lane.tape_only),
+                (lane.enabled, lane.show_depth, lane.show_aggressions),
+                (lane.show_marks, lane.bbo_lines),
+                settings.look.volume_dot_ignore_opening_burst_in_scale,
+            )
+        };
+        assert_eq!(mine(new), mine(old), "{key}");
+        if *key != "binance-futures:BTCUSDT.p" {
+            assert_eq!(
+                new.look.bubbles.display_scale, old.look.bubbles.display_scale,
+                "{key}"
+            );
+        }
+    }
+
+    let mut again = AssetBubblesStore::load(path.clone());
+    again.migrate_identities(&config);
+    assert_eq!(again.flush(), None, "nothing is left to move");
+}
+
+/// A config that still names the removed look opens the asset on the active
+/// look, as any other asset does.
+#[test]
+fn a_feed_naming_the_removed_look_opens_on_the_active_one() {
+    let mut config = shipped_config();
+    config.feeds[0].bubble_preset = Some("default".to_owned());
+    let mut presets = bubble_presets::embedded();
+    presets.active = "dense tape".to_owned();
+    let at = (config.feeds[0].id.clone(), "NEWUSDT".to_owned());
+    let (binding, settings) =
+        AssetBinding::bind(memory(), &config, (&at.0, &at.1), &presets, false);
+    assert_eq!(settings.look.name, presets.active);
+    assert_eq!(binding.factory_look(&presets).name, presets.active);
 }

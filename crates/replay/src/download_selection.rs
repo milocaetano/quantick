@@ -744,11 +744,14 @@ pub fn weekday_monday_first(year: i64, month: u32, day: u32) -> usize {
 
 #[must_use]
 pub fn size_label(bytes: u64) -> String {
-    const MB: u64 = 1024 * 1024;
-    if bytes >= MB {
-        format!("{} MB", bytes / MB)
+    const KB: f64 = 1024.0;
+    let size = bytes as f64;
+    if size >= KB * KB {
+        format!("{:.1} MB", size / (KB * KB))
+    } else if size >= KB {
+        format!("{:.0} kB", size / KB)
     } else {
-        format!("{} kB", bytes / 1024)
+        format!("{bytes} B")
     }
 }
 

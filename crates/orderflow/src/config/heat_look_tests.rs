@@ -90,10 +90,9 @@ fn bluish_only_darkens_with_size_on_white() {
     );
 }
 
-/// Each reset restores what its own panel sets: the L2 one the colours, not
-/// the bubble look's palette; the bubble one never the heat's model.
+/// The L2 reset restores the heat's colours, never the bubble look's palette.
 #[test]
-fn each_reset_leaves_the_other_panels_choice() {
+fn the_l2_reset_leaves_the_bubble_palette() {
     let mut l2 = HeatmapConfig {
         heat_colours: Some(HeatColours::Colourful),
         palette: PaletteChoice::legacy(),
@@ -102,11 +101,6 @@ fn each_reset_leaves_the_other_panels_choice() {
     l2.reset_l2_visuals();
     assert_eq!(l2.heat_colours, None);
     assert_eq!(l2.palette, PaletteChoice::legacy());
-
-    let mut bubbles = HeatmapConfig::default();
-    bubbles.set_heat_model(HeatModel::Smoothed);
-    bubbles.reset_bubble_visuals();
-    assert_eq!(bubbles.heat_model(), HeatModel::Smoothed);
 }
 
 /// A colour switch regroups no dot and folds the tape into the same cells;

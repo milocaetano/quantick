@@ -1,6 +1,7 @@
 //! Validated whole-look application and bounded picker discovery.
 use super::BubbleLook;
 use crate::StoreError;
+use crate::bubble_presets::BubblePreset;
 use quantick_orderflow::{HeatModel, HeatmapConfig};
 
 pub const PRESET_PAGE_MAX: usize = 64;
@@ -51,7 +52,7 @@ impl BubbleLook {
         spheres: bool,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> Result<bool, StoreError> {
-        let preset = match self.presets.get(name) {
+        let preset = match self.presets.pick(name) {
             Some(preset) if !name.trim().is_empty() => preset.clone(),
             _ => return Err(StoreError::invalid("Unknown or empty bubble preset name")),
         };
@@ -59,7 +60,7 @@ impl BubbleLook {
         let mut desired = config.clone();
         super::dress(&preset, &mut desired, spheres, appearance);
         desired.sanitize();
-        if desired == *config && self.look_name == name {
+        if desired == *config && self.look_name == preset.name {
             return Ok(false);
         }
         self.apply_preset_with(name, config, spheres, appearance);
@@ -71,51 +72,43 @@ impl BubbleLook {
     #[must_use]
     pub fn factory_heat_model(&self) -> HeatModel {
         let mut config = HeatmapConfig::default();
-        if let Some(binding) = &self.asset {
-            binding.factory_look(&self.presets).apply_to(&mut config);
-        }
+        self.factory_look().apply_to(&mut config);
         config.heat_model()
     }
 
+    fn factory_look(&self) -> BubblePreset {
+        match &self.asset {
+            Some(binding) => binding.factory_look(&self.presets),
+            None => super::unbound_look(&self.presets),
+        }
+    }
+
     /// The panel's reset: put the bound asset's factory look
-    /// ([`AssetBinding::factory_look`]) on `config`; tape-only, the pane's view,
-    /// stays. Unbound, the code defaults are restored. Returns whether anything
+    /// ([`AssetBinding::factory_look`]), or the active one unbound, on
+    /// `config`; tape-only, the pane's view, stays. Returns whether anything
     /// changed; a screen already on that look is left alone, nothing noted.
     ///
     /// [`AssetBinding::factory_look`]: crate::bubble_asset_store::AssetBinding::factory_look
     pub fn restore_factory(&mut self, config: &mut HeatmapConfig) -> bool {
-        let Some(binding) = self.asset.as_ref() else {
-            let mut desired = config.clone();
-            desired.reset_bubble_visuals();
-            desired.sanitize();
-            if desired == *config && self.look_name.is_empty() {
-                self.status = Some("the bubble defaults are on screen already".to_owned());
-                return false;
-            }
-            *config = desired;
-            self.defaults_restored(config);
-            return true;
-        };
-        let look = binding.factory_look(&self.presets);
-        let key = binding.key().to_owned();
+        let look = self.factory_look();
+        let key = (self.asset.as_ref()).map_or("this view", |binding| binding.key());
+        let key = key.to_owned();
         let mut desired = config.clone();
         look.apply_to(&mut desired);
         desired.live_lane.tape_only = config.live_lane.tape_only;
         desired.set_heat_model(config.heat_model());
         desired.sanitize();
-        let named = if look.name.is_empty() {
-            "the default look".to_owned()
-        } else {
-            format!("'{}'", look.name)
-        };
         if desired == *config && self.look_name == look.name {
-            self.status = Some(format!("{key} is on its factory look {named} already"));
+            self.status = Some(format!(
+                "{key} is on its factory look '{}' already",
+                look.name
+            ));
             return false;
         }
         *config = desired;
         self.look_name.clone_from(&look.name);
         self.name_draft.clone_from(&look.name);
-        self.status = Some(format!("factory look {named} restored for {key}"));
+        self.status = Some(format!("factory look '{}' restored for {key}", look.name));
         self.note_lane_set(config);
         true
     }

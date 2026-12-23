@@ -21,7 +21,7 @@
 //! after a short and a ten times longer session must cost the same per unit
 //! ([`book_work_is_independent_of_session_length`]; the `#[ignore]`d
 //! [`book_work_at_the_envelope_edge`] holds it at the live envelope's
-//! retained-history edge, CPU time included). `app`'s `session_length_tests`
+//! retained-history edge, CPU time included). `ui-egui`'s `session_length_tests`
 //! keep the whole application frame, whose book worker runs these paths.
 //!
 //! The budgets are declared first, each with the calibration it was set

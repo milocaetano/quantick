@@ -36,7 +36,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use quantick_engine::DealSample;
-use quantick_engine::civil::{CivilDate, TzOffset, civil_utc};
+use quantick_engine::civil::{CivilDate, ClockPrecision, TzOffset, fmt_clock};
 
 mod command;
 pub use command::DealEffect;
@@ -947,9 +947,7 @@ pub fn day_of(time_ms: i64, tz_minutes: i32) -> String {
 /// `HH:MM:SS` of `time_ms` in the display timezone.
 #[must_use]
 pub fn fmt_hms(time_ms: i64, tz_minutes: i32) -> String {
-    let (_, _, _, hours, minutes, seconds) =
-        civil_utc(time_ms.saturating_add(TzOffset::new(tz_minutes).offset_ms()));
-    format!("{hours:02}:{minutes:02}:{seconds:02}")
+    fmt_clock(time_ms, TzOffset::new(tz_minutes), ClockPrecision::Second)
 }
 
 /// `2301455` as `2 301 455`.
