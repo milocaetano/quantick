@@ -32,15 +32,9 @@ impl crate::surfaces::View<Model> for View {
         } else {
             door.right_bottom()
         };
-        self.pane(ctx, state, &state.nodes, 0, corner, &mut events);
-        let dismissed = ctx.input_mut(|input| {
-            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
-                || (input.pointer.any_pressed()
-                    && input.pointer.interact_pos().is_some_and(|at| {
-                        !door.contains(at) && !self.panes.iter().any(|pane| pane.contains(at))
-                    }))
-        });
-        if dismissed {
+        let layer = self.pane(ctx, state, &state.nodes, 0, corner, &mut events);
+        let inside = |at| door.contains(at) || self.panes.iter().any(|pane| pane.contains(at));
+        if crate::popup::take_escape(ctx, layer) || crate::popup::dismissed(ctx, layer, inside) {
             events.push(Event::Dismiss);
         }
         (!events.is_empty()).then_some(Intent::Events(events))

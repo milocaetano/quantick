@@ -82,13 +82,10 @@ pub(crate) fn hang(
                     }
                 });
         });
-    let pressed = ctx.input(|input| input.pointer.any_click());
-    let pointer = ctx.pointer_latest_pos().unwrap_or_default();
-    let outside = !shown.response.contains_pointer() && !door.contains(pointer);
-    let escape = ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+    let (rect, layer) = (shown.response.rect, shown.response.layer_id);
     session.update(quantick_ui_model::canvas_popovers::Intent::DismissAdd {
-        outside: pressed && outside,
-        escaped: escape,
+        outside: crate::popup::dismissed(ctx, layer, |at| rect.contains(at) || door.contains(at)),
+        escaped: crate::popup::take_escape(ctx, layer),
     });
 }
 

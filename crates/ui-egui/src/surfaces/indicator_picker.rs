@@ -66,8 +66,9 @@ impl super::View<Model> for View {
                 input.keys_down = keys;
             });
         }
-        let escape =
-            ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
+        let id = egui::Id::unique(self.id());
+        let layer = egui::LayerId::new(egui::Order::Foreground, id);
+        let escape = crate::popup::take_escape(ctx, layer);
         let mut moved = false;
         for intent in keyboard_intents(ctx) {
             moved |= matches!(intent, Intent::MoveSelection(_));
@@ -93,7 +94,7 @@ impl super::View<Model> for View {
             })
             .inner;
         egui::Window::new("Indicators")
-            .id(egui::Id::unique(self.id()))
+            .id(id)
             .order(egui::Order::Foreground)
             .anchor(egui::Align2::CENTER_CENTER, egui::Vec2::ZERO)
             .resizable(false)
@@ -169,11 +170,10 @@ impl super::View<Model> for View {
             });
         // A press raises the layer under it, and the scrim shares this layer
         // order: left alone, it would cover the window and take every click.
-        ctx.move_to_top(egui::LayerId::new(
-            egui::Order::Foreground,
-            egui::Id::unique(self.id()),
-        ));
-        if !open || escape || scrim.clicked() {
+        ctx.move_to_top(layer);
+        let under = scrim.layer_id;
+        let outside = crate::popup::dismissed(ctx, under, |at| ctx.layer_id_at(at) != Some(under));
+        if !open || escape || outside {
             intents.push(Intent::Close);
         }
         // The chart paints after surfaces; it must never see this modal's keys.

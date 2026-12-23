@@ -1,9 +1,72 @@
 //! Where a settings window first opens, by
-//! [`quantick_ui_model::window_geometry::Centring`], and egui 0.29's popup
-//! and window sizes on 0.38.
+//! [`quantick_ui_model::window_geometry::Centring`], egui 0.29's popup and
+//! window sizes on 0.38, and how every popup closes: a press outside it
+//! ([`dismissed`]) or Esc while it is in front ([`take_escape`]).
 
 use eframe::egui;
+use quantick_ui_model::dismiss::EscapeStack;
 use quantick_ui_model::window_geometry::Centring;
+
+/// Whether this pass's press landed where `inside` is false.
+pub(crate) fn press_outside(ctx: &egui::Context, inside: impl FnOnce(egui::Pos2) -> bool) -> bool {
+    let pointer = ctx.input(|input| input.pointer.clone());
+    let at = pointer.interact_pos().filter(|_| pointer.any_pressed());
+    at.is_some_and(|at| !inside(at))
+}
+
+/// Whether the popup drawn as `layer` closes: [`press_outside`] it and the
+/// doors that toggle it, which `inside` names. A popup first drawn on this
+/// pass stays: the press that opened it is not a press outside it.
+pub(crate) fn dismissed(
+    ctx: &egui::Context,
+    layer: egui::LayerId,
+    inside: impl FnOnce(egui::Pos2) -> bool,
+) -> bool {
+    ctx.memory(|memory| memory.areas().visible_last_frame(&layer)) && press_outside(ctx, inside)
+}
+
+/// Whether Esc closes the window drawn as `layer`, asked on each pass it is
+/// shown; a yes consumes the key, so nothing else reacts. A standing confirm
+/// row has Esc first.
+pub(crate) fn take_escape(ctx: &egui::Context, layer: egui::LayerId) -> bool {
+    let (covered, pass) = (egui::Popup::is_any_open(ctx), ctx.cumulative_pass_nr());
+    let order: Vec<u64> = ctx.memory(|memory| memory.layer_ids().map(|l| l.id.value()).collect());
+    let own = stack(ctx, |stack| {
+        stack.claim(layer.id.value(), pass, covered, &order)
+    });
+    own && !crate::widgets::confirm_pending(ctx) && consume_escape(ctx)
+}
+
+/// Whether an open popup or window has Esc, so whatever reads it before they
+/// are drawn leaves it alone.
+pub(crate) fn escape_held(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    let held = stack(ctx, |stack| stack.held(pass)) || egui::Popup::is_any_open(ctx);
+    held && !crate::widgets::confirm_pending(ctx)
+}
+
+fn consume_escape(ctx: &egui::Context) -> bool {
+    ctx.input_mut(|input| input.consume_key(egui::Modifiers::NONE, egui::Key::Escape))
+}
+
+fn stack<T>(ctx: &egui::Context, told: impl FnOnce(&mut EscapeStack) -> T) -> T {
+    let id = egui::Id::unique(("escape_stack", ctx.viewport_id()));
+    ctx.data_mut(|data| told(data.get_temp_mut_or_default(id)))
+}
+
+/// Close egui's popup `id`, drawn as `layer`, on a press outside it, and keep
+/// the Esc egui closed it on from reaching anyone else.
+pub(crate) fn settle(
+    ctx: &egui::Context,
+    id: egui::Id,
+    layer: egui::LayerId,
+    inside: impl FnOnce(egui::Pos2) -> bool,
+) {
+    if dismissed(ctx, layer, inside) {
+        egui::Popup::close_id(ctx, id);
+    }
+    consume_escape(ctx);
+}
 
 /// Give `window` the settings placement under `id`: centred on first open,
 /// draggable, and reopened wherever it was left.
@@ -36,22 +99,25 @@ pub(crate) fn below_widget<R>(
     ui: &egui::Ui,
     id: egui::Id,
     widget: &egui::Response,
-    close: egui::PopupCloseBehavior,
     add: impl FnOnce(&mut egui::Ui) -> R,
 ) -> Option<R> {
     let margin = egui::Frame::popup(ui.style()).total_margin().sum().x;
     let width = widget.rect.width() - margin;
     let popup = egui::Popup::new(id, ui.ctx().clone(), widget.rect, ui.layer_id());
-    popup
+    let shown = popup
         .open_memory(None)
-        .close_behavior(close)
+        .close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
         .layout(egui::Layout::top_down_justified(egui::Align::LEFT))
         .width(width)
         .show(|ui| {
             ui.set_min_width(width);
             add(ui)
-        })
-        .map(|shown| shown.inner)
+        })?;
+    let layer = shown.response.layer_id;
+    settle(ui.ctx(), id, layer, |at| {
+        widget.rect.contains(at) || ui.ctx().layer_id_at(at) == Some(layer)
+    });
+    Some(shown.inner)
 }
 
 /// Note the room the panels declared so far leave on this viewport's root `ui`; a spent

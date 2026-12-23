@@ -146,7 +146,7 @@ fn a_context_charts_footprint_door_edits_that_chart() {
     );
 }
 
-/// Wiring for [`quantick_ui_model::menu_close`]: a second right-click on the
+/// Wiring for [`crate::popup::settle`]: a second right-click on the
 /// chart keeps its context menu open and moves it to the new point.
 #[test]
 fn a_second_right_click_moves_the_context_menu() {

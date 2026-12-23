@@ -1,4 +1,5 @@
 use super::*;
+use crate::event_test_support::{key_press, pointer_button};
 use crate::panel_test_support::TestPass as _;
 
 fn frame(ctx: &egui::Context, size: egui::Vec2, run: impl FnMut(&egui::Context)) {
@@ -74,4 +75,63 @@ fn the_centre_is_measured_in_the_room_the_panels_leave() {
         "{:?}",
         rect(&ctx)
     );
+}
+
+/// A pass with `events`, showing a square under each of `ids`, the later in
+/// front; `ask` of each, in that order.
+fn squares(
+    ctx: &egui::Context,
+    events: Vec<egui::Event>,
+    ids: &[&str],
+    ask: impl Fn(&egui::Context, &egui::Response) -> bool,
+) -> Vec<bool> {
+    let input = egui::RawInput {
+        events,
+        ..egui::RawInput::default()
+    };
+    let mut said = Vec::new();
+    let _ = ctx.test_pass(input, |ctx| {
+        said = (ids.iter().enumerate())
+            .map(|(at, id)| {
+                let at = egui::pos2(100.0 + 20.0 * at as f32, 100.0);
+                let area = egui::Area::new(egui::Id::unique(id)).fixed_pos(at);
+                let shown = area.show(ctx, |ui| ui.allocate_space(egui::vec2(50.0, 50.0)));
+                ask(ctx, &shown.response)
+            })
+            .collect();
+    });
+    said
+}
+
+#[test]
+fn a_press_outside_closes_but_not_one_inside_or_on_the_opening_pass() {
+    let ctx = egui::Context::default();
+    let closed = |at: egui::Pos2, down| {
+        let events = vec![egui::Event::PointerMoved(at), pointer_button(at, down)];
+        squares(&ctx, events, &["popup"], |ctx, shown| {
+            dismissed(ctx, shown.layer_id, |at| shown.rect.contains(at))
+        })[0]
+    };
+    let (inside, outside) = (egui::pos2(110.0, 110.0), egui::pos2(400.0, 400.0));
+    assert!(!closed(outside, true), "the press that opened it");
+    closed(outside, false);
+    assert!(!closed(inside, true));
+    closed(inside, false);
+    assert!(closed(outside, true), "on the press, before any release");
+}
+
+#[test]
+fn escape_closes_only_the_front_window_and_holds_off_earlier_readers() {
+    let ctx = egui::Context::default();
+    let escape = |ids: &[&str]| {
+        let events = vec![key_press(egui::Key::Escape)];
+        squares(&ctx, events, ids, |ctx, shown| {
+            take_escape(ctx, shown.layer_id)
+        })
+    };
+    squares(&ctx, Vec::new(), &["under", "over"], |ctx, shown| {
+        take_escape(ctx, shown.layer_id)
+    });
+    assert!(escape_held(&ctx));
+    assert_eq!(escape(&["under", "over"]), [false, true]);
 }

@@ -53,19 +53,18 @@ fn opened() -> egui_kittest::Harness<'static, Menu> {
     h
 }
 
-/// Wiring for [`quantick_ui_model::menu_close`]: a press outside the menu
-/// that turns into a drag reaches the rule and closes it.
 #[test]
-fn a_drag_begun_outside_closes_the_menu() {
+fn a_press_outside_closes_the_menu_and_its_button_does_not_reopen_it() {
     let mut h = opened();
-    let (from, to) = (egui::pos2(390.0, 290.0), egui::pos2(340.0, 240.0));
-    let down = vec![egui::Event::PointerMoved(from), pointer_button(from, true)];
-    let drag = vec![egui::Event::PointerMoved(to)];
-    frames(
-        &mut h,
-        vec![down, drag, vec![pointer_button(to, false)], vec![]],
-    );
-    assert!(h.state().checkbox.is_none(), "the drag outside closes it");
+    let away = egui::pos2(390.0, 290.0);
+    let down = vec![egui::Event::PointerMoved(away), pointer_button(away, true)];
+    frames(&mut h, vec![down, vec![]]);
+    assert!(h.state().checkbox.is_none(), "closed on the press");
+    let mut h = opened();
+    let at = h.state().button.center();
+    let down = vec![egui::Event::PointerMoved(at), pointer_button(at, true)];
+    frames(&mut h, vec![down, vec![pointer_button(at, false)], vec![]]);
+    assert!(h.state().checkbox.is_none(), "the button toggles it shut");
 }
 
 /// 0.29's placement: `menu_spacing` below the button, the first item's text

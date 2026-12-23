@@ -363,7 +363,10 @@ impl RailPaint<'_, '_> {
         if grip.drag_started() {
             self.update(Intent::BeginDrag);
         }
-        if self.dragging && ui.ctx().input(|input| input.key_pressed(egui::Key::Escape)) {
+        let esc = |input: &mut egui::InputState| {
+            input.consume_key(egui::Modifiers::NONE, egui::Key::Escape)
+        };
+        if self.dragging && ui.ctx().input_mut(esc) {
             // Esc aborts the drag and keeps the current dock — the topmost
             // level of the app's escape stack.
             self.update(Intent::CancelDrag);
