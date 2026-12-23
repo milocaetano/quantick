@@ -351,10 +351,10 @@ fn the_flow_layer_across_a_refilled_hole_matches_a_continuous_load() {
     assert_eq!(bars(&refilled), bars(&continuous), "the bars too");
 }
 
-/// The seen decimals belong to the market: a feed respawned on the same one
-/// keeps them, another symbol, venue or a recording's end starts them over.
+/// The decimals belong to the market, said or seen: a feed respawned on the
+/// same one keeps them, another symbol, venue or a recording's end starts them over.
 #[test]
-fn the_seen_decimals_last_as_long_as_the_market() {
+fn the_decimals_last_as_long_as_the_market() {
     use quantick_paper::report::SessionSource;
     type Replace = fn(&mut TestTab);
     let rows: [(&str, Replace, u32); 5] = [
@@ -399,8 +399,11 @@ fn the_seen_decimals_last_as_long_as_the_market() {
         tab.port.events.push_back(FeedEvent::Backfilled(vec![half]));
         tab.drain_feed(0);
         assert_eq!(tab.link.quote.tape_decimals, 1, "{row}: before");
+        tab.link.quote.decimals = Some(2);
         replace(&mut tab);
         assert_eq!(tab.link.quote.tape_decimals, kept, "{row}");
+        let said = (kept > 0).then_some(2);
+        assert_eq!(tab.link.quote.decimals, said, "{row}: the venue's");
     }
 }
 
