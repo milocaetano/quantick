@@ -112,9 +112,7 @@ impl ChartPane {
             [false, true].map(|tape| (self.model).drag_moves_time(pressed_at, travel.into(), tape));
         let pan = |pane: &mut Self, mut delta: egui::Vec2, lane: bool| {
             let tape = native_tape && lane;
-            if !moves_time[usize::from(tape)] {
-                delta.x = 0.0;
-            }
+            delta.x *= f32::from(moves_time[usize::from(tape)]);
             pane.pan_canvas(delta, total, [tape, lane]);
         };
         // Primary only: the secondary drag is the quick range's
