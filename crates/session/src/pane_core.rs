@@ -184,7 +184,7 @@ pub struct PaneCore<T: WorkerThreads, F> {
     pub(crate) hand_keeps: bool,
     /// The side the held primary button went down on ([`Self::order_side`]).
     pub(crate) order_press: Option<LaneSide>,
-    /// A pan moved the view with the hand ([`Self::take_hand_pan`]).
+    /// A pan moved the view with the hand ([`Self::take_pan`]).
     pub(crate) hand_panned: bool,
     /// The pane's own bars at the last hand, and the time of the first.
     pub(crate) hand_bars: (usize, Option<i64>),
@@ -869,7 +869,7 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
 
     /// Whether the hand panned the pane since this last said so. A frame with
     /// a press waits: it sends the price the trader read before it.
-    pub fn take_hand_pan(&mut self, pressed: bool) -> bool {
+    pub fn take_pan(&mut self, pressed: bool) -> bool {
         !pressed && std::mem::take(&mut self.hand_panned)
     }
 

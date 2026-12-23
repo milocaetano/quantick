@@ -115,8 +115,8 @@ fn only_a_hand_that_moved_pans_and_a_press_waits_for_the_next_frame() {
             height: 500.0,
             auto: Some((100.0, 200.0)),
         });
-        assert!(!pane.take_hand_pan(true), "{row}: pressed again");
-        assert_eq!(pane.take_hand_pan(false), panned, "{row}");
-        assert!(!pane.take_hand_pan(false), "{row}: said once");
+        assert!(!pane.take_pan(true), "{row}: pressed again");
+        assert_eq!(pane.take_pan(false), panned, "{row}");
+        assert!(!pane.take_pan(false), "{row}: said once");
     }
 }

@@ -452,14 +452,11 @@ impl ChartPane {
         };
         let paper_layer_visible = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
         let under = pointer_position.and_then(|position| self.side_at(position));
-        let held = primary_down || primary_released;
-        let order_side = self.core.order_side(under, primary_pressed, held);
-        if self.core.take_hand_pan(primary_pressed) {
-            chrome.paper.desk.restart_aim(chrome.side.index());
-        }
+        let side = (self.core).order_side(under, primary_pressed, primary_down || primary_released);
+        (chrome.paper.desk).follow_pan(chrome.side.index(), self.core.take_pan(primary_pressed));
         let paper_gesture = primary_button::PaperArbitration {
-            scale: self.input_scale(order_side, areas.chart),
-            tape: order_side == LaneSide::Tape,
+            scale: self.input_scale(side, areas.chart),
+            tape: side == LaneSide::Tape,
             projection: &self.drawing_projection(),
             drawings: &self.core.drawings,
             layer_visible: paper_layer_visible,
