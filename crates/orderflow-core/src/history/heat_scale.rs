@@ -259,13 +259,11 @@ where
         BookSide::Ask => highest_ask.is_some_and(|highest| run.price_bucket <= highest),
     });
     if once_per_level {
-        let distinct: BTreeSet<(bool, Decimal, Decimal)> = near
-            .map(|run| (run.side == BookSide::Ask, run.price_bucket, run.quantity))
-            .collect();
-        return distinct
-            .into_iter()
-            .map(|(_, _, quantity)| quantity)
-            .collect();
+        let mut levels = Vec::with_capacity(held);
+        levels.extend(near.map(|run| (run.side == BookSide::Ask, run.price_bucket, run.quantity)));
+        levels.sort_unstable();
+        levels.dedup();
+        return levels.into_iter().map(|(_, _, size)| size).collect();
     }
     let mut sample = Vec::with_capacity(held);
     sample.extend(near.map(|run| run.quantity));

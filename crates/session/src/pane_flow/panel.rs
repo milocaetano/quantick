@@ -36,6 +36,13 @@ impl PanelEdit<'_> {
         }
     }
 
+    /// The L2 tab's reset: the depth map as the asset opens on it.
+    pub fn reset_l2_visuals(&mut self) {
+        self.config.reset_l2_visuals();
+        self.config.set_heat_model(self.look.factory_heat_model());
+        self.capture_grouping.follow(self.config.price_grouping);
+    }
+
     /// Wear the tick-sphere preset `name`, or regional FLOW for `None`; a
     /// refused pick changes nothing.
     pub fn wear_tick(&mut self, name: Option<&str>) {

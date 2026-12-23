@@ -96,7 +96,7 @@ pub enum PanelControl {
 /// The bulb's name, on its tooltip's first line and in the scene.
 pub const LIGHTS_NAME: &str = "Lights";
 /// What the bulb does, in the words its tooltip and the scene both carry.
-pub const LIGHTS_DESCRIPTION: &str = "Paints the order-flow pane, Trail and Tape, on white: liquidity in grey with only the wall in plum, flat bubbles, and drawings and VWAP in the chart's own colours. Off, the pane keeps its dark island. Light theme only; kept with the tab.";
+pub const LIGHTS_DESCRIPTION: &str = "Paints the order-flow pane, Trail and Tape, on white: liquidity in its chosen colours, darker as size grows, flat bubbles, and drawings and VWAP in the chart's own colours. Off, the pane keeps its dark island. Light theme only; kept with the tab.";
 
 impl PanelControl {
     /// The control's stable name inside its pane's header.

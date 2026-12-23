@@ -232,7 +232,7 @@ fn the_time_countdown_reads_the_market_clock_live_and_replayed() {
 #[test]
 fn the_native_split_tape_runs_on_the_market_clock() {
     let mut tab = tab();
-    assert!(tab.tape_mut().apply_preset("mini index regions", false));
+    assert!(tab.tape_mut().apply_preset("mini index regions"));
     let config = tab.tape().cached_config();
     assert!(config.native_tape() && !config.tape_only());
     let print = trade(1);

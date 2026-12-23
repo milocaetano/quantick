@@ -14,7 +14,7 @@ fn from_document(document: BubblePresetFile) -> OrderflowView {
         &mut HeatmapConfig::default(),
     );
     let active = view.look.presets().active.clone();
-    assert!(view.apply_preset(&active, false));
+    assert!(view.apply_preset(&active));
     view
 }
 

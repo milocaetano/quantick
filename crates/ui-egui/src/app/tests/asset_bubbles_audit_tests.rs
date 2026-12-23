@@ -293,7 +293,7 @@ const EDITS: &[Edit] = &[
             assert!(
                 app.active_tab_mut()
                     .tape_mut()
-                    .apply_preset("Crypto default", false)
+                    .apply_preset("Crypto default")
             )
         },
         presets: Presets::Untouched,

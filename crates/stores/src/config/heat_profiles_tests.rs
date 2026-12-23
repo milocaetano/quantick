@@ -1,6 +1,6 @@
 use crate::StoreError;
 use crate::config::AppConfig;
-use quantick_orderflow::heat_profile::{CALM_HEAT_PROFILE, DEFAULT_HEAT_PROFILE};
+use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE};
 use quantick_orderflow::{HeatProfile, HeatRamp as _};
 
 /// Two feeds; `profiles` lands in the first one's table, where a
@@ -32,25 +32,39 @@ symbols = ["WINZ26", "WING27"]
 /// and every asset on a feed that picks none, reads the default.
 #[test]
 fn an_asset_reads_the_profile_its_config_picks() {
-    let config = config(r#"symbol_heat_profiles = { "AAAUSDT" = "calm" }"#).unwrap();
-    assert_eq!(config.heat_profile("spot", "AAAUSDT"), CALM_HEAT_PROFILE);
-    assert_eq!(config.heat_profile("spot", "BBBUSDT"), DEFAULT_HEAT_PROFILE);
-    assert_eq!(config.heat_profile("b3", "WINZ26"), DEFAULT_HEAT_PROFILE);
+    let config = config(r#"symbol_heat_profiles = { "AAAUSDT" = "default" }"#).unwrap();
+    assert_eq!(
+        config.heat_profile("spot", "AAAUSDT"),
+        COLOURFUL_HEAT_PROFILE
+    );
+    assert_eq!(config.heat_profile("spot", "BBBUSDT"), BLUISH_HEAT_PROFILE);
+    assert_eq!(config.heat_profile("b3", "WINZ26"), BLUISH_HEAT_PROFILE);
     // A recording of the asset replayed on another feed keeps its look.
-    assert_eq!(config.heat_profile("b3", "AAAUSDT"), CALM_HEAT_PROFILE);
-    assert_eq!(config.heat_profile("replay", "AAAUSDT"), CALM_HEAT_PROFILE);
+    for feed in ["b3", "replay"] {
+        assert_eq!(config.heat_profile(feed, "AAAUSDT"), COLOURFUL_HEAT_PROFILE);
+    }
     assert_eq!(config.heat_profile("replay", "CCC"), HeatProfile::default());
 }
 
-/// A profile no one ships, or a key matching no offered symbol, is refused
-/// at load.
+/// A name no profile holds, as a removed look leaves behind, reads bluish and
+/// refuses nothing else in the file.
 #[test]
-fn an_unknown_profile_or_a_key_matching_nothing_is_refused() {
+fn an_unknown_profile_reads_bluish_and_keeps_the_rest_of_the_config() {
+    let config =
+        config(r#"symbol_heat_profiles = { "AAAUSDT" = "removed", "BBBUSDT" = "default" }"#)
+            .unwrap();
+    assert_eq!(config.heat_profile("spot", "AAAUSDT"), BLUISH_HEAT_PROFILE);
+    assert_eq!(
+        config.heat_profile("spot", "BBBUSDT"),
+        COLOURFUL_HEAT_PROFILE
+    );
+}
+
+/// A built-in name defined again, or a key matching no offered symbol, is
+/// refused at load.
+#[test]
+fn a_taken_name_or_a_key_matching_nothing_is_refused() {
     for (profiles, refusal) in [
-        (
-            r#"symbol_heat_profiles = { "AAAUSDT" = "quiet" }"#,
-            "default, calm",
-        ),
         (
             "[heat_profiles.default]\nband_cuts = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 0.98, 0.99]",
             "built in",
@@ -65,31 +79,21 @@ fn an_unknown_profile_or_a_key_matching_nothing_is_refused() {
     }
 }
 
-/// The shipped config reads BTC calm on Binance spot and perpetual and
-/// leaves every B3 contract on the default.
+/// Every asset the shipped config offers opens bluish, B3's included.
 #[test]
-fn the_shipped_config_reads_btc_calm_and_b3_by_default() {
+fn the_shipped_config_reads_every_asset_bluish() {
     let shipped: AppConfig = crate::config::embedded();
     shipped.validate().unwrap();
-    assert_eq!(
-        shipped.heat_profile("binance", "BTCUSDT"),
-        CALM_HEAT_PROFILE
-    );
-    assert_eq!(
-        shipped.heat_profile("binance-futures", "BTCUSDT.p"),
-        CALM_HEAT_PROFILE
-    );
     for (feed, symbol) in [
+        ("binance", "BTCUSDT"),
+        ("binance-futures", "BTCUSDT.p"),
         ("binance", "ETHUSDT"),
         ("metatrader-b3", "WINZ26"),
         ("metatrader-b3", "WDOZ26"),
         ("cedro", "WINZ26"),
     ] {
-        assert_eq!(
-            shipped.heat_profile(feed, symbol),
-            DEFAULT_HEAT_PROFILE,
-            "{feed} {symbol}"
-        );
+        let profile = shipped.heat_profile(feed, symbol);
+        assert_eq!(profile, BLUISH_HEAT_PROFILE, "{feed} {symbol}");
     }
 }
 
@@ -112,9 +116,12 @@ ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#6060
     assert_eq!(quiet.band_ranks.share(0), 0.5);
     assert_eq!(quiet.band_ranks.share(14), 0.998);
     assert!(quiet.once_per_level && quiet.rank_rows);
-    assert_eq!(quiet.ramp_rgb(1.0), Some([0xFF; 3]));
-    assert_eq!(config.heat_profile_names(), ["default", "calm", "quiet"]);
-    assert_eq!(config.heat_profile("spot", "BBBUSDT"), DEFAULT_HEAT_PROFILE);
+    assert_eq!(quiet.ramp_rgb(1.0, false), Some([0xFF; 3]));
+    assert_eq!(
+        config.heat_profile_names(),
+        ["calm", "default", "classic", "black_and_white", "quiet"]
+    );
+    assert_eq!(config.heat_profile("spot", "BBBUSDT"), BLUISH_HEAT_PROFILE);
 }
 
 /// A defined profile whose cuts fall or whose ramp is not nine colours is
@@ -161,6 +168,27 @@ ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#6060
     }
     for good in ["#AB12EF", "#ab12ef"] {
         let quiet = ramp_ending(good).unwrap().heat_profile("spot", "AAAUSDT");
-        assert_eq!(quiet.ramp_rgb(1.0), Some([0xAB, 0x12, 0xEF]), "{good}");
+        assert_eq!(
+            quiet.ramp_rgb(1.0, false),
+            Some([0xAB, 0x12, 0xEF]),
+            "{good}"
+        );
     }
+}
+
+/// A profile a file defined before a built-in took its name is still the one
+/// that file's assets read in.
+#[test]
+fn a_file_keeps_its_own_profile_under_a_later_built_in_name() {
+    let config = config(
+        r#"symbol_heat_profiles = { "AAAUSDT" = "classic" }
+
+[heat_profiles.classic]
+band_cuts = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 0.98, 0.99]"#,
+    )
+    .unwrap();
+    let own = config.heat_profile("spot", "AAAUSDT");
+    assert_eq!(own.band_ranks.share(0), 0.1);
+    let names = config.heat_profile_names();
+    assert_eq!(names.iter().filter(|name| **name == "classic").count(), 1);
 }

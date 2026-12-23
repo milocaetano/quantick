@@ -95,8 +95,8 @@ pub(crate) fn holds_removed(look: &Value) -> bool {
         || !removed_settings(look).is_empty()
 }
 
-/// `look` with what is the trader's in `mine`: the layers, the tape's view,
-/// window and width, the burst rule, the display scale and the bubble colours.
+/// `look` with what is the trader's in `mine`: the layers, the heat's
+/// model, the tape's view, window and width, the burst rule, the display scale and the bubble colours.
 /// The tick spheres stay `look`'s for the caller to decide.
 pub(crate) fn keep_own(mut look: BubblePreset, mine: &BubblePreset) -> BubblePreset {
     let lane = &mine.live_lane;
@@ -109,6 +109,7 @@ pub(crate) fn keep_own(mut look: BubblePreset, mine: &BubblePreset) -> BubblePre
         show_aggressions: lane.show_aggressions,
         show_marks: lane.show_marks,
         bbo_lines: lane.bbo_lines,
+        depth_time_averaging: lane.depth_time_averaging,
         old_tape_fold: lane.old_tape_fold,
         ..look.live_lane
     };

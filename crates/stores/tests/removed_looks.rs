@@ -9,10 +9,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use quantick_orderflow::{LaneWindow, TickBubbleStyle};
-use quantick_stores::bubble_asset_store::AssetBubblesStore;
+use quantick_orderflow::{HeatModel, HeatmapConfig, LaneWindow, TickBubbleStyle};
+use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore};
 use quantick_stores::bubble_assets::{self, AssetBubbles, AssetBubblesFile};
-use quantick_stores::bubble_presets::{self, BubblePreset};
+use quantick_stores::bubble_look::BubbleLook;
+use quantick_stores::bubble_presets::{self, BubblePreset, PresetSource};
 use quantick_stores::config::{AppConfig, ConfigSource, EMBEDDED_DEFAULT, parse_config_source};
 
 mod scratch {
@@ -97,6 +98,7 @@ fn own(settings: &AssetBubbles) -> impl PartialEq + std::fmt::Debug {
         (lane.window, lane.width_share, lane.tape_only),
         (lane.enabled, lane.show_depth, lane.show_aggressions),
         (lane.show_marks, lane.bbo_lines),
+        (lane.depth_time_averaging, settings.heat_colours),
         (look.bubbles.buy_color, look.bubbles.sell_color),
         look.bubbles.label_color,
         look.volume_dot_ignore_opening_burst_in_scale,
@@ -190,6 +192,58 @@ fn each_removed_look_gives_way_to_its_venues_and_keeps_what_is_the_traders() {
             .tick_bubbles
             .is_none()
     );
+}
+
+/// An asset moved off a removed look still keeps its Trail, window, width and
+/// heat model, on the kept look it opens on and over the next look picked.
+#[test]
+fn a_look_pick_after_the_move_changes_only_the_look() {
+    let dir = scratch::ScratchDir::new("moved-then-picked");
+    let path = dir.path().join("bubble-assets.toml");
+    let detailed = "[assets.\"BTCUSDT\".look.live_lane]\n";
+    for smoothed in [false, true] {
+        let heat = format!("{detailed}depth_time_averaging = {smoothed}\ntape_only = true\n");
+        let text = SAVED.replacen(detailed, &heat, 1);
+        assert_ne!(text, SAVED);
+        std::fs::write(&path, &text).unwrap();
+        let saved = bubble_assets::parse(&text).unwrap();
+        let saved = &saved.get("BTCUSDT").unwrap().look;
+        let model = if smoothed {
+            HeatModel::Smoothed
+        } else {
+            HeatModel::Detailed
+        };
+        let kept = |config: &HeatmapConfig, at: &str| {
+            let lane = &config.live_lane;
+            assert_eq!(config.heat_model(), model, "{at}");
+            assert!(lane.tape_only, "{at}");
+            assert_eq!(lane.window, saved.live_lane.window, "{at}");
+            assert_eq!(lane.width_share, saved.live_lane.width_share, "{at}");
+            let trail = config.volume_dots.tick_bubbles;
+            assert_eq!(spheres(trail), spheres(saved.tick_bubbles), "{at}");
+        };
+        logged(|| {
+            let shipped = config(EMBEDDED_DEFAULT);
+            let mut store = AssetBubblesStore::load(path.clone());
+            store.migrate_identities(&shipped);
+            let presets = bubble_presets::embedded();
+            let market = ("binance", "BTCUSDT");
+            let (binding, settings) =
+                AssetBinding::bind(store.shared(), &shipped, market, &presets, false);
+            let mut screen = HeatmapConfig::default();
+            let loaded = (presets, PresetSource::Embedded, None);
+            let mut look = BubbleLook::open(loaded, &mut screen);
+            look.bind(binding);
+            look.wear(&settings, false, &mut screen);
+            assert_eq!(look.look_name(), CRYPTO);
+            kept(&screen, "moved");
+            for name in [REGIONS, CRYPTO] {
+                assert!(look.apply_preset(name, &mut screen), "{name}");
+                assert_eq!(look.look_name(), name);
+                kept(&screen, name);
+            }
+        });
+    }
 }
 
 /// Peak spheres load as off, with no line about them.
@@ -374,10 +428,6 @@ fn a_feed_config_naming_a_removed_look_opens_on_its_venues() {
             .replace(
                 &format!("\"WIN*\" = \"{REGIONS}\""),
                 &format!("\"WIN*\" = \"{name}\""),
-            )
-            .replace(
-                "\nbubble_preset = \"live lane pie\"",
-                &format!("\nbubble_preset = \"{name}\""),
             )
             .replace(
                 &format!("\nbubble_preset = \"{REGIONS}\""),

@@ -195,7 +195,7 @@ pub const BUBBLE_PRESET_APPLY: Spec = Spec {
     id: BUBBLE_PRESET_CAPABILITY_ID,
     module: ORDERFLOW_MODULE_ID,
     title: "Apply whole bubble preset",
-    description: "Applies or reapplies an exact named whole look through the Bubbles picker owner. Discover names with orderflow.bubbles.presets.list. Preset tape navigation and appearance are applied; layer visibility is preserved. Changes follow the asset save switch, including session-only changes when off. Read selection and effective policies in orderflow.bubbles; tick-only selection remains independent.",
+    description: "Applies or reapplies an exact named whole look through the Bubbles picker owner. Discover names with orderflow.bubbles.presets.list. The preset's appearance is applied; layer visibility, the Tape's window and width, the Trail's own style and whether the Trail shows are preserved (orderflow.bubbles.tick.set and orderflow.tape.view.set change the last two). Changes follow the asset save switch, including session-only changes when off. Read selection and effective policies in orderflow.bubbles; tick-only selection remains independent.",
     permissions: LAYOUT_PERMISSIONS,
     stale_input_safety: Some(
         "Stable tab/pane IDs and exact preset names are checked before mutation. Same-name drift is corrected; identical selection and configuration are a no-op. Keyed retries replay the first answer.",
@@ -221,7 +221,7 @@ pub const BUBBLE_PRESETS_LIST: Spec = Spec {
     id: BUBBLE_PRESETS_LIST_CAPABILITY_ID,
     module: ORDERFLOW_MODULE_ID,
     title: "List whole bubble presets",
-    description: "Lists 1..64 exact whole-look names in picker order for a pane, with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
+    description: "Lists 1..64 exact whole-look names in file order for a pane (the settings picker shows those of the asset's venue), with selected name, total and next_offset. Offset starts at zero. Reloading presets may change the order; restart pagination after a reload. This read does not apply or save anything.",
     permissions: &["observe", "observe.orderflow"],
     stale_input_safety: None,
     posture: READ,

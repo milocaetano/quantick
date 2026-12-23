@@ -175,13 +175,17 @@ fn presets_apply_only_the_bubble_section() {
         (presets, PresetSource::Embedded, None),
         &mut HeatmapConfig::default(),
     );
-    assert!(view.apply_preset("wide", false), "a stored name applies");
+    assert!(view.apply_preset("wide"), "a stored name applies");
     assert_eq!(view.config.bubbles.max_radius, 42.0);
     assert_eq!(view.config.bubble_cluster_ms, 100);
     assert_eq!(view.config.bubble_dust_merge_ms, 3_000);
     assert!(view.config.bubble_candle_summary);
-    assert_eq!(view.config.live_lane.width_share, 0.5);
-    assert_eq!(view.config.live_lane.window, LaneWindow::Auto { zoom: 2.0 });
+    // The Tape's width and window are the trader's, never a look's.
+    let (kept, lane) = (&before.live_lane, &view.config.live_lane);
+    assert_eq!(
+        (lane.width_share, &lane.window),
+        (kept.width_share, &kept.window)
+    );
     assert_eq!(view.config.live_lane.cluster_ms, Some(50));
     assert_eq!(view.look.look_name(), "wide");
     assert_eq!(view.look.name_draft(), "wide");
@@ -194,7 +198,7 @@ fn presets_apply_only_the_bubble_section() {
 
     // An unknown name changes nothing at all, and says so.
     let after = view.config.clone();
-    assert!(!view.apply_preset("nope", false));
+    assert!(!view.apply_preset("nope"));
     assert_eq!(view.config, after);
     assert_eq!(view.look.look_name(), "wide");
 }

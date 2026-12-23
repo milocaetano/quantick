@@ -115,7 +115,7 @@ fn bubble_preset_editor_accepts_selection_and_rejects_disabled_typing() {
                 |ctx| {
                     egui::CentralPanel::default().show_in_root(ctx, |ui| {
                         ui.add_enabled_ui(enabled, |ui| {
-                            _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
+                            _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui))
                         });
                     });
                 },
@@ -206,7 +206,7 @@ fn supporting_guidance_fits_narrow_surfaces() {
                 },
                 |ctx| {
                     egui::CentralPanel::default().show_in_root(ctx, |ui| {
-                        _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui, false))
+                        _ = view.edit_panel(|panel| draw_bubble_presets(panel, ui))
                     });
                 },
             );
