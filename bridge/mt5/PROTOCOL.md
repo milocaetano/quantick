@@ -708,9 +708,17 @@ instead of what it asked for. `"working_closes"` is the volume taken off, or
 `null` when the orders could not be read and nothing was taken off: an exit
 never waits on that read.
 
-This is not a guarantee. A close is not seen while the terminal does not list
-it yet, nor when it lands after these reads; nor is a fill, while the terminal
-still shows the old position. The kill switch's own closes are not sized so.
+The bridge also remembers the closes it sent (`quantick_bridge_closes.py`) and
+takes off what the terminal shows nowhere yet: not working, not dealt, not
+ended in the order history, and not missing from the position. A close still
+like that after 30 s is of unknown outcome. The next `close` that finds nothing
+left is refused with that sentence, naming the order, and the one after it is
+sent. `"working_closes"` counts these closes too.
+
+This is not a guarantee. A close sent by hand or by another program is not
+seen while the terminal does not list it, nor when it lands after these reads.
+The kill switch's own closes are not sized so. `DEMO_RUN.md` lists what is
+still to be measured.
 
 **Every price is put on the tick grid before `order_send`.** Each positive
 `price`, `sl` and `tp` of the built request is moved to the nearest multiple
@@ -821,6 +829,9 @@ every reply, and at least every two seconds.
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not
   list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
+- `unread` — `true` when the terminal is logged in and could not list the
+  watched symbol. The empty lists then say nothing: quantick keeps what it
+  read last and refuses entries until a state without it.
 - `closed_orders` — orders that left the working list, once the terminal's
   history says how: `canceled`, `expired`, `rejected`, `partial`, `filled`,
   or `unknown` when no record of how it ended appeared in time (a record

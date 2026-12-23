@@ -111,7 +111,9 @@ class FakeBroker:
     def orders_get(self, symbol=None, ticket=None):
         return [o for o in self.orders if (ticket is None or o.ticket == ticket) and (symbol is None or o.symbol == symbol)]
 
-    def history_deals_get(self, date_from, date_to):
+    def history_deals_get(self, date_from=None, date_to=None, position=None):
+        if position is not None:
+            return [d for d in self.deals if int(d.position_id) == position]
         self.deal_ranges.append((int(date_from), int(date_to)))
         if not self.honour_ranges:
             return list(self.deals)
@@ -215,12 +217,13 @@ def test_a_partial_close_is_an_opposite_deal_on_the_position_and_never_more_than
     broker.positions = [position(side=0, volume=3.0)]
     s = session(broker)
     s.answer({"type": "close", "id": "x-1", "position": 77, "volume": "1", "deviation": 10, "magic": MAGIC})
+    broker.positions = [position(side=0, volume=2.0)]
     s.answer({"type": "close", "id": "x-2", "position": 77, "volume": "9", "deviation": 10, "magic": MAGIC})
     partial, clamped = broker.sent
     check("closing a long sells at the bid", (partial["type"], partial["price"]) == (1, 124995.0), partial)
     check("names the position it closes", partial["position"] == 77 and partial["action"] == 1, partial)
     check("the partial volume", partial["volume"] == 1.0, partial)
-    check("a close never asks for more than is open", clamped["volume"] == 3.0, clamped)
+    check("a close never asks for more than is open", clamped["volume"] == 2.0, clamped)
 
 
 def test_a_close_for_a_position_that_is_gone_is_refused_and_never_sent():
@@ -248,11 +251,12 @@ def test_a_close_sends_only_what_no_working_close_already_takes_off():
     check("those orders close nothing", broker.sent[-1]["volume"] == 3.0, broker.sent)
     check("and nothing is reported taken off", "working_closes" not in reply, reply)
     broker.orders = [working(501, 1, 1.0)]
+    s = session(broker)
     reply = s.answer(close("x-11"))
     check("the remainder is sent", broker.sent[-1]["volume"] == 2.0, broker.sent)
     check("the answer says what was taken off", reply["working_closes"] == "1" and reply["retcode"] == 10009, reply)
     check("and what was sent", reply["sent_volume"] == "2", reply)
-    s.answer(close("x-12", "1"))
+    session(broker).answer(close("x-12", "1"))
     check("a smaller close goes whole", broker.sent[-1]["volume"] == 1.0, broker.sent)
 
 
@@ -268,8 +272,100 @@ def test_a_second_close_after_an_accepted_unfilled_one_cannot_reverse_the_positi
         check("the refusal names the order", reply["retcode"] is None and "501" in reply["error"], reply)
         check("and what was taken off", reply["working_closes"] == "1", reply)
         broker.orders = []
-        s.answer(close("x-22", "1"))
-        check("sent again once that order is gone", len(broker.sent) == 2, broker.sent)
+        reply = s.answer(close("x-22", "1"))
+        check("nor another while nothing shows how it ended", len(broker.sent) == 1 and "501" in reply["error"], reply)
+        broker.history_orders[501] = ns(state=2, volume_current=1.0)
+        s.answer(close("x-23", "1"))
+        check("sent again once history says it was cancelled", len(broker.sent) == 2, broker.sent)
+
+
+def closing_deal(order: int, volume: float):
+    return ns(ticket=order + 400, order=order, position_id=77, volume=volume)
+
+
+def test_a_filled_close_the_position_does_not_show_yet_is_taken_off():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=3.0)]
+    cache = exe.ReplyCache()
+    session(broker, cache).answer(close("x-24", "1"))
+    # Another connection of the same bridge: the memory is the process's.
+    reply = session(broker, cache).answer(close("x-25", "3"))
+    check("only the rest goes", [sent["volume"] for sent in broker.sent] == [1.0, 2.0], broker.sent)
+    check("and the answer says so", reply["working_closes"] == "1" and reply["sent_volume"] == "2", reply)
+    broker.positions = [position(side=0, volume=2.0)]
+    reply = session(broker, cache).answer(close("x-26", "2"))
+    check("the second is still not shown", len(broker.sent) == 2 and reply["retcode"] is None, reply)
+
+
+def test_a_deal_or_a_smaller_position_settles_a_close():
+    for by_deal in (True, False):
+        broker = FakeBroker()
+        broker.positions = [position(side=0, volume=3.0)]
+        s = session(broker)
+        s.answer(close("x-27", "1"))
+        broker.positions = [position(side=0, volume=2.0)]
+        if by_deal:
+            # One contract was added by hand: only the deal can tell.
+            broker.deals = [closing_deal(501, 1.0)]
+            broker.positions = [position(side=0, volume=3.0)]
+        reply = s.answer(close("x-28", "3"))
+        check("nothing is held back", broker.sent[-1]["volume"] == broker.positions[0].volume, broker.sent)
+        check("nor reported", "working_closes" not in reply, reply)
+
+
+def test_a_part_filled_close_counts_once_whether_listed_or_dealt():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=3.0)]
+    s = session(broker)
+    s.answer(close("x-29", "2"))
+    # One of two filled and one still works.
+    broker.positions = [position(side=0, volume=2.0)]
+    broker.deals = [closing_deal(501, 1.0)]
+    broker.orders = [working(501, 1, 1.0)]
+    s.answer(close("x-30b", "3"))
+    check("the rest goes", broker.sent[-1]["volume"] == 1.0, broker.sent)
+
+
+def test_a_close_of_unknown_outcome_is_said_once_and_then_lets_the_next_go():
+    for retcode, order in ((10009, 501), (10012, 0)):
+        broker = FakeBroker()
+        broker.positions = [position(side=0, volume=1.0)]
+        broker.result = ns(retcode=retcode, comment="", order=order, deal=0, volume=1.0, price=0.0)
+        s = session(broker)
+        s.answer(close("x-36", "1"))
+        s.cache.closes.sent[0].sent_at -= 29
+        reply = s.answer(close("x-37", "1"))
+        check("held back before 30 s", "is not done" in reply["error"], reply)
+        s.cache.closes.sent[0].sent_at -= 1
+        reply = s.answer(close("x-38", "1"))
+        check("then said to be unknown", len(broker.sent) == 1 and "unknown" in reply["error"], reply)
+        s.answer(close("x-39", "1"))
+        check("and the next one goes", len(broker.sent) == 2, broker.sent)
+
+
+def test_a_refused_close_holds_nothing_back():
+    broker = FakeBroker()
+    broker.positions = [position(side=0, volume=1.0)]
+    broker.result = ns(retcode=10018, comment="Market closed", order=0, deal=0, volume=0.0, price=0.0)
+    s = session(broker)
+    s.answer(close("x-41", "1"))
+    s.answer(close("x-42", "1"))
+    check("both reach the terminal", len(broker.sent) == 2, broker.sent)
+
+
+def test_a_list_the_terminal_cannot_give_is_not_an_empty_state():
+    for unread in ("positions_get", "orders_get"):
+        broker = FakeBroker()
+        broker.positions = [position(side=0, volume=1.0)]
+        s = session(broker)
+        setattr(broker, unread, lambda **_asked: None)
+        broker.deals = [closing_deal(501, 1.0)]
+        state = s.build_state()
+        check(f"said while {unread} fails", state.get("unread") is True, state)
+        check("no deal is spent on it", state["deals"] == [] and s.sent_deals == set(), state)
+        broker.account = None
+        broker.deals = []
+        check("a logout is a logout", "unread" not in s.build_state(), s.build_state())
 
 
 def test_a_close_that_fills_between_the_reads_does_not_hold_the_next_one_back():

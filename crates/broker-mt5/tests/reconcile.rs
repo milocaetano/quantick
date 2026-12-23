@@ -140,6 +140,28 @@ fn an_account_the_bridge_could_not_read_is_reported_unread() {
     assert!(!core.account_unread());
 }
 
+/// Logged in and unable to list the symbol: the position stands, no fill is
+/// lost, and entries wait.
+#[test]
+fn a_state_the_terminal_could_not_read_closes_nothing() {
+    let mut core = ready();
+    let long = Snapshot::new().position(position(9, "buy", 2, 100, MAGIC));
+    push(&mut core, &long.line());
+    let mut unread = Snapshot::new().line();
+    unread["unread"] = json!(true);
+    assert!(push(&mut core, &unread).is_empty());
+    let open = core.book().position().expect("still long");
+    assert_eq!(open.quantity, dec(2));
+    assert_eq!(core.entry_block(), Some(ACCOUNT_UNREAD));
+    push(&mut core, &long.line());
+    assert_ne!(core.entry_block(), Some(ACCOUNT_UNREAD));
+    push(&mut core, &Snapshot::new().line());
+    assert!(
+        core.book().position().is_none(),
+        "a real empty state is a close"
+    );
+}
+
 /// Acknowledge what the core reports now.
 fn ack(core: &mut BrokerCore) -> Result<(), &'static str> {
     let revision = core.reconcile_report().revision;

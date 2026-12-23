@@ -273,6 +273,12 @@ impl BrokerCore {
         }
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
+        if state.unread {
+            // What was read last stands, and entries wait for a read.
+            self.recon.elsewhere_unknown = true;
+            self.recon.paused = true;
+            return events;
+        }
         let baseline = !self.deals.baselined;
         if !baseline {
             for deal in &state.deals {

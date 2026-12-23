@@ -99,6 +99,10 @@ pub struct State {
     /// The terminal could not list the account: `own_elsewhere` says nothing.
     #[serde(default)]
     pub own_elsewhere_unknown: bool,
+    /// The terminal is logged in and could not list the watched symbol: its
+    /// empty lists say nothing.
+    #[serde(default)]
+    pub unread: bool,
 }
 
 /// Own exposure on one other symbol: net volume (bought positive), open
