@@ -592,7 +592,7 @@ fn a_pick_keeps_the_traders_bubble_sizes() {
         tape: 1.42,
         candle: 0.85,
     };
-    for name in ["Crypto default", "dense tape"] {
+    for name in ["Crypto default", "mini index regions"] {
         let mut screen = Screen::open(embedded());
         screen.config.bubbles.display_scale = theirs;
 
