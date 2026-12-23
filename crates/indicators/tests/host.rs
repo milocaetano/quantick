@@ -269,7 +269,7 @@ fn replace_if_sound_swaps_only_for_a_newcomer_that_runs() {
         assert!(same_column(&plot0(&host, id), &column));
         assert_eq!(host.preview(id), preview.as_ref());
     }
-    let newer = || Box::new(Ema::new(5, SourceId::Close));
+    let newer = || Box::new(Ema::new(2, SourceId::Close));
     assert_eq!(host.replace_if_sound(id, newer()), Ok(true));
     let mut fresh = IndicatorHost::new();
     let fresh_id = fresh.add(newer());
