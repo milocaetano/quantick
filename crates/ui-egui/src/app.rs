@@ -434,10 +434,11 @@ impl QuantickApp {
 }
 
 impl eframe::App for QuantickApp {
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        if let Some(cpu) = frame.info().cpu_usage {
-            self.health.cpu_frames.record(cpu * 1000.0);
-        }
+    fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
+        (self.health).begin_frame(ctx.current_pass_index(), frame.info().cpu_usage);
+    }
+
+    fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
         self.draw_frame(ui, instant_now());
     }
 
@@ -450,9 +451,8 @@ impl eframe::App for QuantickApp {
         // before closing is a level the trader expects back.
         self.layout_adapter().flush_layouts();
         let _ = self.runtime.alerts.core.flush();
-        if let Some(access) = self.control.control_access.as_mut() {
-            access.shutdown_for_exit();
-        }
+        let access = self.control.control_access.iter_mut();
+        access.for_each(|access| access.shutdown_for_exit());
     }
 
     /// The one place a scripted run can put a pointer event into the app.
