@@ -127,7 +127,7 @@ impl Pane {
         if looked_at {
             self.send(BookCommand::Project(request(0, at_ms(n))));
         }
-        let size = if n % 2 == 0 { 5 } else { 9 };
+        let size = if n.is_multiple_of(2) { 5 } else { 9 };
         self.send(BookCommand::Depth {
             event: DepthEvent::Update {
                 symbol: "BTCUSDT".into(),
