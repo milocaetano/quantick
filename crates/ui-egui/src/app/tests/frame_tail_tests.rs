@@ -420,7 +420,7 @@ fn frame_tail_a_closed_report_consumes_the_hint_and_reads_the_saved_close_on_ope
     paper.on_trade(&print(2, 105));
     assert!(!paper.report_state().is_open());
     paper.on_timeline_reset();
-    paper.settle();
+    quantick_shell_runtime::frame_upkeep::settle_panel(paper);
     assert!(!paper.core_mut().take_journal_changed());
     assert!(paper.report_state().snapshot().is_none());
     let (report, env) = paper.report_parts();
