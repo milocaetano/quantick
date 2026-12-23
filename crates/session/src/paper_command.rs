@@ -89,9 +89,6 @@ pub enum TradeCommand {
     Reverse,
     /// Exit the open position and remove every working order.
     Flatten,
-    /// The trader's Lock now: no entries on this account's route and asset
-    /// for the rest of the session date (`trade.lock.lock_now`).
-    LockNow,
     /// Trip (`on`) or clear the kill switch (`trade.kill.trip`,
     /// `trade.kill.clear`): the window's route runs it on every venue.
     Kill {
@@ -224,14 +221,6 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
             TradeCommand::Close => TradeOutcome::sent(self.core_mut().close_position()),
             TradeCommand::Reverse => self.reverse(),
             TradeCommand::Flatten => TradeOutcome::sent(self.core_mut().flatten()),
-            TradeCommand::LockNow => {
-                let account = self.core();
-                let locked = (account.trading_lock()).map(|lock| lock.lock_now(account.lock_at()));
-                match locked {
-                    Some(Err(refused)) => self.refused_aloud(refused.to_string()),
-                    _ => TradeOutcome::default(),
-                }
-            }
             // Every venue, every chart: the route session's (`BrokerSession::kill`).
             TradeCommand::Kill { .. } => TradeOutcome::refused(KILL_ELSEWHERE.to_owned()),
         }
