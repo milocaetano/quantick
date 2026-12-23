@@ -1,11 +1,16 @@
 //! Error checking for a JavaScript script as it is typed: [`check`] takes the
 //! source and answers its syntax errors and unknown names, without running it.
+//! [`Colours`] answers what each part of the source is, for an editor to colour.
 //!
 //! The parser and the name resolver are oxc's. What a script may use is read
 //! from the script model's own files, `quantick.d.ts` and the host prelude, so
 //! it cannot drift from them.
 //!
 //! Lines and columns are 1-based; columns count characters, not bytes.
+
+mod colours;
+
+pub use colours::{Class, Colours, Span as ColourSpan};
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
@@ -135,22 +140,43 @@ pub fn check(source: &str) -> Vec<Diagnostic> {
         let message = format!("a script holds at most {MAX_BYTES} bytes");
         return vec![unread(Severity::Error, message)];
     }
+    on_deep_stack(|| read(source)).unwrap_or_else(|fault| {
+        let message = match fault {
+            Unread::Panicked => "the script could not be checked".to_owned(),
+            Unread::NoThread(error) => format!("the script could not be checked: {error}"),
+        };
+        vec![unread(Severity::Warning, message)]
+    })
+}
+
+/// Why a source was not read.
+enum Unread {
+    Panicked,
+    NoThread(std::io::Error),
+}
+
+/// Run `parse` on a stack as deep as a source may nest. The parser panicking
+/// is answered, not the process ended.
+fn on_deep_stack<T: Send>(parse: impl FnOnce() -> T + Send) -> Result<T, Unread> {
     std::thread::scope(|scope| {
         let reader = std::thread::Builder::new()
             .stack_size(STACK_BYTES)
-            .spawn_scoped(scope, || read(source));
+            .spawn_scoped(scope, parse);
         match reader.map(std::thread::ScopedJoinHandle::join) {
-            Ok(Ok(found)) => found,
-            // The parser panicked: the draft is answered, not the process ended.
-            Ok(Err(_)) => vec![unread(
-                Severity::Warning,
-                "the script could not be checked".to_owned(),
-            )],
-            Err(error) => vec![unread(
-                Severity::Warning,
-                format!("the script could not be checked: {error}"),
-            )],
+            Ok(joined) => joined.map_err(|_| Unread::Panicked),
+            Err(error) => Err(Unread::NoThread(error)),
         }
+    })
+}
+
+/// The parser over `text`, a script after its [`STRICT`] line, read as the
+/// host runs it.
+fn parser<'a>(allocator: &'a Allocator, text: &'a str) -> Parser<'a> {
+    Parser::new(allocator, text, SourceType::script()).with_options(ParseOptions {
+        // The host runs the script as a function's body.
+        allow_return_outside_function: true,
+        parse_regular_expression: true,
+        ..ParseOptions::default()
     })
 }
 
@@ -169,15 +195,7 @@ fn unread(severity: Severity, message: String) -> Diagnostic {
 fn read(source: &str) -> Vec<Diagnostic> {
     let text = format!("{STRICT}{source}");
     let allocator = Allocator::default();
-    let options = ParseOptions {
-        // The host runs the script as a function's body.
-        allow_return_outside_function: true,
-        parse_regular_expression: true,
-        ..ParseOptions::default()
-    };
-    let parsed = Parser::new(&allocator, &text, SourceType::script())
-        .with_options(options)
-        .parse();
+    let parsed = parser(&allocator, &text).parse();
     let built = SemanticBuilder::new()
         .with_check_syntax_error(true)
         .with_build_nodes(true)

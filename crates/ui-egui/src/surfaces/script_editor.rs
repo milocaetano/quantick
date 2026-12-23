@@ -3,7 +3,7 @@
 use super::SurfaceResponse;
 use crate::widgets::{HeldKeys, hold_keys, release_keys};
 use eframe::egui;
-use egui::text::{CCursor, CCursorRange};
+use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui_phosphor::regular as icons;
 use quantick_stores::script_editor::copy_id;
 use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptEntry};
@@ -11,6 +11,7 @@ use quantick_ui_model::UpdateSession;
 use quantick_ui_model::code_edit::{EditKey, Selection, press_all, take_keys};
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State, owns_keys};
 use quantick_ui_model::script_editor_host::CompileResult;
+use quantick_ui_model::source_colours::SourceColours;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
 
@@ -21,6 +22,9 @@ pub(crate) struct View {
     pub epoch: Option<Instant>,
     source: String,
     source_revision: Option<u64>,
+    colours: SourceColours,
+    /// The source's layout, in its colours.
+    coloured: LayoutJob,
     /// The keys taken this frame, for the panel to read.
     captured: Option<HeldKeys>,
     /// Keys left for the next frame, so that they act in the order typed.
@@ -199,7 +203,7 @@ impl View {
         changed
     }
 
-    /// The source, `edited` by a key this frame; whether its text changed.
+    /// The coloured source, `edited` by a key this frame; whether its text changed.
     fn source_field(
         &mut self,
         ui: &mut egui::Ui,
@@ -207,6 +211,23 @@ impl View {
         id: egui::Id,
         edited: bool,
     ) -> bool {
+        let (colours, coloured) = (&mut self.colours, &mut self.coloured);
+        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
+            let font = egui::TextStyle::Monospace.resolve(ui.style());
+            let laid = coloured.sections.first();
+            let same = coloured.wrap.max_width == width
+                && laid.is_some_and(|section| section.format.font_id == font);
+            if colours.follow(&document.id, text.as_str(), ui.visuals().dark_mode) || !same {
+                *coloured = LayoutJob::default();
+                coloured.wrap.max_width = width;
+                for (range, [r, g, b]) in colours.pieces().iter().cloned() {
+                    let colour = egui::Color32::from_rgb(r, g, b);
+                    let format = TextFormat::simple(font.clone(), colour);
+                    coloured.append(&text.as_str()[range], 0.0, format);
+                }
+            }
+            ui.fonts_mut(|fonts| fonts.layout_job(coloured.clone()))
+        };
         let mut readonly = document.source.as_str();
         let buffer: &mut dyn egui::TextBuffer = if document.read_only {
             &mut readonly
@@ -216,6 +237,7 @@ impl View {
         let shown = (egui::TextEdit::multiline(buffer).id(id).code_editor())
             .desired_rows(24)
             .desired_width(f32::INFINITY)
+            .layouter(&mut layouter)
             .show(ui);
         if edited && let Some(range) = shown.cursor_range {
             let cursor = shown.galley.pos_from_cursor(range.primary);

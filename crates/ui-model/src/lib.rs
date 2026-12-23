@@ -39,6 +39,7 @@ pub mod plugins;
 mod scratch;
 pub mod script_editor_host;
 pub mod script_reload;
+pub mod source_colours;
 pub mod store_home;
 pub mod strategy_describe_contract;
 pub mod strategy_desk;
