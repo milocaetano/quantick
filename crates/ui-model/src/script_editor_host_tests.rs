@@ -143,7 +143,7 @@ fn the_editor_follows_an_outside_save_and_asks_over_unsaved_edits() {
     };
     let source = |host: &Host| host.state.editor().document.clone().unwrap().source;
     let mut host = Host::default();
-    let id = "open.js".to_owned();
+    let id = "open.pine".to_owned();
     apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
     saved(&mut host, 1, "plot(open)");
     settle(&mut host, Intent::Look(Some(LOOK_EVERY_MS - 1)));

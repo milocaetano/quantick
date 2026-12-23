@@ -303,7 +303,8 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
         Model::update(&mut state, run()).is_empty(),
         "nothing open, nothing runs"
     );
-    open(&mut state, &mut library);
+    let id = "copy.js".to_owned();
+    action(&mut state, &mut library, ScriptEditorAction::Open { id });
     let document = state.editor().document.clone().unwrap();
     assert_eq!(state.status(), "Checking source…");
     assert_eq!(
@@ -316,7 +317,7 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
     complete(&mut state, revision, checked, None);
     assert!(state.run_due(), "the check the run waited for ended");
     let copy = EditorOperation::Copy {
-        id: "copy".into(),
+        id: "copy.js".into(),
         new_id: "copy-copy.js".into(),
     };
     let new_id = "copy-copy.js".to_owned();

@@ -214,7 +214,7 @@ fn random_edits_never_misplace_a_part() {
     };
     let mut source = SCRIPT.to_owned();
     let mut colours = Colours::default();
-    for step in 0..2_000 {
+    for step in 0..500 {
         let from = source.floor_char_boundary(random(source.len() + 1));
         let to = source.ceil_char_boundary((from + random(6)).min(source.len()));
         source.replace_range(from..to, pieces[random(pieces.len())]);

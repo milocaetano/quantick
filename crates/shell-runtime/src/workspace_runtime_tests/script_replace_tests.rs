@@ -392,7 +392,7 @@ fn check(host: &mut ScriptEditorHost<'_, TestShell>, epoch: Instant, at: u64) {
 #[test]
 fn a_run_of_a_strategy_script_is_never_sent_as_an_indicator() {
     let mut desk = desk_running();
-    let source = "strategy(\"mine\");\nplot(close, \"p\");\n".to_owned();
+    let source = "strategy(\"mine\");\nplot(close[0], \"p\");\n".to_owned();
     std::fs::write(desk.dir.join("indicators").join("line.js"), &source).unwrap();
     let (mut state, mut compilation) = (EditorState::default(), None);
     let mut host = ScriptEditorHost {
