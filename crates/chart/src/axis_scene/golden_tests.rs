@@ -546,7 +546,8 @@ fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
     // The numbers come back on their own, where the open grid writes them,
     // ending where a tag's text ends; an open gutter holds its own.
     let claims = || [scale.y(106.0)].into_iter();
-    let numbers = strip_numbers(&axis, &theme, claims(), &FixedMeasure);
+    let ground = theme.color(Token::Canvas);
+    let numbers = strip_numbers(&axis, ground, &theme, claims(), &FixedMeasure);
     let open = PriceScale::from_range(100.0, 110.0, 0.0, 300.0).with_decimals(2);
     let open = PriceAxis {
         scale: &open,
@@ -557,10 +558,13 @@ fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
         grid_rows(&grid(&open, &look, &theme, claims(), &FixedMeasure), CHART).1
     );
     assert_golden(
-        &numbers[..1],
-        &["text \"101.00\" 497,270 Right ChartAxis@11 TextMuted*1"],
+        &numbers[..2],
+        &[
+            "rect 461,263.5 500,276.5 r2 #131722ff",
+            "text \"101.00\" 497,270 Right ChartAxis@11 #96a0afff",
+        ],
     );
-    assert!(strip_numbers(&open, &theme, claims(), &FixedMeasure).is_empty());
+    assert!(strip_numbers(&open, ground, &theme, claims(), &FixedMeasure).is_empty());
 
     let candles = CandlePreset::OrderFlow.style();
     assert_golden(
@@ -591,4 +595,44 @@ fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
             "text \"107.50\" 464,69.5 TopLeft ChartAxis@11 #d2dae2ff",
         ],
     );
+}
+
+/// A closed axis's numbers read over candles and heatmap alike: whatever the
+/// window's theme, each has an opaque plate of the plot's own ground under all of
+/// it, and an ink that stands off that ground, the dark order-flow plot included.
+#[test]
+fn a_closed_axis_number_reads_on_the_ground_it_stands_on() {
+    let scale = scale().with_tag_room(-60.0);
+    let axis = axis(&scale);
+    for theme in [dark(), light()] {
+        let grounds = [
+            theme.color(Token::ChartCanvas),
+            theme.bookmap().color(Token::Canvas),
+            color::TRANSPARENT,
+        ];
+        for ground in grounds {
+            let prims = strip_numbers(&axis, ground, &theme, [].into_iter(), &FixedMeasure);
+            assert!(prims.len() > 4, "{prims:?}");
+            for pair in prims.chunks(2) {
+                let [
+                    ScenePrim::Rect(plate, _, Ink::Rgba(under)),
+                    ScenePrim::Text(run),
+                ] = pair
+                else {
+                    panic!("a plate, then its number: {pair:?}");
+                };
+                let Ink::Rgba(ink) = run.ink else {
+                    panic!("an ink fitted to its ground: {run:?}");
+                };
+                let ratio = contrast::contrast_ratio(ink, *under);
+                assert!(under.a() == u8::MAX && ratio >= 4.5, "{ground:?}: {ratio}");
+                if ground.a() > 0 {
+                    assert_eq!(*under, ground);
+                }
+                let [width, height] = FixedMeasure.measure(&run.text, run.font, run.size);
+                assert!(plate[0] < run.at[0] - width && run.at[0] < plate[2]);
+                assert!(plate[3] - plate[1] > height);
+            }
+        }
+    }
 }

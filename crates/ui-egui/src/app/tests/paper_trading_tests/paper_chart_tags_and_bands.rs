@@ -7,58 +7,106 @@ fn rest_a_limit(
     events: &mpsc::Sender<FeedEvent>,
     ctx: &egui::Context,
 ) -> egui::Pos2 {
-    use quantick_paper::desk::geometry::{clamp_tag_center, close_button_rect};
     let prints = [2, 6, 10, 14, 18].map(trade).to_vec();
     events.try_send(FeedEvent::Backfilled(prints)).unwrap();
     let tab_id = app.runtime.tabs.active_id();
     app.active_tab_mut().drain_feed(tab_id);
+    buy_limit(app, 1005);
+    run_frame(app, ctx);
+    run_frame(app, ctx);
+    close_of(app, 100.5).center()
+}
+
+/// Rest a buy limit at `tenths` of a point and answer its id.
+fn buy_limit(app: &mut QuantickApp, tenths: i64) -> quantick_trading::OrderId {
     let limit = quantick_trading::Command::PlaceLimit {
         side: quantick_engine::Side::Buy,
         quantity: Decimal::ONE,
-        price: Decimal::new(1005, 1),
+        price: Decimal::new(tenths, 1),
         bracket: quantick_trading::Bracket::none(),
         cancel_at: None,
         flat_only: false,
     };
     let paper = &mut app.active_tab_mut().paper;
     paper.apply_sim_command_for_tests(limit);
-    assert_eq!(paper.working_orders().len(), 1);
-    run_frame(app, ctx);
-    run_frame(app, ctx);
-
-    let frame = &app.active_tab().flow_pane.frame;
-    let chart = frame.chart_area.expect("the pane laid out").egui();
-    let tag_right = frame.candles_right.unwrap_or(chart.right());
-    let y = price_y(app, PaneSide::Flow, 100.5);
-    let center = clamp_tag_center(y, chart.top(), chart.bottom());
-    let close = close_button_rect(tag_right, center).center();
-    egui::pos2(close.x, close.y)
+    paper.working_orders().last().expect("it rests").id
 }
 
-/// Through the real frame pipeline — real pointer events, the pane's own
-/// scale — a click on the ✕ of a working order's chart tag cancels the
-/// order. It must never read as a drag on the order's line: the hit-test
-/// is geometric at press time, because a cached pixel rect goes stale
-/// the moment a live chart autoscales between paint and press.
+/// Where the ✕ of the tag at `price` takes a press on the flow pane.
+fn close_of(app: &QuantickApp, price: f64) -> egui::Rect {
+    use quantick_paper::desk::geometry::{clamp_tag_center, close_button_rect};
+    let pane = &app.active_tab().flow_pane;
+    let chart = pane.frame.chart_area.expect("the pane laid out");
+    let auto = pane.frame.auto_range.expect("fitted");
+    let scale = pane.price_view.scale(auto, chart.top, chart.bottom);
+    let plot = crate::scene_painter::flow_rect(chart.egui());
+    let candles = plot.with_right(pane.frame.candles_right.unwrap_or(plot.right));
+    let band = quantick_session::paper::order_tag_band(candles, plot, Some(&scale));
+    let y = clamp_tag_center(scale.y(price), plot.top, plot.bottom);
+    let close = close_button_rect(band.right, y);
+    let (min, max) = (close.min, close.max);
+    egui::Rect::from_min_max(egui::pos2(min.x, min.y), egui::pos2(max.x, max.y))
+}
+
+/// Through the real frame pipeline, with the price axis open and with it closed, which
+/// moves the tags left: the ✕ takes a click all over where it is painted and nowhere beside
+/// it. It cancels its own order and no other, rests none with a ticket armed, and neither
+/// scales nor moves the price axis.
 #[test]
-fn clicking_the_chart_tag_close_cancels_the_order() {
-    let ctx = egui::Context::default();
-    let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
-    let close = rest_a_limit(&mut app, &evt_tx, &ctx);
-    drag_chart(&mut app, &ctx, close, close);
-    assert!(
-        app.active_tab().paper.working_orders().is_empty(),
-        "the click cancelled the order instead of dragging it"
-    );
+fn clicking_a_tag_close_cancels_its_order_alone_beside_an_open_and_a_closed_axis() {
+    let armed = crate::paper_trading::ArmedPlacement {
+        side: quantick_engine::Side::Buy,
+        kind: quantick_trading::EntryKind::Limit,
+    };
+    let ways = [(-0.45, true), (0.45, true), (-0.6, false), (0.6, false)];
+    for (open, (across, hits)) in [true, false].into_iter().flat_map(|o| ways.map(|w| (o, w))) {
+        let row = format!("open {open}, {across} of the mark from its middle");
+        let ctx = egui::Context::default();
+        let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
+        rest_a_limit(&mut app, &evt_tx, &ctx);
+        let gone = app.active_tab().paper.working_orders()[0].id;
+        let kept = buy_limit(&mut app, 1002);
+        (app.active_tab_mut().flow_pane.price_view).set_axis_open(open);
+        run_frame(&mut app, &ctx);
+        run_frame(&mut app, &ctx);
+        let close = close_of(&app, 100.5);
+        let axis = |app: &QuantickApp| {
+            let pane = &app.active_tab().flow_pane;
+            let (view, frame) = (&pane.price_view, &pane.frame);
+            let gutter = frame.price_gutter.expect("drawn");
+            (
+                view.is_axis_open(),
+                view.is_auto(),
+                gutter,
+                frame.auto_range,
+            )
+        };
+        let before = axis(&app);
+        assert_eq!((before.0, before.1), (open, true));
+
+        let onto = vec![egui::Event::PointerMoved(close.center())];
+        let mut painted = painted_texts_at(&run_frame_with_events(&mut app, &ctx, onto));
+        let drawn = app.active_tab().flow_pane.frame.area.expect("drawn").egui();
+        painted.retain(|(text, at)| text == "×" && drawn.contains(*at));
+        let on_it = matches!(&painted[..], [(_, at)] if at.distance(close.center()) < 1.5);
+        assert!(on_it, "{row}: {painted:?} in {close:?}");
+
+        app.active_tab_mut().paper.desk.armed = hits.then_some(armed);
+        let down = if hits { across } else { 0.0 };
+        let at = close.center() + close.size() * egui::vec2(across, down);
+        click_chart(&mut app, &ctx, at);
+        run_frame(&mut app, &ctx);
+        let paper = &app.active_tab().paper;
+        let resting = Vec::from_iter(paper.working_orders().iter().map(|order| order.id));
+        let want = if hits { vec![kept] } else { vec![gone, kept] };
+        assert_eq!(resting, want, "{row}");
+        assert_eq!(paper.desk.armed.is_some(), hits, "{row}: the ticket");
+        assert_eq!(axis(&app), before, "{row}");
+    }
 }
 
-/// The same ✕, with a drawing tool armed: the button is the tool's, and
-/// it can only be handed out once.
-///
-/// The armed tool used to return early from the whole navigation pass,
-/// which is what kept the paper layer from also seeing the press. Fixing
-/// that (audit S2) without gating the paper gesture would mean one click
-/// dropping an anchor *and* cancelling a working order.
+/// The same ✕, with a drawing tool armed: the button is the tool's, so one click
+/// never drops an anchor *and* cancels a working order (audit S2).
 #[test]
 fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
     let ctx = egui::Context::default();
@@ -85,11 +133,8 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
     let close = rest_a_limit(&mut app, &evt_tx, &ctx);
     let secondary = |pressed| secondary_button(close, pressed);
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![egui::Event::PointerMoved(close), secondary(true)],
-    );
+    let press = vec![egui::Event::PointerMoved(close), secondary(true)];
+    run_frame_with_events(&mut app, &ctx, press);
     for pressed in [true, false] {
         run_frame_with_events(&mut app, &ctx, vec![pointer_button(close, pressed)]);
     }
@@ -100,13 +145,8 @@ fn a_right_button_with_no_quick_range_leaves_the_close_live() {
     run_frame_with_events(&mut app, &ctx, vec![secondary(false)]);
 }
 
-/// Copying the band copies the bot. A trader who duplicates a region
-/// wants it watched the same way; re-typing the form on every copy is a
-/// step that only existed because the copy forgot.
-///
-/// State does not travel with it. The copy starts armed and idle: a
-/// cloned `Fired` would hang a second badge on one order, and a cloned
-/// spent one-shot would arrive already finished.
+/// Copying the band copies the bot, its form included, but not its state: the
+/// copy starts armed and idle, with no badge and no spent one-shot.
 #[test]
 fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
     let (mut app, _commands) = app_with_history(200);
@@ -118,9 +158,7 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
     click_chart(&mut app, &ctx, egui::pos2(600.0, 260.0));
     click_chart(&mut app, &ctx, egui::pos2(760.0, 340.0));
     let source = app.active_tab().flow_pane.drawings.items()[0].id;
-    // Drawn over history, so it needs the band that runs to the chart's
-    // edge before anything can be armed on it — the same refusal a
-    // trader meets, and the way they answer it.
+    // Over history, only a band that runs to the chart's edge can be armed.
     {
         let pane = &mut app.active_tab_mut().flow_pane;
         let index = pane.drawings.index_of(source).expect("drawing lives");
@@ -137,9 +175,8 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
     form.window = 7;
     form.min_range = "0".to_owned();
     form.alarm = true;
-    app.runtime
-        .tabs
-        .runtime_mut(app.runtime.tabs.active_index())
+    let active = app.runtime.tabs.active_index();
+    (app.runtime.tabs.runtime_mut(active))
         .arm_strategy_instance(
             &mut *app.audio.alerts,
             pane::PaneSide::Flow,
@@ -155,12 +192,9 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
         pane.drawings.select(Some(index));
     }
 
-    run_frame_with_modifiers(
-        &mut app,
-        &ctx,
-        vec![key_press_with(egui::Key::D, egui::Modifiers::COMMAND)],
-        egui::Modifiers::COMMAND,
-    );
+    let command = egui::Modifiers::COMMAND;
+    let copy = vec![key_press_with(egui::Key::D, command)];
+    run_frame_with_modifiers(&mut app, &ctx, copy, command);
 
     let pane = &app.active_tab().flow_pane;
     assert_eq!(pane.drawings.items().len(), 2, "the band was duplicated");
@@ -190,11 +224,8 @@ fn duplicating_a_band_carries_its_armed_strategy_but_not_its_state() {
     );
 }
 
-/// Slot ids are per pane, so the same number means different indicators
-/// on the two of them. A removal is mirrored by *layout position*, never
-/// by number: with two indicators on every pane, removing the second on
-/// the time pane removes the second on the flow pane — whatever numbers
-/// either pane gave them.
+/// Slot ids are per pane, so a removal is mirrored by *layout position*, never
+/// by number: removing the second on the time pane removes the flow pane's second.
 #[test]
 fn removing_a_slot_on_one_pane_removes_its_layout_position_everywhere() {
     let (mut h, _commands) = split_harness(200);
@@ -214,13 +245,8 @@ fn removing_a_slot_on_one_pane_removes_its_layout_position_everywhere() {
     let point = pane_point(app, PaneSide::Time(0));
     click_at(&mut h, point);
     let app = h.state_mut();
-    let time_cvd = app
-        .active_tab()
-        .time_pane()
-        .expect("time pane")
-        .indicators
-        .all()[1]
-        .slot;
+    let time_pane = app.active_tab().pane(PaneSide::Time(0));
+    let time_cvd = time_pane.indicators.all()[1].slot;
 
     // Focused on the time pane: remove its second slot.
     app.apply_toolbar_action(ToolbarAction::RemoveIndicator(time_cvd.0));
@@ -276,12 +302,8 @@ fn the_aim_is_echoed_in_the_other_pane_of_the_split() {
         (PaneSide::Time(0), PaneSide::Flow),
     ] {
         let rect = |app: &QuantickApp, side| {
-            app.active_tab()
-                .pane(side)
-                .frame
-                .chart_area
-                .expect("the pane reported its rect")
-                .egui()
+            let area = app.active_tab().pane(side).frame.chart_area;
+            area.expect("the pane reported its rect").egui()
         };
         // One echo level on `other`, at the price the hand aims at on `aimed`.
         let assert_echo = |app: &QuantickApp, output: &egui::FullOutput, hand: egui::Pos2| {

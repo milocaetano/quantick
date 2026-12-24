@@ -13,9 +13,9 @@ use crate::flow_geometry::FlowRect;
 use crate::geometry::{PriceScale, nice_ticks};
 use crate::price_tag::{self, claimed, price_text};
 use crate::style::{CandleStyle, ChartStyle};
-use quantick_appearance::color;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Inheritance, PremultipliedRgba, ResolvedTheme, Token};
+use quantick_appearance::{color, contrast};
 use rust_decimal::prelude::ToPrimitive as _;
 
 mod time;
@@ -138,9 +138,12 @@ pub fn grid(
 /// The grid's prices over the plot's right edge, ending at a closed gutter's
 /// strip: the numbers [`grid`] leaves out there, written while the trader is on
 /// the pane. They take no width and stand aside where a label of the grid does.
-/// Nothing beside an open gutter, which holds its own.
+/// Each stands on a plate of `ground`, the colour the plot is painted on, in the
+/// axis ink moved as far as it takes to read there: the order-flow plot is dark
+/// under a light theme too. Nothing beside an open gutter, which holds its own.
 pub fn strip_numbers(
     axis: &PriceAxis<'_>,
+    ground: PremultipliedRgba,
     theme: &ResolvedTheme,
     claims: impl Iterator<Item = f32> + Clone,
     measure: &dyn TextMeasure,
@@ -155,14 +158,28 @@ pub fn strip_numbers(
     }
     let (lo, hi) = scale.range();
     let (size, height) = price_label(theme, measure);
+    // A plot that paints no background shows the theme's canvas.
+    let ground = contrast::over(ground, theme.color(Token::Canvas));
+    let ink = contrast::legible_at(
+        theme.color(axis_token(theme)),
+        ground,
+        contrast::MIN_BARE_TEXT_CONTRAST,
+    );
+    let half = height / 2.0 + TAG_PAD_Y_PX;
     let ticks = price_grid_ticks(theme, lo, hi, chart.bottom - chart.top).into_iter();
     ticks
         .map(|tick| (tick, scale.y(tick)))
         .filter(|&(_, y)| has_label_room(chart, y, height, claims.clone()))
-        .map(|(tick, y)| {
-            let at = [axis_x - price_tag::TAG_PAD_X_PX, y];
+        .flat_map(|(tick, y)| {
             let price = price_text(tick, scale.decimals());
-            text(at, price, axis_ink(theme), Align::Right, size)
+            let right = axis_x - price_tag::TAG_PAD_X_PX;
+            let width = measure.measure(&price, FontRole::ChartAxis, size)[0];
+            let left = right - width - price_tag::TAG_PAD_X_PX;
+            let plate = [left, y - half, axis_x, y + half];
+            [
+                ScenePrim::Rect(plate, TAG_ROUNDING, Ink::Rgba(ground)),
+                text([right, y], price, Ink::Rgba(ink), Align::Right, size),
+            ]
         })
         .collect()
 }
@@ -464,11 +481,15 @@ fn label_size(theme: &ResolvedTheme, reference: f32, fixed: Option<f32>) -> f32 
 
 /// Light themes write axis labels in their own ink; Dark keeps `text_muted`.
 fn axis_ink(theme: &ResolvedTheme) -> Ink {
-    Ink::from(if theme.dark {
+    Ink::from(axis_token(theme))
+}
+
+fn axis_token(theme: &ResolvedTheme) -> Token {
+    if theme.dark {
         Token::TextMuted
     } else {
         Token::AxisInk
-    })
+    }
 }
 
 /// Light themes rule their axes in their own colours; Dark rules them in the
