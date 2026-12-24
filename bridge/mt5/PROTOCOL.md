@@ -772,8 +772,8 @@ the remembered answer, never for an execution.
 A `replay_only` request whose id this process never answered was never
 received, so it is not executed — a late fill could land after the trader
 stood down — and the answer is `"unknown":true` (remembered like any other,
-so the id can never execute later). Quantick reports that request's outcome
-as unknown. A bridge with a new instance has no memory, so quantick resends
+so the id can never execute later). Quantick reports that nothing was
+sent. A bridge with a new instance has no memory, so quantick resends
 nothing and treats those requests' outcome as unknown until the next `state`
 shows it.
 

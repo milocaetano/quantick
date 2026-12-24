@@ -531,9 +531,16 @@ fn an_order_in_doubt_that_fills_late_is_left_to_the_exit() {
 }
 
 /// Two buys on their way, the first in doubt, the second accepted without a
-/// ticket: the first one's deal settles the first and leaves the second.
+/// ticket: the first one's deal settles the first and leaves the second, also
+/// when the trader acknowledged the first before it came.
 #[test]
 fn the_deal_of_an_order_in_doubt_is_not_taken_for_another_order() {
+    for acknowledged in [false, true] {
+        a_doubted_deal_leaves_the_second_order(acknowledged);
+    }
+}
+
+fn a_doubted_deal_leaves_the_second_order(acknowledged: bool) {
     let (mut venue, bridge) = connected();
     let buy = || OrderIntent::market(Side::Buy, dec(1));
     venue.submit(buy());
@@ -542,6 +549,11 @@ fn the_deal_of_an_order_in_doubt_is_not_taken_for_another_order() {
     for (line, mut answer) in sent.iter().zip([code(10012), code(10009)]) {
         (answer["type"], answer["id"]) = (json!("reply"), line["id"].clone());
         push(&mut venue, &bridge, &answer);
+    }
+    assert_eq!(doubts(&venue), 1);
+    if acknowledged {
+        let revision = venue.core().reconcile_report().revision;
+        BrokerVenue::ack_doubts(&mut venue, revision).unwrap();
     }
     let mut fill = deal(901, 501, 501, "buy", "in", "expert", 1, 125_000);
     fill["comment"] = sent[0]["id"].clone();

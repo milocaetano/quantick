@@ -575,8 +575,8 @@ fn only_the_trader_clears_an_order_in_doubt_and_always_can() {
             },
         }];
         let doubts = || script.borrow().reconcile.unacked().count();
-        let mut call = RouteCall::new(&mut session, Box::new(Host::new(LIVE)));
-        let refused = call.ack_reconcile(Actor::Agent, 0);
+        let refused =
+            RouteCall::new(&mut session, Box::new(Host::new(LIVE))).ack_reconcile(Actor::Agent, 0);
         assert_eq!(refused, Err(Refusal::AgentCannotAckReconcile));
         assert_eq!(doubts(), 1, "still in doubt");
         session.press(&mut host, RoutePress::AckReconcile(0));
