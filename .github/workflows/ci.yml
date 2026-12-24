@@ -359,7 +359,7 @@ jobs:
           cache-key: windows
           verbose-toolchain: "true"
       - name: Test
-        run: cargo test --workspace --exclude quantick-ui-egui --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
+        run: cargo test --no-fail-fast --workspace --exclude quantick-ui-egui --exclude quantick-indicators --exclude quantick-workspace --exclude quantick-guards --exclude quantick-feed --exclude quantick-feed-binance --exclude quantick-feed-hyperliquid --exclude quantick-feed-mt5
 
   # Windows tests for the app crate. Its dependency tree holds nearly every
   # other crate's plus the GUI stack, so it writes the Windows cache.
