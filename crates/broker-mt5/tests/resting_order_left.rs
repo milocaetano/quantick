@@ -166,7 +166,7 @@ fn a_flatten_beside_a_late_deal_does_not_end_on_the_other_side() {
         }
         venue.poll();
         assert_eq!(venue.position(), None);
-        assert!(venue.working_orders().is_empty() && !venue.exit_waits());
+        assert!(venue.working_orders().is_empty() && !venue.core().exit_waits());
         assert!(
             bridge
                 .take_sent()
@@ -194,7 +194,7 @@ fn a_waiting_flatten_cancels_an_order_that_turns_up() {
         } else {
             venue.close(CloseAmount::All);
         }
-        assert!(venue.exit_waits());
+        assert!(venue.core().exit_waits());
         bridge.push(&json!({
             "type": "reply", "id": id, "retcode": null, "unknown": true,
             "error": "never received: not executed",
@@ -207,6 +207,6 @@ fn a_waiting_flatten_cancels_an_order_that_turns_up() {
         let sent = bridge.take_sent();
         let cancels = sent.iter().filter(|line| line["type"] == "cancel").count();
         assert_eq!(cancels, usize::from(flatten), "{sent:?}");
-        assert_eq!(venue.exit_waits(), flatten);
+        assert_eq!(venue.core().exit_waits(), flatten);
     }
 }
