@@ -88,7 +88,7 @@ impl IndicatorWorker {
         script_title: ScriptTitle,
         javascript: &'static dyn ScriptRuntime,
     ) -> Self {
-        let (worker, run) = Self::prepared_with(
+        let (worker, run) = Self::prepared(
             WorkerProgress::on::<T>(),
             INDICATOR_EVENT_QUEUE,
             script_title,
@@ -105,8 +105,9 @@ impl IndicatorWorker {
         progress: WorkerProgress,
         event_capacity: usize,
         script_title: ScriptTitle,
+        javascript: Option<&'static dyn ScriptRuntime>,
     ) -> Self {
-        let (worker, run) = Self::prepared(progress, event_capacity, script_title);
+        let (worker, run) = Self::prepared(progress, event_capacity, script_title, javascript);
         T::start("quantick-indicators", Box::new(run));
         worker
     }
@@ -114,14 +115,6 @@ impl IndicatorWorker {
     /// The handle and the worker loop, unstarted: whoever owns threads runs
     /// the loop.
     pub fn prepared(
-        progress: WorkerProgress,
-        event_capacity: usize,
-        script_title: ScriptTitle,
-    ) -> (Self, impl FnOnce() + Send + 'static) {
-        Self::prepared_with(progress, event_capacity, script_title, None)
-    }
-
-    fn prepared_with(
         progress: WorkerProgress,
         event_capacity: usize,
         script_title: ScriptTitle,

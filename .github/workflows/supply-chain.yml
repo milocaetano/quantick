@@ -45,7 +45,6 @@ jobs:
       fail-fast: false
       matrix:
         target:
-          - pine_parse
           - feed_binance_decode
           - feed_hyperliquid_decode
           - feed_mt5_decode

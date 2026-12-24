@@ -1,15 +1,10 @@
-//! An indicator written in conversation: compile Quantick Pine, read the
-//! diagnostics as data, attach what compiled, detach it again.
-//!
-//! `quantick_pine::compile` returns `Vec<PineError>` with a stable code, a
-//! byte span, a message and notes, and the indicator host is headless. This
-//! family refuses to render them into a string first: an agent that has to
-//! parse "line 4, column 12: …" back out of prose cannot fix its own script
-//! reliably.
+//! An indicator written in conversation: load its JavaScript, read the
+//! diagnostics as data, attach what loaded, detach it again.
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::indicator_host::Indicators;
 use crate::lend::Lend;
-use crate::tabs::JournalAccess;
+use crate::script_strategy::ScriptStrategyHost;
+use crate::tabs::{JournalAccess, tab_closed, tab_index};
 use quantick_control::{
     envelope::ActorContext, error::ControlError, registry::RegistryError, wire::WireU64,
 };
@@ -28,16 +23,16 @@ use serde_json::{Value, json};
 /// A capability is already docked.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
-    H: Lend<Indicators> + ?Sized,
+    H: ScriptStrategyHost + Lend<Indicators> + ?Sized,
     A: JournalAccess,
 {
     dock_call::<Attach, H, A>(registry)?;
     dock_call::<Detach, H, A>(registry)
 }
 
-/// `indicator.script.attach`: compile, then attach what compiled.
+/// `indicator.script.attach`: load, then attach what loaded.
 pub struct Attach;
-impl<H: Lend<Indicators> + ?Sized> Call<H> for Attach {
+impl<H: ScriptStrategyHost + Lend<Indicators> + ?Sized> Call<H> for Attach {
     type Input = AttachInput;
     type Answer = AttachResult;
     const SPEC: CallSpec = CallSpec::journaled(ATTACH, SCRIPT_ATTACHED_EVENT_KIND);
@@ -46,13 +41,12 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Attach {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<AttachResult, ControlError> {
-        // Compile before touching the chart: the diagnostics are the point of
+        // Load before touching the chart: the diagnostics are the point of
         // this capability, and a script that cannot run never becomes a slot the
         // trader has to clean up.
-        if quantick_indicators::script_runtime::is_javascript(&input.name) {
-            return Err(crate::invalid(JS_ATTACH));
-        }
-        let declared_inputs = declared_inputs(&input.source, &input.name)?;
+        let index = tab_index(host, None)?;
+        let runtime = host.script_tab(index).ok_or_else(tab_closed)?.runtime;
+        let declared_inputs = declared_inputs(runtime, &input.source, &input.name)?;
         // Attached *by an operator* when it was not the trader's own hand, which
         // is what the detach then checks before it removes anything. A rerun asks
         // the recorded run whose hand it was, exactly as an annotation does:
@@ -74,9 +68,6 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Attach {
         json!({ "script": answer })
     }
 }
-
-/// A `.js` name is ours to write, not Pine to import.
-const JS_ATTACH: &str = "this call imports Pine indicators; save and attach JavaScript with script.save (role indicator, attach true)";
 
 /// `indicator.script.detach`: detach an operator's slot; journaled only when
 /// something was detached.

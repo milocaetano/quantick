@@ -323,11 +323,9 @@ fn the_held_keys_pick_the_side_and_the_toggle_hides_the_aim() {
     drive(&mut desk, &mut account, &keyed(above, ctrl, false));
     assert_eq!(side_kind(&desk), None, "Ctrl is bound to nothing");
 
-    assert!(drive(
-        &mut desk,
-        &mut account,
-        &frame(Point::new(120.0, 300.0), true, true)
-    ));
+    let below = Point::new(120.0, 300.0);
+    drive(&mut desk, &mut account, &frame(below, true, false));
+    assert!(drive(&mut desk, &mut account, &frame(below, true, true)));
     let orders = account.working_orders();
     assert_eq!(orders.len(), 1);
     assert_eq!(
@@ -511,6 +509,7 @@ fn a_rung_of_a_resting_order_moves_alone_and_the_ladder_stays() {
     account.set_order_strategies(vec![halves()], Some("halves"));
     let mut desk = Desk::default();
     desk.ticket.qty_text = "2".to_owned();
+    drive(&mut desk, &mut account, &frame(at(250.0), true, false));
     assert!(drive(
         &mut desk,
         &mut account,
@@ -873,6 +872,7 @@ fn the_aim_yields_to_a_claimed_canvas_a_hidden_layer_and_a_forced_aim() {
         None,
         "no hand promising a click that will not happen"
     );
+    drive(&mut desk, &mut account, &frame(at(300.0), true, false));
     assert!(drive(
         &mut desk,
         &mut account,
@@ -928,7 +928,11 @@ fn the_aim_stands_down_over_a_paper_line_and_an_armed_ticket() {
             .hover_cursor(&account, on_stop, chart(), &LinearAxis),
         Some(CursorHint::ResizeVertical)
     );
-    assert!(drive(&mut desk, &mut account, &frame(on_stop, true, true)));
+    let press = ChartFrame {
+        primary_released: false,
+        ..frame(on_stop, true, true)
+    };
+    assert!(drive(&mut desk, &mut account, &press));
     assert_eq!(
         desk.gesture.drag,
         PaperDrag::Leg {

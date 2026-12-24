@@ -96,26 +96,28 @@ pub enum ScriptFault {
     Host { message: String },
 }
 
+/// Why a `.pine` or any other non-`.js` script is refused, wherever one is
+/// loaded, saved or armed.
+pub const NOT_JAVASCRIPT: &str =
+    "Pine is no longer supported; convert the script to JavaScript (.js)";
+
 /// The languages a library script is written in, told apart by file
 /// extension.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ScriptLanguage {
     /// Runs on the [`ScriptRuntime`] the shell lends.
     JavaScript,
-    /// Compiled by `quantick-pine`; a fallback for indicators only.
-    Pine,
 }
 
 impl ScriptLanguage {
     /// Every language, in the order a library lists them.
-    pub const ALL: [Self; 2] = [Self::JavaScript, Self::Pine];
+    pub const ALL: [Self; 1] = [Self::JavaScript];
 
     /// The file extension, without its dot.
     #[must_use]
     pub const fn extension(self) -> &'static str {
         match self {
             Self::JavaScript => "js",
-            Self::Pine => "pine",
         }
     }
 

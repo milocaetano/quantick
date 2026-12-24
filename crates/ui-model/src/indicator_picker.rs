@@ -39,7 +39,8 @@ pub struct State {
     pub active: Vec<ActiveEntry>,
     pub focus_requested: bool,
     /// The library row Enter adds and Ctrl+Enter opens; back to the first
-    /// row whenever the rows are listed again.
+    /// row on a new sitting, search or category. A list that only refreshes
+    /// stays on the same indicator.
     pub selected: usize,
     scripts: Vec<ScriptEntry>,
     indicators: Vec<ActiveEntry>,
@@ -125,6 +126,28 @@ fn view_source(state: &mut State, index: usize, effects: &mut Vec<Effect>) {
         state.picker.close();
     }
 }
+/// Which indicator the selected row is, wherever a relisted library puts it:
+/// a native's id or a script's file.
+fn selected_key(state: &State) -> Option<String> {
+    let entry = state.entries.get(state.selected)?;
+    Some(row_key(&entry.choice, &state.scripts).to_owned())
+}
+fn row_key<'a>(choice: &Choice, scripts: &'a [ScriptEntry]) -> &'a str {
+    match choice {
+        Choice::Native(id) => id,
+        Choice::Script(index) => &scripts[*index].name,
+    }
+}
+/// Take the library as it is now, noting the selected row before its catalog
+/// positions move.
+fn relist(state: &mut State, scripts: Vec<ScriptEntry>, held: &mut Option<String>) -> bool {
+    let changed = state.scripts != scripts;
+    if changed {
+        *held = selected_key(state);
+        state.scripts = scripts;
+    }
+    changed
+}
 pub struct Model;
 impl Model {
     /// Apply a control request through the same projection the dialog
@@ -153,6 +176,7 @@ impl crate::Model for Model {
     fn update(state: &mut State, intent: Intent) -> Vec<Effect> {
         let mut effects = Vec::new();
         let mut changed = false;
+        let mut held = None;
         match intent {
             Intent::Refresh {
                 target,
@@ -160,10 +184,7 @@ impl crate::Model for Model {
                 active,
             } => {
                 state.picker.retain_target(target);
-                if state.scripts != scripts {
-                    state.scripts = scripts;
-                    changed = true;
-                }
+                changed |= relist(state, scripts, &mut held);
                 if state.indicators != active {
                     state.indicators = active;
                     changed = true;
@@ -185,10 +206,7 @@ impl crate::Model for Model {
                 scripts,
                 request,
             } => {
-                if state.scripts != scripts {
-                    state.scripts = scripts;
-                    changed = true;
-                }
+                changed |= relist(state, scripts, &mut held);
                 state.picker.apply(target, request);
             }
             Intent::SelectEntry(choice) => add(state, choice, &mut effects),
@@ -224,7 +242,8 @@ impl crate::Model for Model {
         if state.picker.target.is_none() {
             state.focus_requested = false;
         }
-        if changed || state.projected.as_ref() != Some(&state.picker) {
+        let new_search = state.projected.as_ref() != Some(&state.picker);
+        if changed || new_search {
             state.entries = state.picker.entries(&state.scripts);
             state.active = state
                 .indicators
@@ -233,7 +252,12 @@ impl crate::Model for Model {
                 .cloned()
                 .collect();
             state.projected = Some(state.picker.clone());
-            state.selected = 0;
+            if new_search {
+                state.selected = 0;
+            } else if let Some(held) = held {
+                let row = |entry: &Entry| row_key(&entry.choice, &state.scripts) == held;
+                state.selected = state.entries.iter().position(row).unwrap_or(0);
+            }
         }
         effects
     }

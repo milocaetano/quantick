@@ -8,6 +8,7 @@ use std::time::Instant;
 use quantick_chart::indicator_registry::IndicatorRegistry;
 use quantick_chart::state::BarSpec;
 use quantick_chart_interaction::pane::PaneSide;
+use quantick_indicators::javascript::fake::closes;
 use quantick_session::pane_stack::TabPane as _;
 use quantick_session::tab::test_support::{FakePort, TestPane, TestShell, TestTab};
 use quantick_session::tab_core::Now;
@@ -23,8 +24,7 @@ const WORKSPACE: WorkspaceId = WorkspaceId(1);
 const TAB: u64 = 7;
 const FLOW: PaneAt = (TAB, PaneSide::Flow);
 const CONTEXT: PaneAt = (TAB, PaneSide::Time(0));
-const SCRIPT: &str = "overlay.pine";
-const OVERLAY: &str = "//@version=5\nindicator(\"overlay\")\nplot(close)\n";
+const SCRIPT: &str = "overlay.js";
 
 /// A tab on `binance`/`TESTUSDT` whose flow pane is `flow` and, when
 /// `context` names one, a one-minute context pane beside it.
@@ -87,7 +87,7 @@ impl Desk {
         LayoutRead { tabs, store }
     }
 
-    /// Attach library script `overlay.pine`, holding `text`, as the trader
+    /// Attach library script `overlay.js`, holding `text`, as the trader
     /// does: on the pane's core, then the layout mirrors it from the library.
     fn attach(&mut self, at: PaneAt, text: &str) -> TabSlot {
         let dir = crate::scratch::thread_dir("tab-layout-scripts");
@@ -147,7 +147,7 @@ fn addresses_list_every_built_pane_and_refuse_a_context_slot_never_built() {
 fn a_queued_view_state_lands_only_on_its_own_workspace_and_pane() {
     let mut desk = Desk::new();
     let pane = desk.tabs.pane_at_mut(FLOW).unwrap().core_mut();
-    let slot = pane.show_unloaded("gone.pine", "gone".into(), "missing".into());
+    let slot = pane.show_unloaded("gone.js", "gone".into(), "missing".into());
     let own = TabSlot {
         workspace: WORKSPACE,
         pane: 10,
@@ -222,7 +222,7 @@ fn a_native_add_mirrors_two_panes_and_a_remove_from_the_other_takes_both() {
 #[test]
 fn a_script_add_mirrors_two_panes_under_colliding_slot_numbers() {
     let mut desk = Desk::new();
-    let origin = desk.attach(FLOW, OVERLAY);
+    let origin = desk.attach(FLOW, &closes("overlay", 1));
     desk.settle();
     desk.assert_one_save();
     let targets: Vec<_> = desk.registry.slot_kinds().iter().map(|(t, _)| *t).collect();
@@ -262,7 +262,7 @@ fn a_script_add_mirrors_two_panes_under_colliding_slot_numbers() {
 #[test]
 fn a_broken_script_keeps_an_error_slot_on_both_panes() {
     let mut desk = Desk::new();
-    desk.attach(FLOW, "//@version=5\nindicator(\"broken\")\nplot(\n");
+    desk.attach(FLOW, "indicator(\"broken\");\nplot(\n");
     desk.settle();
     desk.assert_one_save();
     assert_eq!(

@@ -1,15 +1,19 @@
-//! `[broker.metatrader]`: executing on the logged-in MetaTrader 5 terminal.
+//! `[broker.metatrader]`: executing on the logged-in MetaTrader 5 terminal,
+//! and `[broker.plugins.<id>]`: executing through an installed plugin.
 //!
-//! Read and checked here; nothing in this crate acts on it. The venue that
-//! does lives in `quantick-broker-mt5`, built by the application only when
+//! Read and checked here; nothing in this crate acts on it. MetaTrader's venue
+//! lives in `quantick-broker-mt5`, built by the application only when
 //! `enabled` is on — a real-broker venue stays off until configuration
-//! turns it on.
+//! turns it on, and at most one is on per run.
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 
+use rust_decimal::Decimal;
 use serde::Deserialize;
 
 use super::MetaTraderSettings;
+use super::broker_symbols::SymbolMap;
 use super::split_host_port;
 use crate::error::SourceError;
 
@@ -19,6 +23,45 @@ use crate::error::SourceError;
 #[serde(default, deny_unknown_fields)]
 pub struct BrokerSettings {
     pub metatrader: MetaTraderBrokerSettings,
+    /// Execution plugins by plugin id (`[broker.plugins.<id>]`).
+    pub plugins: BTreeMap<String, PluginVenueSettings>,
+}
+
+/// The one venue the configuration lets orders reach.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum VenueGrant {
+    MetaTrader,
+    /// The execution plugin with this id.
+    Plugin(String),
+}
+
+/// The grant for one execution plugin (`[broker.plugins.<id>]`). The broker's
+/// own settings (address, account) live in the plugin's file, never here.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct PluginVenueSettings {
+    /// Whether the plugin may execute at all. Off by default.
+    pub enabled: bool,
+    /// Whether agents (the control plane, MCP) may place its orders. Off by
+    /// default; even on, an agent can never arm a broker route.
+    pub allow_agent_orders: bool,
+    /// Whether the account is treated as real money whatever the plugin says.
+    pub treat_as_real: bool,
+    /// How far past its stop price a protective stop's limit sits, in ticks of
+    /// the execution symbol.
+    pub stop_limit_offset_ticks: u32,
+    /// Whether the chart's price is compared with the execution symbol's
+    /// before an entry.
+    pub price_check: bool,
+    /// The widest gap that check accepts, in percent.
+    pub max_price_gap_percent: Decimal,
+    /// The SHA-256 the plugin's executable must have, as 64 hex digits in
+    /// either case. Absent, it is not checked.
+    pub binary_sha256: Option<String>,
+    /// The plugin's own settings file, handed to it as `--config`.
+    pub config: Option<PathBuf>,
+    /// The contract each chart symbol trades.
+    pub symbols: SymbolMap,
 }
 
 /// The MetaTrader 5 execution channel (`[broker.metatrader]`).
@@ -57,6 +100,69 @@ pub struct MetaTraderBrokerSettings {
 /// order is a limit-less sweep in all but name.
 pub const MAX_DEVIATION_POINTS: u32 = 10_000;
 
+/// The largest [`PluginVenueSettings::stop_limit_offset_ticks`]: past this the
+/// limit no longer bounds the price a stop fills at.
+const MAX_STOP_LIMIT_OFFSET_TICKS: u32 = 1_000;
+
+/// The largest [`PluginVenueSettings::max_price_gap_percent`]: past this the
+/// check no longer tells one contract from another.
+const MAX_PRICE_GAP_PERCENT: Decimal = Decimal::TEN;
+
+/// Hex digits in a SHA-256.
+const SHA256_HEX_LEN: usize = 64;
+
+impl Default for PluginVenueSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            allow_agent_orders: false,
+            treat_as_real: true,
+            stop_limit_offset_ticks: 40,
+            price_check: true,
+            max_price_gap_percent: Decimal::ONE,
+            binary_sha256: None,
+            config: None,
+            symbols: SymbolMap::default(),
+        }
+    }
+}
+
+impl PluginVenueSettings {
+    /// Check one grant; `key` is its table, for the message.
+    fn validate(&self, key: &str) -> Result<(), SourceError> {
+        if !(1..=MAX_STOP_LIMIT_OFFSET_TICKS).contains(&self.stop_limit_offset_ticks) {
+            return Err(SourceError::invalid(format!(
+                "{key}.stop_limit_offset_ticks is {}; it must be 1 to \
+                 {MAX_STOP_LIMIT_OFFSET_TICKS}",
+                self.stop_limit_offset_ticks
+            )));
+        }
+        if self.max_price_gap_percent <= Decimal::ZERO
+            || self.max_price_gap_percent > MAX_PRICE_GAP_PERCENT
+        {
+            return Err(SourceError::invalid(format!(
+                "{key}.max_price_gap_percent is {}; it must be above 0 and at most \
+                 {MAX_PRICE_GAP_PERCENT}",
+                self.max_price_gap_percent
+            )));
+        }
+        if let Some(hash) = &self.binary_sha256
+            && (hash.len() != SHA256_HEX_LEN || !hash.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err(SourceError::invalid(format!(
+                "{key}.binary_sha256 must be {SHA256_HEX_LEN} hex digits"
+            )));
+        }
+        if self.enabled && self.symbols.is_empty() {
+            return Err(SourceError::invalid(format!(
+                "{key}.symbols is empty, so the enabled plugin could trade no chart; map at \
+                 least one symbol"
+            )));
+        }
+        self.symbols.validate(&format!("{key}.symbols"))
+    }
+}
+
 impl Default for MetaTraderBrokerSettings {
     fn default() -> Self {
         Self {
@@ -75,8 +181,26 @@ impl Default for MetaTraderBrokerSettings {
 }
 
 impl BrokerSettings {
+    fn enabled_venues(&self) -> impl Iterator<Item = VenueGrant> {
+        let plugins = self.plugins.iter().filter(|(_, plugin)| plugin.enabled);
+        let metatrader = self.metatrader.enabled.then_some(VenueGrant::MetaTrader);
+        metatrader
+            .into_iter()
+            .chain(plugins.map(|(id, _)| VenueGrant::Plugin(id.clone())))
+    }
+
+    /// The venue orders may be routed to. `None` when every one is off, and
+    /// when several are on, which [`Self::validate`] refuses.
+    #[must_use]
+    pub fn enabled_venue(&self) -> Option<VenueGrant> {
+        let mut enabled = self.enabled_venues();
+        enabled.next().filter(|_| enabled.next().is_none())
+    }
+
     /// Check the broker settings, against the feed listener's ports too: the
-    /// execution port must not be one a tick bridge dials.
+    /// execution port must not be one a tick bridge dials. The caller checks
+    /// that each `plugins` key is a plugin id: the plugin module sits above
+    /// this one.
     ///
     /// # Errors
     ///
@@ -112,6 +236,22 @@ impl BrokerSettings {
                 "broker.metatrader.deviation_points is {} but at most {MAX_DEVIATION_POINTS} is \
                  accepted",
                 mt5.deviation_points
+            )));
+        }
+        for (id, plugin) in &self.plugins {
+            plugin.validate(&format!("broker.plugins.{id}"))?;
+        }
+        let keys: Vec<String> = self
+            .enabled_venues()
+            .map(|venue| match venue {
+                VenueGrant::MetaTrader => "broker.metatrader.enabled".to_owned(),
+                VenueGrant::Plugin(id) => format!("broker.plugins.{id}.enabled"),
+            })
+            .collect();
+        if keys.len() > 1 {
+            return Err(SourceError::invalid(format!(
+                "{} are all true; one run routes orders to one venue, so leave one on",
+                keys.join(" and ")
             )));
         }
         Ok(())

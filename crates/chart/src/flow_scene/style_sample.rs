@@ -6,7 +6,7 @@ use super::bubble::{BubbleColors, SPHERE_LIGHT_OFFSET, SphereShading, add_sector
 use super::heatmap::palette_of;
 use super::preview::{PreviewBubble, preview_bubble};
 use crate::flow_geometry::FlowRect;
-use quantick_appearance::scene::{Mesh, Quads, ScenePrim};
+use quantick_appearance::scene::{Ink, Mesh, Quads, ScenePrim, Stroke};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token};
 use quantick_engine::Side;
 use quantick_orderflow::config::dressing::flow::ordinary_colors_with;
@@ -16,6 +16,15 @@ use quantick_orderflow::{BubbleStyle, TickLook};
 
 /// The share of the picture's height the largest print's radius may take.
 const RADIUS_SHARE: f32 = 0.34;
+/// The lamp's plate and outline, unlit and lit, and its lit bulb: the lamp
+/// is an object with its own colours on either ground.
+const LAMP_PLATE: [u8; 3] = [0xee, 0xf0, 0xf3];
+const LAMP_EDGE: [u8; 3] = [0x4a, 0x51, 0x5c];
+const LAMP_PLATE_LIT: [u8; 3] = [0xff, 0xf6, 0xda];
+const LAMP_EDGE_LIT: [u8; 3] = [0xb8, 0x7a, 0x00];
+/// The lit lamp's yellow, the same on the page and on the band's small key.
+pub const LAMP_LIT: [u8; 3] = [0xff, 0xc8, 0x3d];
+const LAMP_LINE_PX: f32 = 2.6;
 /// The steps a colour look's ramp is drawn in.
 const RAMP_STEPS: f32 = 8.0;
 /// The sample prints: where in the picture (x, y as shares of it), the
@@ -79,6 +88,37 @@ pub fn colours_sample(rect: FlowRect, style: &OrderflowRenderStyle) -> Vec<Scene
         quads.gradient_rect(strip, ink(step), ink(step + 1));
     }
     vec![ScenePrim::Quads(quads)]
+}
+
+/// The ground's lamp inside `rect`, on its own plate: a filled yellow bulb
+/// in its glow when `on`, the white ground; an outline when off, the dark one.
+#[must_use]
+pub fn lamp_sample(rect: FlowRect, on: bool) -> Vec<ScenePrim> {
+    let plate = |rgb: [u8; 3]| Ink::Rgba(super::rgba(rgb, 1.0));
+    let radius = ((rect.bottom - rect.top) * 0.24).min((rect.right - rect.left) * 0.32);
+    let centre = at(rect, 0.5, 0.42);
+    let (half, top) = (radius * 0.42, centre[1] + radius * 0.9);
+    let socket = [centre[0] - half, top, centre[0] + half, top + radius * 0.6];
+    let whole = [rect.left, rect.top, rect.right, rect.bottom];
+    let line = |rgb| Stroke {
+        width: LAMP_LINE_PX,
+        ink: plate(rgb),
+    };
+    if on {
+        let glow = Ink::Rgba(super::rgba(LAMP_LIT, 0.35));
+        vec![
+            ScenePrim::Rect(whole, 0.0, plate(LAMP_PLATE_LIT)),
+            ScenePrim::Circle(centre, radius * 1.35, glow),
+            ScenePrim::OutlinedCircle(centre, radius, plate(LAMP_LIT), line(LAMP_EDGE_LIT)),
+            ScenePrim::Rect(socket, 2.0, plate(LAMP_EDGE_LIT)),
+        ]
+    } else {
+        vec![
+            ScenePrim::Rect(whole, 0.0, plate(LAMP_PLATE)),
+            ScenePrim::Ring(centre, radius, line(LAMP_EDGE)),
+            ScenePrim::RectStroke(socket, 2.0, line(LAMP_EDGE)),
+        ]
+    }
 }
 
 /// A Trail bubble style's picture inside `rect`: `tick`'s spheres, or the

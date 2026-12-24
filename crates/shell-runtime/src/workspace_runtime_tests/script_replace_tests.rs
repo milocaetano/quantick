@@ -560,22 +560,3 @@ fn an_overlay_off_the_layout_keeps_its_values_by_name() {
     save(&mut desk, REORDERED);
     assert_eq!(input_values(&mut desk), [4, 1000, 8].map(InputValue::Int));
 }
-
-/// A replaced Pine file is still the file watcher's to reload.
-#[test]
-fn a_replaced_pine_file_is_left_to_the_watcher() {
-    let mut desk = desk_running();
-    write_library_script(&mut desk.runtime, "old.pine", "plot(close)", false).unwrap();
-    let index = (desk.runtime.indicators.script_library)
-        .index_of("old.pine")
-        .unwrap();
-    let mut target = desk.runtime.indicators.registry.slot_kinds()[0].0;
-    target.slot = SlotId(99);
-    let watch = std::time::SystemTime::UNIX_EPOCH;
-    (desk.runtime.indicators.registry).watch_script(target, index, watch);
-    write_library_script(&mut desk.runtime, "old.pine", "plot(open)", true).unwrap();
-    let polled = Instant::now() + Duration::from_secs(5);
-    let reloads = desk.runtime.indicators.poll_script_files(polled);
-    let names: Vec<_> = reloads.iter().map(|(_, name, _)| name.as_str()).collect();
-    assert_eq!(names, ["old.pine"]);
-}

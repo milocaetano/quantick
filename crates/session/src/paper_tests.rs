@@ -184,6 +184,37 @@ fn the_first_symbol_of_a_session_keeps_a_standing_ruler() {
     assert_eq!(paper.ruler_ticks(), 0, "leaving one still forgets");
 }
 
+/// Leaving the symbol, or a drawing tool taking the hand, ends a press on an
+/// entry: its release then sends nothing.
+#[test]
+fn a_new_symbol_and_another_owner_of_the_hand_end_the_press() {
+    use quantick_paper::desk::gesture::{EntryPress, PressedEntry};
+    let ends: [fn(&mut TabPaper); 2] = [TabPaper::stand_down, |paper| {
+        assert!(paper.set_symbol("WIN$N"));
+    }];
+    for end in ends {
+        let mut paper = flat();
+        assert!(paper.set_symbol("BTCUSDT"));
+        paper.desk.gesture.entry_press = Some(EntryPress {
+            pane: 0,
+            pass: 0,
+            at: quantick_paper::desk::Point::default(),
+            entry: PressedEntry {
+                armed: None,
+                side: Side::Buy,
+                kind: None,
+                raw_price: 100.0,
+                price: Decimal::from(100),
+                quantity: None,
+                bracket: None,
+            },
+            refusal: None,
+        });
+        end(&mut paper);
+        assert_eq!(paper.desk.gesture.entry_press, None);
+    }
+}
+
 #[test]
 fn a_timeline_reset_flattens_and_empties_the_hand() {
     let mut paper = flat();

@@ -8,8 +8,7 @@
 //!
 //! Written by hand rather than with `serde_json`: the objects are flat, the
 //! values are strings and numbers, and the workspace cultivates supply-chain
-//! minimalism on purpose (`quantick-pine` hand-rolls a whole language
-//! frontend for the same reason). Escaping is the only subtle part and it is
+//! minimalism on purpose. Escaping is the only subtle part and it is
 //! tested below.
 
 use std::fmt::Write as _;
