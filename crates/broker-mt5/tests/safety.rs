@@ -14,7 +14,7 @@ use quantick_engine::Side;
 use quantick_trading::fake::print_at;
 use quantick_trading::{
     Bracket, CloseAmount, ExitPart, OrderIntent, RejectReason, TradingVenue, VenueEvent,
-    VenueNotice,
+    VenueNotice, VenueRequest,
 };
 use support::{
     LOGIN, MAGIC, Snapshot, account, connected, dec, ids, notices, only, order, position, reply,
@@ -78,15 +78,9 @@ fn a_request_resent_after_a_dropped_link_carries_the_same_id_and_is_applied_once
 }
 
 #[test]
-fn a_request_the_bridge_never_received_is_reported_unknown_not_executed() {
+fn an_order_the_bridge_never_received_is_said_to_be_not_sent() {
     let (mut venue, bridge) = connected();
-    let id = match venue
-        .submit(OrderIntent::market(Side::Buy, dec(1)))
-        .as_slice()
-    {
-        [VenueEvent::Placed(order)] => order.id,
-        other => panic!("{other:?}"),
-    };
+    venue.submit(OrderIntent::market(Side::Buy, dec(1)));
     // Lost on the way: the link dropped before the bridge read it.
     bridge.take_sent();
     bridge.disconnect();
@@ -104,7 +98,9 @@ fn a_request_the_bridge_never_received_is_reported_unknown_not_executed() {
     let events = venue.poll();
     assert_eq!(
         notices(&events),
-        vec![VenueNotice::OutcomeUnknown { id: Some(id) }]
+        vec![VenueNotice::NotSent {
+            request: VenueRequest::Submit
+        }]
     );
     assert_eq!(venue.in_flight(), 0, "no longer waiting for a fill");
 }
@@ -128,7 +124,10 @@ fn nothing_is_resent_to_a_bridge_that_restarted() {
     assert_eq!(
         notices(&events),
         vec![
-            VenueNotice::OutcomeUnknown { id: Some(id) },
+            VenueNotice::OutcomeUnknown {
+                request: VenueRequest::Submit,
+                id: Some(id)
+            },
             VenueNotice::LinkRestored
         ]
     );

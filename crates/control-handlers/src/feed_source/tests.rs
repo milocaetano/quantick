@@ -22,6 +22,7 @@ struct Market {
     replay: bool,
     switches: usize,
     answer: SourceOutcome,
+    held: Option<String>,
 }
 impl MarketTab for Market {
     fn market(&self) -> FeedSelection {
@@ -41,6 +42,9 @@ impl MarketTab for Market {
     }
     fn paper_open(&self) -> bool {
         false
+    }
+    fn leave_block(&self) -> Option<String> {
+        self.held.clone()
     }
     fn unlisted(&self) -> Option<String> {
         None
@@ -77,6 +81,7 @@ impl Window {
                 replay: false,
                 switches: 0,
                 answer: SourceOutcome::Applied,
+                held: None,
             },
             config: fake_config(&[
                 ("spot", &["BTCUSDT"], &[]),
@@ -298,6 +303,20 @@ fn tab_market_set_is_the_source_switch_under_market_names() {
         .map(|d| d.id.as_str().to_owned())
         .collect();
     assert_eq!(ids, ["feed.source.set", "tab.market.set"]);
+}
+
+/// What the broker holds on the tab's asset refuses another symbol in its own
+/// words, before the source owner is asked.
+#[test]
+fn a_switch_off_an_asset_the_broker_holds_is_refused_with_its_reason() {
+    let mut window = Window::on("spot", "BTCUSDT");
+    window.tab.held = Some("BTCUSDT is held".to_owned());
+    let (mut access, actor) = (FakeAccess::with_budget(0), FakeWindow::assistant());
+    let input = json!({"tab_id":"7","feed_id":"futures","symbol":"BTCUSDT.p"});
+    let error = run_call::<FeedSourceInput, _>(&mut window, &mut access, &actor, &input)
+        .expect_err("refused");
+    assert_eq!(error.message, "BTCUSDT is held");
+    assert_eq!((window.tab.switches, access.events.len()), (0, 0));
 }
 
 /// A switch the tab's source owner refuses or snaps back claims nothing, under

@@ -24,7 +24,6 @@ use smallvec::SmallVec;
 
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES};
 use crate::floating_panes::{model_rect, screen_rect};
-use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
 };
@@ -33,11 +32,12 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::Surfaces;
 use crate::theme;
-use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_chart::pane_bands::{
+    PaneBodyBands, split_flow_pane, split_pane_header, split_pane_layout_strip,
+};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::canvas_chrome_scene;
-use quantick_workspace::canvas_layout::STRIP_HEIGHT;
 
 pub(crate) mod tree;
 
@@ -86,7 +86,7 @@ pub struct CanvasChrome<'a> {
         &'a mut quantick_layers::LayerActions,
     ),
     /// Which order-flow panel sections are open, per asset.
-    pub panel_folds: &'a mut quantick_stores::ui_state::AssetFolds,
+    pub panel_folds: &'a mut quantick_workspace::orderflow_panel::AssetFolds,
 }
 
 /// How one frame of the canvas is carved up: which columns show, where the
@@ -122,7 +122,7 @@ struct PaneRects {
     /// Per context chart, top to bottom: the chart rect and its layout strip.
     context_charts: SmallVec<[Option<(egui::Rect, egui::Rect)>; MAX_CONTEXT_PANES]>,
     context_dividers: SmallVec<[egui::Rect; MAX_CONTEXT_PANES]>,
-    flow_areas: Option<PaneAreas>,
+    flow_areas: Option<PaneBodyBands>,
     /// Every drawn pane's whole band, header to layout strip: what the focus
     /// frame goes around.
     pane_bands: SmallVec<[(PaneSide, egui::Rect); MAX_CANVAS_PANES]>,
@@ -312,7 +312,7 @@ fn draw_time_band(
     rects: &mut PaneRects,
 ) -> (egui::Rect, egui::Rect) {
     rects.pane_bands.push((PaneSide::Time(slot), band));
-    let pane_areas = split_pane_layout_strip(flow_rect(band), STRIP_HEIGHT);
+    let pane_areas = split_pane_layout_strip(flow_rect(band));
     let height = theme::get(ui.ctx()).layout(crate::time_header::HEIGHT_PX);
     let areas = split_pane_header(pane_areas.body, height);
     let header = areas.header.egui();
@@ -630,7 +630,11 @@ fn draw_panes(
         .iter()
         .enumerate()
         .filter_map(|(slot, areas)| areas.map(|(chart, _)| (slot + 1, chart)))
-        .chain(rects.flow_areas.map(|areas| (0 as PaneIndex, areas.body)))
+        .chain(
+            rects
+                .flow_areas
+                .map(|areas| (0 as PaneIndex, areas.body.egui())),
+        )
         .collect();
     let pointer = crate::pane::gesture_input::hand(ui, None)
         .at
@@ -696,8 +700,8 @@ fn draw_panes(
     let flow = rects.flow_areas.map(|areas| {
         (
             &mut *flow_pane,
-            areas.body,
-            areas.layout_strip,
+            areas.body.egui(),
+            areas.layout_strip.egui(),
             0 as PaneIndex,
         )
     });

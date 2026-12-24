@@ -8,9 +8,9 @@ use quantick_workspace::layout_store::LayoutStore;
 
 use crate::paths::ResolvedStorePaths;
 use crate::scratch::ScratchDir;
-use crate::ui_state::{NamedArrangement, Workspace};
 use crate::workspace_files::WorkspaceFiles;
 use crate::workspaces::WorkspaceBookStore;
+use quantick_workspace::workspace_document::{NamedArrangement, Workspace};
 
 /// Workspace files over a fresh scratch directory; nothing on disk yet.
 pub(crate) fn scratch_files(label: &str) -> (ScratchDir, WorkspaceFiles) {

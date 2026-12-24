@@ -29,6 +29,10 @@ const ERROR_CODES: &[(&str, &str)] = &[
     ),
     (wire::workspace_calls::LAST_TAB_CODE, "workspace.last_tab"),
     (
+        wire::workspace_calls::BROKER_HOLDS_CODE,
+        "workspace.broker_holds",
+    ),
+    (
         wire::workspace_calls::WRITE_FAILED_CODE,
         "workspace.write_failed",
     ),

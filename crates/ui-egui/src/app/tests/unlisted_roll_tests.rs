@@ -224,15 +224,15 @@ fn a_refused_roll_keeps_reconnect_and_says_why() {
 
 /// Restore (or import) a saved workspace of one TESTUSDT tab.
 fn restore_testusdt(app: &mut QuantickApp) {
-    app.restore_workspace(ui_state::Workspace::new(
+    app.restore_workspace(Workspace::new(
         true,
         None,
         0,
-        vec![ui_state::SavedTab {
+        vec![SavedTab {
             split_fraction: Some(0.4),
-            focus: Some(ui_state::SavedFocus::Flow),
+            focus: Some(SavedFocus::Flow),
             time_bars: Some("time:5m".to_owned()),
-            ..ui_state::SavedTab::new(
+            ..SavedTab::new(
                 "binance",
                 "TESTUSDT",
                 quantick_stores::config::DeclaredLayout::TimeAndFlow,

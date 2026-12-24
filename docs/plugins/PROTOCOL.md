@@ -48,6 +48,7 @@ command = ["quantick-plugin-example"]
 single_connection = true
 bridged = false
 default_symbols = ["BTCUSDT"]
+asset_families = []
 ```
 
 ### Field Rules
@@ -68,6 +69,26 @@ default_symbols = ["BTCUSDT"]
   application.
 - `default_symbols`: Default symbols offered when adding a feed for this plugin
   (each entry non-empty, no leading or trailing whitespace).
+- `asset_families`: Optional families of dated contracts that are one market,
+  as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
+  family share drawings and one daily loss limit; an execution plugin may trade
+  another contract for a chart's symbol only when both are one market. A
+  `[[feeds]]` entry for the plugin that declares its own families wins; one
+  with none, or an empty list, takes these. Entries follow the rule of
+  `default_symbols`. A Quantick that predates the key ignores it.
+  When a plugin first declares a family, drawings saved under a symbol such as
+  `WINFUT` or `WINZ26` stay in the settings file unchanged, but charts of that
+  market now show the family's drawings (`WIN*`), so the old ones are no longer
+  visible. Alarms set on those old drawings cannot ring, because no chart shows
+  the drawing they watch; alarms set on a fixed price keep working. The
+  market's last-price progress and drawing autosave settings, and the trading
+  lock's day, also start afresh under the family. A lock section written for
+  the old symbol does not apply to the family until it is renamed, for example
+  to `[assets."WIN*"]`. A day locked on the old symbol does not lock the
+  family.
+
+  A family must hold one market only: `W*` would join `WIN` and `WDO`, their
+  drawings and their loss limit.
 
 ## Message Framing
 

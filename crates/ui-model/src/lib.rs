@@ -24,6 +24,7 @@ pub mod late_effects;
 pub mod launch_scenario;
 pub mod layout_ops;
 pub mod layout_picker;
+pub mod layout_strip;
 pub mod live_desk;
 pub mod manage_workspaces;
 pub mod pane;
