@@ -106,6 +106,7 @@ impl TradingLock {
             ));
         };
         self.set_rules_by(rules.clone(), actor)?;
+        let rules = rules.for_families(&self.families);
         if self.open.is_empty()
             && let Some(day) = self.day.as_mut()
             && day.rules != rules

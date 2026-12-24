@@ -100,7 +100,7 @@ fn a_day_locked_under_a_dated_symbol_stays_locked_under_the_family() {
     let flattened = format!("flattened = {{ at_ms = {OPEN_MS}, loss_points = \"1100\" }}");
     let cases: [(&str, LockRule); 5] = [
         ("locked = \"day loss\"", DailyLoss),
-        (&flattened, LockRule::AutoFlatten),
+        (&flattened, DailyLoss),
         ("cutoff = \"from 12:00\"", LockRule::Cutoff),
         ("manual = true", LockRule::Manual),
         (&format!("pause_until_ms = {}", at(30)), Pause),
@@ -306,4 +306,83 @@ fn a_stricter_rule_of_a_dated_symbol_judges_the_family_and_no_file_is_rewritten(
             assert_eq!((rules.pause.enabled, rules.pause.after_losses), (true, 1));
         }
     }
+}
+
+/// The note of what was folded is lost or never reached the disk: a loss
+/// counts again, a gain does not.
+#[test]
+fn a_lost_note_never_counts_a_gain_twice() {
+    for (row, net, gross, again) in [("gain", 800, 0, 800), ("loss", -300, 300, -600)] {
+        let home = Home::new(
+            &format!("lock-family-note-{row}"),
+            &ledger("real:WINZ26", [net, gross, net.max(0), 0], ""),
+        );
+        drop(home.launch(20, &win));
+        assert_eq!(home.saved("real:WIN*").net_points, points(net), "{row}");
+        std::fs::write(home.day.with_file_name(store::FOLDED_FILE), "?").expect("broken");
+        drop(home.launch(21, &win));
+        let day = home.saved("real:WIN*");
+        assert_eq!(day.net_points, points(again), "{row}");
+        assert_eq!(day.loss_points(LossBasis::Peak), points(-again.min(0)));
+    }
+}
+
+/// One contract was flattened today; the other's position still has the
+/// family's own auto-flatten to close it.
+#[test]
+fn a_flattened_contract_leaves_the_familys_auto_flatten_armed() {
+    let flattened = format!("flattened = {{ at_ms = {OPEN_MS}, loss_points = \"1100\" }}");
+    let home = Home::new(
+        "lock-family-flatten",
+        &ledger("real:WINZ26", [-1100, 1100, 0, 0], &flattened),
+    );
+    let hosted = home.launch(20, &win);
+    let seat = hosted.handle.seat();
+    seat.tell_open(FAMILY, Some(points(-10)));
+    assert!(hosted.handle.check_flatten(FAMILY).is_some(), "it fires");
+    assert_eq!(hosted.handle.check_flatten(FAMILY), None, "once");
+    hosted.save();
+    let again = home.launch(21, &win);
+    assert_eq!(again.handle.check_flatten(FAMILY), None, "nor after");
+}
+
+/// The rules a family is given follow every edit and restore, and an edit of
+/// the form they were shown in never writes them as the trader's own.
+#[test]
+fn the_rules_a_family_was_given_follow_the_traders_edits() {
+    let shared = |limit: i64| loss_on(LossBasis::Net, limit);
+    let mut set = shared(1000);
+    set.assets.insert("WINZ26".to_owned(), only(MaxSize));
+    let limit = |rules: &LockRules| rules.for_asset("WIN*").daily_loss.limit_points;
+
+    let home = Home::new("lock-family-edit", "");
+    std::fs::remove_file(&home.day).expect("no day yet");
+    std::fs::write(&home.rules, toml::to_string(&set).expect("toml")).expect("written");
+    let hosted = home.launch(20, &win);
+    let mut form = hosted.handle.report().wanted().clone();
+    assert!(form.for_asset("WIN*").max_size.enabled, "given");
+    form.daily_loss.limit_points = points(600);
+    hosted.handle.set_rules(form).expect("a tighter limit");
+    let today = hosted.handle.report().rules;
+    assert_eq!(limit(&today), points(600), "the shared edit reaches it");
+    assert!(today.for_asset("WIN*").max_size.enabled);
+    hosted.save();
+    let file = store::load_rules(&home.rules);
+    assert!(!file.assets.contains_key("WIN*"), "never the trader's own");
+    assert_eq!(limit(&file), points(600));
+
+    let mut own = hosted.handle.report().wanted().clone();
+    own.assets.insert("WIN*".to_owned(), shared(900));
+    hosted.handle.set_rules(own).expect("his own section");
+    assert_eq!(limit(&hosted.handle.report().rules), points(900));
+
+    let home = Home::new("lock-family-restore", "");
+    std::fs::remove_file(&home.day).expect("no day yet");
+    std::fs::write(&home.rules, toml::to_string(&set).expect("toml")).expect("written");
+    drop(home.open());
+    std::fs::write(&home.rules, "?").expect("broken by hand");
+    let hosted = home.launch(20, &win);
+    (hosted.handle.restore_last_good(Actor::Trader)).expect("restored");
+    let today = hosted.handle.report().rules;
+    assert!(today.for_asset("WIN*").max_size.enabled, "restored with it");
 }

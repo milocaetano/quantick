@@ -138,7 +138,8 @@ impl RouteDay {
     fn pause_on_run(&mut self, rules: &LockRules, now_ms: i64) {
         let pause = &rules.pause;
         if pause.enabled && pause.after_losses > 0 && self.losing_streak >= pause.after_losses {
-            self.pause_until_ms = Some(now_ms + i64::from(pause.minutes) * MINUTE_MS);
+            let until = now_ms + i64::from(pause.minutes) * MINUTE_MS;
+            self.pause_until_ms = self.pause_until_ms.max(Some(until));
             self.losing_streak = 0;
             if let Some(last) = &mut self.last {
                 last.streak_before = 0;
@@ -168,13 +169,14 @@ impl RouteDay {
     }
 
     /// Fold in `old`, the day of a contract that now trades under this one's
-    /// asset, so nothing already used is handed back. Results and gross loss
-    /// add up, and any lock either has stands. The two sequences cannot be
-    /// interleaved, so the rest takes the stricter reading: bests add up (the
-    /// fall from the best is the sum of both), the runs count as one, the
-    /// later pause stands and a losing last position goes before a winning
-    /// one. `seen` is `old` as it was folded before: only what it lost since
-    /// counts again. What the sums reach locks or pauses now.
+    /// asset, so nothing already used is handed back. Losses add up and any
+    /// lock either has stands. The two sequences cannot be interleaved, so the
+    /// rest takes the stricter reading: a gain counts only on a family with no
+    /// day yet, the falls from the best add up, the losing runs count as one,
+    /// the later pause stands and a losing last position goes before a winning
+    /// one. `seen` is `old` as it was folded before, `None` too when that note
+    /// was lost: then its losses count twice, and a gain still once. What the
+    /// sums reach locks or pauses now.
     pub(super) fn fold_in(
         &mut self,
         old: &Self,
@@ -182,22 +184,30 @@ impl RouteDay {
         rules: &LockRules,
         now_ms: i64,
     ) {
-        let first = Self::default();
-        let before = seen.unwrap_or(&first);
-        let net = old.net_points - before.net_points;
-        self.net_points += if seen.is_some() {
-            net.min(Decimal::ZERO)
-        } else {
-            net
-        };
+        let none = Self::default();
+        let before = seen.unwrap_or(&none);
+        let mut net = old.net_points - before.net_points;
+        if *self != none {
+            net = net.min(Decimal::ZERO);
+        }
+        let fall = |day: &Self| day.loss_points(LossBasis::Peak);
+        self.net_points += net;
         self.gross_loss_points +=
             (old.gross_loss_points - before.gross_loss_points).max(Decimal::ZERO);
-        self.best_points += (old.best_points - before.best_points).max(Decimal::ZERO);
+        self.best_points += net + (fall(old) - fall(before)).max(Decimal::ZERO);
 
+        // A run that ended and began again since `seen` counts whole.
         let run = self.losing_streak;
-        let more = old.losing_streak.saturating_sub(before.losing_streak);
+        let more = if seen.is_some_and(|seen| seen.last == old.last) {
+            0
+        } else {
+            old.losing_streak
+        };
         self.losing_streak = run.saturating_add(more);
-        let rank = |mark: &PositionMark| (mark.pnl_points < Decimal::ZERO, mark.opened_ms);
+        let rank = |mark: &PositionMark| {
+            let lost = -mark.pnl_points;
+            (lost > Decimal::ZERO, mark.opened_ms, lost)
+        };
         match (&mut self.last, &old.last) {
             (Some(own), Some(theirs)) if rank(theirs) <= rank(own) => {
                 own.streak_before = own.streak_before.saturating_add(more);
@@ -213,8 +223,12 @@ impl RouteDay {
         }
 
         self.pause_until_ms = self.pause_until_ms.max(old.pause_until_ms);
-        self.locked = self.locked.take().or_else(|| old.locked.clone());
-        self.flattened = self.flattened.take().or_else(|| old.flattened.clone());
+        // Locked, not flattened: another contract's position may be open here,
+        // and the family's own auto-flatten must still guard it.
+        let flattened = (old.flattened.as_ref())
+            .map(|flattened| flatten_sentence(rules, flattened.loss_points, ""));
+        let locked = self.locked.take().or_else(|| old.locked.clone());
+        self.locked = locked.or(flattened);
         self.cutoff = self.cutoff.take().or_else(|| old.cutoff.clone());
         self.manual |= old.manual;
         self.lock_at_limit(rules);

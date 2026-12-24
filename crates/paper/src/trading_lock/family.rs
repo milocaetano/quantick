@@ -9,14 +9,16 @@
 //! moves nowhere: it already stands for every one. How two days join is
 //! [`super::RouteDay::fold_in`]'s.
 //!
-//! A family with no section of its own takes the shared rules tightened by
-//! each dated contract's section, in memory only: the trader's file is not
-//! rewritten. A section the trader wrote for the family wins, and a stricter
+//! A family with no section of its own is judged by the shared rules
+//! tightened by each dated contract's section, worked out anew from the rules
+//! wanted whenever a day takes them. It is never one of the rules wanted, so
+//! an edit of the shared rules reaches the family and the trader's file never
+//! holds it. A section the trader wrote for the family wins, and a stricter
 //! dated one it leaves out is logged.
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{LockHandle, LockRules, RouteDay, TradingLock};
+use super::{LockHandle, LockRules, RouteAsset, RouteDay, TradingLock};
 
 /// The families a held asset now trades as; none while its key stands.
 type Families<'a> = &'a dyn Fn(&str) -> BTreeSet<String>;
@@ -31,13 +33,29 @@ impl LockHandle {
 
 impl TradingLock {
     fn carry_families(&mut self, families: Families<'_>) {
-        self.wanted.carry_sections(families);
+        let day = self.day.as_ref();
+        let sections = [Some(&self.wanted), self.last_good.as_ref()]
+            .into_iter()
+            .flatten()
+            .chain(day.map(|day| &day.rules))
+            .flat_map(|rules| rules.assets.keys().map(String::as_str));
+        let ledgers = day.into_iter().flat_map(|day| day.routes.keys());
+        self.families = sections
+            .chain(ledgers.map(|key| RouteAsset::asset_of(key)))
+            .map(|asset| (asset.to_owned(), families(asset)))
+            .filter(|(_, families)| !families.is_empty())
+            .collect();
+        self.wanted.warn_left_out(&self.families);
         let now_ms = self.now_ms;
         // A saved day is today's only once a date is told.
         let Some(day) = self.day.as_mut().filter(|_| self.dated) else {
             return;
         };
-        self.changed |= day.rules.carry_sections(families);
+        let rules = day.rules.for_families(&self.families);
+        if day.rules != rules {
+            day.rules = rules;
+            self.changed = true;
+        }
         for (from, old) in day.routes.clone() {
             let Some((route, asset)) = from.split_once(':') else {
                 continue;
@@ -45,14 +63,14 @@ impl TradingLock {
             if old == RouteDay::default() {
                 continue;
             }
-            for family in families(asset) {
+            for family in self.families.get(asset).into_iter().flatten() {
                 let to = format!("{route}:{family}");
                 let folded = self.folded.entry(to.clone()).or_default();
                 let seen = folded.get(&from);
                 if seen == Some(&old) {
                     continue;
                 }
-                let rules = day.rules.for_asset(&family).clone();
+                let rules = day.rules.for_asset(family).clone();
                 let ledger = day.routes.entry(to.clone()).or_default();
                 ledger.fold_in(&old, seen, &rules, now_ms);
                 tracing::info!(
@@ -72,40 +90,69 @@ impl TradingLock {
         }
         self.trip_cutoff();
     }
+
+    /// `rules` as the trader set them: a form opened on the rules in force
+    /// hands back the sections a family was given here, which are not his.
+    pub(super) fn without_carried(&self, mut rules: LockRules) -> LockRules {
+        let wanted = self.wanted.for_families(&self.families);
+        let day = self.day.as_ref().map(|day| &day.rules);
+        for family in self.families.values().flatten() {
+            let set = rules.assets.get(family);
+            let given = |shown: &LockRules| shown.assets.get(family) == set;
+            if set.is_some()
+                && !self.wanted.assets.contains_key(family)
+                && (given(&wanted) || day.is_some_and(given))
+            {
+                rules.assets.remove(family);
+            }
+        }
+        rules
+    }
 }
 
 impl LockRules {
-    /// Give each family the stricter rules its dated contracts' sections
-    /// hold; whether any rule changed.
-    fn carry_sections(&mut self, families: Families<'_>) -> bool {
-        let mut carried: BTreeMap<String, Self> = BTreeMap::new();
-        for asset in self.assets.keys() {
+    /// These rules with a section for each family that has none and whose
+    /// contracts hold a stricter one.
+    pub(super) fn for_families(&self, families: &BTreeMap<String, BTreeSet<String>>) -> Self {
+        let mut rules = self.clone();
+        for (asset, family) in self.sections_of(families) {
             let dated = self.judging(asset);
-            for family in families(asset) {
-                let now = carried.get(&family).cloned();
-                let mut rules = now.unwrap_or_else(|| self.judging(&family));
-                if !rules.loosens_alone(&dated) {
-                    continue;
-                }
-                if self.assets.contains_key(&family) {
-                    tracing::warn!(
-                        target: "quantick::app",
-                        schema_version = 1_u8,
-                        event_code = "TRADING_LOCK_STRICTER_RULE_LEFT_OUT",
-                        asset = asset.as_str(),
-                        family = family.as_str(),
-                        action = "the_familys_own_section_applies",
-                        "a contract's section is stricter than the one written for its family"
-                    );
-                    continue;
-                }
-                rules.tighten(&dated);
-                carried.insert(family, rules);
+            let mut judged = rules.judging(family);
+            if !self.assets.contains_key(family) && judged.loosens_alone(&dated) {
+                judged.tighten(&dated);
+                rules.assets.insert(family.clone(), judged);
             }
         }
-        let any = !carried.is_empty();
-        self.assets.extend(carried);
-        any
+        rules
+    }
+
+    /// Log each contract's section stricter than the family's own.
+    fn warn_left_out(&self, families: &BTreeMap<String, BTreeSet<String>>) {
+        let rules = self.for_families(families);
+        for (asset, family) in self.sections_of(families) {
+            if rules.judging(family).loosens_alone(&self.judging(asset)) {
+                tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "TRADING_LOCK_STRICTER_RULE_LEFT_OUT",
+                    asset = asset.as_str(),
+                    family = family.as_str(),
+                    action = "the_familys_own_section_applies",
+                    "a contract's section is stricter than the one written for its family"
+                );
+            }
+        }
+    }
+
+    /// Each section of these rules with each family its asset trades as.
+    fn sections_of<'a>(
+        &'a self,
+        families: &'a BTreeMap<String, BTreeSet<String>>,
+    ) -> impl Iterator<Item = (&'a String, &'a String)> {
+        self.assets.keys().flat_map(|asset| {
+            let families = families.get(asset).into_iter().flatten();
+            families.map(move |family| (asset, family))
+        })
     }
 
     /// The rules judging `asset`, as a section of their own.

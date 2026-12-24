@@ -570,6 +570,9 @@ pub struct TradingLock {
     /// By family ledger, each contract ledger folded into it today, as it
     /// was then (`family.rs`).
     folded: BTreeMap<String, BTreeMap<String, RouteDay>>,
+    /// The families each asset the lock holds a day or rules for trades as,
+    /// as the host last said (`family.rs`).
+    families: BTreeMap<String, BTreeSet<String>>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -599,6 +602,7 @@ impl TradingLock {
             live: BTreeSet::new(),
             told: BTreeMap::new(),
             folded: BTreeMap::new(),
+            families: BTreeMap::new(),
             rules_file: LockRulesState::Read,
             last_good: None,
         }
@@ -623,10 +627,11 @@ impl TradingLock {
         if !self.edits_today() {
             return;
         }
+        let wanted = self.wanted.for_families(&self.families);
         if let Some(day) = self.day.as_mut()
-            && day.rules != self.wanted
+            && day.rules != wanted
         {
-            day.rules = self.wanted.clone();
+            day.rules = wanted;
             self.changed = true;
         }
     }
@@ -651,7 +656,7 @@ impl TradingLock {
         }
         self.day = Some(LockDay {
             session_date: iso,
-            rules: self.wanted.clone(),
+            rules: self.wanted.for_families(&self.families),
             routes: BTreeMap::new(),
             killed: false,
         });
@@ -852,7 +857,7 @@ impl TradingLock {
         LockReport {
             rules_file: self.rules_file.clone(),
             ..report::of(
-                &self.wanted,
+                &self.wanted.for_families(&self.families),
                 self.day.as_ref(),
                 self.quiet_now(),
                 self.now_ms,
@@ -932,11 +937,13 @@ impl TradingLock {
     /// the new one; nothing changed.
     pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), PaperError> {
         rules.validate()?;
+        let rules = self.without_carried(rules);
+        let judged = rules.for_families(&self.families);
         let agent = actor == Actor::Agent;
         let saved = self.day.as_ref();
         if agent
             && !self.dated
-            && (rules.loosens(&self.wanted) || saved.is_some_and(|day| rules.loosens(&day.rules)))
+            && (rules.loosens(&self.wanted) || saved.is_some_and(|day| judged.loosens(&day.rules)))
         {
             return Err(PaperError::refused(
                 "no session date is told yet - an agent's loosening waits for one",
@@ -945,7 +952,7 @@ impl TradingLock {
         let Some(day) = saved else {
             return self.want(rules);
         };
-        let wait = agent && rules.loosens(&day.rules);
+        let wait = agent && judged.loosens(&day.rules);
         if self.wait != wait {
             self.wait = wait;
             self.changed = true;

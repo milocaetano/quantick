@@ -1,4 +1,5 @@
-//! The lock's two files: the trader's rules and the lock's own day ledger.
+//! The lock's files: the trader's rules, the lock's own day ledger, and the
+//! small ones beside them.
 //!
 //! The rules ([`RULES_FILE`]) are the trader's: written by hand or by his
 //! edit (`trade.lock.set`, the Discipline window), which rewrites the whole
@@ -16,8 +17,8 @@
 //! for its date only, so a restart that day adopts nothing; a file of its
 //! own, so a build that predates it still reads the day. So are the contract
 //! ledgers folded into their family's ([`FOLDED_FILE`]), written after the
-//! day: stopped between the two, the next launch counts them again, never
-//! not at all.
+//! day: stopped between the two, the next launch counts a loss again, never
+//! not at all, and a gain once.
 
 use crate::error::PaperError;
 use std::cell::RefCell;
@@ -169,7 +170,11 @@ impl HostedLock {
         let folded = day.with_file_name(FOLDED_FILE);
         let ledgers = std::fs::read_to_string(&folded)
             .ok()
-            .and_then(|text| toml::from_str::<FoldedFile>(&text).ok())
+            .and_then(|text| {
+                toml::from_str::<FoldedFile>(&text)
+                    .map_err(|error| warn_unreadable(&folded, &error.to_string()))
+                    .ok()
+            })
             .filter(|file| {
                 saved
                     .as_ref()
