@@ -1,5 +1,5 @@
-use quantick_operability::Mapping;
 use quantick_operability::matrix::GENERATED_MARKER;
+use quantick_operability::{Mapping, Source};
 
 use super::{UI_BEHAVIOURS, ui_behaviour_matrix_markdown};
 
@@ -76,11 +76,15 @@ fn the_tape_window_selector_maps_to_the_tape_view_call() {
 /// is not told the picker is the only door to a market.
 #[test]
 fn the_market_button_maps_to_the_switch_capability() {
-    assert!(
-        UI_BEHAVIOURS.iter().any(|behaviour| {
+    let row = UI_BEHAVIOURS
+        .iter()
+        .find(|behaviour| {
             matches!(behaviour.mapping, Mapping::Capabilities(ids) if ids.contains(&"tab.market.set"))
-        }),
-        "no row maps tab.market.set"
+        })
+        .expect("a row maps tab.market.set");
+    assert!(
+        row.keys.contains(&(Source::ToolbarAction, "SwitchMarket")),
+        "the row mapping tab.market.set does not claim the market button"
     );
     let open = UI_BEHAVIOURS
         .iter()
