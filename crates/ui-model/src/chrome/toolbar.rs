@@ -119,7 +119,7 @@ impl ToolbarAction {
     }
 
     /// Whether the window toasts why the call of [`Self::invoke`] was refused.
-    /// The desk toasts a refused trade itself; a refused lock, never.
+    /// The desk toasts a refused trade, but never a refused lock.
     #[must_use]
     pub fn toasts_refusal(self) -> bool {
         matches!(self, Self::LockNow | Self::LoadOlderCandles)

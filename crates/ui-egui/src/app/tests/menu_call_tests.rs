@@ -135,6 +135,7 @@ fn the_context_charts_fold_by_hand_with_agent_access_off() {
 /// refused. A refused indicator add leaves a folded legend folded.
 fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
     let (mut app, _, _, _) = test_app();
+    pick(app.active_tab_mut(), &LAYOUT_PRESETS[3]);
     app.focused_pane_mut().legend_collapsed = true;
     app.gateway_slot().take();
     act(&mut app);
@@ -175,7 +176,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
 #[test]
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
-    use MenuCommand::{SwitchLayoutIndex, ToggleLayer};
+    use MenuCommand::{SwitchLayoutIndex, ToggleContextCharts, ToggleLayer};
     use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles, LockNow};
     use quantick_replay::recorder::DealRecordingAction::Start;
     let words = Some("control access is not installed");
@@ -185,7 +186,7 @@ fn acts_that_toast_a_refusal_say_its_words() {
     let settings = MenuCommand::settings(SettingsSection::Display);
     let layer = ToggleLayer(ChartLayer::Footprint);
     let asks = [preset, settings, layer, SwitchLayoutIndex(0), Strip(Create)];
-    for (row, ask) in asks.into_iter().enumerate() {
+    for (row, ask) in asks.into_iter().chain([ToggleContextCharts]).enumerate() {
         let toast = refused(|a| apply_menu_command_on(a, &ctx, ask));
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
