@@ -255,8 +255,7 @@ impl QuantickApp {
     /// the strip is drawn, so it shows what they did, and whatever the menu
     /// and the tab strip record is carried out once it is drawn.
     pub(super) fn draw_menu_bar(&mut self, ui: &mut egui::Ui) {
-        let ctx = &ui.ctx().clone();
-        let mut commands = Vec::new();
+        let (ctx, mut commands) = (&ui.ctx().clone(), Vec::new());
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
         let chart_shown = !self.chrome.title_bar.surface.is_home();
@@ -271,11 +270,9 @@ impl QuantickApp {
             .chrome
             .window_menu
             .opened_from(ctx.viewport_id(), MenuDoor::Kebab);
-        self.chrome.title_bar.agent_on = self
-            .control
-            .control_access
-            .as_ref()
-            .is_some_and(super::control_host::ControlAccess::is_enabled);
+        let access = self.control.control_access.as_ref();
+        self.chrome.title_bar.agent_on =
+            access.is_some_and(super::control_host::ControlAccess::is_enabled);
         let action = super::title_bar::draw(
             ui,
             (&self.runtime, &self.config),
