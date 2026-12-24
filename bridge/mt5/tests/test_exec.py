@@ -633,10 +633,16 @@ def test_every_refusal_before_order_send_reads_as_quantick_knows_it():
                 if name in case["terminal"]:
                     setattr(broker, name, case["terminal"][name])
             if case["terminal"].get("held"):
-                broker.positions = [position()]
+                broker.positions = [position(sl=case["terminal"].get("stop", 0.0))]
             if "account" in case["terminal"]:
                 broker.account = logged_in(case["terminal"]["account"])
-            reply = session(broker).answer(case["request"])
+            if case["terminal"].get("working"):
+                broker.orders = [ns(ticket=601, symbol=SYMBOL, type=2, type_time=0, time_expiration=0, price_open=124900.0, sl=0.0)]
+            s = session(broker)
+            # An app that is not told of the halt gets no code beside the text.
+            s.kill.latched = case["terminal"].get("halted") is True
+            reply = s.answer(case["request"])
+            check("no code of the kill switch", reply.get("code") != "kill.halted", reply)
             check(case["error"], reply["retcode"] is None and reply.get("error") == case["error"], reply)
             check("the terminal saw nothing", broker.sent == [], broker.sent)
     finally:
