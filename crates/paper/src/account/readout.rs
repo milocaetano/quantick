@@ -174,9 +174,10 @@ impl PaperAccount {
                 .flatten()
                 .map(|facts| format!(" · {}", facts.short_name()))
                 .unwrap_or_default();
+            let old = if self.last_read() { " (last read)" } else { "" };
             return Some((
                 format!(
-                    "{} {} {}{account} · {text}",
+                    "{} {} {}{account}{old} · {text}",
                     self.route_kind().word(),
                     position_word(position.side),
                     display_decimal(position.quantity),

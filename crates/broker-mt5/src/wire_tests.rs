@@ -94,7 +94,13 @@ fn protocol_md_examples_match_the_codec() {
             volume: Decimal::ONE,
         }
         .encode("a1b2-7", stamp),
-        Request::Halt.encode("a1b2-8", stamp),
+        Request::Halt {
+            accounts: vec![HaltedAccount {
+                login: 1_234_567,
+                server: "Broker-DEMO".into(),
+            }],
+        }
+        .encode("a1b2-8", stamp),
         Request::Resume.encode("a1b2-9", stamp),
         replay_only(
             &Request::Submit {
@@ -149,12 +155,13 @@ fn a_replay_only_line_is_the_line_plus_the_flag() {
 
 #[test]
 fn the_protocol_examples_decode() {
-    let hello = r#"{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}"#;
+    let hello = r#"{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c","halts_by_account":true}"#;
     assert_eq!(
         decode(hello),
         Some(Inbound::ExecHello {
             schema: 3,
-            instance: "9f1c".into()
+            instance: "9f1c".into(),
+            halts_by_account: true,
         })
     );
     let reply = r#"{"type":"reply","id":"ab12-7","retcode":10016,"comment":"Invalid stops","order":0,"deal":0,"volume":"0","price":"0","cached":false}"#;
@@ -186,9 +193,14 @@ fn halt_and_resume_carry_no_deadline_and_the_state_carries_the_latch() {
         deviation_points: 10,
         expires_ms: Some(1_763_380_806_000),
     };
-    for (request, kind) in [(Request::Halt, "halt"), (Request::Resume, "resume")] {
+    let halt = Request::Halt {
+        accounts: Vec::new(),
+    };
+    let halted = json!({"type": "halt", "id": "h-1", "accounts": []});
+    let resumed = json!({"type": "resume", "id": "h-1"});
+    for (request, line) in [(halt, halted), (Request::Resume, resumed)] {
         let value: Value = serde_json::from_str(&request.encode("h-1", stamp)).expect("json");
-        assert_eq!(value, json!({"type": kind, "id": "h-1"}));
+        assert_eq!(value, line);
     }
     let state = r#"{"type":"state","symbol":"WINZ26","account":null,"halted":true,"own_elsewhere":[{"symbol":"WDOZ26","net_volume":"-1.5","positions":1,"orders":2}]}"#;
     let Some(Inbound::State(state)) = decode(state) else {

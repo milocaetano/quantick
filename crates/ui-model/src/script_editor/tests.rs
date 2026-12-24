@@ -12,6 +12,9 @@ impl ScriptLibraryPort for Library {
         &[]
     }
     fn read(&self, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
+        if id == "missing" {
+            return Err(quantick_stores::StoreError::invalid("no such script"));
+        }
         Ok(ScriptDocument {
             id: id.into(),
             title: id.into(),
@@ -98,7 +101,10 @@ fn complete(
             revision,
             document,
             error: error.map(str::to_owned),
-            inputs: vec![spec("length")],
+            declared: Declared {
+                inputs: vec![spec("length")],
+                strategy: false,
+            },
         },
     )
 }
@@ -300,15 +306,25 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
         Model::update(&mut state, run()).is_empty(),
         "nothing open, nothing runs"
     );
-    open(&mut state, &mut library);
+    let id = "copy.js".to_owned();
+    action(&mut state, &mut library, ScriptEditorAction::Open { id });
     let document = state.editor().document.clone().unwrap();
     assert_eq!(state.status(), "Checking source…");
+    assert_eq!(
+        Model::update(&mut state, run()),
+        [],
+        "its kind is not known"
+    );
+    assert!(!state.run_due());
+    let (revision, checked, _) = due(&mut state, 0);
+    complete(&mut state, revision, checked, None);
+    assert!(state.run_due(), "the check the run waited for ended");
     let copy = EditorOperation::Copy {
-        id: "copy".into(),
+        id: "copy.js".into(),
         new_id: "copy-copy.js".into(),
     };
     let new_id = "copy-copy.js".to_owned();
-    for (intent, calls) in [
+    for (intent, call) in [
         (run(), run_by_hand(&document, "plot(open)", false)),
         (Intent::MakeCopy { new_id }, vec![by_hand(copy)]),
         (Intent::Close, vec![by_hand(EditorOperation::Close)]),
@@ -316,19 +332,73 @@ fn the_panel_runs_copies_and_closes_as_the_hand() {
         let name = format!("{intent:?}");
         assert_eq!(
             Model::update(&mut state, intent),
-            [Effect::Hand(calls)],
+            [Effect::Hand(call)],
             "{name}"
         );
     }
-    // A validated draft is on file already, so Run only adds it.
-    let (revision, saved, _) = due(&mut state, 0);
-    complete(&mut state, revision, saved, None);
+    assert!(!state.run_due());
+    // A validated draft on file already is run and saved again all the same.
     let source = document.source.clone();
-    let add = run_by_hand(&document, &source, true);
+    let save = run_by_hand(&document, &source, false);
+    assert_eq!(save[0].id, "script.save");
     let ran = Model::update(&mut state, Intent::Run { source });
-    assert_eq!(ran, [Effect::Hand(add)]);
+    assert_eq!(ran, [Effect::Hand(save)]);
     assert!(Model::update(&mut state, Intent::ToggleMaximized).is_empty());
-    assert!(state.maximized);
+    assert_eq!(state.width(900.0), (900.0, 900.0..=900.0));
+    state.maximized = false;
+    assert_eq!(state.width(900.0), (520.0, 320.0..=580.0));
+    assert_eq!(state.width(400.0), (320.0, 320.0..=320.0));
+}
+
+#[test]
+fn typing_is_checked_but_never_saved_or_applied() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    assert_eq!(state.notice(), None);
+    let source = "plot(high)".to_owned();
+    action(
+        &mut state,
+        &mut library,
+        ScriptEditorAction::Type { source },
+    );
+    let (revision, document, save) = due(&mut state, 0);
+    assert!(!save, "only Run writes");
+    assert!(complete(&mut state, revision, document, None).is_empty());
+    assert!(state.editor().dirty && !state.editor().validation_pending());
+    assert_eq!(state.footer(0), "Run saves and applies this source.");
+    assert_eq!(
+        state.notice(),
+        Some(("Edits not saved.", Some("Discard edits")))
+    );
+    let close = action(&mut state, &mut library, ScriptEditorAction::Close);
+    assert!(matches!(close.as_slice(), [Effect::ActionResult(Err(_))]));
+
+    let source = "plot(close)".to_owned();
+    let discard = by_hand(EditorOperation::ReplaceSource {
+        source: source.clone(),
+    });
+    let asked = Model::update(&mut state, Intent::Discard);
+    assert_eq!(asked, [Effect::Hand(vec![discard])]);
+    let discard = ScriptEditorAction::ReplaceSource { source };
+    action(&mut state, &mut library, discard);
+    assert_eq!(state.notice(), None);
+    action(&mut state, &mut library, ScriptEditorAction::Close);
+    assert!(state.editor().document.is_none() && library.saved.is_empty());
+}
+
+#[test]
+fn the_footer_counts_the_charts_that_kept_the_old_version() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    let (revision, document, _) = due(&mut state, 0);
+    complete(&mut state, revision, document, None);
+    for (kept, footer) in [
+        (0, "Saved."),
+        (1, "Saved. 1 chart kept the old version."),
+        (3, "Saved. 3 charts kept the old version."),
+    ] {
+        assert_eq!(state.footer(kept), footer);
+    }
 }
 
 #[test]
@@ -336,7 +406,7 @@ fn a_save_that_writes_nothing_leaves_the_file_change_to_the_watcher() {
     let (mut state, mut library) = (State::default(), Library::default());
     open(&mut state, &mut library);
     edit(&mut state, &mut library);
-    // Back to what the file holds, the editor still calling it unsaved.
+    // Back to what the file holds.
     let source = "plot(close)".into();
     let replace = ScriptEditorAction::ReplaceSource { source };
     action(&mut state, &mut library, replace);
@@ -355,5 +425,130 @@ fn the_panel_takes_the_keys_only_while_it_is_where_the_trader_is() {
         (false, Some(true), true, false, false),
     ] {
         assert_eq!(owns_keys(on_screen, focus, over, covered), owns);
+    }
+}
+
+/// A strategy is saved by the editor and added to the chart: `script.save`
+/// keeps one in the strategy library. A refused check forgets nothing.
+#[test]
+fn a_strategy_runs_and_saves_to_quit_from_its_own_file() {
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    assert_eq!(state.save_to_quit(), [], "nothing is unsaved");
+    let source = "strategy".to_owned();
+    let typed = ScriptEditorAction::Type { source };
+    action(&mut state, &mut library, typed);
+    let ids = |calls: &[Invoke]| calls.iter().map(|call| call.id).collect::<Vec<_>>();
+    assert_eq!(ids(&state.save_to_quit()), ["script.save"]);
+    assert_eq!(state.save_to_quit()[0].input["attach"], false);
+    for error in [None, Some("line 1".to_owned())] {
+        let (revision, document, _) = due(&mut state, 1000);
+        let declared = Declared {
+            inputs: vec![],
+            strategy: error.is_none(),
+        };
+        let checked = Intent::Completed {
+            revision,
+            document,
+            error,
+            declared,
+        };
+        Model::update(&mut state, checked);
+        let source = "strategy".to_owned();
+        let ran = Model::update(&mut state, Intent::Run { source });
+        let [Effect::Hand(calls)] = &ran[..] else {
+            panic!("{ran:?}")
+        };
+        assert_eq!(ids(calls), ["indicator.library.edit"; 3]);
+        let source = "strategy 2".to_owned();
+        let typed = ScriptEditorAction::Type { source };
+        action(&mut state, &mut library, typed);
+        assert_eq!(ids(&state.save_to_quit()), ["indicator.library.edit"; 2]);
+    }
+}
+
+/// An open or a copy the library refuses, or one over unsaved edits, leaves the
+/// script that stays open as it was: its kind, a Run that waits for its check
+/// and the time its file was last seen.
+#[test]
+fn a_refused_open_or_copy_leaves_the_open_script_s_run_and_save() {
+    let ids = |calls: &[Invoke]| calls.iter().map(|call| call.id).collect::<Vec<_>>();
+    let missing = || ScriptEditorAction::Open {
+        id: "missing".into(),
+    };
+    let copy = || ScriptEditorAction::Copy {
+        id: "copy".into(),
+        new_id: "missing".into(),
+    };
+    for (strategy, ran, saved) in [
+        (false, &["script.save"][..], &["script.save"][..]),
+        (
+            true,
+            &["indicator.library.edit"; 3],
+            &["indicator.library.edit"; 2],
+        ),
+    ] {
+        for (refused, waits) in [
+            (missing(), true),
+            (copy(), true),
+            (missing(), false),
+            (copy(), false),
+        ] {
+            let name = format!("strategy {strategy}, {refused:?}, waits {waits}");
+            let (mut state, mut library) = (State::default(), Library::default());
+            open(&mut state, &mut library);
+            let source = "plot(close)".to_owned();
+            let run = || Intent::Run {
+                source: source.clone(),
+            };
+            let at = SystemTime::UNIX_EPOCH;
+            let seen = Intent::OnFile {
+                modified: at,
+                source: source.clone(),
+            };
+            Model::update(&mut state, seen);
+            if waits {
+                assert_eq!(Model::update(&mut state, run()), [], "{name}");
+            }
+            let (revision, document, _) = due(&mut state, 0);
+            let mut refuse = Some(refused);
+            if waits {
+                action(&mut state, &mut library, refuse.take().unwrap());
+            }
+            let inputs = vec![];
+            let checked = Intent::Completed {
+                revision,
+                document,
+                error: None,
+                declared: Declared { inputs, strategy },
+            };
+            Model::update(&mut state, checked);
+            if let Some(refused) = refuse {
+                let answer = action(&mut state, &mut library, refused);
+                let [Effect::ActionResult(Err(_))] = &answer[..] else {
+                    panic!("{name}: {answer:?}")
+                };
+            }
+            assert_eq!(state.run_due(), waits, "{name}");
+            let calls = Model::update(&mut state, run());
+            let [Effect::Hand(calls)] = &calls[..] else {
+                panic!("{name}: {calls:?}")
+            };
+            assert_eq!(ids(calls), ran, "{name}");
+            let looked = Model::update(&mut state, Intent::Look(Some(LOOK_EVERY_MS)));
+            let [Effect::Look { seen, .. }] = &looked[..] else {
+                panic!("{name}: {looked:?}")
+            };
+            assert_eq!(*seen, Some(at), "{name}");
+
+            let source = "plot(high)".to_owned();
+            let typed = ScriptEditorAction::Type { source };
+            action(&mut state, &mut library, typed);
+            // Refused for the unsaved edits, though the library has it.
+            let other = ScriptEditorAction::Open { id: "other".into() };
+            let answer = action(&mut state, &mut library, other);
+            assert!(matches!(&answer[..], [Effect::ActionResult(Err(_))]));
+            assert_eq!(ids(&state.save_to_quit()), saved, "{name}");
+        }
     }
 }

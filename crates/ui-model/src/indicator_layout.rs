@@ -682,7 +682,7 @@ fn saved_entry<'s>(
     store.book().get(layout)?.indicators.get(index)
 }
 
-fn view_at(panes: &impl PaneReads, at: TabSlot) -> Option<&IndicatorView> {
+pub(crate) fn view_at(panes: &impl PaneReads, at: TabSlot) -> Option<&IndicatorView> {
     let pane = panes.pane((at.tab, at.side))?;
     pane.views.all().iter().find(|view| view.slot == at.slot)
 }

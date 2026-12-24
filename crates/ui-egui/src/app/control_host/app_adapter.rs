@@ -42,7 +42,7 @@ impl ChromePort for QuantickApp {
         reads.alerts_open = self.surfaces.alerts.is_open();
         reads.title_bar = Some(&self.chrome.title_bar);
         reads.window_menu = Some(&self.chrome.window_menu);
-        reads.settings = self.surfaces.settings_window.model_state.shown();
+        reads.settings = self.surfaces.settings_shown();
         reads.toolbar = &self.chrome.toolbar_controls;
         reads.route = self.runtime.broker.sheet();
         reads

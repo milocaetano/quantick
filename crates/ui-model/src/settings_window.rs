@@ -1,8 +1,10 @@
 //! Settings: whether it is up, the section on screen, the facts its rows show and
 //! what a row asked for. The host owns every value; a row only asks.
 use quantick_appearance::Builtin;
-use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
+use quantick_control_handlers::{appearance, desk};
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::settings_sections::{SettingRow, SettingsSection};
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
 use quantick_engine::civil::TzOffset;
 
 /// The values the rows show, read from their owners while Settings is up.
@@ -113,9 +115,23 @@ pub enum Intent {
 pub enum Action {
     /// A row a connection may settle too, through the same owner.
     Row(SettingsAct),
+    /// The theme menu's pick, applied and kept.
+    Theme(Builtin),
     /// The Agent access rows: only the window carries these out.
     OpenAgentAccess,
     AgentSwitch(bool),
+}
+
+impl Action {
+    /// The call that carries this out, `None` for the Agent access rows.
+    #[must_use]
+    pub fn invoke(self) -> Option<Invoke> {
+        match self {
+            Self::Row(act) => Some(desk::row_by_hand(act)),
+            Self::Theme(choice) => Some(appearance::by_hand(choice)),
+            Self::OpenAgentAccess | Self::AgentSwitch(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]
@@ -158,7 +174,7 @@ impl crate::Model for Model {
             Intent::PickTheme(choice) => {
                 state.theme_error = None;
                 state.theme_picked = Some(choice);
-                Some(Action::Row(SettingsAct::Theme(choice)))
+                Some(Action::Theme(choice))
             }
             Intent::ThemeFailed(error) => {
                 state.theme_error = Some(error);
