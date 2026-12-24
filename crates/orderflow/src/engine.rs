@@ -172,6 +172,7 @@ impl BookEngine {
         self.settled_revision = 0;
         self.settled_cache = SettledCache::default();
         self.release_held();
+        self.view.lane_fold = Default::default();
         self.rebuilds = crate::rebuild_cause::RebuildRecord::default();
         self.drop_frames();
         self.view.price_window = None;

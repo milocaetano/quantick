@@ -31,7 +31,7 @@ struct Session {
 }
 
 impl Session {
-    fn new(seed: u64, shares: usize, retention_ms: i64, from_ms: i64) -> Self {
+    fn new(seed: u64, shares: usize, retention_ms: i64) -> Self {
         println!("seed {seed}");
         let mut history = LiquidityHistory::new(HeatmapConfig {
             enabled: true,
@@ -41,13 +41,13 @@ impl Session {
             ..HeatmapConfig::default()
         });
         history
-            .install_snapshot(from_ms, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
+            .install_snapshot(0, 1, win_snapshot(1, &WIN_BIDS, &WIN_ASKS))
             .unwrap();
         Self {
             history,
             random: seed,
             id: 1,
-            at_ms: from_ms,
+            at_ms: 0,
             ask_changes: 1,
         }
     }
@@ -124,7 +124,7 @@ fn shown<'a>(cells: impl IntoIterator<Item = &'a HeatmapCell>) -> BTreeSet<Shown
 fn a_price_move_past_the_rows_read_changes_no_sealed_chunk() {
     let (end_ms, sealed_ms) = (240_000, 210_000);
     for seed in SEEDS {
-        let mut session = Session::new(seed, 16, 7_200_000, 0);
+        let mut session = Session::new(seed, 16, 7_200_000);
         session.ask_changes = 4;
         session.run(sealed_ms + 5_000, 4);
         let mut fold = LaneFold::default();
@@ -153,6 +153,46 @@ fn a_price_move_past_the_rows_read_changes_no_sealed_chunk() {
             assert_eq!(both(&before), both(&after), "seed {seed}, moved {shift}");
             assert_eq!(on(0), before, "seed {seed}, back from {shift}");
         }
+    }
+}
+
+/// Drawn first on rows where little happened, chunks have no room for the
+/// busy rows price moves to: those are drawn coarser, none is left bare, and
+/// the first ones are the same once price is back.
+#[test]
+fn chunks_drawn_on_quiet_rows_leave_none_bare_on_busy_ones() {
+    let at = (240_000, 240_000);
+    // The chunks sealed; the open one is cut for the rows it is read on.
+    let edge = (timeline_over(at.0, at.1).locate_in_lane_clamped(210_000)).unwrap();
+    let sealed =
+        |cells: &[HeatmapCell]| shown((cells.iter()).filter(|cell| cell.x1 <= edge.normalized));
+    for seed in SEEDS {
+        let mut session = Session::new(seed, 16, 7_200_000);
+        session.run(215_000, 8);
+        let mut fold = LaneFold::default();
+        // The book ends 400 above and below the touch: a few rows of it.
+        let quiet = read(&session, &mut fold, at, (prices(590), grouping(1)));
+        assert_eq!(fold.column_ms, None, "seed {seed}: inside its share");
+        let mut every = LaneFold::default();
+        let centre = (prices(0), grouping(1));
+        let rows = |cells: &[HeatmapCell]| -> BTreeSet<(Decimal, bool)> {
+            (cells.iter())
+                .filter(|cell| !cell.current_book)
+                .map(|cell| (cell.price_bucket, cell.side == RestingSide::Ask))
+                .collect()
+        };
+        let fresh = rows(&read(&session, &mut every, at, centre));
+        let half = PriceWindow::new((WIN_TOUCH + 190).into(), (WIN_TOUCH + 590).into()).unwrap();
+        for prices in [half, centre.0] {
+            let cells = read(&session, &mut fold, at, (prices, grouping(1)));
+            assert!(fold.column_ms.is_some(), "seed {seed}: says it is merged");
+            if prices == centre.0 {
+                assert_eq!(rows(&cells), fresh, "seed {seed}: no row is bare");
+            }
+        }
+        let back = read(&session, &mut fold, at, (self::prices(590), grouping(1)));
+        assert!(!sealed(&quiet).is_empty(), "seed {seed}");
+        assert_eq!(sealed(&back), sealed(&quiet), "seed {seed}: back");
     }
 }
 
@@ -219,7 +259,7 @@ fn nothing_drawn_changes(
 #[test]
 fn a_lull_then_a_busy_book_then_a_lull_change_nothing_drawn() {
     for seed in SEEDS {
-        let mut session = Session::new(seed, 16, 7_200_000, 0);
+        let mut session = Session::new(seed, 16, 7_200_000);
         let rates = [(60_000, 8), (120_000, 0), (180_000, 5), (235_000, 0)];
         nothing_drawn_changes(&mut session, rates, 60_000, 7_200_000);
     }
@@ -230,7 +270,7 @@ fn a_lull_then_a_busy_book_then_a_lull_change_nothing_drawn() {
 #[test]
 fn a_chunk_at_the_retention_start_changes_nothing_drawn_after_it() {
     for seed in SEEDS {
-        let mut session = Session::new(seed, 16, 90_000, 0);
+        let mut session = Session::new(seed, 16, 90_000);
         let rates = [(60_000, 8), (90_000, 1), (150_000, 0), (235_000, 1)];
         nothing_drawn_changes(&mut session, rates, 60_000, 90_000);
     }
@@ -241,7 +281,7 @@ const SPAN_MS: i64 = 60_000;
 /// A quiet book from 60 s on, and what drew it after the busy one before:
 /// `(column of the quiet window, session, fold)`.
 fn quiet_after_busy(seed: u64) -> (i64, Session, LaneFold) {
-    let mut session = Session::new(seed, 4, 7_200_000, 0);
+    let mut session = Session::new(seed, 4, 7_200_000);
     session.run(60_000, 8);
     session.run(240_000, 0);
     let mut fold = LaneFold::default();
@@ -258,8 +298,7 @@ fn quiet_after_busy(seed: u64) -> (i64, Session, LaneFold) {
 }
 
 /// A price move, a book synchronized again and time going by keep the
-/// length; another span, grouping, cap or price zoom, or another market,
-/// starts it over, and the quiet book is drawn as it was.
+/// length; another span, grouping, cap or price zoom starts it over, and the quiet book is drawn as it was.
 #[test]
 fn only_the_traders_hand_starts_the_length_over() {
     let column = |session: &Session, fold: &mut LaneFold, at, prices, multiple| {
@@ -316,14 +355,6 @@ fn only_the_traders_hand_starts_the_length_over() {
         config.max_visible_cells *= 2;
         session.history.update_config(config).unwrap();
         assert_eq!(column(&session, &mut fold, at, prices(0), 1), None, "cap");
-        let (_, _, mut fold) = quiet_after_busy(seed);
-        let mut other = Session::new(seed, 4, 7_200_000, 250_000);
-        other.run(330_000, 0);
-        assert_eq!(
-            column(&other, &mut fold, (330_000, SPAN_MS), prices(0), 1),
-            None,
-            "market"
-        );
     }
 }
 
@@ -352,7 +383,7 @@ fn slower_bars_start_the_length_over_on_an_automatic_tape_time_only() {
 /// nothing drawn changes but the newest column.
 #[test]
 fn a_long_tape_of_a_quiet_book_keeps_the_length_it_started_with() {
-    let mut session = Session::new(1, 64, 7_200_000, 0);
+    let mut session = Session::new(1, 64, 7_200_000);
     let mut fold = LaneFold::default();
     for now_ms in (30_000..=300_000).step_by(30_000) {
         session.run(now_ms, 1);

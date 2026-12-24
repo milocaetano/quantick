@@ -2,7 +2,7 @@ use rust_decimal::Decimal;
 
 use quantick_orderbook::{BookDelta, BookLevel};
 
-use super::{CHUNK_MS, Fineness, Length, Piece, Stretch, cut_to_fit};
+use super::{CHUNK_MS, Fineness, Piece, Stretch, cut_to_fit};
 use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
 use crate::projection::heat_cells::finish_capped;
 use crate::projection::lane_heat::{LaneFold, project_lane_heat_scaled};
@@ -288,10 +288,10 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
             let sealed_ms = now_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
             // Bands of the chunk now sealed, up to its last column, where
             // the book stood.
-            let columns = (fold.tiles.chunks.get(&(sealed_ms - CHUNK_MS)))
-                .and_then(|tiles| tiles[0].drawn.as_ref())
-                .map_or(1, |drawn| drawn.columns.0.min(64));
-            let closed_ms = sealed_ms - CHUNK_MS / i64::try_from(columns).unwrap();
+            let column_ms = (fold.tiles.chunks.get(&(sealed_ms - CHUNK_MS)))
+                .and_then(|tiles| tiles[0].drawn.as_ref()?.column_ms)
+                .unwrap_or(CHUNK_MS / 64);
+            let closed_ms = sealed_ms - column_ms;
             for cell in drawn.iter().filter(|cell| {
                 cell.x0 >= x(sealed_ms - CHUNK_MS) && cell.x1 <= x(closed_ms) && !cell.current_book
             }) {
@@ -473,8 +473,7 @@ fn an_open_chunk_does_not_turn_coarser_as_it_fills() {
         // The first chunk has none before it.
         if now_ms > 2 * CHUNK_MS {
             let sealed = fold.tiles.chunks[&CHUNK_MS][0].drawn.as_ref().unwrap();
-            assert!(sealed.columns < Fineness::EXACT, "past its share");
-            let column_ms = CHUNK_MS / i64::try_from(sealed.columns.0).unwrap();
+            let column_ms = sealed.column_ms.expect("past its share");
             let closed_ms = (now_ms - 250).div_euclid(column_ms) * column_ms;
             for cell in before.iter().filter(|cell| {
                 cell.x0 >= x(2 * CHUNK_MS) && cell.x1 <= x(closed_ms) && !cell.current_book
@@ -497,12 +496,11 @@ fn piece(row: i64, generation: u64, quantity: i64, from: u16, to: u16) -> Piece 
     }
 }
 
-/// A quiet chunk is drawn as coarse as it is asked, not as it fits, and a
-/// sealed one as it was sealed, past its share or not.
+/// A quiet chunk is drawn as coarse as it is asked, not as it fits.
 #[test]
-fn a_chunk_is_cut_as_its_length_says() {
+fn a_chunk_is_cut_no_finer_than_asked() {
     let quiet = [piece(1, 1, 5, 0, 1_000), piece(1, 1, 9, 1_000, 2_000)];
-    let (columns, drawn) = cut_to_fit(&quiet, 100, Length::AtMost(Fineness(4)));
+    let (columns, drawn) = cut_to_fit(&quiet, 100, Fineness(4));
     assert_eq!(columns, Fineness(4));
     let whole = Stretch {
         index: 1,
@@ -510,21 +508,39 @@ fn a_chunk_is_cut_as_its_length_says() {
         to: 2_000,
     };
     assert_eq!(drawn, Some(vec![whole]));
-    let exact = Length::AtMost(Fineness::EXACT);
-    assert_eq!(cut_to_fit(&quiet, 100, exact), (Fineness::EXACT, None));
-    let (columns, over) = cut_to_fit(&quiet, 1, Length::Sealed(Fineness::EXACT));
-    assert_eq!(columns, Fineness::EXACT);
-    assert_eq!(over.map(|over| over.len()), Some(2));
-    let far = [piece(1, 1, 5, 0, 1_000), piece(1, 1, 9, 20_000, 21_000)];
-    let (columns, over) = cut_to_fit(&far, 1, Length::Sealed(Fineness(2)));
-    assert_eq!(
-        (columns, over.map(|over| over.len())),
-        (Fineness(2), Some(2))
-    );
-    assert_eq!(cut_to_fit(&far, 1, exact).0, Fineness(1));
+    let exact = cut_to_fit(&quiet, 100, Fineness::EXACT);
+    assert_eq!(exact, (Fineness::EXACT, None));
 }
 
-/// A long tape starts in columns of its span over 128, a short one exact.
+/// Rows a sealed chunk drew stay as they were, whatever is left for the ones
+/// it did not; past its share it is cut whole.
+#[test]
+fn rows_drawn_before_keep_their_columns_while_they_fit() {
+    let drawn = super::DrawnRows {
+        low: 1.into(),
+        high: 1.into(),
+        columns: Fineness::EXACT,
+    };
+    let row = |row| [0, 100, 200].map(|at| piece(row, 1, 5 + i64::from(at), at, at + 100));
+    let pieces: Vec<Piece> = row(1).into_iter().chain(row(2)).collect();
+    let cut = |cap| super::cut_as_drawn(&pieces, cap, &[drawn], Fineness::EXACT);
+    let ((all, merged), first) = cut(6).unwrap();
+    assert_eq!((all, merged), (None, None), "all fit as they were");
+    assert_eq!(first.map(|rows| rows.columns), Some(Fineness::EXACT));
+    let ((all, merged), first) = cut(4).unwrap();
+    let of = |row: i64, all: &[Stretch]| {
+        (all.iter())
+            .filter(|stretch| pieces[stretch.index].row.0 == row.into())
+            .count()
+    };
+    let all = all.unwrap();
+    assert_eq!((of(1, &all), of(2, &all)), (3, 1));
+    assert_eq!(merged, first.map(|rows| CHUNK_MS / rows.columns.0 as i64));
+    assert!(cut(3).is_none(), "no room for the second row");
+}
+
+/// A long tape starts in columns of at least its span over 128, a short one
+/// exact.
 #[test]
 fn a_long_tape_starts_merged_by_its_span_alone() {
     for (minutes, starting) in [(4, Fineness::EXACT), (5, Fineness(8)), (14, Fineness(4))] {
@@ -568,14 +584,14 @@ fn a_growing_chunk_only_gets_coarser_and_no_cut_crosses_a_resync() {
         .collect();
     let mut held = Fineness::EXACT;
     for end in 1..=pieces.len() {
-        let (fits, drawn) = cut_to_fit(&pieces[..end], 40, Length::AtMost(Fineness::EXACT));
+        let (fits, drawn) = cut_to_fit(&pieces[..end], 40, Fineness::EXACT);
         assert!(fits <= held, "{end} pieces: finer again");
         assert!(drawn.is_none_or(|drawn| drawn.len() <= 40), "{end} pieces");
         held = fits;
     }
     assert!(held < Fineness::EXACT);
     let resynced = [piece(1, 1, 5, 0, 1_000), piece(1, 2, 9, 1_500, 2_000)];
-    let (_, drawn) = cut_to_fit(&resynced, 100, Length::AtMost(Fineness(1)));
+    let (_, drawn) = cut_to_fit(&resynced, 100, Fineness(1));
     assert_eq!(drawn.map(|drawn| drawn.len()), Some(2));
 }
 
@@ -621,13 +637,9 @@ fn a_pulled_wall_does_not_stand_at_the_edge() {
         piece(1, 1, 5, 1_000, 11_000),
         piece(1, 1, 7, 11_000, 12_000),
     ];
-    let mut drawn = cut_to_fit(&row, 100, Length::AtMost(Fineness(1)))
-        .1
-        .unwrap();
+    let mut drawn = cut_to_fit(&row, 100, Fineness(1)).1.unwrap();
     assert_eq!(super::merged_ms(&row, &drawn, Fineness(1)), Some(30_000));
-    let alone = cut_to_fit(&row[..1], 100, Length::AtMost(Fineness(8)))
-        .1
-        .unwrap();
+    let alone = cut_to_fit(&row[..1], 100, Fineness(8)).1.unwrap();
     assert_eq!(super::merged_ms(&row[..1], &alone, Fineness(8)), None);
     super::stand_at_edge(&row, &mut drawn, 12_000);
     let stretch = |index, from, to| Stretch { index, from, to };

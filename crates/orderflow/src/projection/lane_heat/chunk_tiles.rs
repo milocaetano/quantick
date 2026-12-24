@@ -16,14 +16,16 @@
 //! strongest run in each, from the row's first run there to its last, holes
 //! between them included ([`Columns`]). At the book's newest edge a row shows
 //! the run that stands, never a stronger one that ended ([`stand_at_edge`]);
-//! once that column closes it is drawn as the others. The columns are as long
-//! as the tape's span asks ([`Fineness::starting`]) and never shorter again:
-//! only a chunk past its share as it fills makes them longer, and a sealed
-//! chunk keeps its own ([`Lengths`]), whatever the price rows, the book after
-//! it or the retention floor do. So sealing a chunk or sliding the window
-//! changes no closed column, and the market alone recolours at most the open
-//! chunk. The same window reads the same bands live or held, a pan builds only
-//! the chunks no read built before, and a vertical pan inside the band builds none.
+//! once that column closes it is drawn as the others. The columns start as
+//! long as the tape's span asks ([`Fineness::starting`]) and never get
+//! shorter by themselves: only a chunk past its share as it fills makes them
+//! longer. A sealed chunk keeps each row as it first drew it ([`Lengths`]),
+//! whatever the price rows, the book after it or the retention floor do; only
+//! where new price rows leave no room for that is it cut coarser, never left
+//! bare. So sealing a chunk or sliding the window changes no closed column,
+//! and the book alone recolours at most the open chunk. The same window reads
+//! the same bands live or held, a pan builds only the chunks no read built
+//! before, and a vertical pan inside the band builds none.
 //! Tiles are a cache of at most [`MAX_KEPT_BANDS`], least recently read out
 //! first, so a price zoom left behind goes before time still read: the
 //! history's runs stay the store, and a tile read again after it went is built
@@ -116,6 +118,7 @@ const MERGED_FROM_MS: i64 = 300_000;
 
 /// A run inside its chunk, as the cut into columns reads it; `from` and `to`
 /// are milliseconds after the chunk's start.
+#[derive(Clone)]
 struct Piece {
     /// Its bucket, side (ask) and generation: a cut never joins two.
     row: (Decimal, bool, u64),
@@ -220,38 +223,86 @@ fn stronger(pieces: &[Piece], a: Option<Stretch>, b: Option<Stretch>) -> Option<
     })
 }
 
-/// How a chunk is to be cut.
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Length {
-    /// No finer than this, and coarser while it is past its share.
-    AtMost(Fineness),
-    /// As it was sealed, past its share or not.
-    Sealed(Fineness),
-}
-
-/// How finely `pieces` are drawn and what is drawn of them: `None` when each
-/// is, as it was. More than `cap` bands only when the chunk shows more rows
-/// than that, or was sealed on others.
-fn cut_to_fit(pieces: &[Piece], cap: usize, length: Length) -> (Fineness, Option<Vec<Stretch>>) {
-    let (limit, share) = match length {
-        Length::AtMost(limit) => (limit, cap),
-        Length::Sealed(limit) => (limit, usize::MAX),
-    };
-    if limit == Fineness::EXACT && pieces.len() <= share {
-        let whole = |(index, piece): (usize, &Piece)| Stretch {
-            index,
-            from: piece.from,
-            to: piece.to,
-        };
-        let over = pieces.len() > cap;
-        let stretches = over.then(|| pieces.iter().enumerate().map(whole).collect());
-        return (Fineness::EXACT, stretches);
+/// How finely `pieces` fit `cap` bands, no finer than `limit`, and what is
+/// drawn of them: `None` when each is, as it was. More than `cap` bands only
+/// when the chunk shows more rows than that.
+fn cut_to_fit(pieces: &[Piece], cap: usize, limit: Fineness) -> (Fineness, Option<Vec<Stretch>>) {
+    if limit == Fineness::EXACT && pieces.len() <= cap {
+        return (Fineness::EXACT, None);
     }
     let mut columns = Columns::of(pieces, limit.0.min(FINEST));
-    while columns.count > 1 && columns.bands() > share {
+    while columns.count > 1 && columns.bands() > cap {
         columns.halve(pieces);
     }
     (Fineness(columns.count), Some(columns.stretches()))
+}
+
+/// Rows a sealed chunk was drawn on, and how finely.
+#[derive(Debug, Clone, Copy)]
+struct DrawnRows {
+    low: Decimal,
+    high: Decimal,
+    columns: Fineness,
+}
+
+impl DrawnRows {
+    fn of(pieces: &[Piece], columns: Fineness) -> Option<Self> {
+        let rows = || pieces.iter().map(|piece| piece.row.0);
+        Some(Self {
+            low: rows().min()?,
+            high: rows().max()?,
+            columns,
+        })
+    }
+}
+
+/// What is drawn of a chunk's pieces, `None` as in [`cut_to_fit`], and the
+/// longest column of it that merged ([`merged_ms`]).
+type Cut = (Option<Vec<Stretch>>, Option<i64>);
+
+/// `pieces` of a chunk drawn before, each row as finely as it was first
+/// (`drawn`), the rows no read drew yet in what that leaves of `cap`; and
+/// those rows. `None` past `cap`: the chunk is then cut whole.
+fn cut_as_drawn(
+    pieces: &[Piece],
+    cap: usize,
+    drawn: &[DrawnRows],
+    limit: Fineness,
+) -> Option<(Cut, Option<DrawnRows>)> {
+    let mut groups: Vec<(Vec<Piece>, Vec<usize>)> = vec![Default::default(); drawn.len() + 1];
+    for (index, piece) in pieces.iter().enumerate() {
+        let on = |rows: &DrawnRows| (rows.low..=rows.high).contains(&piece.row.0);
+        let group = &mut groups[drawn.iter().position(on).unwrap_or(drawn.len())];
+        group.0.push(piece.clone());
+        group.1.push(index);
+    }
+    let mut all: Vec<Stretch> = Vec::new();
+    let mut column_ms: Option<i64> = None;
+    let mut first = None;
+    for (at, (group, places)) in groups.iter().enumerate() {
+        let rows = drawn.get(at);
+        let left = cap.saturating_sub(all.len());
+        let (share, limit) = rows.map_or((left, limit), |rows| (usize::MAX, rows.columns));
+        let (columns, stretches) = cut_to_fit(group, share, limit);
+        if rows.is_none() {
+            first = DrawnRows::of(group, columns);
+        }
+        if let Some(stretches) = stretches {
+            column_ms = column_ms.max(merged_ms(group, &stretches, columns));
+            all.extend(stretches.into_iter().map(|stretch| Stretch {
+                index: places[stretch.index],
+                ..stretch
+            }));
+        } else {
+            all.extend(group.iter().zip(places).map(|(piece, &index)| Stretch {
+                index,
+                from: piece.from,
+                to: piece.to,
+            }));
+        }
+    }
+    let as_it_was = column_ms.is_none() && all.len() == pieces.len();
+    (all.len() <= cap).then_some((((!as_it_was).then_some(all), column_ms), first))
 }
 
 /// How long the columns are that `stretches` merged `pieces` in; `None` when
@@ -336,8 +387,8 @@ struct Tile {
 /// What a window draws of a tile, kept while it asks the same.
 #[derive(Debug)]
 struct Drawn {
-    asked: (PriceWindow, usize),
-    columns: Fineness,
+    /// The prices, the chunk's share and the lengths it was drawn under.
+    asked: (PriceWindow, usize, u64),
     /// `None` when every band on the window's rows is drawn as it was.
     bands: Option<Vec<Band>>,
     /// [`merged_ms`].
@@ -358,12 +409,17 @@ impl Tile {
         self.bands.len() + drawn.map_or(0, Vec::len)
     }
 
-    /// What `cut`'s window draws of it, cut as `length` says.
-    fn draw(&mut self, cut: &ChunkCut<'_>, length: Length, rows: &mut PriceRows) -> &Drawn {
+    /// What `cut`'s window draws of it, the chunk opening at `chunk_ms`.
+    fn draw(
+        &mut self,
+        cut: &ChunkCut<'_>,
+        chunk_ms: i64,
+        lengths: &mut Lengths,
+        rows: &mut PriceRows,
+    ) -> &Drawn {
         let cap = cut.tile_cap();
-        let asked = (cut.prices, cap);
-        let kept = (self.drawn.take())
-            .filter(|drawn| drawn.asked == asked && length == Length::Sealed(drawn.columns));
+        let asked = (cut.prices, cap, lengths.began);
+        let kept = self.drawn.take().filter(|drawn| drawn.asked == asked);
         let drawn = kept.unwrap_or_else(|| {
             let shown: Vec<Band> = (self.bands.iter())
                 .filter(|band| rows.get(band.price_bucket).is_some())
@@ -381,9 +437,7 @@ impl Tile {
                     to: band.to,
                 })
                 .collect();
-            let (columns, stretches) = cut_to_fit(&pieces, cap, length);
-            let column_ms =
-                (stretches.as_ref()).and_then(|stretches| merged_ms(&pieces, stretches, columns));
+            let (stretches, column_ms) = lengths.cut(chunk_ms, &pieces, cap);
             let mut dropped = 0;
             let bands = stretches.map(|stretches| {
                 let mut bands: Vec<Band> = (stretches.into_iter())
@@ -399,7 +453,6 @@ impl Tile {
             });
             Drawn {
                 asked,
-                columns,
                 bands,
                 column_ms,
                 dropped,
@@ -468,14 +521,14 @@ impl<'a> ChunkCut<'a> {
     }
 
     /// The runs of the stretch `[from_ms, to_ms)` of one chunk, swept fresh
-    /// and cut as the chunk's tile is, into `read`; how finely.
+    /// and cut as the chunk's tile is, into `read`.
     fn sweep_fresh(
         &self,
         (from_ms, to_ms): (i64, i64),
-        length: Length,
+        lengths: &mut Lengths,
         rows: &mut PriceRows,
         read: &mut ChunkRead,
-    ) -> Fineness {
+    ) {
         let window = GroupingWindow {
             start_ms: from_ms,
             end_ms: to_ms,
@@ -499,10 +552,9 @@ impl<'a> ChunkCut<'a> {
             })
             .collect();
         let cap = self.tile_cap();
-        let (columns, stretches) = cut_to_fit(&pieces, cap, length);
+        let (stretches, merged) = lengths.cut(chunk_ms, &pieces, cap);
         if let Some(mut stretches) = stretches {
             let swept = runs.len();
-            let merged = merged_ms(&pieces, &stretches, columns);
             read.column_ms = read.column_ms.max(merged);
             keep_middle(&mut stretches, cap, self.prices, |stretch| {
                 pieces[stretch.index].row.0
@@ -527,74 +579,82 @@ impl<'a> ChunkCut<'a> {
         }
         runs.retain(|run| run.end_ms > run.start_ms);
         read.fresh.extend(runs);
-        columns
     }
 }
 
 /// How finely the chunks drawn are cut. What a sealed chunk was drawn with
 /// stays, and no chunk after is cut finer, until the tape's span or cap moves
-/// the chunks' share, the rows are grouped again or zoomed past
-/// [`Self::ROWS_BAND`], or the history is another one.
+/// the chunks' share, or the rows are grouped again or zoomed past
+/// [`Self::ZOOM`].
 #[derive(Debug)]
 struct Lengths {
     asked: (usize, Fineness, EffectiveGrouping),
     /// The height of the prices read when these began.
     height: Decimal,
-    /// The last book read: a history that began after it is another one.
-    read_to_ms: i64,
-    sealed: BTreeMap<i64, Fineness>,
+    /// The read these began at, which no others did.
+    began: u64,
+    /// The rows each sealed chunk was drawn on, first drawn first.
+    sealed: BTreeMap<i64, Vec<DrawnRows>>,
     coarsest: Fineness,
     newest_ms: i64,
+    /// The chunk the book stands in.
+    open_ms: i64,
 }
 
 impl Lengths {
-    /// How far the prices read may grow or shrink, either way: rows added
-    /// past it could leave a sealed chunk's share short on screen.
-    const ROWS_BAND: Decimal = Decimal::TWO;
+    /// How far the prices read may grow or shrink, either way.
+    const ZOOM: Decimal = Decimal::TWO;
 
-    /// `held` while it answers for `cut`, else none yet.
-    fn of(held: Option<Self>, cut: &ChunkCut<'_>) -> Self {
+    /// `held` while it answers for `cut`, else none yet, from `read` on.
+    fn of(held: Option<Self>, cut: &ChunkCut<'_>, read: u64) -> Self {
         let starting = Fineness::starting(cut.window_ms);
         let asked = (cut.tile_cap(), starting, cut.grouping);
         let height = cut.prices.high - cut.prices.low;
-        let began_ms = (cut.history.coverage_segments().next()).map(|book| book.start_ms);
         let mut lengths = held
             .filter(|held| {
                 held.asked == asked
-                    && height <= held.height * Self::ROWS_BAND
-                    && held.height <= height * Self::ROWS_BAND
-                    && began_ms.is_none_or(|began_ms| began_ms <= held.read_to_ms)
+                    && height <= held.height * Self::ZOOM
+                    && held.height <= height * Self::ZOOM
             })
             .unwrap_or(Self {
                 asked,
                 height,
-                read_to_ms: i64::MIN,
+                began: read,
                 sealed: BTreeMap::new(),
                 coarsest: starting,
                 newest_ms: i64::MIN,
+                open_ms: i64::MIN,
             });
-        let book_ms = cut.history.latest_book_ms().unwrap_or(i64::MIN);
-        lengths.read_to_ms = lengths.read_to_ms.max(book_ms);
+        lengths.open_ms = (cut.history.latest_book_ms()).map_or(i64::MIN, chunk_of);
         lengths
     }
 
-    fn at(&self, chunk_ms: i64) -> Length {
-        (self.sealed.get(&chunk_ms)).map_or(Length::AtMost(self.coarsest), |&length| {
-            Length::Sealed(length)
-        })
-    }
-
-    /// `chunk_ms` was drawn in `columns`, which stays once the book passed it.
-    fn drew(&mut self, chunk_ms: i64, columns: Fineness) {
-        let open_ms = chunk_of(self.read_to_ms);
-        if chunk_ms < open_ms {
-            self.sealed.insert(chunk_ms, columns);
+    /// `pieces` of the chunk opening at `chunk_ms`, cut to `cap` bands. A
+    /// sealed chunk keeps every row as first drawn while they fit; past that
+    /// it is cut whole, coarser rather than bare, until they fit again.
+    fn cut(&mut self, chunk_ms: i64, pieces: &[Piece], cap: usize) -> Cut {
+        if let Some(drawn) = self.sealed.get_mut(&chunk_ms) {
+            if let Some((cut, first)) = cut_as_drawn(pieces, cap, drawn, self.coarsest) {
+                drawn.extend(first);
+                return cut;
+            }
+            let (columns, stretches) = cut_to_fit(pieces, cap, self.coarsest);
+            let merged = (stretches.as_ref()).and_then(|cut| merged_ms(pieces, cut, columns));
+            return (stretches, merged);
         }
-        // Nor one the book has not reached: it would hide the open one.
-        if (self.newest_ms..=open_ms).contains(&chunk_ms) {
+        let (columns, stretches) = cut_to_fit(pieces, cap, self.coarsest);
+        if chunk_ms < self.open_ms
+            && let Some(rows) = DrawnRows::of(pieces, columns)
+        {
+            self.sealed.insert(chunk_ms, vec![rows]);
+        }
+        // Not one the book has not reached: it would hide the open one.
+        if (self.newest_ms..=self.open_ms).contains(&chunk_ms) {
             self.newest_ms = chunk_ms;
             self.coarsest = self.coarsest.min(columns);
         }
+        let merged = (stretches.as_ref()).and_then(|cut| merged_ms(pieces, cut, columns));
+        (stretches, merged)
     }
 }
 
@@ -700,19 +760,16 @@ impl ChunkTiles {
                 CacheEpoch::of(history, &settled_settings(cut.config())),
             ),
         };
-        let mut lengths = Lengths::of(self.lengths.take(), cut);
+        let mut lengths = Lengths::of(self.lengths.take(), cut, self.reads);
         if let Some(floor) = floor {
             (lengths.sealed).retain(|&chunk_ms, _| chunk_ms >= chunk_of(floor));
         }
         for stretch in split(opens_ms, first) {
-            let chunk_ms = chunk_of(stretch.0);
-            let columns = cut.sweep_fresh(stretch, lengths.at(chunk_ms), rows, &mut read);
-            lengths.drew(chunk_ms, columns);
+            cut.sweep_fresh(stretch, &mut lengths, rows, &mut read);
         }
         for chunk_ms in (first..last).step_by(CHUNK_MS as usize) {
             let tile = self.tile(cut, chunk_ms, &ask);
-            let drawn = tile.draw(cut, lengths.at(chunk_ms), rows);
-            lengths.drew(chunk_ms, drawn.columns);
+            let drawn = tile.draw(cut, chunk_ms, &mut lengths, rows);
             read.dropped += drawn.dropped;
             read.column_ms = read.column_ms.max(drawn.column_ms);
             let drawn = tile.drawn.as_ref().and_then(|drawn| drawn.bands.as_ref());
@@ -721,9 +778,7 @@ impl ChunkTiles {
         }
         // After the sealed ones, whose length it takes over.
         for stretch in split(last, ends_ms) {
-            let chunk_ms = chunk_of(stretch.0);
-            let columns = cut.sweep_fresh(stretch, lengths.at(chunk_ms), rows, &mut read);
-            lengths.drew(chunk_ms, columns);
+            cut.sweep_fresh(stretch, &mut lengths, rows, &mut read);
         }
         self.lengths = Some(lengths);
         // The cut at the window's start moved runs in the order.

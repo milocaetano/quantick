@@ -185,10 +185,10 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   more bands than its share of the cap is drawn coarser in time, its
   strongest run a column on every row; only a chunk with more rows than its
   share leaves any out, the farthest from the middle first. From 5 min on
-  the columns start as long as the tape's span over 128. They get longer
-  only when the newest chunk outgrows its share, and shorter only when the
-  tape's time, the grouping, the cap or the price zoom changes; a chunk the
-  book has passed keeps its own. A band then
+  the columns start at 128 or fewer across the tape. They get longer only
+  when the newest chunk outgrows its share, and shorter only when the tape's
+  time, the grouping, the cap or the price zoom changes. A chunk the book
+  has passed keeps each row as first drawn while they fit. A band then
   shows the largest size its row held there. The tape's top edge says so,
   with the longest column; so do `tape_heat_column_ms` and
   `HEATMAP_TAPE_MERGED`. A single cell's reading does not yet.
