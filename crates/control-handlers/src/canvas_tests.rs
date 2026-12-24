@@ -391,6 +391,84 @@ fn malformed_canvas_calls_never_reach_the_canvas() {
     assert_eq!(host.menu_opened, 0);
 }
 
+/// Each command by hand is a call that hands the owner the same command, to
+/// the last bit of a dragged rectangle. On a replay the hand's placing and
+/// sizing leave no trace row; an agent's do, and so does every other edit.
+#[test]
+fn a_command_by_hand_reaches_the_owner_unchanged() {
+    use crate::canvas::by_hand;
+    use quantick_control_wire::canvas::*;
+    use quantick_workspace::canvas::{Corner, DockTarget, Edge};
+    let mut registry = ActionRegistry::<FakeCanvas, FakeAccess>::new();
+    register(&mut registry).unwrap();
+    let actor = crate::test_support::FakeWindow::trader();
+    let slot = 1;
+    let dropped = CanvasRect::new(-1920.333_4, 0.1, 640.7, 1.0 / 3.0);
+    let beside = |side| DockTarget::Beside { slot: 0, side };
+    let commands = (calls().into_iter())
+        .filter_map(|(_, _, command)| command)
+        .chain(
+            [
+                DockTarget::Canvas(Edge::Left),
+                DockTarget::Canvas(Edge::Right),
+                beside(Edge::Top),
+                beside(Edge::Bottom),
+                DockTarget::Swap(2),
+            ]
+            .map(|target| CanvasCommand::Dock { slot, target }),
+        )
+        .chain(
+            [
+                Corner::TopLeft,
+                Corner::TopRight,
+                Corner::BottomLeft,
+                Corner::BottomRight,
+            ]
+            .map(|corner| CanvasCommand::Park { slot, corner }),
+        )
+        .chain([None, Some(dropped)].map(|rect| CanvasCommand::Float { slot, rect }))
+        .chain(
+            [
+                (None, None),
+                (Some(r"\\.\DISPLAY2".to_owned()), Some(dropped)),
+            ]
+            .map(|(monitor, rect)| CanvasCommand::PopOut {
+                slot,
+                monitor,
+                rect,
+            }),
+        );
+    let untraced = [
+        FLOAT_CAPABILITY_ID,
+        DOCK_CAPABILITY_ID,
+        PARK_CAPABILITY_ID,
+        POP_OUT_CAPABILITY_ID,
+        RESIZE_CAPABILITY_ID,
+        SEAM_DRAG_CAPABILITY_ID,
+    ];
+    let mut seen = std::collections::BTreeSet::new();
+    for command in commands {
+        let call = by_hand(command.clone());
+        let action = registry.lookup(call.id, call.version).unwrap();
+        action.input.validate(&call.input).unwrap();
+        let mut host = FakeCanvas::default();
+        (action.handler)(&mut host, &mut FakeAccess::default(), &actor, &call.input).unwrap();
+        // The owner places a pop-out that named no rectangle.
+        if let CanvasCommand::PopOut { rect: None, .. } = &command
+            && let [CanvasCommand::PopOut { rect, .. }] = host.acts.as_mut_slice()
+        {
+            *rect = None;
+        }
+        assert_eq!(host.acts, [command], "{}", call.id);
+        let traced = |by_hand| action.traced(false, by_hand).unwrap();
+        assert!(traced(false), "{} by an agent", call.id);
+        assert_eq!(traced(true), !untraced.contains(&call.id), "{}", call.id);
+        seen.insert(call.id);
+    }
+    // Every canvas command has its call; the window menu is not a command.
+    assert_eq!(seen.len(), CANVAS_CAPABILITY_IDS.len() - 1);
+}
+
 /// What the launch hooks ask for, as the commands the capabilities take.
 #[test]
 fn hooks_become_canvas_commands() {

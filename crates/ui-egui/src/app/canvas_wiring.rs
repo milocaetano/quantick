@@ -7,8 +7,9 @@ use eframe::egui;
 use quantick_chart::indicator_session::SlotId;
 use quantick_chart::pane_style::StyleTarget;
 use quantick_chart_interaction::pane_ask::PaneAsk;
+use quantick_control_handlers::canvas::by_hand;
 use quantick_control_wire::{command::Invoke, indicator_guide};
-use quantick_shell_runtime::hand_calls as hand;
+use quantick_shell_runtime::hand_calls::{self as hand, Hand as _};
 use quantick_shell_runtime::layer_wiring::LayerWiring;
 use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_ui_model::command::{flow_settings_call, of_pane_ask};
@@ -97,7 +98,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
     let restore = |slot| CanvasCommand::Restore { slot };
     acts.extend(opens.into_iter().map(restore));
     for act in acts.into_iter().chain(hooked) {
-        if let Err(error) = hand::canvas_command(app.as_window(), act) {
+        if let Err(error) = app.as_window().invoke(by_hand(act)) {
             tracing::warn!(error = %error.message, "the canvas act was refused");
         }
     }
@@ -156,7 +157,7 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
             },
         );
     }
-    if let Some(error) = act.and_then(|a| hand::canvas_command(app.as_window(), a).err()) {
+    if let Some(error) = act.and_then(|act| app.as_window().invoke(by_hand(act)).err()) {
         tracing::warn!(error = %error.message, "the chart menu's act was refused");
     }
 }
@@ -261,7 +262,7 @@ pub(super) fn add_from_menu(app: &mut QuantickApp, ctx: &egui::Context) {
         },
         |_, session| crate::add_widget::hang(ctx, &rows, &mut app.chrome.add_menu, session),
     );
-    if let Some(Err(error)) = picked.map(|act| hand::canvas_command(app.as_window(), act)) {
+    if let Some(Err(error)) = picked.map(|act| app.as_window().invoke(by_hand(act))) {
         tracing::warn!(error = %error.message, "the add menu's widget was refused");
     }
 }
