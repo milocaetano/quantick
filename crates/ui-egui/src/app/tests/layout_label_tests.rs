@@ -2,6 +2,7 @@
 //! window. When the strip opens and closes is `quantick_ui_model::layout_dialogs`'.
 
 use super::*;
+use crate::scene_painter::premultiplied;
 use crate::toolbar::DrawnControl;
 use quantick_control_handlers::layout::LayoutOwner as _;
 
@@ -78,4 +79,25 @@ fn a_pick_switches_the_pane_and_closes_the_strip() {
     h.run_steps(30);
     let after = foot(&h, side);
     assert_eq!((after.label, after.selected), (first, false));
+}
+
+/// Each label is in its own plot's ink: under the light theme the order-flow
+/// plot is still dark, and the window's ink cannot be read there.
+#[test]
+fn the_label_reads_on_the_dark_order_flow_plot_of_the_light_theme() {
+    use quantick_appearance::{Builtin::Light, contrast::contrast_ratio};
+    let (mut h, _commands) = split_harness(200);
+    (h.state_mut().runtime.appearance.apply_builtin(Light, false)).expect("bundled");
+    h.run_steps(3);
+    for side in [PaneSide::Flow, PaneSide::Time(0)] {
+        let label = foot(&h, side).rect;
+        let ink = (h.output().shapes.iter()).find_map(|shape| match &shape.shape {
+            egui::Shape::Text(text) if label.contains(text.pos) => Some(text.fallback_color),
+            _ => None,
+        });
+        let ground = h.state().active_tab().pane(side).palette(&h.ctx).canvas();
+        let [ink, ground] = [ink.expect("the label's text"), ground].map(premultiplied);
+        let ratio = contrast_ratio(ink, ground);
+        assert!(ratio >= 4.5, "{side:?}: {ratio}");
+    }
 }
