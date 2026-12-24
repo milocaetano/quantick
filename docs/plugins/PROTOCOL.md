@@ -174,7 +174,7 @@ its `hello`, and again when the link changes.
 | `protect_place` | `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A plugin with `linked_exits: false` refuses the two-id form. |
 | `order_amend` | `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. `stop_limit` is refused at a plugin that declared `stops: "market"`. A new size is a cancel, its confirmation, then a new order. |
 | `order_cancel` | `request: u64`, `id: String` | Cancel an order. |
-| `flatten` | `request: u64`, `symbol: String` | Close the account's whole net position on `symbol`, by rules 10 to 12. |
+| `flatten` | `request: u64`, `symbol: String` | Close the account's whole net position on `symbol`, by rules 11 and 12. |
 | `exec_snapshot_request` | `request: u64`, `symbol: String` | Ask for an `exec_snapshot`. |
 
 ### Plugin → Core
@@ -233,6 +233,9 @@ its `hello`, and again when the link changes.
     answered `ok: true`. A dropped order is reported `"cancelled"`, `filled: "0"`. A
     `role: "close"` order and a `flatten` are never queued: what does not reach the
     broker within 6 s of its arrival is refused and never sent.
+
+### Flatten: What a Plugin Does
+
 11. Each new `flatten` request is carried out once, whatever else is running. The
     same `request` again sends nothing and repeats the answer, if there is one. The
     plugin drops its queued orders of the symbol and cancels those rule 6 lets it.
@@ -244,9 +247,9 @@ its `hello`, and again when the link changes.
     Within 6 s an unanswered one, or an unanswered venue call, is reported
     `"unknown"` under its id, and `flatten_result` is sent. `sent: false` says that
     part of the position may have got no close; with nothing to close it is `true`
-    only when the broker itself shows that.
-    `orders` lists every order of the symbol still working or `"unknown"`, foreign
-    ones included. Only a position report says that the position is flat.
+    only when the broker itself shows that. `orders` lists every order of the symbol
+    still working or `"unknown"`, foreign ones included. Only a position report says
+    that the position is flat.
 
 ### What the Core Does
 
@@ -257,17 +260,25 @@ its `hello`, and again when the link changes.
 - It never trusts `exec_status` to block an exit.
 - It never sends a stop and a target as two sets, nor a new set before each order of
   the earlier one is final or acknowledged.
+
+### Exits: What the Core Does
+
 - Close orders, flattens and the exit half of a reverse are exits, sent one at a
   time per login and symbol. The next waits until each earlier one was answered, its
   orders are final and a position not `inferred` was read after that. After 6 s it
   goes anyway, with the notice "an earlier close may still execute", never a question.
 - One exit waits at a time. A flatten takes the place of one that is not a flatten;
-  any other press changes nothing. It is sized when it is sent: if the position is
-  then flat, only a flatten still goes, for its cancels. A waiting reverse loses its
-  entry half. The trader is told of each. The kill switch never waits, and drops the
-  exit that does.
-- When a close shrinks the position, it cancels the protective set and, once that is
-  final, sends one for what is left.
+  any other press changes nothing, and the trader reads "an exit is already on its
+  way". The kill switch never waits, and drops the exit that does.
+- A waiting exit is sized when it is sent: if the position is then flat, only a
+  flatten still goes, for its cancels. A waiting reverse loses its entry half, and
+  the trader is told.
+- When a close order has closed the whole position, the core cancels the protective
+  set. When it has closed a part, the core cancels the set and, once that is final,
+  sends one for the position then shown, never larger. Until that set works, the
+  trader sees the position as unprotected; if it is refused, unanswered or cannot be
+  sent, the core says so and does not retry by itself. A fill of the stop or the
+  target itself is no close order and cancels nothing here.
 - It shows a `sent: false`, names the orders a `flatten_result` left, and says that an
   `"unknown"` one may still execute. With `flatten_cancels: "all"` it says, before
   orders are enabled and on every flatten, that orders placed by hand go too.
