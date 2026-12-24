@@ -15,6 +15,7 @@ use quantick_engine::{Bar, Side, Trade};
 use quantick_orderbook::BookSide;
 use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot};
 
+mod bar_ahead_of_book_tests;
 mod candle_dots_tests;
 mod dots_tests;
 pub(crate) mod heat_colour_tests;
