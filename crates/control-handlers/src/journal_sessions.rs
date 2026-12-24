@@ -568,7 +568,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.journal.filter",
         title: "Filter the trades ledger by source, dates, #tags or session name",
-        reach: "the Trades tab's filter row",
         keys: &[(
             Source::Authored,
             "the Trades tab source pills, date picker and search box",
@@ -578,7 +577,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.journal.session.delete",
         title: "Delete a saved trading session behind an inline confirm",
-        reach: "a session row's menu in the Trades tab, Del over the ledger",
         keys: &[(
             Source::Authored,
             "the Trades tab session menu and Del over the ledger",
@@ -588,28 +586,24 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.journal.session.fold",
         title: "Fold a trading session shut inside its day, or open it",
-        reach: "a session row's caret in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab session row caret")],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.expand",
         title: "Open a trade with several exits to one line per exit, or close it",
-        reach: "a grouped trade row's click in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab grouped trade row click")],
         mapping: Mapping::Capabilities(&[JOURNAL_EXPAND_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.sources",
         title: "Toggle which execution origins the Trades ledger lists",
-        reach: "the source pills over the Trades tab",
         keys: &[(Source::Authored, "the Trades tab source pills")],
         mapping: Mapping::Capabilities(&[JOURNAL_SOURCES_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.rename",
         title: "Name a trading session",
-        reach: "a session row's menu in the Trades tab, F2 over the ledger",
         keys: &[(
             Source::Authored,
             "the Trades tab session menu and F2 over the ledger",
@@ -619,14 +613,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.journal.trade.pick",
         title: "Pick a trade in the ledger: the chart marks it and centres on it",
-        reach: "a trade row's click in the Trades tab",
         keys: &[(Source::Authored, "the Trades tab trade row click")],
         mapping: Mapping::Capabilities(&[JOURNAL_PICK_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.tag",
         title: "Tag a closed trade",
-        reach: "the Trades tab's tag strip for the selected trade, # over the ledger",
         keys: &[(
             Source::Authored,
             "the Trades tab tag strip and # over the ledger",
