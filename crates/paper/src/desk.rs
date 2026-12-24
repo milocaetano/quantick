@@ -39,6 +39,8 @@ mod side_axis_tests;
 #[cfg(test)]
 mod still_hand_tests;
 #[cfg(test)]
+mod strayed_press_tests;
+#[cfg(test)]
 mod tests;
 
 pub use aim_echo::AimPaint;
@@ -299,6 +301,17 @@ impl Desk {
         account: &mut PaperAccount,
         command: ChartCommand,
     ) -> Result<(), PaperError> {
+        // Whatever is not named here waits for the broker venue.
+        let waits = !matches!(
+            command,
+            ChartCommand::PlaceResting { .. }
+                | ChartCommand::PlaceArmed { .. }
+                | ChartCommand::Refuse(_)
+                | ChartCommand::FlipPnl
+        );
+        if waits && account.nothing_goes_out().is_some() {
+            return Ok(());
+        }
         match command {
             ChartCommand::ClosePosition => {
                 account.close_position();
@@ -555,14 +568,18 @@ impl Desk {
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) -> InputOutcome {
-        // A press is read where the button went down, not where a hand that
-        // trembles left its frame.
-        let pressed_at = (frame.click.pressed_at).filter(|at| {
-            frame.primary_pressed
-                && (frame.pointer).is_some_and(|now| at.distance(now) <= CLICK_TRAVEL_PX)
-        });
+        // A press is read where the button went down, never where its frame left
+        // the hand. One that strayed past a click by then pressed nothing here.
+        let pressed_at = (frame.click.pressed_at).filter(|_| frame.primary_pressed);
+        let near =
+            |at: Point| (frame.pointer).is_some_and(|now| at.distance(now) <= CLICK_TRAVEL_PX);
+        let strayed = pressed_at.is_some_and(|at| !near(at));
         let frame = &ChartFrame {
             pointer: pressed_at.or(frame.pointer),
+            click: ClickPass {
+                lost: frame.click.lost || strayed,
+                ..frame.click
+            },
             ..*frame
         };
         // Three per-frame facts, in dependency order (the aim yields to an open ✕):
@@ -611,7 +628,7 @@ impl Desk {
                 command: None,
             };
         }
-        let outcome = self.press(account, frame, axis);
+        let outcome = self.press(account, frame, axis, strayed);
         // Only now: the press reads the label of the pass before, a refused click
         // shows none, and another pane's pass says nothing about this aim.
         if let Some(held) = &mut self.gesture.aim_hold
@@ -623,12 +640,14 @@ impl Desk {
     }
 
     /// The press half of [`Self::handle_input`], once the frame's facts are
-    /// written.
+    /// written. A press that `strayed` takes no control and no line, and
+    /// [`ClickPass::lost`] keeps it from being an entry's click.
     fn press(
         &mut self,
         account: &PaperAccount,
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
+        strayed: bool,
     ) -> InputOutcome {
         // A new press with a line still in the hand means that line's
         // release never reached the desk: it is let go unsubmitted, so this
@@ -644,12 +663,12 @@ impl Desk {
             ..*frame
         };
         let idle = self.gesture.drag == PaperDrag::None;
+        let takes = frame.primary_pressed && idle && !strayed;
         // An overlay control (a tag's ✕, a bracket handle) takes the press before
         // everything: the armed click must never eat the ✕, nor the line grab steal it.
         // The hit is geometric from this frame's axis; a rect cached from the last
         // paint goes stale the moment a live chart autoscales.
-        if frame.primary_pressed
-            && idle
+        if takes
             && let Some(pointer) = frame.pointer
             && let Some(axis) = axis
             && let Some(control) = self
@@ -677,8 +696,7 @@ impl Desk {
         // Grab a line, across the whole plot: the aim stands down near a
         // line over the tape lane too (`line_at`), so the grab must answer
         // there or that band would be dead to both.
-        if frame.primary_pressed
-            && idle
+        if takes
             && let Some(pointer) = frame.pointer
             && frame.aim_area.contains(pointer)
             && let Some(axis) = axis

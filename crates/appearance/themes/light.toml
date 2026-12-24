@@ -402,7 +402,7 @@ buy = ["#0A2D2B", "#0D3B38", "#11554E", "#0D6A5F", "#009880", "#29D9AE"]
 sell = ["#510E16", "#6A111A", "#951520", "#BD1217", "#FE3800", "#FDAF89"]
 ink = ["#96A0AF", "#96A0AF", "#D2DAE2", "#D2DAE2", "#0E121A", "#0E121A"]
 
-# The flow pane with its lights on, picked by White ground in its settings: a white
+# The flow pane with its lights on, picked by the On white colours in its settings: a white
 # plot with liquidity darker as size grows. Whatever it leaves out is this theme's paper,
 # never the island's [bookmap] overrides: drawings, VWAP and plot inks included.
 [lit_flow]
@@ -420,8 +420,8 @@ candle_bull_outline = "#0E3B22"
 candle_bear_outline = "#000000"
 casing = "#FFFFFFE6"
 
-# The ramp of every heat look with none of its own for white: grey climbs with size and only the top tenth,
-# the wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
+# The ramp of every heat look with none of its own for white: grey climbs
+# with size and only the top tenth, the wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
 # heat_gamma lifts each cell's intensity before the ramp reads it, and every
 # cell from heat_fade_below up paints its grey opaque, so weak and mid book
 # levels land on visible grey instead of washing out to the white ground.

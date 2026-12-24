@@ -61,14 +61,12 @@ impl<S: TabShell> DrainOwners for TabDrain<'_, S> {
             time_panes,
             ..
         } = &mut *self.tab;
-        let replay = link.replay.as_ref();
         DrainParts {
             core,
             seams: &mut link.seams,
             integrity: &mut link.feed_integrity,
             quote: &mut link.quote,
             latest_trade_ms: &mut link.latest_trade_ms,
-            replay: replay.map(|replay| replay.session.path.as_path()),
             stack: crate::pane_stack::PaneStackMut {
                 flow: flow_pane,
                 context: time_panes,
@@ -598,6 +596,7 @@ impl<S: TabShell> Tab<S> {
 
     /// Make a recorded session the chart's source
     /// ([`SourceCommand::OpenRecording`]); the live selection is untouched.
+    /// Refused, with the reason as the toast, while the broker holds something here.
     pub fn open_replay(&mut self, config: &AppConfig, request: S::Recording) {
         let open = SourceCommand::OpenRecording(request);
         let _ = super::source_owners::execute(self, config, open, &mut S::spawn_live);

@@ -319,10 +319,7 @@ impl PaperTrading {
         let venue = self.paper.account().venue();
         venue.in_flight_entries(&mut in_flight);
         let queued_entries = in_flight.len();
-        // Saturating, because the two reads cross a trait boundary and are
-        // documented independently: a venue whose `in_flight_entries` says
-        // more than its `in_flight` counts must not panic the render loop.
-        let queued_closes = venue.in_flight().saturating_sub(queued_entries);
+        let queued_closes = self.paper.account().closes_in_flight();
         let orders: Vec<_> = self.paper.account().working_orders().to_vec();
         ui.label(caption(
             &palette,

@@ -202,8 +202,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "feed.deal_recording.set",
     title: "Record the venue's deal counter, stop, load a recorded day, or show the pane as \
                 trades bars",
-    reach: "the REC control beside the symbol and its popover; the Settings window's \
-                `Record deals by default` row",
     // The call's `record_by_default` is the same choice as the Settings row.
     keys: &[
         (Source::ToolbarAction, "DealRecording"),

@@ -2,7 +2,7 @@
 #![allow(clippy::unreachable)]
 use super::*;
 use quantick_orderflow::projection::GapPrimitive;
-use quantick_stores::ui_state::PanelSection;
+use quantick_workspace::orderflow_panel::PanelSection;
 use std::cell::Cell;
 
 /// One tab with one pane, on the facts these tests move.

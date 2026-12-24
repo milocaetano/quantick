@@ -329,7 +329,7 @@ impl PluginSessionHub {
         transport: SessionTransport,
         process: Option<SupervisedProcess>,
     ) -> Self {
-        let initial_caps = hello.capabilities.to_feed_capabilities();
+        let initial_caps = FeedCapabilities::from(hello.capabilities);
         let plugin_id = hello.plugin_id.clone();
         let (control_tx, control_rx) = mpsc::channel(CONTROL_CHANNEL_CAPACITY);
         let (reader, writer) = transport.into_split();
@@ -918,7 +918,7 @@ impl HubActor {
                 capabilities,
                 ..
             } => {
-                let caps = capabilities.to_feed_capabilities();
+                let caps = FeedCapabilities::from(capabilities);
                 self.symbol_caps.insert(symbol.clone(), caps);
                 for sub in self.subscribers.values() {
                     if sub.symbol == symbol {
@@ -979,6 +979,16 @@ impl HubActor {
             PluginToHostMsg::Hello { .. }
             | PluginToHostMsg::Pong { .. }
             | PluginToHostMsg::SymbolsList { .. } => {}
+            PluginToHostMsg::ExecAccount { .. }
+            | PluginToHostMsg::ExecLink { .. }
+            | PluginToHostMsg::ExecStatus { .. }
+            | PluginToHostMsg::OrderReport(_)
+            | PluginToHostMsg::PositionReport(_)
+            | PluginToHostMsg::RequestResult { .. }
+            | PluginToHostMsg::FlattenResult { .. }
+            | PluginToHostMsg::ExecSnapshot { .. } => {
+                debug!(plugin_id = %self.plugin_id, "execution message on a market-data session ignored");
+            }
         }
     }
 

@@ -139,7 +139,6 @@ pub const READBACKS: &[Readback] = &[
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "trade.kill.trip",
     title: "Trip the kill switch: everything flat and latched, every asset locked for the day",
-    reach: "Ctrl+Shift+K",
     keys: &[(Source::Hotkey, "PAPER_KILL_SHORTCUT")],
     mapping: Mapping::Capabilities(&["trade.kill.trip"]),
 }];

@@ -13,9 +13,10 @@ use quantick_orderflow::config::painting::GAP_HOVER_PX;
 use quantick_orderflow::config::theme::{
     OrderflowRenderStyle, Palette, heat_fill_parts, quantize_heat,
 };
-use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, book_age_caption, drawn_gaps};
+use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, book_age_caption};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
+use super::strip_glide::StripGlide;
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -48,12 +49,13 @@ pub struct FlowFrame<'a> {
     pub projection: &'a HeatmapProjection,
     pub layout: ProjectedLayout<'a>,
     pub style: &'a OrderflowRenderStyle,
-    /// The frame's verdict on its current book.
-    pub current_book_live: bool,
     /// The market's clock while the pane's tape follows it, never held with
     /// the tape's window, which the book's age is read against; `None` says
     /// nothing of its age.
     pub now_ms: Option<i64>,
+    /// The colours the strip's rows had last frame, which they glide from;
+    /// `None` paints this frame's colours as they are.
+    pub strip: Option<&'a StripGlide>,
 }
 
 /// The depth's palette as the scene paints it.
@@ -83,10 +85,9 @@ pub fn heatmap_background(frame: FlowFrame<'_>, pointer: Option<[f32; 2]>) -> Op
     let caption = (style.lane_depth_layer)
         .then(|| quantick_orderflow::projection::depth_caption(&frame.projection.cells, previewed))
         .flatten();
-    // A book kept on screen through a long silence says how old it is.
-    let aged = previewed
-        .then(|| book_age_caption(frame.projection.current_book, frame.now_ms))
-        .flatten();
+    // A book kept on screen through a long silence says how old it is,
+    // wherever it is drawn: the strip, the tape, the space past the candles.
+    let aged = book_age_caption(frame.projection.current_book, frame.now_ms);
     let said = match (caption, aged) {
         (Some(caption), Some(aged)) => Some(format!("{caption}\n{aged}")),
         (Some(caption), None) => Some(caption.to_owned()),
@@ -153,6 +154,12 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
             .filter_map(|cell| cell.lead_span)
             .fold(0.0, |from: f64, span| from.min(span.0))
     });
+    // A glide paints the strip's rows itself, after the bands.
+    let glide = frame.strip.filter(|_| previews && style.depth_layer);
+    if let (None, Some(unpainted)) = (glide, frame.strip) {
+        unpainted.rest();
+    }
+    let mut rows = vec![];
     for cell in frame.projection.heat_cells() {
         let cell = cell.as_ref();
         push_heat_cell(
@@ -160,14 +167,34 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
             cell,
             layout,
             style,
-            (previews, frame.current_book_live),
+            (previews && glide.is_none(), true),
         );
+        if glide.is_some()
+            && quantick_orderflow::projection::current_book_preview(cell, previews)
+            && let Some((rgb, alpha)) =
+                heat_fill_parts(style, cell.side, cell.intensity, cell.alpha)
+        {
+            let row = (matches!(cell.side, BookSide::Ask), cell.y0.to_bits());
+            rows.push((row, ((cell.y0, cell.y1), rgba(rgb, alpha))));
+        }
         if let Some(read_from) = read_from
             && let Some(strip) = layout.transform.before_opening(cell, read_from)
         {
             // Placed on the clock painted now; its rows still move.
             let placed = layout.with_transform(layout.transform.price_only());
             push_heat_cell(&mut mesh, &strip, placed, style, (false, false));
+        }
+    }
+    if let Some(glide) = glide {
+        let read_on = (
+            frame.projection.effective_grouping,
+            frame.projection.price_window,
+        );
+        for ((y0, y1), fill) in glide.step(read_on, rows) {
+            let preview = layout.current_book_preview_rect(y0, y1);
+            if preview.is_positive() {
+                mesh.gradient_rect(corners(preview), fill, fill);
+            }
         }
     }
     let on = read_layout(layout);
@@ -182,7 +209,7 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
         let ahead = style.depth_layer
             && quantick_orderflow::projection::current_book_preview(&cell, previews);
         let ahead = ahead.then(|| (on.current_book_preview_rect(cell.y0, cell.y1), heat));
-        let own = on.heat_cell_rect(&cell, 0.0, frame.current_book_live);
+        let own = on.heat_cell_rect(&cell, 0.0, true);
         [Some((own, heat)), strip, ahead].into_iter().flatten()
     });
     fill_unread(&mut mesh, layout, style, booked);
@@ -190,7 +217,7 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
 }
 
 /// Over the prices on screen past the rows `layout` maps, one flat shade: the
-/// mean of the bands in the outer rows, as faint as a carried book. The read is
+/// mean of the bands in the outer rows, as faint as any stand-in. The read is
 /// on its way, and what it lands on is never black beside heat. It claims no
 /// level, and stands only over the times whose outer rows show a book was
 /// recorded. `booked` are the frame's bands, each where [`read_layout`] puts
@@ -255,16 +282,16 @@ pub(super) fn read_layout(layout: ProjectedLayout<'_>) -> ProjectedLayout<'_> {
 }
 
 /// One heat band's fill, its glow and the current book's preview onto
-/// `mesh`, where `layout` places it; `(previews, live)` are the frame's
-/// preview switch and its verdict on its current book.
+/// `mesh`, where `layout` places it; `(previews, to_edge)` are the frame's
+/// preview switch and whether its current rows run to the tape's edge.
 pub(super) fn push_heat_cell(
     mesh: &mut Quads,
     cell: &HeatmapCell,
     layout: ProjectedLayout<'_>,
     style: &OrderflowRenderStyle,
-    (previews, live): (bool, bool),
+    (previews, to_edge): (bool, bool),
 ) {
-    let rect = layout.heat_cell_rect(cell, style.min_cell_height, live);
+    let rect = layout.heat_cell_rect(cell, style.min_cell_height, to_edge);
     let in_lane = rect.is_positive();
     if !in_lane && !cell.current_book {
         return;
@@ -320,7 +347,7 @@ fn gaps(
 ) {
     let layout = frame.layout;
     let palette = palette_of(style);
-    let gaps = drawn_gaps(frame.projection, frame.current_book_live);
+    let gaps = frame.projection.gaps.iter().map(std::borrow::Cow::Borrowed);
     let shifted = gaps.filter_map(|gap| layout.transform.gap(gap));
     for gap in shifted {
         // Same two questions the reductions answer, and for the same reason: a

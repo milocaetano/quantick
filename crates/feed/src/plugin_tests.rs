@@ -56,6 +56,7 @@ async fn spawn_with_hub_multiplexes_two_feed_handles_over_one_plugin_session() {
                 book_capture: true,
                 ..PluginCapabilitiesWire::default()
             },
+            execution: None,
         };
         let mut line = serde_json::to_string(&hello).expect("encode hello");
         line.push('\n');
@@ -170,6 +171,7 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
         single_connection: true,
         bridged: false,
         default_symbols: vec!["WINFUT".to_string()],
+        asset_families: Vec::new(),
     };
 
     configure_installed_plugins([(manifest, PathBuf::from("."))]);

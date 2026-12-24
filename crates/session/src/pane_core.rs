@@ -718,16 +718,12 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// back into one. Closed bars stay per trade — each is a distinct event
     /// the indicators have to see.
     ///
-    /// `alarm_tag` rides each close to the indicators and back on the
-    /// alarms it raises, naming the market and the bars it closed on.
-    ///
     /// `closed_observer` hears each bar the print closed, with its point of control,
     /// at its *composed* slot (venue history prefix + live bars) — the space
     /// the drawings' anchors live in, which is why the tab queues strategy closes from it.
     pub fn ingest_live_trade_observed(
         &mut self,
         trade: &Trade,
-        alarm_tag: u64,
         closed_observer: &mut CloseObserver<Self>,
     ) {
         if let Some(orderflow) = self.orderflow.as_mut() {
@@ -746,7 +742,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             );
             self.lane.reset();
             self.indicator_worker
-                .send(IndicatorCommand::BarClosed(closed, alarm_tag));
+                .send(IndicatorCommand::BarClosed(closed));
         }
     }
 
@@ -916,7 +912,7 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
 impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// [`Self::ingest_live_trade_observed`], with nobody listening.
     pub fn ingest_live_trade(&mut self, trade: &Trade) {
-        self.ingest_live_trade_observed(trade, 0, &mut |_, _, _, _| {});
+        self.ingest_live_trade_observed(trade, &mut |_, _, _, _| {});
     }
 
     /// Put `bars` in front of the trade-derived series, or take the prefix

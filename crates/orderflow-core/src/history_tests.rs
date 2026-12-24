@@ -871,7 +871,7 @@ fn a_level_sliding_off_a_depth_window_is_not_a_reduction() {
             (BookSide::Ask, dec("502"), dec("7"), dec("0")),
             (BookSide::Ask, dec("503"), dec("7"), dec("0")),
         ],
-        "the exact log reads the same: a bid leaving the view is no fall"
+        "the port reads the same: a bid leaving the view is no fall"
     );
 }
 

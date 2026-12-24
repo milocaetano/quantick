@@ -15,6 +15,20 @@ fn arming_routes_the_active_chart_to_the_broker() {
     assert_eq!(sheet.notice.text, "XP 51234567 · REAL");
     assert_eq!(sheet.notice.tone, RouteTone::Real);
 }
+/// The toolbar and the Trading panel both say it for as long as it lasts.
+#[test]
+fn a_waiting_exit_is_on_screen_until_it_is_done() {
+    let (desk, tabs, script) = armed(TradeMode::Real);
+    script.borrow_mut().exit_waits = true;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    let line = "exit waits for an order still on its way";
+    assert_eq!(format!("{} {}", sheet.notice.lead, sheet.notice.text), line);
+    assert_eq!(sheet.status.as_deref(), Some(line));
+    assert_eq!(sheet.reconcile, Some((line.to_owned(), None)));
+    script.borrow_mut().exit_waits = false;
+    let sheet = desk.sheet(&tabs, LIVE, None, HOLD_TO_ARM_MS);
+    assert_eq!((sheet.notice.lead, sheet.status), (NOTICE_LEAD, None));
+}
 #[test]
 fn the_trading_tab_goes_by_the_route_word_the_panel_paints() {
     use quantick_workspace::dock::DockTab;
@@ -313,16 +327,13 @@ fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
         "XP 51234567 · REAL · armed on another chart - orders refused here"
     );
     let away = tabs.active();
-    assert_eq!(
-        away.entry_block(),
-        Some(crate::account::STANDBY_ENTRY_BLOCK)
-    );
+    assert_eq!(away.entry_block(), Some(STANDBY_ENTRY_BLOCK));
     away.seed(&print(0, 100));
     let sent = away.place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
     assert_eq!(
         sent,
         [VenueEvent::Rejected(RejectReason::Blocked(
-            crate::account::STANDBY_ENTRY_BLOCK
+            STANDBY_ENTRY_BLOCK
         ))],
         "the simulator never fills an entry meant for the broker"
     );
@@ -338,7 +349,7 @@ fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
     assert_eq!(
         rested,
         [VenueEvent::Rejected(RejectReason::Blocked(
-            crate::account::STANDBY_ENTRY_BLOCK
+            STANDBY_ENTRY_BLOCK
         ))],
         "a resting entry stands by too"
     );

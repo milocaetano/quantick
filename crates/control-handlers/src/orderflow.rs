@@ -50,7 +50,7 @@ use quantick_orderflow::{
     engine::{BookLadder, CaptureStatus, OrderflowHealth},
 };
 use quantick_stores::footprint_config::{FootprintConfig, FootprintStyle};
-use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel};
+use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 

@@ -779,6 +779,9 @@ fn a_tick_or_a_drag_over_read_time_builds_no_tile() {
         );
         (last, chunk) = (now, sealed(&clock));
     }
+    engine.reset_for_symbol("OTHER");
+    let left = engine.view.lane_fold.tiles.built();
+    assert_eq!(left, 0, "another market starts with no chunk drawn");
 }
 
 /// A truncation before the held window can drop the heat scale a drawn band
