@@ -130,3 +130,42 @@ fn plugin_feed_uses_fallback_chip_and_bridged_flag() {
     assert!(cedro.bridged);
     assert_eq!(cedro.kind, VenueKind::Live);
 }
+
+/// The lock's keys name no venue: the feeds that offer the symbol answer, and
+/// a contract nobody offers any more goes to the family declared for it.
+#[test]
+fn a_lock_key_follows_the_family_its_own_feed_declares() {
+    let feed = |id: &str, symbols: &[&str], families: &[&str]| {
+        let mut feed = FeedConfig::new(id, id, ProviderKind::Plugin, symbols);
+        feed.asset_families = families.iter().map(ToString::to_string).collect();
+        feed
+    };
+    let mut keyed = feed("keyed", &["DOLZ26"], &["DOL*"]);
+    (keyed.symbol_bubble_presets).insert("DO*".to_owned(), "any".to_owned());
+    let mut config = AppConfig::with_feeds(
+        "b3",
+        "WINZ26",
+        vec![
+            feed("b3", &["WINZ26", "WING27"], &["WIN*"]),
+            feed("crypto", &["WINUSDT"], &[]),
+            keyed,
+        ],
+    );
+    let cases: [(&str, &[&str]); 7] = [
+        ("WINZ26", &["WIN*"]),
+        ("WINV26", &["WIN*"]),
+        ("WINUSDT", &[]),
+        ("WIN*", &[]),
+        ("DO*", &["DOL*"]),
+        ("PETR4", &[]),
+        ("", &[]),
+    ];
+    for (held, families) in cases {
+        let found: Vec<String> = config.lock_families_of(held).into_iter().collect();
+        assert_eq!(found, families, "{held}");
+    }
+    for feed in &mut config.feeds {
+        feed.asset_families.clear();
+    }
+    assert!(config.lock_families_of("WINZ26").is_empty());
+}

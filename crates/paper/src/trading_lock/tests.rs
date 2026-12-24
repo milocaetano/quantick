@@ -592,3 +592,6 @@ fn a_losing_run_is_read_before_fees_and_ends_with_the_session_date() {
     assert_eq!(streak(&lock), 0, "a new date starts over");
     assert_eq!(close(&mut lock, 80, -50, 0), 1);
 }
+
+#[path = "family_tests.rs"]
+mod family_tests;

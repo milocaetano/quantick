@@ -474,3 +474,32 @@ fn a_drain_tells_the_broker_the_time_before_the_prints_that_waited() {
     crate::metrics::pin_wall_clock(None);
     assert_eq!(script.borrow().prints_at, [Some(restored); 2]);
 }
+
+/// The account is told its new asset only after the day it had came along.
+#[test]
+fn a_feed_that_starts_declaring_a_family_brings_the_locked_day_along() {
+    let mut desk = Desk::new();
+    let mut config = test_config();
+    desk.runtime.drain_tabs(&config);
+    let standing = |desk: &mut Desk| {
+        let account: &mut quantick_paper::PaperAccount = desk
+            .runtime
+            .active_tab_mut()
+            .paper
+            .account_mut()
+            .borrow_mut();
+        let locked = account.lock_standing() != quantick_paper::trading_lock::Verdict::Pass;
+        (account.lock_at().asset.to_owned(), locked)
+    };
+    assert_eq!(standing(&mut desk), ("TESTUSDT".to_owned(), false));
+    let handle = desk.runtime.lock.handle.clone();
+    let dated = quantick_paper::trading_lock::RouteAsset {
+        route: quantick_paper::route::Route::Sim,
+        asset: "TESTUSDT",
+    };
+    handle.lock_now(dated).expect("a day runs");
+
+    config.feeds[0].asset_families = vec!["TEST*".to_owned()];
+    desk.runtime.drain_tabs(&config);
+    assert_eq!(standing(&mut desk), ("TEST*".to_owned(), true));
+}
