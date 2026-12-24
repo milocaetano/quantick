@@ -46,6 +46,10 @@ pub const UNREAD_ENTRY_BLOCK: &str = "a close on another chart has a result not 
 pub const READING_BLOCK: &str =
     "nothing sent: the result of a close on another chart was being read - press again now";
 
+/// Why nothing goes out while the broker has not said what is open here.
+pub const UNREAD_BLOCK: &str =
+    "nothing sent: the broker has not said yet what is open here - wait a moment and press again";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Route {
     /// The deterministic paper simulator, filling from the tape.

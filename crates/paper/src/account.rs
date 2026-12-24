@@ -685,14 +685,14 @@ impl PaperAccount {
 
     /// Exit the open position at the next print; every close button funnels here.
     pub fn close_position(&mut self) -> Vec<VenueEvent> {
-        let events = self.venue.close(CloseAmount::All);
+        let events = self.venue.act(|venue| venue.close(CloseAmount::All));
         self.handle_events(events.clone());
         events
     }
 
     /// Close the position and cancel every pending order.
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
-        let events = self.venue.flatten();
+        let events = self.venue.act(|venue| venue.flatten());
         self.handle_events(events.clone());
         events
     }
@@ -738,12 +738,12 @@ impl PaperAccount {
         self.venue.active()
     }
 
-    /// The venue, for a caller that talks to it directly: a gesture that
-    /// cancels or moves one order, or a harness that rests its own. What it
+    /// The venue itself, for a test that rests its own orders. What it
     /// answers must still come back through [`Self::handle_events`], or the
     /// journal, the acknowledgements and the bot buffer never hear of it.
+    #[cfg(any(test, feature = "test-support"))]
     pub fn venue_mut(&mut self) -> &mut dyn TradingVenue {
-        self.venue.active_mut()
+        self.venue.shown_mut()
     }
 
     /// The source rebuilt its timeline (replay seek, feed or symbol switch,

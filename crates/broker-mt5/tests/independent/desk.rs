@@ -208,6 +208,22 @@ impl Desk {
         })
     }
 
+    /// The exit itself was said to be unfinished: its close was refused, not
+    /// sent or not clearly answered, or its cancel never arrived. An entry's
+    /// unclear answer says nothing about the exit.
+    pub fn exit_said(&self) -> bool {
+        let of_exit = |event: &VenueEvent| match event {
+            VenueEvent::Notice(
+                VenueNotice::OutcomeUnknown { request, .. } | VenueNotice::NotSent { request },
+            )
+            | VenueEvent::Rejected(RejectReason::Unclear { request, .. }) => {
+                matches!(request, VenueRequest::Close | VenueRequest::Cancel)
+            }
+            _ => false,
+        };
+        self.close_refused() || self.said.iter().any(of_exit)
+    }
+
     /// A close was refused, or its answer said nothing sure.
     pub fn close_refused(&self) -> bool {
         (self.said.iter()).any(|event| {

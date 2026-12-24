@@ -323,17 +323,30 @@ fn pressing_simulated_frees_a_tab_left_with_an_unread_result() {
     assert_eq!(tabs.accounts[&1].leave_block(), None, "and stays free");
 }
 
-/// An exit pressed while the venue is away is never lost in silence: it is
+type Press = fn(&mut PaperAccount) -> Vec<VenueEvent>;
+
+/// Every order action of an account but an entry.
+const PRESSES: [Press; 8] = [
+    PaperAccount::flatten,
+    PaperAccount::close_position,
+    PaperAccount::cancel_all_orders,
+    |account| account.cancel_order(OrderId(1)),
+    |account| account.amend_order_price(OrderId(1), Decimal::TEN),
+    |account| (account.set_order_bracket(OrderId(1), Bracket::none())).expect("no lock"),
+    |account| (account.try_reverse_position(Bracket::none())).expect("no lock"),
+    |account| {
+        let quantity = Decimal::ONE;
+        let events = account.dispatch(quantick_trading::Command::ClosePartial { quantity });
+        account.handle_events(events.clone());
+        events
+    },
+];
+
+/// Anything pressed while the venue is away is never lost in silence: it is
 /// refused, and the next frame can send it.
 #[test]
-fn an_exit_pressed_meanwhile_is_refused_aloud_and_calls_the_venue_back() {
-    type Exit = fn(&mut PaperAccount) -> Vec<VenueEvent>;
-    let half = |account: &mut PaperAccount| {
-        let quantity = Decimal::ONE;
-        account.dispatch(quantick_trading::Command::ClosePartial { quantity })
-    };
-    let exits: [Exit; 3] = [PaperAccount::flatten, PaperAccount::close_position, half];
-    for exit in exits {
+fn anything_pressed_meanwhile_is_refused_aloud_and_calls_the_venue_back() {
+    for press in PRESSES {
         for visit in [false, true] {
             let (mut desk, mut tabs, script) = unread_on_win();
             let pressed_ms = if visit { 5_000 } else { 2_000 };
@@ -345,7 +358,7 @@ fn an_exit_pressed_meanwhile_is_refused_aloud_and_calls_the_venue_back() {
             }
             assert!(tabs.accounts[&1].broker_routed(), "away, visit {visit}");
             let refused = VenueEvent::Rejected(RejectReason::Blocked(READING_BLOCK));
-            assert_eq!(exit(tabs.active()), [refused]);
+            assert_eq!(press(tabs.active()), [refused]);
             assert_eq!(script.borrow().flattens, 0, "nor on WIN");
             desk.frame(&mut tabs, LIVE, pressed_ms + 10);
             assert!(tabs.accounts[&2].broker_routed(), "at once, visit {visit}");
@@ -355,4 +368,36 @@ fn an_exit_pressed_meanwhile_is_refused_aloud_and_calls_the_venue_back() {
             assert_eq!(script.borrow().flattens, 1, "the next press goes out");
         }
     }
+}
+
+/// Just arrived, the venue shows nothing because it read nothing: a press is
+/// told so, and goes to the venue as soon as the asset is read.
+#[test]
+fn anything_pressed_before_the_asset_is_read_is_refused_aloud() {
+    for press in PRESSES {
+        let (_desk, mut tabs, script) = armed(TradeMode::Real);
+        script.borrow_mut().unread = true;
+        let refused = VenueEvent::Rejected(RejectReason::Blocked(UNREAD_BLOCK));
+        assert_eq!(press(tabs.active()), std::slice::from_ref(&refused));
+        assert!(tabs.active().take_toast().is_some(), "on the chart too");
+        script.borrow_mut().unread = false;
+        assert!(!press(tabs.active()).contains(&refused), "read: it goes on");
+    }
+}
+
+/// A press on the chart itself: a line let go while nothing was read, whose
+/// owner is not to be seen.
+#[test]
+fn a_line_let_go_before_the_asset_is_read_is_refused_aloud() {
+    let (_desk, mut tabs, script) = armed(TradeMode::Real);
+    script.borrow_mut().unread = true;
+    let command = crate::desk::gesture::ChartCommand::AmendLeg {
+        owner: quantick_trading::BracketTarget::Position,
+        leg: crate::account::Leg::StopLoss,
+        price: Some(Decimal::TEN),
+    };
+    let carried = crate::desk::Desk::default().carry_out(tabs.active(), command);
+    assert!(carried.is_ok());
+    let toast = tabs.active().take_toast().expect("said");
+    assert!(toast.contains(UNREAD_BLOCK), "{toast}");
 }

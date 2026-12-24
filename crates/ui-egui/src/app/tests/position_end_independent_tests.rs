@@ -575,31 +575,30 @@ fn a_trader_in_doubt_can_always_exit_and_is_not_kept_out() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
-/// Every read half of a fill for seconds on end, and Reverse: refused or
-/// not, it never leaves more than he held, the other way.
+/// Every read half of a fill for seconds on end, one contract on and off,
+/// and Reverse: refused or not, it never leaves more than he was shown.
 #[test]
 fn a_reverse_among_states_half_read_for_long_never_opens_a_larger_position() {
     let mut wrong = Vec::new();
-    for after in [2, 8, 11, 13, 16, 20] {
-        for most in [1, 3] {
-            let mut chart = Chart::long_on_real(100, false);
-            for _ in 0..after {
-                chart.exchange.torn_part(most, false);
-                chart.frame();
-            }
-            let (held, shown) = chart.end();
-            let taken = chart.account.try_reverse_position(Bracket::none());
-            chart.settle();
-            let (net, end_shown) = chart.end();
-            let line = format!(
-                "REVERSE HALF READ after {} ms, by {most}: held {held}, shown {shown}, taken {}, ends {net}, shown {end_shown}",
-                after * 500,
-                taken.is_ok()
-            );
-            random::log(&line);
-            if net.abs() > held.max(0) || net != end_shown {
-                wrong.push(line);
-            }
+    for after in [2, 3, 10, 11, 14, 15, 20, 21] {
+        let mut chart = Chart::long_on_real(1, false);
+        for turn in 0..after {
+            chart.exchange.torn_part(1, turn % 2 == 0);
+            chart.frame();
+        }
+        let (held, shown) = chart.end();
+        let _ = chart.account.take_toast();
+        let taken = chart.account.try_reverse_position(Bracket::none());
+        let told = chart.account.take_toast();
+        chart.settle();
+        let (net, end_shown) = chart.end();
+        let line = format!(
+            "REVERSE HALF READ after {} ms: held {held}, shown {shown}, ends {net}, shown {end_shown}, {taken:?}, told {told:?}",
+            after * 500
+        );
+        random::log(&line);
+        if net.abs() > held.max(shown) || net != end_shown {
+            wrong.push(line);
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));

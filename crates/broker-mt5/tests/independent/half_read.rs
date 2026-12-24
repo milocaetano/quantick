@@ -36,7 +36,7 @@ fn half_read_for(start: i64, adds: bool, most: i64, ms: i64) -> Result<(), Strin
     }
     desk.pump(100);
     let (net, shown) = (desk.exchange.net, desk.shown());
-    let said = desk.close_refused() || desk.said_unknown();
+    let said = desk.exit_said();
     let closes: Vec<_> = (desk.exchange.log.iter())
         .filter(|line| line.contains("close"))
         .collect();

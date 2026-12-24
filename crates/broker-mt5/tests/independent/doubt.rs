@@ -546,3 +546,62 @@ fn a_resting_order_filled_during_a_read_is_only_looked_at() {
         assert_eq!((desk.exchange.net, desk.shown()), (0, 0));
     }
 }
+
+/// A close taken without a ticket and dropped by the exchange, and the late
+/// deal of an order in doubt on the same side: the deal is not the close's,
+/// and what the close left open is said.
+#[test]
+fn a_late_deal_of_an_order_in_doubt_does_not_hide_a_dropped_close() {
+    let mut wrong = Vec::new();
+    for comments in KEPT {
+        for acked in [false, true] {
+            for (start, doubted, close) in [(3, 1, 1), (3, 1, 2), (3, 2, 1), (-3, 1, 1), (2, 1, 0)]
+            {
+                let case = format!(
+                    "{comments:?}, acknowledged {acked}, {start}, order {doubted}, close {close}"
+                );
+                let mut desk = Desk::new(start);
+                desk.exchange.comments = comments;
+                let late = Answer::Code(10012, Some(11_000));
+                desk.exchange.answers.push_back(late);
+                desk.order(-start.signum() * doubted);
+                desk.pump(100);
+                // Longer than the exit waits for the unclear order.
+                for _ in 0..80 {
+                    desk.pump(100);
+                }
+                if acked && let Err(why) = desk.ack() {
+                    wrong.push(format!("{case}: no acknowledgement: {why}"));
+                }
+                desk.said.clear();
+                desk.exchange.answers.push_back(Answer::NoTicket);
+                if close == 0 {
+                    desk.exit(Exit::Flatten);
+                } else {
+                    desk.part(close);
+                }
+                desk.pump(100);
+                let sent = desk.exchange.queue.len();
+                if sent == 1 {
+                    desk.exchange.drop_rest(0);
+                }
+                // The late order goes out, fills, and the wait for the close ends.
+                for _ in 0..120 {
+                    desk.pump(100);
+                    desk.exchange.fill_all();
+                }
+                desk.pump(100);
+                let (net, shown) = (desk.exchange.net, desk.shown());
+                let said = desk.exit_said();
+                log(&format!(
+                    "DROPPED CLOSE {case}: sent {sent}, holds {net}, shown {shown}, said {said}: {:?}",
+                    desk.said
+                ));
+                if net != shown || !said {
+                    wrong.push(format!("{case}: holds {net}, shown {shown}, said {said}"));
+                }
+            }
+        }
+    }
+    none_wrong(&wrong);
+}

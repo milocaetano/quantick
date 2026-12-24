@@ -809,7 +809,10 @@ fn a_close_without_a_ticket_that_never_fills_is_said() {
             desk.exchange.state();
             desk.poll();
         }
-        let unknown = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
+        let unknown = VenueEvent::Notice(VenueNotice::OutcomeUnknown {
+            request: quantick_trading::VenueRequest::Close,
+            id: None,
+        });
         assert_eq!(desk.said.contains(&unknown), !fills, "{:?}", desk.said);
         assert_eq!(desk.net(), i64::from(!fills));
         assert_eq!(desk.venue.in_flight(), 0);

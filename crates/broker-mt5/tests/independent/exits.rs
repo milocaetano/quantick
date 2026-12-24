@@ -359,7 +359,7 @@ fn an_answer_that_says_nothing_never_leaves_a_position() {
                         desk.settle();
                         end = desk.flat();
                         // Said and still open: he presses again.
-                        if end.is_ok() || !(desk.close_refused() || desk.said_unknown()) {
+                        if end.is_ok() || !desk.exit_said() {
                             break;
                         }
                     }

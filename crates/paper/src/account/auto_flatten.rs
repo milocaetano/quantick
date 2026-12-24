@@ -307,8 +307,7 @@ impl PaperAccount {
         let mut entries: Vec<OrderId> = Vec::new();
         self.venue().in_flight_entries(&mut entries);
         for id in entries {
-            let events = self.venue_mut().cancel(id);
-            self.handle_events(events);
+            self.cancel_order(id);
         }
         // Refused before it left: no answer from the broker will follow.
         let blocked = (self.flatten().into_iter()).find_map(|event| match event {
