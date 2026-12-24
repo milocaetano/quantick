@@ -448,6 +448,14 @@ impl PaperAccount {
         refused
     }
 
+    /// Latch the simulator alone: on a broker, a halt is a press.
+    pub(crate) fn halt_sim(&mut self) {
+        let events = self.venue.sim.halt();
+        if !self.venue.broker_shown() {
+            self.handle_events(events);
+        }
+    }
+
     /// Whether the simulator's kill switch is latched, shown or not.
     #[must_use]
     pub fn sim_halted(&self) -> bool {

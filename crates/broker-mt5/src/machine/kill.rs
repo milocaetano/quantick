@@ -38,9 +38,13 @@ impl BrokerCore {
         self.kill.latched && (any || self.halted_here())
     }
 
-    /// Latch for no account but those the bridge names: an earlier run's halt.
-    pub fn hold_halt(&mut self) -> Vec<VenueEvent> {
+    /// Latch for `accounts` and those the bridge names: a halt that stands,
+    /// not a press.
+    pub fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
         self.kill.latched = true;
+        for account in accounts {
+            self.halt_covers(account.clone());
+        }
         if self.link == LinkState::Up {
             self.ask_halt_again();
         }

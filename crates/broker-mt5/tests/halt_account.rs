@@ -7,6 +7,7 @@ mod support;
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
+use quantick_trading::broker::HaltedAccount;
 use quantick_trading::{BrokerVenue, ExitReason, OrderIntent, TradingVenue, VenueEvent};
 use serde_json::{Value, json};
 use support::{LOGIN, MAGIC, Snapshot, account, deal, dec, only, order, position, venue};
@@ -172,7 +173,7 @@ fn a_press_before_any_account_was_seen_is_for_the_first_that_logs_in() {
 #[test]
 fn a_halt_kept_from_an_earlier_run_names_no_account_by_itself() {
     let (mut venue, bridge) = venue();
-    venue.hold_halt();
+    venue.hold_halt(&[]);
     assert!(venue.halted());
     bridge.connect("b");
     hello(&bridge, true);
@@ -190,6 +191,35 @@ fn a_halt_kept_from_an_earlier_run_names_no_account_by_itself() {
     let sent = halts(&bridge);
     let on = &sent.last().expect("a press asks")["accounts"];
     assert_eq!(*on, named(&[LOGIN, OTHER]), "a press names it");
+}
+
+/// The venue is built again while the halt stands: it is for the same account.
+#[test]
+fn a_halt_handed_to_a_new_venue_is_asked_for_by_name_and_for_no_other() {
+    for by_account in [true, false] {
+        let (mut venue, bridge) = venue();
+        venue.hold_halt(&[HaltedAccount {
+            login: LOGIN,
+            server: "Broker-DEMO".into(),
+        }]);
+        bridge.connect("b");
+        hello(&bridge, by_account);
+        bridge.push(&state(OTHER, None));
+        venue.poll();
+        venue.tick(0);
+        let sent = halts(&bridge);
+        assert!(
+            sent.iter().all(|h| h["accounts"] == named(&[LOGIN])),
+            "{sent:?}"
+        );
+        assert_eq!(sent.is_empty(), !by_account, "an older one closes here");
+        assert!(note(&venue).contains("1234567 at Broker-DEMO"));
+        bridge.push(&state(LOGIN, None));
+        venue.poll();
+        venue.tick(0);
+        let asked = !halts(&bridge).is_empty();
+        assert!(asked || by_account, "asked on its own account");
+    }
 }
 
 #[test]

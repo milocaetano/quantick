@@ -224,9 +224,9 @@ pub trait BrokerVenue: TradingVenue {
         }
     }
 
-    /// Hold a kill switch an earlier run tripped: latched, and for no account
-    /// but those the bridge names. The default halts.
-    fn hold_halt(&mut self) -> Vec<VenueEvent> {
+    /// Hold a kill switch already tripped: latched for `accounts` and those
+    /// the bridge names, and for no other. The default halts.
+    fn hold_halt(&mut self, _accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
         self.halt()
     }
 

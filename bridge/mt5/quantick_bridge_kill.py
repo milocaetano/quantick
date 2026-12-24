@@ -40,11 +40,15 @@ class KillSwitch:
         self.latched = False
         # The accounts halted. None while latched: not known, so nothing is swept.
         self.accounts: list[dict] = []
-        # The quantick connected is older and names no account, and it halted
-        # since it connected: then any account logged in is swept, as it expects.
-        self.older_app = self.older_halt = False
+        # The quantick connected is older and names no account; `None` until it
+        # says. If it halted since it connected, any account is swept, as it expects.
+        self.older_app: bool | None = None
+        self.older_halt = False
+        # It halted while logged out: the next account to log in is meant.
+        self.owed = False
         # The file is there and could not be read: read again, never replaced.
-        self.unread = False
+        # The file lacks something held here: written again until it does not.
+        self.unread = self.unsaved = False
         self.next_sweep_at = 0.0
         # The sweep's own closes, by position ticket: (order, sent at).
         self.closing: dict[int, tuple[int, float]] = {}
@@ -75,20 +79,22 @@ class KillSwitch:
         reached its file. An older quantick names none: the account logged in
         is meant. Its press and its repeat on a new link read the same."""
         self.refresh()
+        self.older_app = named is None
         if named is None:
-            self.older_app = self.older_halt = True
+            self.older_halt = True
             named = [account_of(terminal)]
+            self.owed = self.owed or named == [None]
         self.accounts += [a for a in accounts_in(named) if a not in self.accounts]
         durable = self.save()
         self.trip("halt_request")
         return durable
 
     def app_left(self) -> None:
-        self.older_app = self.older_halt = False
+        self.older_app, self.older_halt = None, False
 
     def covers(self, here: dict | None) -> bool:
         """Whether the account logged in is swept."""
-        return here in self.accounts or (self.older_app and (self.older_halt or not self.accounts))
+        return here in self.accounts or (self.older_app is True and (self.older_halt or not self.accounts))
 
     def save(self) -> bool:
         """Write the latch and its accounts, whole or not at all."""
@@ -102,6 +108,7 @@ class KillSwitch:
             except OSError as error:
                 durable = False
                 log("EXEC_KILL_SWITCH_FILE_UNWRITTEN", halt_file=self.path, reason=str(error))
+        self.unsaved = not durable
         return durable
 
     def resume(self) -> str | None:
@@ -112,7 +119,7 @@ class KillSwitch:
             except OSError as error:
                 log("EXEC_KILL_SWITCH_FILE_KEPT", halt_file=self.path, reason=str(error), action="stay_latched")
                 return f"the halt file could not be removed ({error}): still halted"
-        self.latched = self.older_halt = self.unread = False
+        self.latched = self.older_halt = self.owed = self.unread = self.unsaved = False
         self.accounts = []
         self.closing.clear()
         self.cancel_fails.clear()
@@ -151,16 +158,20 @@ class KillSwitch:
         if not self.latched or time.monotonic() < self.next_sweep_at:
             return
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
+        if self.unsaved:
+            self.save()
+        here = account_of(terminal)
         all_orders, all_positions = terminal.orders_get(), terminal.positions_get()
         if all_orders is None or all_positions is None:
             log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
             return
-        # Read after the lists: a list of another account never goes out here.
-        here = account_of(terminal)
-        if here is not None and self.older_halt and not self.accounts:
-            self.accounts = [here]  # halted while logged out
+        if here is None or account_of(terminal) != here:
+            return  # logged out, or the lists may be another account's
+        if self.owed:
+            self.owed = False
+            self.accounts += [here] if here not in self.accounts else []
             self.save()
-        if here is None or not self.covers(here):
+        if not self.covers(here):
             return
         working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
         self.closing = {p: (t, at) for p, (t, at) in self.closing.items() if t in working and at > fresh}
@@ -241,7 +252,8 @@ def accounts_in(value: object) -> list[dict]:
     return [
         {"login": line["login"], "server": line["server"]}
         for line in lines
-        if isinstance(line, dict) and isinstance(line.get("login"), int) and isinstance(line.get("server"), str)
+        if isinstance(line, dict) and type(line.get("login")) is int and 0 < line["login"] < 2**64
+        and isinstance(line.get("server"), str)
     ]
 
 

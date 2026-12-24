@@ -3,6 +3,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
 
+use quantick_trading::broker::HaltedAccount;
+
 use super::*;
 
 /// The tabs as a window hands them to the session: the config and chart
@@ -785,9 +787,48 @@ fn a_venue_built_under_an_earlier_runs_halt_holds_it_and_a_press_is_a_press() {
         }
         session.frame(&mut host);
         let script = wiring.borrow().script.clone().expect("built");
-        assert_eq!(script.borrow().halt_kept, !pressed);
+        let kept = (!pressed).then(Vec::new);
+        assert_eq!(script.borrow().halt_kept, kept);
         assert!(session.read(&host).kill.broker.expect("built").halted);
     }
+}
+
+/// The press named its account. What holds it afterwards presses nothing: not
+/// a refused clear, nor a venue built again after its chart closed.
+#[test]
+fn a_standing_halt_is_never_pressed_again_by_the_session() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+    session.request(&mut host, demo).expect("DEMO arms");
+    let script = wiring.borrow().script.clone().expect("built");
+    let first = HaltedAccount {
+        login: 7,
+        server: "Broker-1".into(),
+    };
+    script.borrow_mut().halted_on = vec![first.clone()];
+    script.borrow_mut().refuses_resume = true;
+    session
+        .kill(&mut host, true, Actor::Trader)
+        .expect("tripped");
+    assert_eq!(script.borrow().halts, 1);
+    let refused = session.kill(&mut host, false, Actor::Trader);
+    assert_eq!(refused, Err(Refusal::LinkDown));
+    session.frame(&mut host);
+    assert_eq!(script.borrow().halts, 1, "a refused clear is no press");
+    let kill = session.read(&host).kill;
+    assert!(kill.tripped && kill.simulators_halted);
+
+    host.tabs.accounts.remove(&1);
+    host.tabs.active = 2;
+    session.frame(&mut host);
+    session.press(&mut host, RoutePress::OpenList);
+    session.frame(&mut host);
+    assert_eq!(wiring.borrow().built, 2);
+    let script = wiring.borrow().script.clone().expect("built again");
+    assert_eq!(script.borrow().halts, 0, "nor is a new venue");
+    assert_eq!(script.borrow().halt_kept, Some(vec![first]));
+    assert!(session.read(&host).kill.broker.expect("built").halted);
 }
 
 /// On screen and in `trade.account.read` alike, for as long as it stands.

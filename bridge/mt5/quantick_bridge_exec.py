@@ -568,8 +568,9 @@ class ExecSession(TransportMixin):
 
     def shows_halt(self) -> bool:
         """Whether the app is told of the latch. An older one, latched, leaves
-        a waiting exit to the sweep: not told on an account that gets none."""
-        return self.kill.latched and (not self.kill.older_app or self.kill.covers(account_of(self.terminal)))
+        a waiting exit to the sweep: not told on an account that gets none,
+        nor is any app before its `watch` says which it is."""
+        return self.kill.latched and (self.kill.older_app is False or self.kill.covers(account_of(self.terminal)))
 
     def account(self) -> dict | None:
         info = self.terminal.account_info()

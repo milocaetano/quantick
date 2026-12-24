@@ -10,6 +10,7 @@ use std::rc::Rc;
 use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
+use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
@@ -48,8 +49,12 @@ pub struct Script {
     pub logged_out: bool,
     /// What the kill switch says while it is not this account's alone.
     pub halt_note: Option<String>,
-    /// A halt of an earlier run was handed over, not pressed.
-    pub halt_kept: bool,
+    /// The accounts it is for, and those handed over with a halt not pressed.
+    pub halted_on: Vec<HaltedAccount>,
+    pub halt_kept: Option<Vec<HaltedAccount>>,
+    /// Every halt pressed, and whether a resume is refused.
+    pub halts: u32,
+    pub refuses_resume: bool,
     /// An exit waits for an order on its way.
     pub exit_waits: bool,
     /// The account named has nothing open: another login than the fills'.
@@ -115,9 +120,13 @@ impl TradingVenue for FakeBroker {
         self.sim.flatten()
     }
     fn halt(&mut self) -> Vec<VenueEvent> {
+        self.script.borrow_mut().halts += 1;
         self.sim.halt()
     }
     fn resume(&mut self) -> Vec<VenueEvent> {
+        if self.script.borrow().refuses_resume {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked("link down"))];
+        }
         self.sim.resume()
     }
     fn halted(&self) -> bool {
@@ -218,11 +227,12 @@ impl BrokerVenue for FakeBroker {
         quantick_trading::broker::KillBridge {
             halted: self.halted(),
             note: self.script.borrow().halt_note.clone(),
+            accounts: self.script.borrow().halted_on.clone(),
             ..Default::default()
         }
     }
-    fn hold_halt(&mut self) -> Vec<VenueEvent> {
-        self.script.borrow_mut().halt_kept = true;
+    fn hold_halt(&mut self, accounts: &[HaltedAccount]) -> Vec<VenueEvent> {
+        self.script.borrow_mut().halt_kept = Some(accounts.to_vec());
         self.sim.halt()
     }
     fn closes_in_flight(&self) -> usize {
