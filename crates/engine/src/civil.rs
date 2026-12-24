@@ -428,13 +428,18 @@ impl DateRange {
     }
 }
 
-/// Read a `YYYY-MM-DD` date, refusing anything that is not one. The
+/// Read a `YYYY-MM-DD` date, refusing anything that is not one. The year is
+/// exactly four digits, so a mistyped one is never read as a far year. The
 /// parse must round-trip: `2026-02-30` normalises to March 2nd inside the
 /// civil algorithm, and silently answering a question nobody asked is
 /// exactly the guess this refuses to make.
 pub fn parse_iso_date(text: &str) -> Option<CivilDate> {
     let mut parts = text.trim().split('-');
-    let year: i64 = parts.next()?.parse().ok()?;
+    let year = parts.next()?;
+    if year.len() != 4 || !year.bytes().all(|byte| byte.is_ascii_digit()) {
+        return None;
+    }
+    let year: i64 = year.parse().ok()?;
     let month: i64 = parts.next()?.parse().ok()?;
     let day: i64 = parts.next()?.parse().ok()?;
     if parts.next().is_some() {
