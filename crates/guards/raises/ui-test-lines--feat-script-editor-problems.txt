@@ -1,0 +1,2 @@
+# Wiring tests for the script editor problems list: a row click moves the caret.
+crates/ui-egui +9

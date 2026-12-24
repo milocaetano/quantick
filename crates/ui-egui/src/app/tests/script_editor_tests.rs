@@ -248,7 +248,13 @@ fn script_editor_live_update() {
     replace(&mut app, &drawing("Third", "close[0] * 3"));
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender
-        .send((old_revision, document, None, Declared::default()))
+        .send((
+            old_revision,
+            document,
+            None,
+            Declared::default(),
+            Default::default(),
+        ))
         .unwrap();
     app.surfaces.script_editor.view.compilation = Some((old_revision, receiver));
     editor_frame(&mut app, 800);
@@ -354,7 +360,9 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let revision = editor(&app).revision;
         let declared = declared(&source);
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        sender.send((revision, document, None, declared)).unwrap();
+        sender
+            .send((revision, document, None, declared, Default::default()))
+            .unwrap();
         app.surfaces.script_editor.view.compilation = Some((revision, receiver));
         editor_frame(&mut app, 500);
         // The reload may have finished on the worker, but publication has not
