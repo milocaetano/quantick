@@ -297,8 +297,10 @@ impl GrowingBars {
                 "history"
             } else if old.grouping != key.grouping {
                 "grouping"
-            } else if old.runs != key.runs {
+            } else if old.runs.is_some() != key.runs.is_some() {
                 "tape"
+            } else if old.runs != key.runs {
+                "band_cap"
             } else {
                 "reductions"
             });
