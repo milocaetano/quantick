@@ -170,6 +170,14 @@ pub trait ScriptRuntime: Sync {
     /// Runs `source`'s top level under `limits` and keeps the result for
     /// hook calls. A line in a fault counts from `source`'s first line.
     fn load(&self, source: &str, limits: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault>;
+
+    /// Runs `job` off the caller's frame, such as an armed script's warm-up.
+    /// The job loads its own scripts and never touches the caller's. The
+    /// default runs it at once, on the caller's thread; a shell that owns
+    /// threads runs it on one of its own.
+    fn detach(&self, job: Box<dyn FnOnce() + Send>) {
+        job();
+    }
 }
 
 /// A loaded script.
