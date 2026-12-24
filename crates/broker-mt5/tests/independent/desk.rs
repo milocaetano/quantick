@@ -142,6 +142,16 @@ impl Desk {
         self.said.extend(events);
     }
 
+    /// The trader acknowledges what the panel shows.
+    pub fn ack(&mut self) -> Result<(), &'static str> {
+        let revision = self.venue.reconcile().revision;
+        BrokerVenue::ack_reconcile(&mut self.venue, revision)
+    }
+
+    pub fn doubts(&self) -> usize {
+        self.venue.reconcile().unacked().count()
+    }
+
     pub fn part(&mut self, quantity: i64) {
         self.before_press();
         let events = self

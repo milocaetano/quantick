@@ -2,6 +2,8 @@
 //! the real MetaTrader venue with an order still on its way. Here because
 //! only this crate may link both the venue and the paper account.
 
+#[path = "../../../../broker-mt5/tests/independent/doubt.rs"]
+mod doubt;
 #[path = "../../../../broker-mt5/tests/independent/exits.rs"]
 mod exits;
 #[path = "../../../../broker-mt5/tests/independent/random.rs"]
@@ -22,7 +24,7 @@ use rust_decimal::Decimal;
 
 use super::day_across_charts_independent_tests::{desk, exchange};
 use crate::scratch::ScratchDir;
-use exchange::{Answer, Exchange, MAGIC, SYMBOL};
+use exchange::{Answer, Comments, Exchange, MAGIC, SYMBOL};
 
 const OPENED: i64 = 125_000;
 /// Two contracts 550 points down: past the limit of 1000 and the 100 over it.
@@ -56,11 +58,20 @@ struct Chart {
     exchange: Exchange,
     now_ms: i64,
     prints: u64,
-    _dir: ScratchDir,
+    dir: ScratchDir,
 }
 
 impl Chart {
     fn long_on_real(net: i64, daily_limit: bool) -> Self {
+        let mut chart = Self::before_the_first_print(net, daily_limit);
+        chart.print(OPENED);
+        assert_eq!(chart.account.route_kind(), Route::Real);
+        assert_eq!(chart.shown(), net);
+        chart
+    }
+
+    /// REAL armed with no price yet: the market is closed.
+    fn before_the_first_print(net: i64, daily_limit: bool) -> Self {
         let dir = ScratchDir::new("position-end-independent");
         let mut rules = LockRules::default();
         rules.daily_loss.enabled = daily_limit;
@@ -89,7 +100,7 @@ impl Chart {
             exchange,
             now_ms: 0,
             prints: 0,
-            _dir: dir,
+            dir,
         };
         chart.frame();
         chart.pump();
@@ -99,9 +110,7 @@ impl Chart {
         chart.now_ms += HOLD_TO_ARM_MS;
         (chart.desk).hold_still(&mut port, LIVE, chart.now_ms);
         chart.pump();
-        chart.print(OPENED);
         assert_eq!(chart.account.route_kind(), Route::Real);
-        assert_eq!(chart.shown(), net);
         chart
     }
 
@@ -491,4 +500,59 @@ fn whatever_happens_between_whole_reads_reverse_never_opens_a_larger_position() 
     random::try_all("reverse, whole reads", 3, 1_000, &turns, |(net, turns)| {
         turned(*net, turns)
     });
+}
+
+/// An order in doubt that only the trader's word can end, with no price yet,
+/// or with a journal that cannot be written: he can always exit, and he is
+/// not kept out for good.
+#[test]
+fn a_trader_in_doubt_can_always_exit_and_is_not_kept_out() {
+    let mut wrong = Vec::new();
+    for (priced, journal) in [(true, true), (false, true), (true, false)] {
+        let case = format!("price {priced}, journal {journal}");
+        let mut chart = if priced {
+            Chart::long_on_real(1, false)
+        } else {
+            Chart::before_the_first_print(1, false)
+        };
+        chart.exchange.comments = Comments::NoField;
+        let folder = (chart.dir.path()).join(quantick_paper::account::BROKER_TRADES_FOLDER);
+        if !journal {
+            let _ = std::fs::remove_dir_all(&folder);
+            std::fs::write(&folder, "a file, not a folder").expect("written");
+        }
+        chart.exchange.answers.push_back(Answer::Code(10012, None));
+        let buy = OrderIntent::market(Side::Buy, Decimal::ONE);
+        let sent = chart.account.try_place_intent(buy);
+        for _ in 0..20 {
+            chart.pump();
+        }
+        let block = chart.account.entry_block();
+        let revision = (chart.account.broker()).map(|venue| venue.reconcile().revision);
+        let port = &mut OneTab(&mut chart.account);
+        let acked = (chart.desk).ack(port, Actor::Trader, revision.expect("a venue"));
+        let after = chart.account.entry_block();
+        random::log(&format!(
+            "IN DOUBT, {case}: sent {}, blocked {block:?}, acknowledged {acked:?}, then {after:?}",
+            sent.is_ok()
+        ));
+        if after.is_some() {
+            wrong.push(format!("{case}: kept out: {acked:?}"));
+        }
+        let _ = chart.account.flatten();
+        chart.settle();
+        if chart.end() != (0, 0) {
+            wrong.push(format!("{case}: ends {:?}", chart.end()));
+        }
+        if after.is_some() && !priced {
+            // The market opens.
+            chart.print(OPENED);
+            chart.pump();
+            let revision = (chart.account.broker()).map(|venue| venue.reconcile().revision);
+            let port = &mut OneTab(&mut chart.account);
+            let acked = (chart.desk).ack(port, Actor::Trader, revision.expect("a venue"));
+            random::log(&format!("IN DOUBT, {case}, after a price: {acked:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }

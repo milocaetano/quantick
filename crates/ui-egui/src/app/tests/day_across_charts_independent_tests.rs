@@ -289,3 +289,54 @@ fn a_venue_that_moves_during_the_wait_says_the_exit_is_gone() {
     charts.settle();
     assert_eq!(charts.exchange.net, 0, "{:?}", charts.exchange.log);
 }
+
+/// An order in doubt on WIN, then WDO and back: WDO takes entries meanwhile,
+/// WIN does not until the doubt ends, and what went out behind is found.
+#[test]
+fn a_doubt_on_win_waits_on_win_and_not_on_wdo() {
+    use exchange::{Answer, Comments};
+    let mut wrong = Vec::new();
+    for goes_out in [None, Some(200), Some(3_000)] {
+        for comments in [Comments::Kept, Comments::NoField] {
+            let case = format!("{goes_out:?}, {comments:?}");
+            let mut charts = Charts::long(1, 1);
+            charts.exchange.comments = comments;
+            let answer = Answer::Code(10012, goes_out);
+            charts.exchange.answers.push_back(answer);
+            let entry = OrderIntent::market(Side::Buy, Decimal::ONE);
+            let _ = charts.at(WIN).try_place_intent(entry);
+            charts.pump(1);
+            let blocked = charts.at(WIN).entry_block();
+            charts.show(WDO);
+            let there = charts.at(WDO).entry_block();
+            for _ in 0..12 {
+                charts.pump(1);
+                charts.exchange.fill_all();
+            }
+            charts.show(WIN);
+            charts.pump(6);
+            let back = charts.at(WIN).entry_block();
+            let ended = goes_out.is_some() && comments == Comments::Kept;
+            if blocked.is_none() || there.is_some() || back.is_none() != ended {
+                wrong.push(format!(
+                    "{case}: on WIN {blocked:?}, on WDO {there:?}, back {back:?}, {:?}",
+                    charts.exchange.log
+                ));
+            }
+            let shown =
+                (charts.at(WIN).position_summary()).map_or(Decimal::ZERO, |open| open.quantity);
+            if shown != Decimal::from(charts.exchange.net) {
+                wrong.push(format!(
+                    "{case}: shown {shown}, held {}",
+                    charts.exchange.net
+                ));
+            }
+            let _ = charts.at(WIN).flatten();
+            charts.settle();
+            if charts.exchange.net != 0 {
+                wrong.push(format!("{case}: ends {}", charts.exchange.net));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}

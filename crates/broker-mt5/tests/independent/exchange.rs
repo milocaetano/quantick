@@ -33,6 +33,22 @@ pub enum Answer {
     Nothing(Option<i64>),
     /// Taken, without saying under which ticket.
     NoTicket,
+    /// Any other return code; it goes out as after a timeout.
+    Code(i64, Option<i64>),
+    /// `order_send` returned nothing, with this `last_error`.
+    LastError(i64, Option<i64>),
+    /// It is at the exchange, and the code is unclear: with its ticket or not.
+    Out(i64, bool),
+}
+
+/// What the broker keeps of the comment on an order and its deals.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Comments {
+    Kept,
+    Dropped,
+    Cut(usize),
+    /// An older bridge: the lines have no such field.
+    NoField,
 }
 
 #[derive(Debug, Clone)]
@@ -42,6 +58,8 @@ pub struct Queued {
     pub left: i64,
     pub kind: String,
     pub close: bool,
+    /// The id of the request it came from.
+    pub tag: String,
 }
 
 pub struct Exchange {
@@ -79,7 +97,13 @@ pub struct Exchange {
     tickets: u64,
     /// Sent and not read by the bridge yet.
     inbox: VecDeque<Value>,
-    late: Vec<(i64, i64, bool)>,
+    late: Vec<(i64, i64, bool, String)>,
+    /// The request being executed.
+    tag: String,
+    pub comments: Comments,
+    /// Answers wait in the bridge while it goes on saying its state.
+    pub hold_replies: bool,
+    held: Vec<Value>,
     cache: BTreeMap<String, Value>,
     deals: Vec<Value>,
     deals_sent: usize,
@@ -115,6 +139,10 @@ impl Exchange {
             tickets: 900,
             inbox: VecDeque::new(),
             late: Vec::new(),
+            tag: String::new(),
+            comments: Comments::Kept,
+            hold_replies: false,
+            held: Vec::new(),
             cache: BTreeMap::new(),
             deals: Vec::new(),
             deals_sent: 0,
@@ -151,6 +179,7 @@ impl Exchange {
 
     fn answer(&mut self, request: &Value) {
         let id = request["id"].as_str().unwrap().to_owned();
+        self.tag.clone_from(&id);
         let mut line = if let Some(known) = self.cache.get(&id) {
             known.clone()
         } else if request["replay_only"] == true {
@@ -161,8 +190,26 @@ impl Exchange {
         line["type"] = json!("reply");
         line["id"] = json!(id.clone());
         self.cache.insert(id, line.clone());
-        if !self.mute {
+        if self.hold_replies {
+            self.held.push(line);
+        } else if !self.mute {
             self.bridge.push(&line);
+        }
+    }
+
+    pub fn release_replies(&mut self) {
+        self.hold_replies = false;
+        for line in std::mem::take(&mut self.held) {
+            self.bridge.push(&line);
+        }
+    }
+
+    fn comment(&self, tag: &str) -> Value {
+        match self.comments {
+            Comments::Kept => json!(tag),
+            Comments::Dropped => json!(""),
+            Comments::Cut(most) => json!(tag.chars().take(most).collect::<String>()),
+            Comments::NoField => Value::Null,
         }
     }
 
@@ -215,7 +262,7 @@ impl Exchange {
         }
         if kind == "submit" && self.halted {
             self.log.push("submit while halted".to_owned());
-            return json!({"retcode": null, "error": "halted: no new entries"});
+            return json!({"retcode": null, "code": "kill.halted", "error": "halted: no new entries"});
         }
         if kind == "cancel" {
             return self.cancel(request["order"].as_u64().unwrap());
@@ -249,6 +296,20 @@ impl Exchange {
                 self.enqueue(signed, close, order);
                 Self::done(0)
             }
+            Answer::Code(code, goes_out) => {
+                self.unsure(&kind, signed, close, goes_out);
+                json!({"retcode": code, "comment": "Unclear", "order": 0})
+            }
+            Answer::LastError(code, goes_out) => {
+                self.unsure(&kind, signed, close, goes_out);
+                json!({"retcode": null, "error": format!("order_send returned nothing ({code}): x")})
+            }
+            Answer::Out(code, ticketed) => {
+                self.log.push(format!("{kind} {signed} out with {code}"));
+                let order = request["kind"].as_str().unwrap_or("market").to_owned();
+                let ticket = self.enqueue(signed, close, order);
+                json!({"retcode": code, "comment": "Unclear", "order": if ticketed { ticket } else { 0 }})
+            }
             Answer::Timeout(goes_out) => {
                 self.unsure(&kind, signed, close, goes_out);
                 json!({"retcode": 10012, "comment": "Request timed out", "order": 0})
@@ -268,7 +329,8 @@ impl Exchange {
         self.log
             .push(format!("{kind} {signed} unsure {goes_out:?}"));
         if let Some(after) = goes_out {
-            self.late.push((self.now + after, signed, close));
+            self.late
+                .push((self.now + after, signed, close, self.tag.clone()));
         }
     }
 
@@ -293,6 +355,7 @@ impl Exchange {
         let closing = (self.queue.iter()).any(|order| self.swept.contains(&order.ticket));
         if theirs.is_empty() && !closing && self.net != 0 {
             self.log.push(format!("sweep {}", -self.net));
+            self.tag = "quantick kill switch".to_owned();
             let ticket = self.enqueue(-self.net, true, "market".to_owned());
             self.swept.push(ticket);
         }
@@ -305,6 +368,7 @@ impl Exchange {
             left,
             kind,
             close,
+            tag: self.tag.clone(),
         });
         ticket
     }
@@ -325,6 +389,8 @@ impl Exchange {
     pub fn new_session(&mut self, same_process: bool) -> String {
         self.inbox.clear();
         self.closed.clear();
+        self.held.clear();
+        self.hold_replies = false;
         self.deals_sent = 0;
         self.watching = None;
         self.mute = false;
@@ -343,8 +409,10 @@ impl Exchange {
             ticket,
             left,
             close,
+            tag,
             ..
         } = self.queue[at].clone();
+        self.tag = tag;
         let part = left.signum() * left.abs().min(most);
         self.deal(ticket, part, "expert", close);
         self.queue[at].left -= part;
@@ -401,6 +469,7 @@ impl Exchange {
             "side": if signed > 0 { "buy" } else { "sell" }, "entry": entry,
             "reason": reason, "volume": signed.abs().to_string(),
             "price": self.price.to_string(), "magic": MAGIC, "time_msc": 0,
+            "comment": self.comment(&self.tag),
         }));
     }
 
@@ -408,6 +477,7 @@ impl Exchange {
     pub fn stop(&mut self) {
         if self.net != 0 {
             self.excused = true;
+            self.tag = "[sl]".to_owned();
             let ticket = self.ticket();
             self.deal(ticket, -self.net, "sl", false);
         }
@@ -426,10 +496,11 @@ impl Exchange {
     pub fn state(&mut self) {
         let due: Vec<_> = (self.late.iter())
             .filter(|(at, ..)| *at <= self.now)
-            .copied()
+            .cloned()
             .collect();
         self.late.retain(|(at, ..)| *at > self.now);
-        for (_, signed, close) in due {
+        for (_, signed, close, tag) in due {
+            self.tag = tag;
             self.log.push(format!("late {signed}"));
             self.enqueue(signed, close, "market".to_owned());
         }
@@ -525,7 +596,7 @@ impl Exchange {
                     "side": if order.left > 0 { "buy" } else { "sell" },
                     "kind": order.kind.as_str(), "volume": order.left.abs().to_string(),
                     "price": self.price.to_string(), "sl": null, "tp": null,
-                    "magic": MAGIC, "time_setup_msc": 0,
+                    "magic": MAGIC, "time_setup_msc": 0, "comment": self.comment(&order.tag),
                 })
             })
             .collect();

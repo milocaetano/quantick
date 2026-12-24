@@ -1,0 +1,369 @@
+//! Orders the terminal did not clearly answer: what is refused, what stays
+//! free, what ends the doubt, and one that turns up after all.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use quantick_trading::TradingVenue;
+
+use super::desk::{Desk, Exit};
+use super::exchange::{Answer, Comments};
+use super::random::log;
+
+const KEPT: [Comments; 4] = [
+    Comments::Kept,
+    Comments::Dropped,
+    Comments::Cut(6),
+    Comments::NoField,
+];
+
+fn none_wrong(wrong: &[String]) {
+    assert!(
+        wrong.is_empty(),
+        "{} wrong\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+/// Flatten until flat, three presses at most; an answer may be unclear again.
+fn flat_in_three(desk: &mut Desk) -> Result<(), String> {
+    for _ in 0..3 {
+        desk.exit(Exit::Flatten);
+        desk.settle();
+    }
+    desk.flat()
+}
+
+/// Whether an entry is taken now. One that is stays at the exchange.
+fn enters(desk: &mut Desk) -> bool {
+    let before = desk.exchange.log.len();
+    desk.order(1);
+    desk.pump(100);
+    desk.exchange.log[before..]
+        .iter()
+        .any(|line| line.starts_with("submit"))
+}
+
+/// Closes answered without a clear word, over and over, the trader pressing
+/// twice a second: how long nothing goes out.
+#[test]
+fn repeated_unclear_answers_never_hold_a_press_longer_than_the_wait() {
+    let mut wrong = Vec::new();
+    for code in [10011, 10012, 10023, 10028, 10031, 19_999] {
+        for (start, order) in [(2, 0), (3, -1), (1, 1)] {
+            let mut desk = Desk::new(start);
+            if order != 0 {
+                desk.order(order);
+            }
+            let (mut last, mut longest, mut sent) = (desk.now, 0, 0);
+            for tick in 0..600 {
+                if desk.exchange.answers.is_empty() {
+                    desk.exchange.answers.push_back(Answer::Code(code, None));
+                }
+                if tick % 5 == 0 {
+                    desk.exit(Exit::Flatten);
+                }
+                desk.pump(100);
+                let closes = desk.exchange.log.iter().filter(|l| l.starts_with("close"));
+                let closes = closes.count();
+                if closes > sent {
+                    longest = longest.max(desk.now - last);
+                    (last, sent) = (desk.now, closes);
+                }
+            }
+            longest = longest.max(desk.now - last);
+            log(&format!(
+                "UNCLEAR {code} from {start}, order {order}: {sent} closes in 60 s, longest without one {longest} ms"
+            ));
+            if longest > 6_600 {
+                wrong.push(format!("{code}, {start}, {order}: {longest} ms"));
+            }
+            desk.exchange.answers.clear();
+            let end = flat_in_three(&mut desk);
+            wrong.extend(end.err().map(|why| format!("{code}, {start}: {why}")));
+        }
+    }
+    none_wrong(&wrong);
+}
+
+/// One press: the order's answer comes after five and a half seconds and is
+/// unclear, so its own six seconds start only then.
+#[test]
+fn one_press_beside_a_slow_unclear_answer_is_only_looked_at() {
+    let mut desk = Desk::new(1);
+    desk.order(-1);
+    desk.exit(Exit::Flatten);
+    let pressed = desk.now;
+    for _ in 0..55 {
+        desk.now += 100;
+        desk.exchange.now = desk.now;
+        desk.exchange.state();
+        desk.poll();
+    }
+    desk.exchange.answers.push_back(Answer::Code(10011, None));
+    while desk.venue.exit_waits() && desk.now - pressed < 60_000 {
+        desk.pump(100);
+    }
+    let waited = desk.now - pressed;
+    log(&format!(
+        "SLOW AND UNCLEAR: the press waited {waited} ms, {}",
+        desk.log()
+    ));
+    desk.settle();
+    assert_eq!(desk.flat(), Ok(()));
+    assert!(waited <= 13_000, "{waited} ms");
+}
+
+/// Until something shows the order, no entry goes out, whatever the code and
+/// however long it takes; exits always do.
+#[test]
+fn while_in_doubt_entries_wait_and_exits_go() {
+    let mut wrong = Vec::new();
+    for code in [10011, 10012, 10023, 10028, 10031, 19_999] {
+        for comments in KEPT {
+            let case = format!("{code}, {comments:?}");
+            let mut desk = Desk::new(1);
+            desk.exchange.comments = comments;
+            desk.exchange.answers.push_back(Answer::Code(code, None));
+            desk.order(1);
+            desk.pump(100);
+            if desk.doubts() != 1 || !desk.said_unknown() {
+                wrong.push(format!("{case}: {} doubts, {:?}", desk.doubts(), desk.said));
+            }
+            for seconds in [0, 10, 100] {
+                for _ in 0..seconds {
+                    desk.pump(1_000);
+                }
+                if enters(&mut desk) {
+                    wrong.push(format!("{case}: an entry went out after {seconds} s"));
+                }
+            }
+            let end = flat_in_three(&mut desk);
+            wrong.extend(end.err().map(|why| format!("{case}: {why}")));
+            if desk.ack().is_err() || !enters(&mut desk) {
+                wrong.push(format!("{case}: no entry after the acknowledgement"));
+            }
+        }
+    }
+    none_wrong(&wrong);
+}
+
+/// The order was live: the doubt ends by itself where its comment came
+/// through, and by the trader's word where not. What is shown is what is held.
+#[test]
+fn an_order_that_was_live_is_found_and_counted_whole() {
+    let mut wrong = Vec::new();
+    let mut by_hand = Vec::new();
+    let answers = [
+        Answer::Out(10012, true),
+        Answer::Out(10012, false),
+        Answer::Code(10011, Some(200)),
+        Answer::Code(10012, Some(4_000)),
+        Answer::Code(10031, Some(30_000)),
+    ];
+    for answer in answers {
+        for comments in KEPT {
+            for (start, order) in [(0, 3), (1, 3), (3, -2), (1, -3)] {
+                for parts in [3, 1] {
+                    for restart in [false, true] {
+                        let case = format!(
+                            "{answer:?}, {comments:?}, {start}, {order}, parts of {parts}, restart {restart}"
+                        );
+                        let mut desk = Desk::new(start);
+                        desk.exchange.comments = comments;
+                        desk.exchange.answers.push_back(answer);
+                        desk.order(order);
+                        desk.pump(100);
+                        for second in 0..40 {
+                            desk.pump(1_000);
+                            if !desk.exchange.queue.is_empty() {
+                                desk.exchange.fill(0, parts);
+                            }
+                            if restart && second == 1 {
+                                desk.drop_link(false, false, false);
+                            }
+                        }
+                        desk.pump(100);
+                        desk.pump(100);
+                        let (net, shown) = (desk.exchange.net, desk.shown());
+                        if net != start + order || shown != net {
+                            wrong.push(format!("{case}: {net} at the broker, {shown} shown"));
+                        }
+                        if desk.doubts() > 0 {
+                            by_hand.push(case.clone());
+                            if let Err(why) = desk.ack() {
+                                wrong.push(format!("{case}: no acknowledgement: {why}"));
+                            }
+                        }
+                        if !enters(&mut desk) {
+                            wrong.push(format!("{case}: stuck, {:?}", desk.venue.entry_block()));
+                        }
+                        let end = flat_in_three(&mut desk);
+                        wrong.extend(end.err().map(|why| format!("{case}: {why}")));
+                    }
+                }
+            }
+        }
+    }
+    let kept: Vec<_> = (by_hand.iter())
+        .filter(|case| case.contains("Kept"))
+        .collect();
+    log(&format!(
+        "BY HAND: {} of 320, with the comment kept {kept:?}",
+        by_hand.len()
+    ));
+    wrong.extend(
+        kept.iter()
+            .map(|case| format!("{case}: not found by its comment")),
+    );
+    none_wrong(&wrong);
+}
+
+/// The deal is read before the answer: the bridge answers late.
+#[test]
+fn a_deal_before_the_unclear_answer_leaves_nobody_stuck() {
+    let mut wrong = Vec::new();
+    for answer in [Answer::Out(10012, true), Answer::Out(10011, false)] {
+        for comments in KEPT {
+            for (start, order, most) in [(0, 2, 2), (0, 2, 1), (1, -1, 1), (1, -2, 2)] {
+                for held in [1, 3, 9] {
+                    let case =
+                        format!("{answer:?}, {comments:?}, {start}, {order}, {most}, {held} s");
+                    let mut desk = Desk::new(start);
+                    desk.exchange.comments = comments;
+                    desk.exchange.answers.push_back(answer);
+                    desk.exchange.hold_replies = true;
+                    desk.order(order);
+                    desk.pump(100);
+                    desk.exchange.fill(0, most);
+                    for _ in 0..held {
+                        desk.pump(1_000);
+                    }
+                    desk.exchange.release_replies();
+                    desk.pump(100);
+                    desk.exchange.fill_all();
+                    for _ in 0..10 {
+                        desk.pump(1_000);
+                    }
+                    let (net, shown) = (desk.exchange.net, desk.shown());
+                    let doubts = desk.doubts();
+                    if net != shown || net != start + order {
+                        wrong.push(format!("{case}: {net} at the broker, {shown} shown"));
+                    }
+                    if doubts > 0 {
+                        log(&format!("DEAL FIRST {case}: asks for the acknowledgement"));
+                        if comments == Comments::Kept {
+                            wrong.push(format!(
+                                "{case}: its deal was read, and it is still in doubt"
+                            ));
+                        }
+                        if let Err(why) = desk.ack() {
+                            wrong.push(format!("{case}: no acknowledgement: {why}"));
+                        }
+                    }
+                    if !enters(&mut desk) {
+                        wrong.push(format!("{case}: stuck, {:?}", desk.venue.entry_block()));
+                    }
+                    let end = flat_in_three(&mut desk);
+                    wrong.extend(end.err().map(|why| format!("{case}: {why}")));
+                }
+            }
+        }
+    }
+    none_wrong(&wrong);
+}
+
+/// Acknowledged, and it goes out after all, a limit or at market, whole or in
+/// part: shown at its true size, and the next exit closes all of it.
+#[test]
+fn an_acknowledged_order_that_turns_up_is_shown_and_closed_whole() {
+    let mut wrong = Vec::new();
+    for comments in KEPT {
+        for (start, order) in [(0, 3), (1, 2), (2, -1), (1, -3)] {
+            for late in [2_000, 9_000] {
+                for most in [1, 3] {
+                    for more in [0, 1] {
+                        let case = format!(
+                            "{comments:?}, {start}, {order}, {late} ms, {most}, more {more}"
+                        );
+                        let mut desk = Desk::new(start);
+                        desk.exchange.comments = comments;
+                        let answer = Answer::Code(10012, Some(late));
+                        desk.exchange.answers.push_back(answer);
+                        desk.order(order);
+                        desk.pump(100);
+                        if let Err(why) = desk.ack() {
+                            log(&format!("ACK {case}: {why}"));
+                            for _ in 0..15 {
+                                desk.pump(100);
+                            }
+                            if let Err(why) = desk.ack() {
+                                wrong.push(format!("{case}: no acknowledgement: {why}"));
+                            }
+                        }
+                        if more != 0 {
+                            desk.order(more);
+                        }
+                        for _ in 0..12 {
+                            desk.pump(1_000);
+                        }
+                        let queued = desk.exchange.queue.len();
+                        for at in 0..queued {
+                            let at = at.min(desk.exchange.queue.len().saturating_sub(1));
+                            if !desk.exchange.queue.is_empty() {
+                                desk.exchange.fill(at, most);
+                            }
+                        }
+                        desk.pump(100);
+                        desk.pump(100);
+                        let (net, shown) = (desk.exchange.net, desk.shown());
+                        if net != shown {
+                            wrong.push(format!("{case}: {net} at the broker, {shown} shown"));
+                        }
+                        desk.said.clear();
+                        desk.exit(Exit::Flatten);
+                        desk.settle();
+                        wrong.extend(desk.flat().err().map(|why| format!("{case}: {why}")));
+                    }
+                }
+            }
+        }
+    }
+    none_wrong(&wrong);
+}
+
+/// `last_error` -2 and -8 are read as "never sent". If one went out after all,
+/// what is held is shown and one more press closes it.
+#[test]
+fn an_order_live_after_a_never_called_error_is_shown_and_can_be_closed() {
+    let mut wrong = Vec::new();
+    for code in [-2, -8, -1, -10_005] {
+        for (start, order) in [(0, 1), (1, 1), (1, -2)] {
+            for exit_first in [false, true] {
+                let case = format!("{code}, {start}, {order}, exit first {exit_first}");
+                let mut desk = Desk::new(start);
+                let answer = Answer::LastError(code, Some(1_500));
+                desk.exchange.answers.push_back(answer);
+                desk.order(order);
+                desk.pump(100);
+                let doubted = desk.doubts() > 0;
+                if doubted == [-2, -8].contains(&code) {
+                    wrong.push(format!("{case}: in doubt {doubted}"));
+                }
+                if exit_first {
+                    desk.exit(Exit::Flatten);
+                }
+                desk.settle();
+                let (net, shown) = (desk.exchange.net, desk.shown());
+                if exit_first {
+                    log(&format!("NEVER CALLED {case}: ends {net}, shown {shown}"));
+                }
+                if net != shown {
+                    wrong.push(format!("{case}: {net} at the broker, {shown} shown"));
+                }
+                let end = flat_in_three(&mut desk);
+                wrong.extend(end.err().map(|why| format!("{case}: {why}")));
+            }
+        }
+    }
+    none_wrong(&wrong);
+}

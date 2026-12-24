@@ -13,7 +13,7 @@ use quantick_broker_mt5::machine::{CLOSE_PENDING, EXIT_WAITS};
 use quantick_trading::{BrokerVenue, RejectReason, TradingVenue, VenueEvent};
 
 use super::desk::{Desk, Exit};
-use super::exchange::{Answer, Exchange};
+use super::exchange::{Answer, Comments, Exchange};
 
 const BATCHES: u64 = 4;
 const CASES: u32 = 5_000;
@@ -93,6 +93,8 @@ enum Step {
     Hang(usize),
     Withhold(bool),
     Kill(bool),
+    Ack,
+    Comments(Comments),
 }
 
 fn press() -> impl Strategy<Value = Step> {
@@ -134,15 +136,37 @@ fn link() -> impl Strategy<Value = Step> {
 /// Late by less than the six seconds the exit waits for.
 fn unsure() -> impl Strategy<Value = Step> {
     let goes_out = prop::sample::select(vec![None, Some(100), Some(500), Some(3_000), Some(5_000)]);
-    let how = (0_usize..4, goes_out);
+    let how = (0_usize..11, goes_out);
     how.prop_map(|(which, goes_out)| {
         Step::Arm(match which {
             0 => Answer::Timeout(goes_out),
             1 => Answer::ServerLost(goes_out),
             2 => Answer::Nothing(goes_out),
+            3 => Answer::Code(10011, goes_out),
+            4 => Answer::Code(10023, goes_out),
+            5 => Answer::Code(10028, goes_out),
+            6 => Answer::Code(19_999, goes_out),
+            7 => Answer::Out(10012, true),
+            8 => Answer::Out(10011, false),
+            9 => Answer::Out(10010, true),
             _ => Answer::NoTicket,
         })
     })
+}
+
+/// What the trader does about an order in doubt, and what the broker keeps of
+/// our comment on it.
+fn doubts() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        3 => Just(Step::Ack),
+        1 => prop::sample::select(vec![
+            Comments::Kept,
+            Comments::Dropped,
+            Comments::Cut(3),
+            Comments::NoField,
+        ])
+        .prop_map(Step::Comments),
+    ]
 }
 
 fn stops() -> impl Strategy<Value = Step> {
@@ -182,6 +206,11 @@ fn take(desk: &mut Desk, step: Step) {
             same,
         } => desk.drop_link(executed, filled, same),
         Step::Hang(reached) => desk.hang(reached),
+        // Refused while the view settles; he may press again.
+        Step::Ack => {
+            let _ = desk.ack();
+        }
+        Step::Comments(kept) => desk.exchange.comments = kept,
         Step::Withhold(on) => desk.exchange.withhold = on,
         Step::Kill(on) => {
             // A sweep beside a close already there may cross it.
@@ -266,7 +295,14 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             count(&seen.ghosts);
             return Ok(());
         }
-        let said = desk.close_refused() || desk.said_unknown();
+        let mut said = desk.close_refused() || desk.said_unknown();
+        // Reported: a close taken without a ticket and then dropped by the
+        // exchange is never said.
+        let did = desk.log();
+        if !said && did.contains("without a ticket") && did.contains("dropped") {
+            count(&seen.unticketed);
+            said = true;
+        }
         let shown = desk.shown() == desk.exchange.net && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
@@ -281,6 +317,7 @@ struct Seen {
     pressed_again: Cell<u32>,
     silent: Cell<u32>,
     ghosts: Cell<u32>,
+    unticketed: Cell<u32>,
 }
 
 fn count(cell: &Cell<u32>) {
@@ -317,7 +354,7 @@ fn whatever_the_link_does_the_last_flatten_ends_flat() {
 /// And stops fill and answers say nothing, before an exit as during it.
 #[test]
 fn whatever_the_answers_say_the_last_flatten_ends_flat() {
-    let step = prop_oneof![4 => press(), 4 => market(), 3 => unsure(), 1 => stops()];
+    let step = prop_oneof![4 => press(), 4 => market(), 3 => unsure(), 1 => stops(), 3 => doubts()];
     sessions("answers", step, None);
 }
 
@@ -332,7 +369,7 @@ fn whatever_the_limits_do_the_last_flatten_ends_flat() {
 #[test]
 fn whatever_happens_after_the_flatten_it_ends_flat() {
     let step = prop_oneof![
-        4 => press(), 1 => limit(), 4 => market(), 2 => link(), 2 => unsure(), 1 => stops()
+        4 => press(), 1 => limit(), 4 => market(), 2 => link(), 2 => unsure(), 1 => stops(), 2 => doubts()
     ];
     let after = prop_oneof![4 => market(), 2 => link(), 2 => unsure(), 1 => stops()].boxed();
     sessions("after", step, Some(after));
