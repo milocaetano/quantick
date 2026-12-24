@@ -13,6 +13,7 @@ use quantick_broker_mt5::fake::FakeBridge;
 use quantick_broker_mt5::{BrokerConfig, Mt5Venue};
 use quantick_engine::Side;
 use quantick_paper::PaperAccount;
+use quantick_paper::route::{Actor, Leave, Route, RouteRequest, SourceFacts};
 use quantick_paper::two_charts::Charts;
 use quantick_trading::{Bracket, OrderIntent, VenueEvent};
 use rust_decimal::Decimal;
@@ -803,6 +804,157 @@ fn closing_a_tab_never_forgets_an_order_in_doubt() {
             wrong.push(format!(
                 "{case}: closed in silence, and the next entry went out"
             ));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The source of both charts, as the harness has it.
+const SOURCE: SourceFacts = SourceFacts {
+    broker_enabled: true,
+    source_routes: true,
+    replay: false,
+};
+
+impl Two {
+    fn to_simulated(&mut self, leave: Option<Leave>) -> bool {
+        let ask = RouteRequest::new(Route::Sim, Actor::Trader, leave);
+        let desk = &mut self.charts.desk;
+        let taken = desk.request(&mut self.charts.tabs, SOURCE, ask).is_ok();
+        self.frame();
+        taken && !self.charts.desk.route().route().is_broker()
+    }
+
+    fn ack(&mut self) -> bool {
+        let shown = self.charts.desk.venue(&self.charts.tabs);
+        let Some(revision) = shown.map(|venue| venue.reconcile().revision) else {
+            return false;
+        };
+        let now = self.charts.now_ms;
+        let desk = &mut self.charts.desk;
+        let taken = desk.ack(&mut self.charts.tabs, Actor::Trader, revision, now);
+        self.frame();
+        taken.is_ok()
+    }
+
+    fn held(&mut self, key: u64) -> bool {
+        self.at(key).leave_block().is_some()
+    }
+
+    /// Show `key` until the venue is there, two seconds at most.
+    fn look_at(&mut self, key: u64) {
+        self.show(key);
+        self.steps(20);
+    }
+
+    /// An order from the chart shown gets no clear answer.
+    fn doubt(&mut self, key: u64) {
+        self.broker.unclear_entries = 1;
+        assert!(!enters(self, key));
+        assert!(self.at(key).entry_block().is_some(), "in doubt");
+    }
+}
+
+/// Over the real venue: Simulated frees the tab, the tab closes, and the next
+/// one to arm finds the order still in doubt on that asset and no other.
+#[test]
+fn a_doubt_outlives_simulated_and_its_tab() {
+    for symbols in [[W, W], [W, D]] {
+        let mut two = Two::on(&symbols, 0, 0);
+        two.doubt(WIN);
+        assert!(two.held(WIN), "{symbols:?}");
+        assert!(two.to_simulated(None), "{symbols:?}: Simulated");
+        two.steps(5);
+        assert!(!two.held(WIN), "{symbols:?}: free after Simulated");
+        two.charts.tabs.accounts.remove(&WIN);
+        two.show(WDO);
+        two.steps(100);
+        assert!(two.charts.arm_real(), "{symbols:?}: REAL again");
+        two.steps(20);
+        two.prints();
+        let same = symbols[1] == W;
+        assert_eq!(enters(&mut two, WDO), !same, "{symbols:?}: an entry");
+        if same {
+            assert!(two.ack());
+            two.steps(3);
+            assert!(enters(&mut two, WDO), "acknowledged");
+        } else {
+            two.settle();
+            let _ = two.at(WDO).flatten();
+            two.settle();
+            let _ = two.at(WDO).set_symbol(W);
+            two.steps(20);
+            two.prints();
+            assert!(!enters(&mut two, WDO), "back on the first asset");
+        }
+    }
+}
+
+/// With a position open too, Simulated does not free the tab; the
+/// acknowledgement does.
+#[test]
+fn a_doubt_beside_a_position_keeps_the_tab_until_it_is_acknowledged() {
+    let mut two = Two::on(&[W, D], 2, 0);
+    two.doubt(WIN);
+    assert!(two.to_simulated(Some(Leave::LeaveAtBroker)));
+    two.steps(100);
+    assert!(two.held(WIN), "held after Simulated");
+    assert!(two.ack());
+    two.steps(3);
+    assert!(!two.held(WIN), "acknowledged");
+    assert_eq!(two.broker.at(W).net, 2);
+}
+
+/// A doubt on WIN, a position on WDO and the bridge gone, WIN or WDO on
+/// screen: what the trader can still do, and that it ends once it is back.
+#[test]
+fn a_doubt_and_a_position_elsewhere_with_the_bridge_gone_trap_nobody() {
+    let mut wrong = Vec::new();
+    for wdo_shown in [false, true] {
+        for back in [false, true] {
+            let mut two = Two::on(&[W, D], 0, 1);
+            two.doubt(WIN);
+            if wdo_shown {
+                two.look_at(WDO);
+            }
+            two.broker.bridge.disconnect();
+            for _ in 0..600 {
+                two.frame();
+            }
+            let held = [two.held(WIN), two.held(WDO)];
+            let keeper = two.held_by();
+            let simulated = two.to_simulated(Some(Leave::LeaveAtBroker));
+            for _ in 0..20 {
+                two.frame();
+            }
+            let after = [two.held(WIN), two.held(WDO)];
+            let acked = two.ack();
+            let last = [two.held(WIN), two.held(WDO)];
+            let case = format!("WDO on screen {wdo_shown}, bridge back {back}");
+            random::log(&format!(
+                "BRIDGE GONE {case}: venue on tab {keeper}, held {held:?}; Simulated taken {simulated}, held {after:?}; acknowledged {acked}, held {last:?}; why {:?}",
+                [WIN, WDO].map(|key| two.at(key).leave_block())
+            ));
+            if !simulated {
+                wrong.push(format!("{case}: Simulated refused"));
+            }
+            if after == [true, true] {
+                wrong.push(format!("{case}: no tab can close"));
+            }
+            if back {
+                two.broker.reconnect(false);
+                two.steps(20);
+                for key in [WIN, WDO] {
+                    two.look_at(key);
+                    let _ = two.ack();
+                    two.steps(20);
+                }
+                let end = [two.held(WIN), two.held(WDO)];
+                random::log(&format!("BRIDGE BACK {case}: held {end:?}"));
+                if end != [false, false] {
+                    wrong.push(format!("{case}: held after it came back, {end:?}"));
+                }
+            }
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));

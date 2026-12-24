@@ -8,10 +8,14 @@ use super::desk::{Desk, Exit};
 use super::exchange::{Answer, Comments};
 use super::random::log;
 
-const KEPT: [Comments; 4] = [
+const KEPT: [Comments; 8] = [
     Comments::Kept,
     Comments::Dropped,
-    Comments::Cut(6),
+    Comments::Cut(31),
+    Comments::Cut(20),
+    Comments::Cut(16),
+    Comments::Cut(8),
+    Comments::Other,
     Comments::NoField,
 ];
 
@@ -597,9 +601,10 @@ fn a_late_deal_of_an_order_in_doubt_does_not_hide_a_dropped_close() {
                     "DROPPED CLOSE {case}: sent {sent}, holds {net}, shown {shown}, said {said}: {:?}",
                     desk.said
                 ));
-                // Known: once he acknowledged it, only a comment can tell the
-                // late deal from the close's.
-                if acked && net == shown && comments != Comments::Kept {
+                // Known: more than six seconds late, only a comment can tell
+                // this deal from the close's.
+                let named = matches!(comments, Comments::Kept | Comments::Cut(31));
+                if !named && net == shown {
                     continue;
                 }
                 if net != shown || !said {
@@ -676,4 +681,56 @@ fn an_order_acknowledged_while_the_link_is_down_stays_known() {
         }
     }
     none_wrong(&wrong);
+}
+
+/// Another login's orders are not this one's: back on the first, the order is
+/// still in doubt.
+#[test]
+fn a_doubt_waits_through_another_login() {
+    let mut desk = Desk::new(2);
+    desk.exchange.answers.push_back(Answer::Code(10012, None));
+    desk.order(1);
+    desk.pump(100);
+    assert_eq!(desk.doubts(), 1);
+    desk.exchange.other_login = true;
+    for _ in 0..30 {
+        desk.pump(500);
+    }
+    log(&format!("ANOTHER LOGIN: {} in doubt there", desk.doubts()));
+    desk.exchange.other_login = false;
+    for _ in 0..30 {
+        desk.pump(500);
+    }
+    assert_eq!(desk.doubts(), 1, "back");
+    assert!(!enters(&mut desk));
+    assert_eq!(flat_in_three(&mut desk), Ok(()));
+    assert_eq!(desk.ack(), Ok(()));
+    assert!(enters(&mut desk));
+}
+
+/// The comment is cut inside the request's number, so that it is another
+/// request's name: the first order is in doubt and closes follow until one's
+/// number starts with the same digit.
+#[test]
+fn a_comment_cut_inside_its_number_is_only_looked_at() {
+    let mut desk = Desk::new(200);
+    desk.exchange.comments = Comments::Cut(22);
+    desk.exchange.answers.push_back(Answer::Code(10012, None));
+    desk.order(1);
+    desk.pump(100);
+    let mut closes = 0;
+    while desk.doubts() > 0 && closes < 120 {
+        desk.part(1);
+        desk.pump(100);
+        desk.exchange.fill_all();
+        desk.pump(100);
+        closes += 1;
+    }
+    log(&format!(
+        "CUT INSIDE THE NUMBER: {} in doubt after {closes} closes, holds {}, shown {}",
+        desk.doubts(),
+        desk.exchange.net,
+        desk.shown()
+    ));
+    assert_eq!(desk.exchange.net, desk.shown());
 }

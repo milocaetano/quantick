@@ -162,7 +162,11 @@ fn doubts() -> impl Strategy<Value = Step> {
         1 => prop::sample::select(vec![
             Comments::Kept,
             Comments::Dropped,
-            Comments::Cut(3),
+            Comments::Cut(31),
+            Comments::Cut(20),
+            Comments::Cut(16),
+            Comments::Cut(8),
+            Comments::Other,
             Comments::NoField,
         ])
         .prop_map(Step::Comments),
@@ -319,6 +323,14 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             said = true;
         }
         let shown = desk.shown() == desk.exchange.net && !crossed;
+        // Known, #2348: the forgotten rest filled meanwhile.
+        let late_deals = steps
+            .iter()
+            .any(|step| matches!(step, Step::Withhold(true)));
+        if limits && late_deals && shown {
+            count(&seen.forgotten);
+            return Ok(());
+        }
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
         }

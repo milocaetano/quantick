@@ -47,6 +47,8 @@ pub enum Comments {
     Kept,
     Dropped,
     Cut(usize),
+    /// Its own words in place of ours.
+    Other,
     /// An older bridge: the lines have no such field.
     NoField,
 }
@@ -212,6 +214,7 @@ impl Exchange {
             Comments::Kept => json!(tag),
             Comments::Dropped => json!(""),
             Comments::Cut(most) => json!(tag.chars().take(most).collect::<String>()),
+            Comments::Other => json!("q-broker 17"),
             Comments::NoField => Value::Null,
         }
     }

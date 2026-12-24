@@ -30,6 +30,9 @@ pub enum Exit {
     Flatten,
 }
 
+/// As long as the app makes it.
+const TAG: &str = "q12345-1766570000000";
+
 pub struct Desk {
     pub venue: Mt5Venue,
     pub exchange: Exchange,
@@ -40,7 +43,7 @@ pub struct Desk {
 impl Desk {
     pub fn new(net: i64) -> Self {
         let (link, bridge) = FakeBridge::new();
-        let venue = Mt5Venue::new(venue_config("s1"), Box::new(link));
+        let venue = Mt5Venue::new(venue_config(TAG), Box::new(link));
         bridge.connect("bridge-1");
         let mut desk = Self {
             venue,
