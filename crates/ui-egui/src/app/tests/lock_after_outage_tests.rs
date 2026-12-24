@@ -83,8 +83,7 @@ fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_with_the_li
     day.fill_the_one_close();
 }
 
-/// The link is read before the first state: nothing goes out in between. Then
-/// the lock closes once, or not at all if the position went in the outage.
+/// Nothing goes out before the first state; then one close, or none if it is gone.
 #[test]
 fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_after_the_link() {
     for gone in [false, true] {
