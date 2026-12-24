@@ -229,24 +229,38 @@ increasing within it, and a new session may start again at 1. The plugin sends
     `filled: "0"` and never reaches the broker: a queued entry or close sent after
     a flatten would open a position again. The flatten then sends its cancels and
     closes without waiting for their confirmations, because an exit never waits. One
-    venue call that does all of this is fine.
+    venue call that does all of this is fine. The closing order of a flatten is
+    never dropped this way.
 11. A `flatten` that repeats a `request` of the session does nothing at the broker.
     The plugin repeats the `request_result` it gave, or gives none while the first
-    is still running.
+    is still running. The result is final only when no order the flatten may cancel,
+    and no closing order, can still trade; any other order left on the symbol is
+    reported.
+12. While a flatten's closing order may still trade, a new flatten request sends
+    nothing to the broker and gets the running one's result. The plugin reports a
+    closing order `"unknown"` only after its own wait for the broker's answer has
+    ended. That order counts as able to trade until a complete snapshot, requested
+    after it became `"unknown"`, shows the position open and the order absent or
+    still `"unknown"`. It is then released: it no longer holds back a new flatten.
 
 ### What the Core Does
 
 - It sends each `id` once and never again, and treats an unanswered `id` as unknown.
-- An unknown outcome is settled only by a report or snapshot that shows that order,
-  or by the trader's acknowledgement. Absence never settles it, at any venue.
+- An unknown outcome is settled only by a report or snapshot that shows that order
+  with a status other than `"unknown"`, or by the trader's acknowledgement. Absence
+  never settles it, at any venue.
 - It never trusts `exec_status` to block an exit.
 - It never sends a stop and a target as two sets.
 - While a flatten is pending, it reads a move of the position towards zero as the
-  flatten's result.
-- It repeats a `flatten`, under a new `request`, only after an `exec_snapshot`
-  with `complete: true`, requested after the previous flatten, shows the position
-  still open and nothing closing it. A closing order that is `"queued"` or
-  `"unknown"` counts as closing it.
+  flatten's effect.
+- It sends another `flatten`, under a new `request`, only when the trader asks
+  again, and only after an `exec_snapshot` with `complete: true`, requested after
+  the previous flatten, shows the position still open and nothing closing it. A
+  closing order that is `"queued"`, or `"unknown"` and not released by rule 12,
+  counts as closing it.
+- A released order stays unknown, and blocks entries, until it is settled or
+  acknowledged. Before the trader's press can send a second close, the core tells
+  the trader that the released order may still execute.
 
 ### Examples
 
