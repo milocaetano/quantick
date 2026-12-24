@@ -8,7 +8,7 @@
 use quantick_engine::Side;
 use quantick_trading::broker::HaltedAccount;
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
 /// The protocol version this crate speaks. A bridge announcing another is
@@ -80,6 +80,8 @@ pub struct Reply {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct State {
     pub symbol: String,
+    /// The account logged in; login 0, as an older bridge writes it, is none.
+    #[serde(default, deserialize_with = "logged_in")]
     pub account: Option<AccountLine>,
     #[serde(default)]
     pub positions: Vec<PositionLine>,
@@ -103,6 +105,11 @@ pub struct State {
     /// The terminal could not list the account: `own_elsewhere` says nothing.
     #[serde(default)]
     pub own_elsewhere_unknown: bool,
+}
+
+fn logged_in<'de, D: Deserializer<'de>>(line: D) -> Result<Option<AccountLine>, D::Error> {
+    let line = Option::<AccountLine>::deserialize(line)?;
+    Ok(line.filter(|line| line.login != 0))
 }
 
 /// Own exposure on one other symbol: net volume (bought positive), open
