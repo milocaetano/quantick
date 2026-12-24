@@ -3,8 +3,8 @@ use crate::appearance::{AppearanceStore, Builtin, load};
 use crate::scratch::ScratchDir;
 use quantick_appearance::{DARK, LIGHT, ResolvedTheme, Token};
 
-/// The two historical blobs kept as evidence; the other twenty-nine live only as
-/// hashes in `legacy.rs`, with the commit each came from.
+/// The two historical blobs kept as evidence; the others live only as hashes
+/// in `legacy.rs`, with the commit each came from.
 const LIGHT_BLOB: &str = include_str!("legacy-light-d4a42dc1.toml");
 const DARK_BLOB: &str = include_str!("legacy-dark-f32407a0.toml");
 
@@ -32,6 +32,23 @@ fn kept_blobs_hash_into_their_tables_and_any_one_byte_edit_does_not() {
         LIGHT_HASHES.len() + DARK_HASHES.len(),
         "hashes are distinct"
     );
+}
+
+/// Whoever changes a bundled theme is told here to append its hash, so a
+/// copy saved from the bundle before keeps following the bundle.
+#[test]
+fn each_table_ends_on_the_bundle_as_it_is_now() {
+    for (name, table, bundle) in [
+        ("LIGHT_HASHES", &LIGHT_HASHES[..], LIGHT),
+        ("DARK_HASHES", &DARK_HASHES[..], DARK),
+    ] {
+        let now = fnv1a(bundle.replace("\r\n", "\n").as_bytes());
+        assert_eq!(
+            table.last(),
+            Some(&now),
+            "the bundled theme changed: append {now:#018x} to {name} and remove nothing"
+        );
+    }
 }
 
 #[test]
