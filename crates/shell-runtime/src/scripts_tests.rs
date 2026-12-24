@@ -157,6 +157,8 @@ fn the_shell_runtime_injects_a_working_engine() {
 /// A real tape, its renko bricks, and JavaScript alarms and strategies armed
 /// on them through the session's own path on the engine this crate injects.
 mod on_a_tape {
+    use std::time::{Duration, Instant};
+
     use quantick_chart::footprint_series::FootprintSeries;
     use quantick_engine::Bar;
     use quantick_engine::Side;
@@ -412,8 +414,29 @@ mod on_a_tape {
             (strategies.arm_script(request, || warmup)).expect("the example arms");
             let mut account = account(&dir, LockRules::default());
             let mut port = TabPaper::new(&mut account);
+            warmed_up(&mut strategies, &mut port);
             let rang = run_with_poc(&mut strategies, &mut port, &bricks[split..]);
             assert_eq!(rang, expected, "{side:?}");
+        }
+    }
+
+    /// Evaluate until every armed script's warm-up, run on its own thread,
+    /// is in.
+    fn warmed_up<P: StrategyPort>(strategies: &mut TabStrategies<u32>, port: &mut P) {
+        let started = Instant::now();
+        while strategies
+            .script_readings()
+            .iter()
+            .any(|script| script.warming_up)
+        {
+            assert!(started.elapsed() < Duration::from_secs(30), "warms up");
+            std::thread::sleep(Duration::from_millis(2));
+            let print = Print {
+                events: &[],
+                now_ms: 0,
+            };
+            let _ =
+                strategies.evaluate(&[PANE], port, print, |_, _| true, |_, _, _| None, |_| None);
         }
     }
 

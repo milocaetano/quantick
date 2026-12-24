@@ -9,11 +9,20 @@ use super::*;
 use crate::app::control_host::ControlWindow;
 use quantick_session::strategy_desk::DeskState;
 
-/// Each instance's state, in the order the tab lists them.
+/// Each instance's state, in the order the tab lists them, once every
+/// warm-up, run on its own thread, is in.
 fn states(app: &mut QuantickApp) -> Vec<DeskState> {
-    let groups = quantick_control_handlers::strategy_desk::groups(app as &mut ControlWindow);
-    let rows = groups.into_iter().flat_map(|group| group.rows);
-    rows.map(|row| row.state).collect()
+    let started = std::time::Instant::now();
+    loop {
+        let groups = quantick_control_handlers::strategy_desk::groups(app as &mut ControlWindow);
+        let rows = groups.into_iter().flat_map(|group| group.rows);
+        let states: Vec<_> = rows.map(|row| row.state).collect();
+        if !states.contains(&DeskState::WarmingUp) {
+            return states;
+        }
+        assert!(started.elapsed().as_secs() < 30, "the warm-ups finish");
+        std::thread::sleep(std::time::Duration::from_millis(2));
+    }
 }
 
 /// Every place `wanted` was painted, in paint order.

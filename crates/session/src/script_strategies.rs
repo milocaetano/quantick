@@ -135,6 +135,16 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         removed
     }
 
+    /// Take in every warm-up that finished off the frame, so a reading made
+    /// between prints says where each script stands.
+    pub fn catch_up_scripts(&mut self) {
+        for (_, pane) in self.panes_mut() {
+            for script in &mut pane.scripts {
+                script.catch_up();
+            }
+        }
+    }
+
     /// Every armed script, panes in id order, each pane's in arming order.
     #[must_use]
     pub fn script_readings(&self) -> Vec<ScriptReading<D>> {
