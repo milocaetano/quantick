@@ -105,7 +105,7 @@ pub fn an_order_without_an_answer_is_named_and_blocks_entries(desk: &mut dyn Des
         }
         desk.lose_answers();
         let case = format!("link lost {link_lost}");
-        assert_held(desk, &tag, &case);
+        assert_held(desk, &[&tag], &case);
         let doubts = doubts(desk);
         let named = doubts.iter().all(|doubt| {
             matches!(&doubt.kind, MismatchKind::OrderInDoubt { side, volume, price, .. }
@@ -130,7 +130,7 @@ pub fn a_cancel_is_not_held_by_a_doubt(desk: &mut dyn Desk) {
     assert_eq!(desk.sent(), [Sent::Cancel]);
     desk.answer();
     assert!(desk.venue().working_order(resting).is_none());
-    assert_held(desk, &tag, "after the cancel");
+    assert_held(desk, &[&tag], "after the cancel");
 }
 
 /// An order in doubt holds no close and no flatten, on whichever side it is.
@@ -152,47 +152,55 @@ pub fn a_close_and_a_flatten_are_not_held_by_a_doubt(desk: &mut dyn Desk) {
             assert_eq!(closed(&desk.sent()), one, "{case}");
         }
         assert!(desk.venue().position().is_none(), "{side:?} in doubt");
-        assert_held(desk, &tag, "after the flatten");
+        assert_held(desk, &[&tag], "after the flatten");
         acknowledge(desk);
     }
 }
 
-/// States that do not list the order settle nothing, also over a new link.
-/// One that shows it ends the block.
+/// States that do not list the orders settle nothing, also over a new link.
+/// One that shows an order settles that one alone.
 pub fn a_state_settles_a_doubt_only_by_showing_it(desk: &mut dyn Desk) {
-    let tag = leave_in_doubt(desk, Side::Buy);
+    let (_, first) = enter(desk, limit(Side::Buy, 1));
+    let (_, second) = enter(desk, limit(Side::Buy, 1));
+    desk.lose_answers();
     for case in ["the same link", "a new link"] {
         for _ in 0..3 {
             desk.state();
-            assert_held(desk, &tag, case);
+            assert_held(desk, &[&first, &second], case);
         }
         desk.cut();
         desk.restore();
     }
-    desk.show(&tag);
-    assert_free(desk, "shown");
+    desk.show(&first);
+    assert_held(desk, &[&second], "the first is shown");
+    desk.show(&second);
+    assert_free(desk, "both are shown");
 }
 
 /// An acknowledgement of a list that has changed since is refused and frees
-/// nothing. One of the list as it is shown frees entries for good, but not
-/// from an order lost later.
+/// nothing. One of the list as it is shown frees entries, also over a new
+/// link, but not from an order lost later.
 pub fn an_acknowledgement_frees_only_the_list_it_was_shown(desk: &mut dyn Desk) {
     let mut before = desk.venue().reconcile().revision;
     for case in ["the first", "a later one"] {
         let tag = leave_in_doubt(desk, Side::Buy);
         assert!(desk.venue().ack_doubts(before).is_err(), "{case}");
-        assert_held(desk, &tag, case);
+        assert_held(desk, &[&tag], case);
         before = desk.venue().reconcile().revision;
         acknowledge(desk);
         for _ in 0..2 {
             desk.state();
             assert_free(desk, case);
         }
+        desk.cut();
+        desk.restore();
+        assert_free(desk, case);
     }
 }
 
-/// A doubt blocks no other symbol, login or server, is not acknowledged from
-/// there, and is there again on return.
+/// A doubt blocks no other symbol, login or server, and is there again on
+/// return, whatever was lost and acknowledged there. Until then the venue
+/// names its symbol, with ` on login <login>` from another account.
 pub fn a_doubt_holds_only_its_own_symbol_and_account(desk: &mut dyn Desk) {
     let tag = leave_in_doubt(desk, Side::Buy);
     let symbol = doubts(desk).first().map(|doubt| doubt.symbol.clone());
@@ -206,9 +214,10 @@ pub fn a_doubt_holds_only_its_own_symbol_and_account(desk: &mut dyn Desk) {
             _ => format!("{symbol} on login {login}"),
         };
         assert_eq!(desk.venue().doubt_on(), Some(named), "{place:?}");
+        leave_in_doubt(desk, Side::Buy);
         acknowledge(desk);
         desk.go(Place::Home);
-        assert_held(desk, &tag, &format!("back from {place:?}"));
+        assert_held(desk, &[&tag], &format!("back from {place:?}"));
         assert_eq!(desk.venue().doubt_on().as_ref(), Some(&symbol));
     }
 }
@@ -266,7 +275,7 @@ fn enter(desk: &mut dyn Desk, intent: OrderIntent) -> (OrderId, String) {
 fn leave_in_doubt(desk: &mut dyn Desk, side: Side) -> String {
     let (_, tag) = enter(desk, limit(side, 1));
     desk.lose_answers();
-    assert_held(desk, &tag, "no answer");
+    assert_held(desk, &[&tag], "no answer");
     desk.sent();
     tag
 }
@@ -284,9 +293,9 @@ fn tags(desk: &mut dyn Desk) -> Vec<String> {
     doubts(desk).into_iter().filter_map(name).collect()
 }
 
-/// The order `tag` alone is in doubt, and entries wait for it.
-fn assert_held(desk: &mut dyn Desk, tag: &str, case: &str) {
-    assert_eq!(tags(desk), [tag], "{case}");
+/// Those orders and no others are in doubt, and entries wait for them.
+fn assert_held(desk: &mut dyn Desk, held: &[&str], case: &str) {
+    assert_eq!(tags(desk), held, "{case}");
     assert_eq!(desk.venue().entry_block(), Some(ORDER_IN_DOUBT), "{case}");
 }
 

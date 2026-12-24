@@ -11,7 +11,7 @@ use quantick_trading::BrokerVenue;
 use quantick_trading::conduct::{self, Desk, Place, Sent};
 use rust_decimal::Decimal;
 use serde_json::{Value, json};
-use support::{AutoBroker, LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, log_in, order};
+use support::{AutoBroker, LOGIN, MAGIC, Snapshot, account, connected, log_in, order};
 
 /// The venue over the fake bridge, with a broker that fills at once.
 struct Terminal {
@@ -26,6 +26,8 @@ struct Terminal {
     sent: Vec<Sent>,
     /// How many of the bridge's undrained lines are in `sent` already.
     noted: usize,
+    /// The lost orders that turned up, as the bridge lists them.
+    shown: Vec<Value>,
 }
 
 impl Terminal {
@@ -41,6 +43,7 @@ impl Terminal {
             place: Place::Home,
             sent: Vec::new(),
             noted: 0,
+            shown: Vec::new(),
         }
     }
 
@@ -135,9 +138,13 @@ impl Desk for Terminal {
     }
 
     fn show(&mut self, tag: &str) {
-        let mut line = order(501, "buy", "limit", 1, 100, MAGIC);
+        let ticket = 501 + self.shown.len() as u64;
+        let mut line = order(ticket, "buy", "limit", 1, 100, MAGIC);
         line["comment"] = json!(tag);
-        self.push(&self.empty_state().order(line).line());
+        self.shown.push(line);
+        let state = self.shown.iter().cloned();
+        let state = state.fold(self.empty_state(), Snapshot::order);
+        self.push(&state.line());
     }
 
     fn cut(&mut self) {
