@@ -636,20 +636,20 @@ impl HubActor {
                         generation: initial_generation,
                         status: DepthStatus::Connecting,
                     });
-                    let _ = self
-                        .writer
-                        .send(&HostToPluginMsg::SubscribeBook {
-                            symbol: symbol.clone(),
-                            depth: None,
-                        })
-                        .await;
-                    // A plugin already streaming may ignore a second
-                    // subscribe: the kept book is the restart's snapshot.
+                    // The kept book is the snapshot this tab needs. The plugin
+                    // is asked only without one: a second subscribe would
+                    // reach every tab on the symbol.
                     if let Some(cached) = self.cached_books.get(&symbol) {
                         let price_step = self.symbol_tick_sizes.get(&symbol).copied();
-                        if let Some(sub) = self.subscribers.get_mut(&sub_id) {
-                            sub.try_publish_book_image(cached, price_step);
-                        }
+                        sub.try_publish_book_image(cached, price_step);
+                    } else {
+                        let _ = self
+                            .writer
+                            .send(&HostToPluginMsg::SubscribeBook {
+                                symbol,
+                                depth: None,
+                            })
+                            .await;
                     }
                 }
             }
