@@ -187,7 +187,7 @@ fn the_saved_workspace_describes_the_window_that_saved_it() {
         quantick_stores::config::DeclaredLayout::TimeAndFlow
     );
     assert_eq!(tab.split_fraction, Some(0.35));
-    assert_eq!(tab.focus, Some(ui_state::SavedFocus::Flow));
+    assert_eq!(tab.focus, Some(SavedFocus::Flow));
     assert_eq!(
         tab.flow_bars,
         app.active_tab()
@@ -204,8 +204,8 @@ fn the_saved_workspace_describes_the_window_that_saved_it() {
     );
     let chrome = workspace.chrome.expect("the chrome is part of a workspace");
     assert_eq!(chrome.timezone_minutes, -180);
-    assert_eq!(chrome.dock_tab, Some(ui_state::SavedDockTab::Trading));
-    assert_eq!(chrome.rail_dock, ui_state::SavedRailDock::Bottom);
+    assert_eq!(chrome.dock_tab, Some(SavedDockTab::Trading));
+    assert_eq!(chrome.rail_dock, SavedRailDock::Bottom);
     assert!(!chrome.perf_readings);
 }
 

@@ -115,6 +115,13 @@ impl MarketTab for Contract {
     fn history(&mut self, _config: &AppConfig, _act: HistoryAct) -> HistoryOutcome {
         unreachable!("a roll never presses History")
     }
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
+        unreachable!("a roll never asks for candles")
+    }
     fn session(&self) -> SessionSnapshot {
         unreachable!("a roll never presses History")
     }

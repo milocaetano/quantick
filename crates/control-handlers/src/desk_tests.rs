@@ -6,8 +6,8 @@ use quantick_engine::civil::TzOffset;
 use serde_json::json;
 
 use super::*;
+use crate::appearance::{Appearance, AppearancePort};
 use crate::deal_recorder::DealRecorder;
-use crate::settings::SettleError;
 use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow};
 use quantick_control_wire::settings_sections::SettingsReadings;
@@ -24,8 +24,6 @@ struct FakeHost {
     /// What the rows show; each settled act moves it as the window would.
     readings: SettingsReadings,
     settled: Vec<SettingsAct>,
-    /// What every settle answers instead of landing.
-    refusal: Option<SettleError>,
 }
 
 /// The fake's desk, lent for one call.
@@ -44,6 +42,11 @@ impl Lend<Desk> for NoDesk {
         None
     }
 }
+impl Lend<Appearance> for NoDesk {
+    fn lend(&mut self) -> Box<dyn AppearancePort + '_> {
+        panic!("only the published spec is read")
+    }
+}
 
 impl DealRecordingPort for Door<'_> {
     fn deal_recorder(&mut self, _index: usize) -> Option<&mut dyn DealRecorder> {
@@ -55,20 +58,17 @@ impl SettingsOwner for Door<'_> {
     fn readings(&self) -> SettingsReadings {
         self.0.readings
     }
-    fn settle(&mut self, act: SettingsAct) -> Result<(), SettleError> {
-        if let Some(refusal) = self.0.refusal.clone() {
-            return Err(refusal);
-        }
+    fn settle(&mut self, act: SettingsAct) {
         let readings = &mut self.0.readings;
         match act {
             SettingsAct::Timezone(zone) => readings.timezone = zone,
             SettingsAct::PerfReadings(on) => readings.show_perf = on,
             SettingsAct::ProgressiveHistory(on) => readings.progressive_history = on,
             SettingsAct::VenueLeadIn(on) => readings.venue_lead_in = on,
-            _ => {}
+            SettingsAct::RecordDeals(on) => readings.record_deals = on,
+            SettingsAct::OpenAppearance => {}
         }
         self.0.settled.push(act);
-        Ok(())
     }
 }
 
@@ -96,7 +96,6 @@ impl DeskOwner for Door<'_> {
                 host.imports += 1;
                 true
             }
-            DeskAct::ReadReopen => host.reopen,
             DeskAct::SetReopen(reopen) => {
                 host.reopen = if host.write_fails {
                     host.reopen
@@ -106,6 +105,9 @@ impl DeskOwner for Door<'_> {
                 !host.write_fails
             }
         }
+    }
+    fn reopens_on_launch(&self) -> bool {
+        self.0.reopen
     }
 }
 
@@ -273,7 +275,7 @@ fn an_offset_the_row_does_not_list_is_refused_before_anything_settles() {
     let (mut host, mut access, actor) = parts();
     for value in [
         json!({ "perf_readings": true, "timezone_offset_minutes": 61 }),
-        json!({ "perf_readings": true, "record_deals": true }),
+        json!({ "perf_readings": true, "theme": "light" }),
     ] {
         let refusal =
             run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
@@ -285,16 +287,65 @@ fn an_offset_the_row_does_not_list_is_refused_before_anything_settles() {
     assert!(refusal.message.contains("the desk is unavailable"));
 }
 
+/// `settings.set` has no name for the Agent access switch, so an agent that
+/// asks for it is refused, whichever way it turns it.
 #[test]
-fn a_row_that_does_not_land_answers_its_reason_as_a_control_error() {
+fn an_agent_that_switches_agent_access_is_refused() {
     let (mut host, mut access, actor) = parts();
-    host.refusal = Some(SettleError::Theme("disk full".to_owned()));
-    let value = json!({ "perf_readings": true });
-    let refusal =
-        run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
-    assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST);
-    assert_eq!(refusal.message, "disk full");
+    assert_eq!(actor.actor_kind, ActorKind::Agent);
+    for value in [
+        json!({ "agent_access": true }),
+        json!({ "agent_access": false }),
+        json!({ "agent_switch": true, "perf_readings": true }),
+    ] {
+        let refusal =
+            run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
+        assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST, "{value}");
+    }
+    assert!(host.settled.is_empty(), "a refused call changes nothing");
+}
+
+/// No click in Settings joins a replay's trace.
+#[test]
+fn the_settings_calls_stay_off_a_replays_trace() {
+    use quantick_control_host::actions::ReplayTrace::Excluded;
+    use quantick_control_wire::appearance::ApplyInput;
+    for spec in [
+        <SettingsOpenInput as Call<FakeHost>>::SPEC,
+        <SettingsSetInput as Call<FakeHost>>::SPEC,
+        <AppearanceOpen as Call<FakeHost>>::SPEC,
+        <ApplyInput as Call<NoDesk>>::SPEC,
+    ] {
+        assert_eq!(spec.replay, Excluded, "{}", spec.spec.id);
+    }
+}
+
+/// The trader's own click opens the section no connection may, and only while
+/// the hand making the call is the trader's.
+#[test]
+fn only_the_traders_own_hand_opens_agent_access() {
+    let (mut host, mut access, mut actor) = parts();
+    let value = json!({ "section": "agent_access" });
+    for kind in [ActorKind::Agent, ActorKind::Automation, ActorKind::HumanUi] {
+        actor.actor_kind = kind;
+        let answer = run_call::<SettingsOpenInput, _>(&mut host, &mut access, &actor, &value);
+        assert_eq!(answer.is_ok(), kind == ActorKind::HumanUi, "{kind:?}");
+        assert_eq!(host.section.is_some(), answer.is_ok(), "{kind:?}");
+    }
     assert!(access.events.is_empty());
+}
+
+#[test]
+fn the_appearance_row_and_the_record_row_settle_through_their_calls() {
+    let (mut host, mut access, actor) = parts();
+    let opened = run_call::<AppearanceOpen, _>(&mut host, &mut access, &actor, &json!({}));
+    assert_eq!(opened.unwrap(), json!({ "opened": true }));
+    let value = json!({ "record_deals": true });
+    let answer = run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap();
+    assert_eq!(answer["record_deals"], true);
+    let settled = [SettingsAct::OpenAppearance, SettingsAct::RecordDeals(true)];
+    assert_eq!(host.settled, settled);
+    assert!(access.events.is_empty(), "neither writes a row");
 }
 
 #[test]
@@ -305,6 +356,7 @@ fn every_call_has_a_readback() {
         [
             "settings.open",
             "settings.set",
+            "settings.appearance.open",
             "desk.save",
             "desk.export",
             "desk.import",

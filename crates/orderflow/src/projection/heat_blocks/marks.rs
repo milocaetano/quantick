@@ -680,7 +680,7 @@ fn context_events(
         let mut before = window
             .kept_between(from_ms, heat.start_ms)
             .unwrap_or_else(|| {
-                sweep(heat, from_ms, heat.start_ms.saturating_add(1))
+                sweep(heat, heat.prices, from_ms, heat.start_ms.saturating_add(1))
                     .events
                     .into_iter()
                     .filter(|event| {

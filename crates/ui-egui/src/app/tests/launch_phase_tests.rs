@@ -182,7 +182,7 @@ fn a_stray_store_hook_in_a_default_build_turns_saving_off_and_says_so() {
 
     let dir = crate::scratch::thread_dir("ds7-refused");
     let workspace = dir.join("ui-state.toml");
-    assert!(quantick_stores::ui_state::save(&workspace, &ui_state::Workspace::default()).is_err());
+    assert!(quantick_stores::ui_state::save(&workspace, &Workspace::default()).is_err());
     let layouts = quantick_stores::layouts::save(
         &dir.join("layouts.toml"),
         &quantick_workspace::layout_document::LayoutBook::default(),
@@ -284,7 +284,7 @@ fn configuration_alone_keeps_saving_on() {
 
     let dir = crate::scratch::thread_dir("ds7-allowed");
     let workspace = dir.join("ui-state.toml");
-    assert!(quantick_stores::ui_state::save(&workspace, &ui_state::Workspace::default()).is_ok());
+    assert!(quantick_stores::ui_state::save(&workspace, &Workspace::default()).is_ok());
     assert!(workspace.is_file());
     let (app, _evt, _cmd, _book) = test_app();
     assert_eq!(app.status_model().saves_off, None);

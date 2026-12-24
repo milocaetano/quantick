@@ -1126,3 +1126,27 @@ fn every_look_the_shipped_feeds_name_is_shipped() {
         assert!(!lines.contains("FEED_BUBBLE_PRESET"), "{lines}");
     }
 }
+
+/// An asset saved on the removed colourful L2 look opens in the default
+/// colours with one line logged, no error, and its other settings kept.
+#[test]
+fn an_asset_saved_on_the_removed_colourful_look_opens_bluish_and_keeps_the_rest() {
+    let asset = "[assets.\"BTCUSDT\"]\nbubbles = true\n";
+    let saved = SAVED.replace(asset, &format!("{asset}heat_colours = \"colourful\"\n"));
+    assert_ne!(saved, SAVED);
+    let (read, lines) = logged(|| bubble_assets::parse(&saved).expect("the file loads"));
+    let named: Vec<_> = (lines.lines())
+        .filter(|line| line.contains("HEAT_COLOURS_UNKNOWN"))
+        .collect();
+    assert_eq!(named.len(), 1, "{lines}");
+    assert!(named[0].contains("colourful"), "{lines}");
+    let entry = read.get("BTCUSDT").expect("its entry");
+    assert_eq!(entry.heat_colours, None);
+    assert_eq!(
+        HeatmapConfig::default().heat_profile,
+        quantick_orderflow::HeatColours::Bluish.profile()
+    );
+    let without = bubble_assets::parse(SAVED).expect("the file loads");
+    assert_eq!(Some(entry), without.get("BTCUSDT"));
+    assert_eq!(read.assets.len(), without.assets.len());
+}

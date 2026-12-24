@@ -107,7 +107,7 @@ fn a_look_made_for_white_only_darkens_with_size() {
 #[test]
 fn the_l2_reset_leaves_the_bubble_palette() {
     let mut l2 = HeatmapConfig {
-        heat_colours: Some(HeatColours::Colourful),
+        heat_colours: Some(HeatColours::Classic),
         palette: PaletteChoice::legacy(),
         ..HeatmapConfig::default()
     };
@@ -122,8 +122,8 @@ fn the_l2_reset_leaves_the_bubble_palette() {
 fn a_colour_switch_keeps_the_tapes_groups() {
     let before = HeatmapConfig::default();
     let mut after = before.clone();
-    after.heat_colours = Some(HeatColours::Colourful);
-    after.heat_profile = HeatColours::Colourful.profile();
+    after.heat_colours = Some(HeatColours::Classic);
+    after.heat_profile = HeatColours::Classic.profile();
     assert!(after.same_tape_grouping(&before));
     assert_eq!(after.tape_fold(), before.tape_fold());
     assert!(!after.same_tape_settings(&before), "the book reads again");
