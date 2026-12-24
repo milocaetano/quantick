@@ -94,7 +94,7 @@ pub struct Heat {
     pub colours: Option<HeatColours>,
     /// The live Tape averages its levels over time.
     pub smooth: bool,
-    /// The white ground's switch; `None` while the theme has none.
+    /// Whether the pane is on the white ground; `None` while the theme has none.
     pub lights: Option<bool>,
 }
 
@@ -125,7 +125,7 @@ pub struct Reading<'a> {
     pub look: &'a BubbleLook,
     /// The settings worn: the Trail's own style and the L2's colours are read off them.
     pub config: &'a HeatmapConfig,
-    /// The white ground's switch; `None` while the theme has none.
+    /// Whether the pane is on the white ground; `None` while the theme has none.
     pub lights: Option<bool>,
 }
 
@@ -206,14 +206,24 @@ impl Facts {
 }
 
 /// What a picture shows: a side's style, named as the row offers it, or
-/// the L2 in one of its colour looks.
+/// the L2 in one of its colour looks on the dark ground or, `true`, the white.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pictured {
     Style(LaneSide, Option<String>),
-    Colours(HeatColours),
+    Colours(HeatColours, bool),
 }
 
 impl Pictured {
+    /// Whether the picture is drawn on the white ground: colours on their
+    /// own, a style on the pane's (`lights`).
+    #[must_use]
+    pub const fn lit(&self, lights: bool) -> bool {
+        match self {
+            Self::Colours(_, white) => *white,
+            Self::Style(..) => lights,
+        }
+    }
+
     /// The picture inside `rect` by the chart's own painters, on the ground
     /// `canvas` and `theme` paint; `None` when the Tape has no such look.
     #[must_use]
@@ -242,7 +252,7 @@ impl Pictured {
                 let tick = (name.as_deref()).and_then(|name| look.presets().tick_spheres(name));
                 trail_sample(rect, tick.map(|tick| (tick, config.palette)), canvas, theme)
             }
-            Self::Colours(colours) => {
+            Self::Colours(colours, _) => {
                 let mut config = config.clone();
                 (config.heat_colours, config.heat_profile) = (Some(*colours), colours.profile());
                 colours_sample(rect, &style_of(&config))
@@ -278,12 +288,11 @@ pub enum Act {
     ShowTrail(bool),
     /// The side wears the look named; `None` is the Trail's plain style.
     Look(LaneSide, Option<String>),
-    /// The L2 wears these colours; `Some(true)` also turns the white ground
-    /// on, `None` leaves it where it stands.
+    /// The L2 wears these colours on this ground, white or dark; `None`
+    /// where the theme has one ground only.
     Colours(HeatColours, Option<bool>),
     /// The live Tape averages its L2 over time, or shows every level.
     Smooth(bool),
-    WhiteGround(bool),
 }
 
 /// The layers and the size target one side's rows act on.
@@ -340,7 +349,6 @@ impl Act {
                 };
                 vec![heat(None, Some(model))]
             }
-            Self::WhiteGround(on) => vec![lights(on)],
             other => other.call(at, view).into_iter().collect(),
         }
     }
@@ -349,7 +357,7 @@ impl Act {
     fn call(self, (tab_id, pane_id): (u64, u64), view: LaneView) -> Option<Invoke> {
         let (tab_id, pane_id) = (WireU64::new(tab_id), WireU64::new(pane_id));
         Some(match self {
-            Self::Colours(..) | Self::Smooth(_) | Self::WhiteGround(_) => return None,
+            Self::Colours(..) | Self::Smooth(_) => return None,
             Self::Layer(layer, visible) => Invoke::new(
                 CommandId::new(SET_VISIBILITY.id),
                 &SetVisibilityInput {
@@ -408,7 +416,6 @@ pub enum Turn {
     Layer(ChartLayer),
     Trail,
     Smooth,
-    WhiteGround,
 }
 
 impl Turn {
@@ -418,7 +425,6 @@ impl Turn {
             Self::Layer(layer) => Act::Layer(layer, on),
             Self::Trail => Act::ShowTrail(on),
             Self::Smooth => Act::Smooth(on),
-            Self::WhiteGround => Act::WhiteGround(on),
         }
     }
 }
@@ -553,42 +559,31 @@ fn side_rows(side: LaneSide, facts: &Facts) -> Vec<Row> {
     rows
 }
 
-/// The rows of the L2's colours, which both sides share.
+/// The rows of the L2's colours, which both sides share: every look on the
+/// dark ground and on the white, each picture on its own ground, so a press
+/// is the colours and the ground at once and the pair worn is the one marked.
 fn colour_rows(heat: Heat) -> Vec<Row> {
-    let row = |label, control, off| Row {
-        label,
-        control,
-        off,
-        note: None,
+    let on_white = heat.lights.unwrap_or(false);
+    let row = |label, white: bool| {
+        let pictures = HeatColours::ALL.iter().map(|&colours| Picture {
+            what: Pictured::Colours(colours, white),
+            label: colours.label().to_owned(),
+            worn: heat.colours == Some(colours) && on_white == white,
+            act: Act::Colours(colours, heat.lights.map(|_| white)),
+        });
+        let config = heat.colours.is_none() && on_white == white;
+        Row {
+            label,
+            control: Control::Pictures {
+                pictures: pictures.collect(),
+                per_row: 4,
+                current: config.then(|| APP_CONFIG_COLOURS.to_owned()),
+            },
+            off: (white && heat.lights.is_none()).then_some(NO_WHITE_GROUND),
+            note: None,
+        }
     };
-    // Black and white is the look for the white ground, so its pick turns
-    // the ground on; any other pick leaves the ground where it stands.
-    let pictures = HeatColours::ALL.iter().map(|&colours| Picture {
-        what: Pictured::Colours(colours),
-        label: colours.label().to_owned(),
-        worn: heat.colours == Some(colours),
-        act: Act::Colours(
-            colours,
-            (heat.lights.is_some() && colours == HeatColours::BlackAndWhite).then_some(true),
-        ),
-    });
-    let colours = Control::Pictures {
-        pictures: pictures.collect(),
-        per_row: 4,
-        current: heat
-            .colours
-            .is_none()
-            .then(|| APP_CONFIG_COLOURS.to_owned()),
-    };
-    let ground = Control::Switch {
-        on: heat.lights.unwrap_or(false),
-        turns: Turn::WhiteGround,
-    };
-    let no_ground = heat.lights.is_none().then_some(NO_WHITE_GROUND);
-    vec![
-        row("Colours", colours, None),
-        row("White ground", ground, no_ground),
-    ]
+    vec![row("On dark", false), row("On white", true)]
 }
 
 /// The page for a pane showing `facts`.

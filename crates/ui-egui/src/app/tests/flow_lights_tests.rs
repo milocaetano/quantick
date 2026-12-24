@@ -1,5 +1,5 @@
-//! The flow pane's lights: the named call the settings page's White ground row
-//! sends, and its place in the saved tab. The band carries no key for them.
+//! The flow pane's lights: the named call the settings page's colour rows
+//! send, and its place in the saved tab. The band carries no key for them.
 use super::*;
 use quantick_appearance::ChartSurface;
 use quantick_control_wire::orderflow_settings::LIGHTS_CAPABILITY_ID;

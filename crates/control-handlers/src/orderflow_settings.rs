@@ -306,10 +306,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.lights.set",
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band; Order flow settings, White ground and the Black and white colours; Light theme only",
+        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band; Order flow settings, the On dark and On white colour rows; Light theme only",
         keys: &[(
             Source::Authored,
-            "the White ground switch is drawn by the order-flow settings page, not a registry entry",
+            "the colour rows are drawn by the order-flow settings page, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
     },
