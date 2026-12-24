@@ -643,7 +643,7 @@ bye                          optional clean goodbye
 ### exec_hello
 
 ```json
-{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}
+{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c","halts_by_account":true}
 ```
 
 `instance` is unique per bridge process. Quantick compares it across
@@ -668,14 +668,14 @@ unknown outcome. Quantick sends no order request before it has been handed
 the time.
 
 ```json
-{"type":"watch","id":"a1b2-1","symbol":"WINZ26"}
+{"type":"watch","id":"a1b2-1","symbol":"WINZ26","halts_by_account":true}
 {"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000}
 {"type":"submit","id":"a1b2-3","symbol":"WINZ26","side":"sell","kind":"limit","volume":"1","price":"125300","sl":null,"tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-3","expires_ms":1763380806000}
 {"type":"cancel","id":"a1b2-4","order":601,"expires_ms":1763380806000}
 {"type":"modify","id":"a1b2-5","order":601,"price":"125250","sl":null,"tp":"124900","expires_ms":1763380806000}
 {"type":"sltp","id":"a1b2-6","symbol":"WINZ26","position":77,"sl":"124800","tp":"125400","magic":7710001,"expires_ms":1763380806000}
 {"type":"close","id":"a1b2-7","position":77,"volume":"1","magic":7710001,"deviation":10,"comment":"a1b2-7","expires_ms":1763380806000}
-{"type":"halt","id":"a1b2-8"}
+{"type":"halt","id":"a1b2-8","accounts":[{"login":1234567,"server":"Broker-DEMO"}]}
 {"type":"resume","id":"a1b2-9"}
 ```
 
@@ -717,19 +717,40 @@ sentinel file whose path quantick passes at launch as `--halt-file` (with
 `--magic` and `--deviation` for its closes); by default `kill-switch.halt`
 beside `trading-lock.toml` (`[broker.metatrader] halt_file` overrides it).
 The bridge checks the file every pass, and a `halt` request writes it, so a
-halt survives a restart of either side. Only `resume` removes it. While
-latched, on the bridge's own magic only and on every symbol, the bridge:
+halt survives a restart of either side. Only `resume` removes it.
+
+A halt is for the accounts it names (`accounts`, kept in the file), and one
+more `halt` adds to them. The file is `halted` and, on a second line, the
+accounts; written by hand it may name them the same way:
+
+    halted
+    [{"login": 1234567, "server": "Broker-DEMO"}]
+
+A file without an account refuses entries and closes nothing.
+
+Update quantick first, or both together, never the bridge alone. A quantick
+that names accounts says so in its `watch` (`halts_by_account`). With an older
+one connected the bridge does as before: a file without an account closes on
+the account logged in, and its `halt` closes on that account and, until it
+disconnects, on any other logged in. On an account no halt is for, it is told
+`"halted":false`, as its waiting exits would wait for a sweep.
+
+While latched, on the bridge's own magic only and on every symbol, the bridge:
 
 1. refuses every `submit`, a `modify` that moves an order's price, and a
    `modify` or `sltp` that moves a stop away from the price, removes it, or
    moves it on a side it cannot name (`retcode` `null`,
    `"code":"kill.halted"`); cancels, closes, tightened stops and edited
    targets still run;
-2. every second for as long as it is latched, reads the whole account,
+2. every second for as long as it is latched, and only while an account it
+   is for is logged in, reads the whole account,
    cancels every own working order, and on a symbol with none left closes
    every own position at market. Its own closes still working are left
-   alone; one is sent again only once it is gone and the position remains.
-   A failed read is retried, never taken as flat.
+   alone; one is sent again only once it is gone and the position remains,
+   and one the terminal gave no clear answer to only after 3 seconds.
+   A failed read is retried, never taken as flat. The account is read again
+   before each send: if it is another one or cannot be read, nothing more is
+   sent, and what is left waits for the next pass on the right account.
 
 Orders and positions with another magic are never touched. `halt` is
 answered `{"type":"reply","id":…,"retcode":null,"durable":true,"halted":true}`,
@@ -787,7 +808,9 @@ One line holds everything about the watched symbol, so quantick applies it as
 one fact — deals before positions. Pushed when anything in it changes, after
 every reply, and at least every two seconds.
 
-- `account` — `null` when the terminal is logged out. `trade_mode` is
+- `account` — `null` when the terminal is logged out, or could not list its
+  positions or orders. The lists beside it say nothing: quantick keeps showing
+  what it read last, marked as such, and sends nothing. `trade_mode` is
   `demo`, `contest` or `real`, read from `account_info().trade_mode`.
   `margin_mode` is `netting`, `exchange` or `hedging`; quantick refuses a
   hedging account (the bridge reports it, it does not refuse it).
@@ -809,7 +832,8 @@ every reply, and at least every two seconds.
   terminal writes late, stamped older than the newest one already pushed, is
   pushed when the bridge next reads the whole history window (every ten
   seconds), once.
-- `halted` — the bridge's kill switch is latched (account-wide).
+- `halted` — the bridge's kill switch is latched: entries are refused on
+  every account. `halted_on`, while latched, lists the accounts it is for.
 - `own_elsewhere` — own-magic exposure on every symbol but the watched one,
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not
