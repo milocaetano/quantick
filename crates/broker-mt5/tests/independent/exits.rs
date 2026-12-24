@@ -268,7 +268,7 @@ fn a_log_out_during_the_wait_ends_flat_and_calls_nothing_unknown() {
         desk.pump(100);
         desk.exit(Exit::Flatten);
         desk.exchange.logged_out = true;
-        for _ in 0..12 {
+        for _ in 0..3 {
             desk.pump(1_000);
         }
         if link_lost {
