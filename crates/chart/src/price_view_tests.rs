@@ -1,6 +1,13 @@
 use super::*;
-use quantick_appearance::ResolvedTheme;
+use crate::axis_scene::{PriceAxis, last_price};
+use crate::bar_progress::BarProgressReading;
+use crate::constants::AXIS_LABEL_FONT_PX;
+use crate::flow_geometry::FlowRect;
+use crate::price_tag::TAG_EDGE_PX;
+use quantick_appearance::scene::{ScenePrim, TextMeasure};
+use quantick_appearance::{FontRole, ResolvedTheme};
 use quantick_engine::{Side, Trade};
+use rust_decimal::Decimal;
 
 const AUTO: (f64, f64) = (100.0, 110.0);
 
@@ -483,16 +490,82 @@ fn a_gutter_fits_the_longest_price_its_axis_writes() {
         let mut gutter = Gutter::of(decimals, metrics);
         gutter.over_panes = over_panes;
         let settled = gutter.settled(price, range);
-        let text = glyphs * 0.6 * metrics.price_size + 9.0;
+        let text = glyphs * 0.6 * metrics.price_size + 12.0;
         let expected = width.unwrap_or(text);
         assert!((settled - expected).abs() < 1e-3, "{row}: {settled}");
         assert_eq!(gutter.frame(price, range), settled, "{row}: it stands");
         assert_eq!(gutter.view.moves_in(), None, "{row}: nothing more is due");
         let scale = gutter.view.scale(range, 0.0, 600.0);
-        assert_eq!(scale.tag_room(), settled - 9.0, "{row}: its tags' room");
+        assert_eq!(scale.tag_room(), settled - 12.0, "{row}: its tags' room");
     }
     let tick_5 = Gutter::of(0, light_axes()).settled("169800", (169_000.0, 170_500.0));
     assert!(tick_5 < 72.0, "narrower than the old column: {tick_5}");
+}
+
+/// Every glyph as wide as the axis font's own.
+struct Mono;
+
+impl TextMeasure for Mono {
+    fn measure(&self, text: &str, _font: FontRole, size: f32) -> [f32; 2] {
+        [text.chars().count() as f32 * 0.6 * size, size]
+    }
+}
+
+/// The last-price tag of a time chart, which counts the bar down, and of an
+/// order-flow chart, which counts its trades, end at one distance from the
+/// pane's edge, whatever the second line says and with panes under the chart.
+#[test]
+fn the_widest_tag_keeps_one_margin_on_a_time_and_on_a_flow_chart() {
+    let count = |done, target: u32| BarProgressReading::Count {
+        done: Decimal::from(done),
+        target: target.into(),
+        unit: "trades",
+    };
+    let left = |remaining_ms| BarProgressReading::Remaining {
+        length_ms: 86_400_000,
+        remaining_ms,
+    };
+    let range = (179_000.0, 180_500.0);
+    let bar = Bar::opened_by(&print("179785"));
+    let theme = ResolvedTheme::parse(quantick_appearance::DARK).unwrap();
+    let candles = crate::style::CandleStyle::default();
+    for metrics in [AxisMetrics::default(), light_axes()] {
+        for reading in [
+            None,
+            Some(left(24_000)),
+            Some(left(86_399_000)),
+            Some(count(28, 50)),
+            Some(count(999_900, 999_900)),
+        ] {
+            let mut gutter = Gutter::of(0, metrics);
+            let width = gutter.settled("179785", range);
+            let scale = gutter.view.scale(range, 0.0, 600.0);
+            let chart = FlowRect {
+                left: 0.0,
+                top: 0.0,
+                right: 500.0,
+                bottom: 600.0,
+            };
+            let axis = PriceAxis {
+                chart,
+                axis_x: chart.right,
+                scale: &scale,
+            };
+            let prims = last_price(&axis, &bar, reading, &candles, &theme, &Mono);
+            let chip = prims.iter().find_map(|prim| match prim {
+                ScenePrim::Rect([_, _, right, _], ..) => Some(*right),
+                _ => None,
+            });
+            let margin = chart.right + width - chip.expect("a filled tag");
+            // A theme whose labels are larger than its tags leaves short ones more.
+            let larger = 6.0 * 0.6 * (metrics.price_size - AXIS_LABEL_FONT_PX);
+            let spare = margin - TAG_EDGE_PX;
+            assert!(
+                (-1e-3..=larger + 1e-3).contains(&spare),
+                "{reading:?}: {margin}"
+            );
+        }
+    }
 }
 
 /// An opening chart is laid out at its fitted width from its first candles.
@@ -519,7 +592,7 @@ fn a_gutter_opens_on_the_newest_price_and_never_again() {
 fn a_gutter_without_a_last_price_fits_its_range() {
     let mut gutter = Gutter::of(0, light_axes());
     (gutter.view).follow(None, (1_000_000.0, 1_000_100.0), LiveFrame::default());
-    let seven = 7.0 * 0.6 * gutter.metrics.price_size + 9.0;
+    let seven = 7.0 * 0.6 * gutter.metrics.price_size + 12.0;
     assert!((gutter.width() - seven).abs() < 1e-3);
 }
 
@@ -606,7 +679,7 @@ fn a_gutter_holds_the_tags_longer_than_its_own_prices() {
     assert_eq!(gutter.settled("169800", near), six, "under the hand");
     gutter.busy = false;
     let eight = gutter.settled("169800", near);
-    let text = 8.0 * 0.6 * gutter.metrics.price_size + 9.0;
+    let text = 8.0 * 0.6 * gutter.metrics.price_size + 12.0;
     assert!((eight - text).abs() < 1e-3, "{eight}");
     gutter.view.hold_tags(0);
     assert_eq!(gutter.settled("169800", near), eight, "the position closed");
