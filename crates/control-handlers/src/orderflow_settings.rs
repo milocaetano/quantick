@@ -315,7 +315,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
         keys: &[(
             Source::Authored,
-            "the colour rows are drawn by the order-flow settings page, not a registry entry",
+            "the colour rows are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
     },

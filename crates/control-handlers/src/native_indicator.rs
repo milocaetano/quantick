@@ -165,7 +165,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Remove a native indicator",
         keys: &[(
             Source::Authored,
-            "the legend row close, which the toolbar enum sees only as `RemoveIndicator`",
+            "a close button, which the toolbar enum sees only as `RemoveIndicator`",
         )],
         mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID]),
     },

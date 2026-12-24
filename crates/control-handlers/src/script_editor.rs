@@ -108,7 +108,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     title: "Read, copy, edit and run script source",
     keys: &[(
         Source::Authored,
-        "Source code icon / Run (Ctrl+Enter) / Make a copy / Close / source text editor",
+        "buttons, a shortcut and a text editor, not registry entries",
     )],
     mapping: Mapping::Capabilities(&["indicator.library.edit", "script.save"]),
 }];

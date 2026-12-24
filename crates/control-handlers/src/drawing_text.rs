@@ -266,7 +266,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.text.repeat",
         title: "Place another independent note in the selected style",
-        keys: &[(Source::Authored, "the text properties bar repeat button")],
+        keys: &[(
+            Source::Authored,
+            "the repeat button is a widget, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&["annotate.text.repeat"]),
     },
 ];

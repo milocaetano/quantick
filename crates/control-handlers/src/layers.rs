@@ -179,7 +179,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Show discreet aggression dots over tick candles",
         keys: &[(
             Source::Authored,
-            "the per-pane candle aggression layer is opt-in and has no glyph on a capsule or header",
+            "the per-pane candle aggression layer is opt-in and has no `LayerToggle` glyph",
         )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
@@ -198,10 +198,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.live_strip.toggle",
         title: "Switch the live depth strip on or off",
-        keys: &[(
-            Source::Authored,
-            "the strip is switched from the pane's layer menu and has no glyph on a header",
-        )],
+        keys: &[(Source::Authored, "the strip has no `LayerToggle` glyph")],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
     UiBehaviour {
@@ -221,7 +218,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Give the tape its own canvas without candles",
         keys: &[(
             Source::Authored,
-            "the per-pane order-flow menu and the settings page's switch are not pane header LayerToggle entries",
+            "its menu row and switch are not `LayerToggle` entries",
         )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
@@ -230,7 +227,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Draw the tape at execution time and price beside the candles",
         keys: &[(
             Source::Authored,
-            "the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries",
+            "its menu row and checkbox are not `LayerToggle` entries",
         )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
@@ -239,7 +236,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Draw the best bid and best ask as thin stepped lines on the tape",
         keys: &[(
             Source::Authored,
-            "the per-pane order-flow menu and settings checkbox are not pane header LayerToggle entries",
+            "its menu row and checkbox are not `LayerToggle` entries",
         )],
         mapping: Mapping::Capabilities(&["layers.visibility.set"]),
     },
