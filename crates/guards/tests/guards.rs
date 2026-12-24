@@ -438,10 +438,9 @@ fn run_report() -> String {
     String::from_utf8(output.stdout).expect("the report is UTF-8")
 }
 
-/// The one-way crate graph. It lived under `crates/pine/tests/` until this
-/// guard replaced it, where it ran only when a session happened to be
-/// building `pine` — so the check that answers "did I just add a reverse
-/// edge?" was the most expensive question in the repository to ask.
+/// The one-way crate graph. It once lived in one crate's `tests/`,
+/// where it ran only when a session happened to be building that crate — so
+/// the check that answers "did I just add a reverse edge?" was the most expensive question in the repository to ask.
 #[test]
 fn the_crate_graph_runs_one_way() {
     assert_clean(TESTED[6]);

@@ -353,6 +353,7 @@ fn the_aim_lives_across_the_aim_area_where_the_band_has_no_width() {
     let mut desk = Desk::default();
     let at = Point::new(400.0, 250.0);
 
+    desk.handle_input(&account, &tape_only(at, true, false), Some(&LinearAxis));
     let pressed = desk.handle_input(&account, &tape_only(at, true, true), Some(&LinearAxis));
     assert_eq!(
         pressed.command,

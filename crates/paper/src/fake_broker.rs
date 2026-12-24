@@ -33,6 +33,8 @@ pub struct Script {
     pub trade_mode: Option<TradeMode>,
     /// A fill print delivered by the broker poll instead of the chart tape.
     pub poll_print: Option<Trade>,
+    /// Every entry the account sent.
+    pub submits: u32,
     /// Every flatten the account sent.
     pub flattens: u32,
     /// A flatten is counted and goes no further: the broker will refuse it.
@@ -67,6 +69,7 @@ impl FakeBroker {
 
 impl TradingVenue for FakeBroker {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        self.script.borrow_mut().submits += 1;
         self.sim.submit(intent)
     }
     fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {

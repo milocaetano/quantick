@@ -170,10 +170,7 @@ fn a_failing_script_disarms_alone_and_its_sibling_keeps_ringing() {
 #[test]
 fn arming_refuses_a_pine_file_and_arms_nothing() {
     let mut strategies = TabStrategies::default();
-    let rsi = (
-        "rsi.pine",
-        include_str!("../../pine/tests/fixtures/library/rsi.pine"),
-    );
+    let rsi = ("rsi.pine", FLIP.1);
     let refused = arm(&mut strategies, rsi, ScriptPlacement::Anywhere);
     assert_eq!(
         refused,

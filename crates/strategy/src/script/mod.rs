@@ -8,8 +8,8 @@
 //! [`crate::script_runtime`], on the host indicators share: each
 //! `alert(message, { side })` its body raises on a closed bar is a ring, or
 //! a `strategy()`'s entry intent, and the trigger, runner, alarm and order
-//! path act on it. Its contract is `quantick.d.ts` beside the port. Pine is
-//! for indicators: a `.pine` file is never armed.
+//! path act on it. Its contract is `quantick.d.ts` beside the port. Only a
+//! `.js` file is armed.
 //!
 //! An instance ([`ScriptInstance`]) is armed [`Execution::AlarmOnly`]: it
 //! judges every bar exactly as a trading instance would and places nothing.
@@ -29,7 +29,8 @@ mod js;
 mod placement;
 mod trigger;
 
-pub use compiled::{ArmRefusal, NOT_JAVASCRIPT, Script, ScriptFault};
+pub use crate::script_runtime::NOT_JAVASCRIPT;
+pub use compiled::{ArmRefusal, Script, ScriptFault};
 pub use instance::{ArmSpec, ScriptInstance, ScriptState};
 pub use placement::{ResolvedPlacement, ScriptPlacement};
 pub use trigger::{SCRIPT_FAULT, ScriptTrigger, WARMUP_BARS};

@@ -13,8 +13,12 @@ use serde::Deserialize;
 use crate::error::SourceError;
 
 mod broker;
+mod broker_symbols;
 
-pub use broker::{BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings};
+pub use broker::{
+    BrokerSettings, MAX_DEVIATION_POINTS, MetaTraderBrokerSettings, PluginVenueSettings, VenueGrant,
+};
+pub use broker_symbols::{MapRefusal, Mapped, SymbolMap};
 
 /// Which backend streams a feed. This is the one place a config string is mapped
 /// to a code path; adding a provider means adding a variant here and a matching

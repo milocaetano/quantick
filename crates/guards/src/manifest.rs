@@ -6,7 +6,7 @@
 //! pass a guard exists to prevent. So every shape is folded here into one
 //! [`Dependency`], and [`crate::graph`] and [`crate::headless`] ask only that:
 //!
-//! - an inline entry, `quantick-pine = { path = "../pine" }`, however it is
+//! - an inline entry, `quantick-engine = { path = "../engine" }`, however it is
 //!   spaced and across as many lines as its brackets take;
 //! - a dotted key, `serde.workspace = true`;
 //! - a sub-table, `[dependencies.egui]` or
@@ -262,7 +262,7 @@ fn split_outside_quotes(text: &str, separator: char) -> Vec<&str> {
 }
 
 /// A line without its trailing `#` comment: the text before the first `#`
-/// outside a quoted string. So `{ path = "../pine" } # not workspace = true`
+/// outside a quoted string. So `{ path = "../engine" } # not workspace = true`
 /// says nothing about inheritance.
 fn strip_comment(line: &str) -> &str {
     split_outside_quotes(line, '#')

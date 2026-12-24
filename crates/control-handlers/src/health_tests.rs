@@ -1,7 +1,6 @@
 //! The health projection over a fake window: what a tab's readings become on
 //! the wire, and what the revision key ignores.
 use super::*;
-use crate::tabs::TabDirectory;
 use quantick_stores::config::AppConfig;
 
 /// One tab's readings as plain fields a test sets.
@@ -67,18 +66,8 @@ impl HealthScopePort for FakeWindow {
     }
 }
 
-impl TabDirectory for FakeWindow {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        let index = usize::try_from(tab_id.checked_sub(1)?).ok()?;
-        (index < self.tabs.len()).then_some(index)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        index as u64 + 1
-    }
-}
+crate::test_support::fake_tab_directory!(FakeWindow, |window| (1..=window.tabs.len() as u64)
+    .collect::<Vec<_>>());
 
 impl OpenTabs for FakeWindow {
     type Tab = FakeTab;

@@ -1,14 +1,10 @@
-# ADR 0005: JavaScript for scripts, Pine for imported indicators
+# ADR 0005: JavaScript is the only script language
 
-Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`.
+Status: accepted, 2026-12-21, the trader; measured at `ac475e83f`. Amended 2026-12-22, the trader: Pine is removed.
 
-**Decision.** JavaScript is the scripting language for alarms, strategies, our own indicators and, later, trading locks. Pine is an optional fallback for indicators, imported or written (amended 2026-12-22). A JavaScript alarm or strategy may read an imported indicator's value as an input; its own logic is never Pine.
+**Decision.** JavaScript is the scripting language for indicators, alarms, strategies and, later, trading locks. Loading or saving a `.pine` file is refused, and a saved chart that names one shows an error slot saying so.
 
 **Why this is written down.** JavaScript was decided on 2026-11-19, but the decision was never written into the repository. Without it, the script alarms and strategies were built on Pine: Pine was the scripting language the code already had, and nothing in the repository said otherwise. This ADR is that missing record.
-
-**What holds it.** The `graph` guard allowlists the crates that may link `pine` (`PINE_CONSUMERS` in `crates/guards/src/graph.rs`): `chart` and `control-wire`, which run imported indicators. The list only shrinks: a new consumer fails, and so does an entry whose crate no longer links `pine`.
-
-**Pine alarms and strategies are gone (2026-12-22).** Arming a `.pine` file, or any file not `.js`, is refused. Pine stays a fallback for indicators: importing, writing, editing and running them, and their `alertcondition` alarms. The backtest's Pine modes (`--script`, `--plot`, `--alerts`) went with it; a JavaScript backtest is a follow-up.
 
 ## Addendum, 2026-12-21: the runtime
 

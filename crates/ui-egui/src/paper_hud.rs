@@ -17,7 +17,7 @@ use quantick_engine::Side;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::chart::PriceScale;
-use crate::paper_chrome::{financial_text, fmt_decimal, points_color};
+use crate::paper_chrome::{display_decimal, financial_text, points_color};
 use crate::paper_trading::PaperTrading;
 use crate::theme;
 use quantick_paper::format::{EntryDrift, caret_text, close_hover, entry_drift, reverse_hover};
@@ -80,7 +80,7 @@ pub fn draw(
                             );
                         });
                     ui.label(
-                        egui::RichText::new(format!("@ {}", fmt_decimal(summary.avg_price)))
+                        egui::RichText::new(format!("@ {}", display_decimal(summary.avg_price)))
                             .monospace()
                             .color(palette.text_primary()),
                     );

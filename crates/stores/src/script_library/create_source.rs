@@ -5,7 +5,7 @@ use crate::StoreError;
 use std::io::Write;
 
 impl ScriptLibrary {
-    /// Publish a complete new `.pine` or `.js` file without replacing another
+    /// Publish a complete new `.js` file without replacing another
     /// writer's source.
     pub fn create_source(&mut self, id: &str, source: &str) -> Result<ScriptDocument, StoreError> {
         super::persistence::validate_id(id)?;
@@ -26,7 +26,6 @@ impl ScriptLibrary {
             };
             if (super::EMBEDDED_SCRIPTS.iter())
                 .map(|(name, _)| *name)
-                .chain(super::RETIRED_BUILTINS.iter().map(|(name, _)| *name))
                 .any(|name| name.eq_ignore_ascii_case(id))
             {
                 return Err(collision());
