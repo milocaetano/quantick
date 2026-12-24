@@ -1,12 +1,10 @@
 //! A reference execution plugin: it keeps every rule of the execution section
-//! and trades with a [`FakeBroker`], so nothing it does leaves this machine.
+//! and trades with a `FakeBroker`, so nothing it does leaves this machine.
 //!
-//! Launched as the protocol says. The optional `--config` file is one JSON
-//! object; an unknown key is refused. All keys are optional:
+//! Launched as the protocol says. The `--config` file is one JSON object; an
+//! unknown key is refused. All keys but `broker` are optional:
 //!
-//! - `answer`: `"fill"`, `"hold"` (default) or `"reject"`; `entries`: `"allowed"`
-//!   or `"blocked"`. They set up the broker this process starts for itself.
-//! - `broker`: the port of a [`FakeBroker`] the caller owns, used instead.
+//! - `broker`: the port of the caller's `FakeBroker`.
 //! - `stops`, `linked_exits`, `flatten_cancels`, `execution_version`: the `hello`.
 //! - `cancel_ms`, `flatten_ms`: shorter limits than the protocol's 2 s and 6 s.
 //! - `one_at_a_time`: queue an order while the broker has not answered the last.
@@ -18,14 +16,14 @@ use std::error::Error;
 use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{Ipv4Addr, TcpStream};
-use std::path::PathBuf;
+use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use quantick_plugin_conformance::Limits;
 use quantick_plugin_conformance::fake_broker::book::{queued, queued_set, signed_fill};
-use quantick_plugin_conformance::{Answer, BrokerSetup, FakeBroker, Limits};
 use quantick_plugin_protocol::{
     Decimal, EntryGate, FLATTEN_ID_PREFIX, FlattenCancels, HostToPluginMsg, OrderKind, OrderPlace,
     OrderReport, OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1,
@@ -63,14 +61,8 @@ fn run() -> Result<ExitCode, AnyError> {
     let option = |name: &str| options.get(name).ok_or(format!("{name} is required"));
     let (host, port) = (option("--host")?, option("--port")?.parse::<u16>()?);
     let secret = fs::read_to_string(option("--secret-file")?)?;
-    let config_file = options.get("--config").map(PathBuf::from);
-    let config = Config::read(config_file.as_ref())?;
-
-    let mut own_broker = None;
-    let broker_port = match config.broker {
-        Some(port) => port,
-        None => own_broker.insert(FakeBroker::start(config.setup)?).port(),
-    };
+    let config = Config::read(Path::new(option("--config")?))?;
+    let broker_port = config.broker.ok_or("the configuration names no broker")?;
     let (link, mut from_broker) = connect(broker_port)?;
 
     let core = TcpStream::connect((host.as_str(), port))?;
@@ -206,7 +198,6 @@ fn read_greeting(reader: &mut BufReader<TcpStream>) -> Result<Vec<PluginToHostMs
 
 struct Config {
     broker: Option<u16>,
-    setup: BrokerSetup,
     execution: PluginExecution,
     limits: Limits,
     one_at_a_time: bool,
@@ -216,10 +207,9 @@ struct Config {
 }
 
 impl Config {
-    fn read(file: Option<&PathBuf>) -> Result<Self, AnyError> {
+    fn read(file: &Path) -> Result<Self, AnyError> {
         let mut config = Self {
             broker: None,
-            setup: BrokerSetup::default(),
             execution: PluginExecution {
                 version: PLUGIN_EXECUTION_VERSION_V1,
                 venue: "Fake Broker".to_string(),
@@ -233,24 +223,12 @@ impl Config {
             hang_after: None,
             fault: String::new(),
         };
-        let Some(file) = file else {
-            return Ok(config);
-        };
         let Value::Object(keys) = serde_json::from_str::<Value>(&fs::read_to_string(file)?)? else {
             return Err("the configuration is not a JSON object".into());
         };
         for (key, value) in keys {
             match key.as_str() {
                 "broker" => config.broker = Some(serde_json::from_value(value)?),
-                "answer" => {
-                    config.setup.answer = match value.as_str() {
-                        Some("fill") => Answer::Fill,
-                        Some("hold") => Answer::Hold,
-                        Some("reject") => Answer::Reject,
-                        _ => return Err(format!("unknown answer {value}").into()),
-                    }
-                }
-                "entries" => config.setup.entries = serde_json::from_value(value)?,
                 "stops" => config.execution.stops = serde_json::from_value(value)?,
                 "linked_exits" => config.execution.linked_exits = serde_json::from_value(value)?,
                 "flatten_cancels" => {

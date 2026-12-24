@@ -6,12 +6,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use quantick_plugin_conformance::scenarios::ALL;
-use quantick_plugin_conformance::{
-    BrokerSetup, Failure, FakeBroker, FakeCore, Limits, PluginCommand, Scenario,
-};
-use quantick_plugin_protocol::{
-    Decimal, HostToPluginMsg, OrderKind, OrderPlace, OrderRole, OrderSide, OrderStatus,
-};
+use quantick_plugin_conformance::{Failure, FakeBroker, FakeCore, Limits, PluginCommand, Scenario};
 use serde_json::{Value, json};
 
 mod scratch {
@@ -51,7 +46,7 @@ fn run(
     deadline: Duration,
 ) -> Result<(), Failure> {
     let dir = ScratchDir::new(scenario.name);
-    let mut broker = FakeBroker::start(BrokerSetup::default())?;
+    let mut broker = FakeBroker::start()?;
     config["broker"] = json!(broker.port());
     config["cancel_ms"] = json!(limits.cancel.as_millis() as u64);
     config["flatten_ms"] = json!(limits.flatten.as_millis() as u64);
@@ -183,7 +178,7 @@ flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed b
 flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_position | left a position of 1
 flatten_waits_two_seconds_for_its_cancels | flatten_waits_for_every_cancel | the broker to receive a flatten
 flatten_waits_two_seconds_for_its_cancels | replaced_flatten_restarts_the_wait | began its wait again
-flatten_waits_two_seconds_for_its_cancels | replaced_flatten_still_closes | the broker received 2 flattens
+flatten_waits_two_seconds_for_its_cancels | replaced_flatten_still_closes | flattens, not 1
 flatten_cancels_a_resting_close | flatten_leaves_its_old_close | to receive Cancel
 flatten_order_keeps_its_id | flatten_order_is_unmarked | to be reported Filled
 flatten_order_keeps_its_id | snapshot_omits_flatten_orders | the snapshot must list
@@ -258,7 +253,8 @@ fn a_plugin_that_hangs_or_crashes_fails_every_scenario() {
 
 #[test]
 fn a_hello_the_core_cannot_accept_starts_no_session() {
-    for (config, plugin_id, expected) in [
+    let broker = FakeBroker::start().expect("a broker");
+    for (mut config, plugin_id, expected) in [
         (
             json!({"execution_version": 2}),
             "fake-exec-plugin",
@@ -270,11 +266,12 @@ fn a_hello_the_core_cannot_accept_starts_no_session() {
             "the hello is from 'fake-exec-plugin'",
         ),
         (
-            json!({"anser": "fill"}),
+            json!({"stop": "limit"}),
             "fake-exec-plugin",
             "exited before connecting",
         ),
     ] {
+        config["broker"] = json!(broker.port());
         let dir = ScratchDir::new("hello");
         let mut command = command(&dir, &config, PATIENT);
         command.plugin_id = plugin_id.to_string();
@@ -287,37 +284,5 @@ fn a_hello_the_core_cannot_accept_starts_no_session() {
             .expect("the directory")
             .count();
         assert_eq!(left, 1, "{config}: the secret file is removed");
-    }
-}
-
-/// Without a `broker` the plugin brings its own, set up by its configuration.
-#[test]
-fn the_plugin_alone_answers_as_configured() {
-    for (config, expected) in [
-        (json!({"answer": "fill"}), OrderStatus::Filled),
-        (json!({"answer": "hold"}), OrderStatus::Working),
-        (json!({"answer": "reject"}), OrderStatus::Rejected),
-        (
-            json!({"answer": "fill", "entries": "blocked"}),
-            OrderStatus::Rejected,
-        ),
-    ] {
-        let dir = ScratchDir::new("alone");
-        let mut core = FakeCore::launch(&command(&dir, &config, PATIENT)).expect("a session");
-        let entry = HostToPluginMsg::OrderPlace(OrderPlace {
-            id: "a".to_string(),
-            symbol: "WINZ26".to_string(),
-            side: OrderSide::Buy,
-            kind: OrderKind::Market,
-            role: OrderRole::Entry,
-            quantity: Decimal::ONE,
-            price: None,
-            stop_price: None,
-            stop_limit: None,
-        });
-        core.send(&entry).expect("sent");
-        if let Err(failure) = core.order("a", expected) {
-            panic!("{config}: {failure}");
-        }
     }
 }

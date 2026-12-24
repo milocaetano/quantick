@@ -18,6 +18,6 @@ pub mod fake_broker;
 pub mod fake_core;
 pub mod scenarios;
 
-pub use fake_broker::{Answer, Book, BrokerSetup, FakeBroker};
+pub use fake_broker::{Book, FakeBroker};
 pub use fake_core::{Failure, FakeCore, Goodbye, Limits, PluginCommand};
 pub use scenarios::{Broker, BrokerRequest, Hold, Market, Scenario};

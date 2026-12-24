@@ -15,7 +15,7 @@ use crate::scenarios::{Broker, BrokerRequest, Hold, Market};
 
 pub mod book;
 
-pub use book::{Answer, Book, BrokerSetup};
+pub use book::Book;
 
 /// The broker, serving until dropped.
 #[derive(Debug)]
@@ -61,11 +61,11 @@ impl FakeBroker {
     /// # Errors
     ///
     /// Returns an error when the port cannot be bound.
-    pub fn start(setup: BrokerSetup) -> io::Result<Self> {
+    pub fn start() -> io::Result<Self> {
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
         let port = listener.local_addr()?.port();
         let desk = Arc::new(Mutex::new(Desk {
-            book: Book::new(setup),
+            book: Book::default(),
             peer: None,
             offline: false,
             closed: false,

@@ -11,35 +11,11 @@ use quantick_plugin_protocol::{
 
 use crate::scenarios::{BrokerRequest, Hold, Market};
 
-/// What the broker does with a new entry or close. A stop, and every order of a
-/// protective set, rests until [`Book::fill`] unless the answer is `Reject`; the
-/// closing order of a flatten fills at once unless [`Hold::Closes`] is on.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Answer {
-    Fill,
-    Hold,
-    Reject,
-}
-
-/// How a [`Book`] starts.
-#[derive(Debug, Clone, Copy)]
-pub struct BrokerSetup {
-    pub answer: Answer,
-    pub entries: EntryGate,
-}
-
-impl Default for BrokerSetup {
-    fn default() -> Self {
-        Self {
-            answer: Answer::Hold,
-            entries: EntryGate::Allowed,
-        }
-    }
-}
-
-#[derive(Debug)]
+/// An order rests until [`Book::fill`]; the closing order of a flatten fills at once
+/// unless [`Hold::Closes`] is on.
+#[derive(Debug, Default)]
 pub struct Book {
-    setup: BrokerSetup,
+    blocked: bool,
     holds: Vec<Hold>,
     orders: Vec<OrderReport>,
     /// Pairs of ids of which the fill of one cancels the other.
@@ -53,20 +29,6 @@ pub struct Book {
 }
 
 impl Book {
-    #[must_use]
-    pub fn new(setup: BrokerSetup) -> Self {
-        Self {
-            setup,
-            holds: Vec::new(),
-            orders: Vec::new(),
-            links: Vec::new(),
-            cancels: Vec::new(),
-            frozen: Vec::new(),
-            requests: Vec::new(),
-            out: Vec::new(),
-        }
-    }
-
     /// What the broker said since the last call, oldest first.
     pub fn drain(&mut self) -> Vec<PluginToHostMsg> {
         std::mem::take(&mut self.out)
@@ -106,16 +68,20 @@ impl Book {
     }
 
     fn say_entry_gate(&mut self) {
-        let entries = self.setup.entries;
+        let entries = if self.blocked {
+            EntryGate::Blocked
+        } else {
+            EntryGate::Allowed
+        };
+        let sentence = "Order entry is not available.";
         self.out.push(PluginToHostMsg::ExecStatus {
             entries,
-            sentence: (entries == EntryGate::Blocked)
-                .then(|| "Order entry is not available.".to_string()),
+            sentence: self.blocked.then(|| sentence.to_string()),
         });
     }
 
     pub fn block_entries(&mut self) {
-        self.setup.entries = EntryGate::Blocked;
+        self.blocked = true;
         self.say_entry_gate();
     }
 
@@ -255,20 +221,11 @@ impl Book {
     }
 
     fn answer(&mut self, index: usize) {
-        let order = &mut self.orders[index];
-        let rests = order.kind == OrderKind::Stop || order.role == Some(OrderRole::Target);
+        let order = &self.orders[index];
         let flattens = order.kind == OrderKind::Market && order.role == Some(OrderRole::Close);
-        let fills = if flattens {
-            !self.holds.contains(&Hold::Closes)
-        } else {
-            self.setup.answer == Answer::Fill && !rests
-        };
-        if self.setup.answer == Answer::Reject {
-            order.text = Some("Refused by the broker.".to_string());
-            self.set_status(index, OrderStatus::Rejected);
-        } else if fills {
-            let (quantity, price) = (order.quantity, order.price.unwrap_or_else(last_price));
-            self.fill_at(index, quantity, price);
+        if flattens && !self.holds.contains(&Hold::Closes) {
+            let quantity = order.quantity;
+            self.fill_at(index, quantity, last_price());
         } else {
             self.set_status(index, OrderStatus::Working);
         }

@@ -965,24 +965,44 @@ fn flatten_waits_two_seconds_for_its_cancels(
     let ids = stage.protect("one")?;
     stage.broker.hold(Hold::Cancels, true);
     let begun = Instant::now();
-    let first = stage.flatten()?;
+    let mut pressed = vec![stage.flatten()?];
     if stage.venue_flattens()? {
         return Ok(());
     }
-    stage.core.listen(wait / 2)?;
-    let replaced = Instant::now();
-    let second = stage.flatten()?;
-    stage.flattened(first, false)?;
-    stage.closes(1)?;
+    // Pressed again until one closes. A wait that began again with each press would
+    // never end, so a healthy plugin has `wait` three times over to spare, and it
+    // does not matter which press closes. Not caught: a close less than one pause
+    // too early, and a plugin that keeps the first press on a machine so slow that
+    // no other arrived in time.
+    loop {
+        stage.core.listen(wait.mul_f64(0.3))?;
+        if stage.broker.requests_received().iter().any(is_flatten) {
+            break;
+        }
+        if begun.elapsed() >= wait * 4 {
+            stage.closes(1)?;
+            return ensure(
+                false,
+                "the flatten began its wait again when it replaced another",
+            );
+        }
+        pressed.push(stage.flatten()?);
+    }
     ensure(
         begun.elapsed() >= wait,
         "the flatten closed before its cancels were answered",
     )?;
-    ensure(
-        replaced.elapsed() < wait,
-        "the flatten began its wait again when it replaced another",
-    )?;
-    let left = stage.flattened(second, true)?;
+    stage.closes(1)?;
+    let received = stage.broker.requests_received();
+    let closer = received.iter().find_map(closes_for).unwrap_or_default();
+    let mut left = Vec::new();
+    for request in pressed {
+        let closed = request.to_string() == closer;
+        left = stage.flattened(request, closed)?;
+        if closed {
+            break;
+        }
+    }
     ensure(
         left.iter().any(|order| order.id.as_ref() == Some(&ids[0])),
         "the flatten did not name the stop whose cancel is unanswered",
