@@ -4053,6 +4053,7 @@ dependencies = [
  "egui-phosphor",
  "egui_kittest",
  "png",
+ "proptest",
  "quantick-alerts",
  "quantick-appearance",
  "quantick-backpressure",

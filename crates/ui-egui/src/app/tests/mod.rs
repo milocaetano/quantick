@@ -61,12 +61,14 @@ use tokio::sync::mpsc;
 
 mod canvas_support;
 mod capture_support;
+mod day_across_charts_independent_tests;
 mod drawing_support;
 mod gateway_support;
 mod history_support;
 mod indicator_support;
 mod quick_range_support;
 mod support;
+mod two_books_independent_tests;
 
 use canvas_support::*;
 pub(super) use canvas_support::{click_at, pane_point, split_harness};
