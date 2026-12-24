@@ -215,7 +215,7 @@ fn added_up_equals_one_read(seed: u64, tape: bool, max_visible_cells: Option<usi
     {
         let mut config = config(false, 15_000);
         config.max_visible_cells = max_visible_cells.unwrap_or(config.max_visible_cells);
-        config.show_depth = seed % 2 == 0;
+        config.show_depth = seed.is_multiple_of(2);
         if seed % 4 < 2 {
             config.display_grouping = DisplayGrouping::Native;
         }
