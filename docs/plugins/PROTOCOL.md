@@ -271,18 +271,20 @@ its `hello`, and again when the link changes.
 - One exit waits at a time. A flatten takes the place of one that is not a flatten;
   any other press changes nothing, and the trader reads "an exit is already on its
   way". The kill switch never waits, and drops the exit that does.
-- Every exit and every protective set is sized when it is sent, by the position
-  corrected by the fills reported that it does not include. If that position is
+- Every exit and every protective set is sized when it is sent, never larger than the
+  position corrected by the reported fills it does not include. If that position is
   `inferred`, the trader reads that it may already be closed. If it is flat, only a
   flatten still goes, for its cancels. A waiting reverse loses its entry half, and
   the trader is told.
-- When a position not `inferred` is flat, however it was closed, the core cancels
-  what is left of the protective set.
+- When a position not `inferred` is flat, however it was closed, or the reported
+  fills of exits have closed all of it, the core cancels what is left of the
+  protective set.
 - When a close order has closed a part, the core cancels the set and, once that is
   final, sends one for what is then open. A fill of the stop or the target itself is
   no close order and does not start this.
-- It sends no protective set while an exit waits, or while an order of an exit is
-  neither final nor acknowledged.
+- It sends no protective set while an exit waits, or while a sent one is unanswered
+  or has an order that is not final, unless the trader acknowledged it. A set held
+  back this way goes when nothing holds it any more.
 - An open position without a working stop is shown as unprotected, whatever removed
   the stop. If the cancel or the new set is refused or unanswered, or cannot be
   sent, the core says so and does not retry by itself.
