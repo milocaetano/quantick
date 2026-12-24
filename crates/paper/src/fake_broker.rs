@@ -48,6 +48,8 @@ pub struct Script {
     /// The terminal is logged out, or gone: its states name no account and
     /// list nothing, over a link that is up.
     pub logged_out: bool,
+    /// Logged out, it shows the position it read last, as the MT5 venue does.
+    pub remembers: bool,
     /// What the kill switch says while it is not this account's alone.
     pub halt_note: Option<String>,
     /// The accounts it is for, and those handed over with a halt not pressed.
@@ -155,7 +157,7 @@ impl TradingVenue for FakeBroker {
     }
     fn book(&self) -> &Book {
         let script = self.script.borrow();
-        if script.logged_out || script.flat {
+        if (script.logged_out && !script.remembers) || script.flat {
             return &self.nothing;
         }
         self.sim.book()

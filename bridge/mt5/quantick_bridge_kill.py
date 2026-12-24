@@ -54,7 +54,7 @@ class KillSwitch:
         self.next_sweep_at = 0.0
         # The sweep's own closes, by position ticket: (order, sent at); the
         # order is 0 while no answer named one.
-        self.closing: dict[int, tuple[int, float]] = {}
+        self.closing: dict[int, tuple[int, float, bool]] = {}
         self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
@@ -181,8 +181,8 @@ class KillSwitch:
         if not self.covers(here):
             return
         working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
-        self.closing = {p: (t, at) for p, (t, at) in self.closing.items() if (t in working or not t) and at > fresh}
-        mine = {t for t, _ in self.closing.values()}
+        self.closing = {p: c for p, c in self.closing.items() if c[1] > fresh and (c[2] or c[0] in working)}
+        mine = {t for t, *_ in self.closing.values()}
         orders = [o for o in all_orders if int(o.magic) == self.magic and int(o.ticket) not in mine]
         own = [p for p in all_positions if int(p.magic) == self.magic and int(p.ticket) not in self.closing]
         failed = set()
@@ -219,7 +219,9 @@ class KillSwitch:
                 return
             retcode, order = self.send(terminal, trade, "close")
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
-                self.closing[ticket] = (order, time.monotonic())
+                # Unclear, it is held even if the order it names is not listed.
+                unclear = not order or retcode is None or retcode in UNCLEAR
+                self.closing[ticket] = (order, time.monotonic(), unclear)
 
     @staticmethod
     def still(terminal, here: dict, orders: list, positions: list) -> bool:

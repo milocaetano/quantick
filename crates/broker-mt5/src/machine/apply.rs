@@ -378,8 +378,11 @@ impl BrokerCore {
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
-        self.foreign = ForeignExposure::default();
-        self.apply_positions(&state.positions);
+        if self.account.is_some() {
+            // Beside no account, a list says nothing: what was read last stays.
+            self.foreign = ForeignExposure::default();
+            self.apply_positions(&state.positions);
+        }
         self.apply_orders(&state.orders, &state.deals);
         if baseline {
             self.ids.adopted.clear();
@@ -437,7 +440,8 @@ impl BrokerCore {
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
         let idle = !in_flight && self.entries.is_empty() && self.closing.values().all(|c| c.filled);
-        self.recon.paused = !(self.has_state && idle && !self.account_unread());
+        let read = self.account.is_some() && !self.account_unread();
+        self.recon.paused = !(self.has_state && idle && read);
         if self.recon.paused {
             // Two transients either side of a skip are not one that persists.
             self.recon.persisting = Persisting::default();
