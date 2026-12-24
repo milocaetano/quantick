@@ -137,13 +137,13 @@ impl Columns {
                 rows.push([None; FINEST]);
                 rows.len() - 1
             });
-            for column in holds(piece.from)..=holds(piece.to - 1) {
+            let (first, last) = (holds(piece.from), holds(piece.to - 1));
+            for (held, column) in rows[slot][first..=last].iter_mut().zip(first..) {
                 let stretch = Stretch {
                     index,
                     from: piece.from.max(opens(column)),
                     to: piece.to.min(opens(column + 1)),
                 };
-                let held = &mut rows[slot][column];
                 *held = stronger(pieces, *held, Some(stretch));
             }
         }

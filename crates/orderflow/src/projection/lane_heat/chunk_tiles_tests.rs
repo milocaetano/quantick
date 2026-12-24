@@ -268,7 +268,7 @@ fn sealing_a_chunk_changes_nothing_drawn() {
 }
 
 fn seals_change_nothing(case: &str, retention_ms: i64) {
-    let mut history = snapshot_kept(300, retention_ms);
+    let mut history = snapshot_kept(800, retention_ms);
     let timeline = timeline_over(120_000, 120_000);
     let mut fold = LaneFold::default();
     let x = |time_ms: i64| timeline.locate_in_lane_clamped(time_ms).unwrap().normalized;

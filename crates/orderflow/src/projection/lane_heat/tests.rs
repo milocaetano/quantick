@@ -93,7 +93,8 @@ fn a_lane_past_its_cap_keeps_confirmed_near_spread_depth() {
     for near in [99, 101] {
         assert_eq!(of(near), [Decimal::ONE], "{near}: the thin row stays");
     }
-    assert_eq!(of(95), [Decimal::from(130)], "the wall at its strongest");
+    // The step from 120 to 130 is under a tenth, so the history keeps one run.
+    assert_eq!(of(95), [Decimal::from(120)], "the wall at its strongest");
 }
 
 fn bar() -> quantick_engine::Bar {
