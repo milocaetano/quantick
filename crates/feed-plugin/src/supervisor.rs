@@ -8,6 +8,7 @@
 //! expose the socket layer directly so tests can drive the runtime over
 //! loopback TCP without launching an OS subprocess.
 
+use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::fs::{self, OpenOptions};
 use std::io::Write as _;
@@ -18,8 +19,9 @@ use std::time::Duration;
 
 use quantick_sources::plugin::{
     HostToPluginMsg, PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire, PluginDataMode,
-    PluginManifest, PluginToHostMsg,
+    PluginExecution, PluginManifest, PluginToHostMsg,
 };
+use sha2::{Digest as _, Sha256};
 use subtle::ConstantTimeEq as _;
 use tokio::io::{AsyncBufReadExt as _, AsyncReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
@@ -53,6 +55,22 @@ pub struct PluginHello {
     pub version: String,
     pub data_mode: PluginDataMode,
     pub capabilities: PluginCapabilitiesWire,
+    /// Present when the plugin sends orders. A market-data session ignores it.
+    pub execution: Option<PluginExecution>,
+}
+
+/// What a caller may ask of a launch beyond the manifest.
+#[derive(Debug, Clone, Default)]
+pub struct LaunchOptions {
+    /// The settings file passed as `--config`. Absent, it is the `config.toml`
+    /// of the plugin's folder, when there is one.
+    pub config: Option<PathBuf>,
+    /// The SHA-256 the executable must have, in hex digits of either case.
+    ///
+    /// It covers the program the manifest's command names, not the files that
+    /// program loads. It is compared just before the start, so a file replaced
+    /// between the check and the start is not caught.
+    pub binary_sha256: Option<String>,
 }
 
 /// Generate a 32-byte cryptographically random secret encoded as 64 lowercase
@@ -64,11 +82,15 @@ pub struct PluginHello {
 pub fn generate_secret_hex() -> Result<String, PluginError> {
     let mut bytes = [0u8; 32];
     getrandom::fill(&mut bytes).map_err(|e| PluginError::SecretGeneration(e.to_string()))?;
+    Ok(to_hex(&bytes))
+}
+
+fn to_hex(bytes: &[u8]) -> String {
     let mut hex = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
         let _ = write!(&mut hex, "{byte:02x}");
     }
-    Ok(hex)
+    hex
 }
 
 /// Guard that removes the per-run secret file when dropped.
@@ -148,22 +170,7 @@ impl SessionReader {
     /// Returns an error on I/O failure, oversized line, invalid UTF-8, or
     /// invalid JSON.
     pub async fn recv(&mut self) -> Result<Option<PluginToHostMsg>, PluginError> {
-        loop {
-            let limit = (MAX_LINE_BYTES + 1).saturating_sub(self.line_buf.len()) as u64;
-            let n = (&mut self.reader)
-                .take(limit)
-                .read_until(b'\n', &mut self.line_buf)
-                .await
-                .map_err(|source| PluginError::Socket { op: "read", source })?;
-            if n == 0 && self.line_buf.is_empty() {
-                return Ok(None);
-            }
-            if self.line_buf.len() > MAX_LINE_BYTES {
-                self.line_buf.clear();
-                return Err(PluginError::FrameTooLarge {
-                    limit: MAX_LINE_BYTES,
-                });
-            }
+        while self.fill_line().await? {
             let parsed = match std::str::from_utf8(&self.line_buf) {
                 Ok(text) if text.trim().is_empty() => Ok(None),
                 Ok(text) => crate::parse_plugin_line(text)
@@ -176,6 +183,34 @@ impl SessionReader {
                 return Ok(Some(msg));
             }
         }
+        Ok(None)
+    }
+
+    /// Read the next line, blank or not, for a caller that parses it itself.
+    /// Cancel safe, and `Ok(None)` on clean EOF, as [`Self::recv`].
+    pub(crate) async fn recv_line(&mut self) -> Result<Option<Vec<u8>>, PluginError> {
+        let read = self.fill_line().await?;
+        Ok(read.then(|| std::mem::take(&mut self.line_buf)))
+    }
+
+    /// Complete the line in `line_buf`; `false` on clean EOF.
+    async fn fill_line(&mut self) -> Result<bool, PluginError> {
+        let limit = (MAX_LINE_BYTES + 1).saturating_sub(self.line_buf.len()) as u64;
+        let n = (&mut self.reader)
+            .take(limit)
+            .read_until(b'\n', &mut self.line_buf)
+            .await
+            .map_err(|source| PluginError::Socket { op: "read", source })?;
+        if n == 0 && self.line_buf.is_empty() {
+            return Ok(false);
+        }
+        if self.line_buf.len() > MAX_LINE_BYTES {
+            self.line_buf.clear();
+            return Err(PluginError::FrameTooLarge {
+                limit: MAX_LINE_BYTES,
+            });
+        }
+        Ok(true)
     }
 }
 
@@ -296,7 +331,7 @@ pub async fn connect_accepted_stream(
             secret,
             data_mode,
             capabilities,
-            execution: _,
+            execution,
         } => {
             if protocol != PLUGIN_PROTOCOL_VERSION_V1 {
                 return Err(PluginError::UnsupportedProtocol {
@@ -323,6 +358,7 @@ pub async fn connect_accepted_stream(
                     version,
                     data_mode,
                     capabilities,
+                    execution,
                 },
                 transport,
             ))
@@ -354,9 +390,33 @@ impl SupervisedProcess {
         manifest: &PluginManifest,
         install_dir: &Path,
     ) -> Result<(PluginHello, SessionTransport, Self), PluginError> {
+        Self::spawn_with(manifest, install_dir, &LaunchOptions::default()).await
+    }
+
+    /// [`Self::spawn_and_connect`] with a settings file and a check of the
+    /// executable. Nothing starts when that check fails.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error as [`Self::spawn_and_connect`] does, and when the
+    /// executable differs or cannot be checked.
+    pub(crate) async fn spawn_with(
+        manifest: &PluginManifest,
+        install_dir: &Path,
+        options: &LaunchOptions,
+    ) -> Result<(PluginHello, SessionTransport, Self), PluginError> {
         manifest
             .validate()
             .map_err(|error| PluginError::Manifest(error.to_string()))?;
+        let program = resolve_executable(&manifest.command[0], install_dir);
+        if let Some(expected) = &options.binary_sha256 {
+            check_program(&manifest.id, &program, expected)?;
+        }
+        let config_path = match &options.config {
+            // The plugin runs in its own folder, where a relative path names another file.
+            Some(path) => Some(std::path::absolute(path).unwrap_or_else(|_| path.clone())),
+            None => Some(install_dir.join("config.toml")).filter(|path| path.is_file()),
+        };
         let secret = generate_secret_hex()?;
         let secret_file = SecretFileGuard::create(install_dir, &manifest.id, &secret)?;
 
@@ -374,7 +434,6 @@ impl SupervisedProcess {
             })?
             .port();
 
-        let program = resolve_executable(&manifest.command[0], install_dir);
         let mut cmd = Command::new(&program);
         cmd.args(&manifest.command[1..])
             .arg("--host")
@@ -384,9 +443,8 @@ impl SupervisedProcess {
             .arg("--secret-file")
             .arg(secret_file.path());
 
-        let config_path = install_dir.join("config.toml");
-        if config_path.is_file() {
-            cmd.arg("--config").arg(&config_path);
+        if let Some(config_path) = &config_path {
+            cmd.arg("--config").arg(config_path);
         }
 
         cmd.current_dir(install_dir)
@@ -414,6 +472,7 @@ impl SupervisedProcess {
                     Ok(Ok((stream, _addr))) => stream,
                     Ok(Err(e)) => {
                         let _ = child.start_kill();
+                        let _ = child.wait().await;
                         return Err(PluginError::Accept {
                             plugin_id: manifest.id.clone(),
                             source: e,
@@ -421,6 +480,7 @@ impl SupervisedProcess {
                     }
                     Err(_) => {
                         let _ = child.start_kill();
+                        let _ = child.wait().await;
                         return Err(PluginError::ConnectTimeout {
                             plugin_id: manifest.id.clone(),
                             port,
@@ -466,6 +526,12 @@ impl SupervisedProcess {
     /// if still running.
     pub async fn shutdown(&mut self, writer: &mut SessionWriter) {
         let _ = writer.send(&HostToPluginMsg::Shutdown).await;
+        self.wait_or_kill().await;
+    }
+
+    /// Wait up to [`SHUTDOWN_GRACE_TIMEOUT`] for the exit of a plugin that was
+    /// told to end, and kill the child if still running.
+    pub(crate) async fn wait_or_kill(&mut self) {
         if let Some(mut child) = self.child.take() {
             match timeout(SHUTDOWN_GRACE_TIMEOUT, child.wait()).await {
                 Ok(Ok(status)) => {
@@ -505,6 +571,22 @@ pub(crate) fn resolve_executable(command_zero: &str, install_dir: &Path) -> Path
         }
     }
     candidate.to_path_buf()
+}
+
+/// Compare the SHA-256 of the file that `program` starts with `expected`.
+fn check_program(plugin_id: &str, program: &Path, expected: &str) -> Result<(), PluginError> {
+    let plugin_id = plugin_id.to_string();
+    // A name left to `PATH` or to a relative folder may start another file than
+    // the one read here, and Windows prefers `x.exe` when asked for `x`.
+    let is_exe = |extension: &OsStr| extension.eq_ignore_ascii_case("exe");
+    if !program.is_absolute() || (cfg!(windows) && !program.extension().is_some_and(is_exe)) {
+        return Err(PluginError::ProgramUncheckable { plugin_id });
+    }
+    match fs::read(program) {
+        Ok(bytes) if to_hex(&Sha256::digest(&bytes)).eq_ignore_ascii_case(expected) => Ok(()),
+        Ok(_) => Err(PluginError::ProgramHash { plugin_id }),
+        Err(source) => Err(PluginError::ProgramUnreadable { plugin_id, source }),
+    }
 }
 
 #[cfg(test)]
