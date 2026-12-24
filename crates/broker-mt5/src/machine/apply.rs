@@ -809,7 +809,7 @@ impl BrokerCore {
             return;
         }
         if order.is_none() && !is_close && deal.reason == "expert" {
-            self.fill_unticketed(side, quantity);
+            self.fill_unticketed(side, quantity, deal.comment.as_deref());
         }
         let (role, exit) = match deal.reason.as_str() {
             "sl" => (FillRole::StopLoss, ExitReason::StopLoss),

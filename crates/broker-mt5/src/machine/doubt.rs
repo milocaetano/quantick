@@ -6,6 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
+use quantick_engine::Side;
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
 use quantick_trading::{Order, OrderId, VenueEvent, VenueNotice, VenueRequest};
 
@@ -97,6 +98,18 @@ impl BrokerCore {
         comment.is_some_and(|id| {
             self.doubts.acked.contains(id) || self.doubts.open.iter().any(|d| d.is_tagged(id))
         })
+    }
+
+    /// Whether a deal on `side` with `comment` can be an order's in doubt: the
+    /// comment names one, or it is missing or cut and one waits on that side.
+    pub(super) fn may_be_doubted(&self, side: Side, comment: Option<&str>) -> bool {
+        self.is_doubted(comment)
+            || self.in_doubt().any(|doubt| {
+                let MismatchKind::OrderInDoubt { tag, side: of, .. } = &doubt.kind else {
+                    return false;
+                };
+                *of == side && comment.is_none_or(|comment| comment.len() < tag.len())
+            })
     }
 
     /// The trader checked the terminal himself. Refused only when `revision`

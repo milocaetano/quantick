@@ -230,21 +230,14 @@ impl Desk {
         self.close_refused() || self.said_changing() || self.said.iter().any(of_exit)
     }
 
-    /// A close was refused, or its answer said nothing sure.
+    /// The broker refused a close.
     pub fn close_refused(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
                 event,
-                VenueEvent::Rejected(
-                    RejectReason::Venue {
-                        request: Some(VenueRequest::Close),
-                        ..
-                    } | RejectReason::Unclear {
-                        request: VenueRequest::Close,
-                        ..
-                    }
-                ) | VenueEvent::Notice(VenueNotice::NotSent {
-                    request: VenueRequest::Close
+                VenueEvent::Rejected(RejectReason::Venue {
+                    request: Some(VenueRequest::Close),
+                    ..
                 })
             )
         })

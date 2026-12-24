@@ -256,7 +256,10 @@ impl BrokerCore {
 
     /// An own deal no known order explains. With another order in doubt on
     /// its side it may be that one's, so it settles nothing here.
-    pub(super) fn fill_unticketed(&mut self, side: Side, quantity: Decimal) {
+    pub(super) fn fill_unticketed(&mut self, side: Side, quantity: Decimal, comment: Option<&str>) {
+        if self.may_be_doubted(side, comment) {
+            return;
+        }
         let doubted = self.loose.doubted.iter().filter(|(of, _)| of.side == side);
         let closes = self.loose.unticketed.iter().filter(|(of, ..)| *of == side);
         if doubted.count() > closes.count() {
