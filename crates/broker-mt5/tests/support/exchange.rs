@@ -197,7 +197,13 @@ impl Exchange {
             _ => return Self::done(0),
         }
         if self.other_login {
-            self.log.push(format!("{kind} on another login"));
+            let theirs = kind != "close" || request["position"] == 55;
+            let whose = if theirs {
+                "on another login"
+            } else {
+                "came too late"
+            };
+            self.log.push(format!("{kind} {whose}"));
             return json!({"retcode": 10006, "comment": "Request rejected", "order": 0});
         }
         if kind == "submit" && request["symbol"] != SYMBOL {

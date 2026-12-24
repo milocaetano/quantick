@@ -44,11 +44,13 @@ struct World {
     fired: Option<Option<u64>>,
     /// A close was sent and the link went before the bridge read it.
     lost: bool,
+    /// The bridge reads what was sent before the terminal changes login.
+    prompt: bool,
     said: Vec<String>,
 }
 
 impl World {
-    fn new() -> Self {
+    fn new(prompt: bool) -> Self {
         let mut day = Day::long(0);
         day.exchange.theirs = 2;
         Self {
@@ -57,6 +59,7 @@ impl World {
             price: 10_000,
             fired: None,
             lost: false,
+            prompt,
             said: Vec::new(),
         }
     }
@@ -111,6 +114,9 @@ impl World {
             }
             Op::Back => {}
             Op::LogIn(login) => {
+                if self.up && self.prompt {
+                    self.day.exchange.accept();
+                }
                 self.day.exchange.logged_out = false;
                 self.day.exchange.other_login = login == B;
             }
@@ -157,6 +163,16 @@ impl World {
         }
         let closes = self.closes();
         let unsaid = self.said.is_empty();
+        let log = self.day.exchange.log.iter();
+        let late = log.filter(|line| line.ends_with("too late") || *line == "close of nothing");
+        let late = late.count();
+        if self.prompt && late > 0 {
+            return Err("a close to a position that is not there".to_owned());
+        }
+        if late > 1 {
+            return Err("sent again after it came too late".to_owned());
+        }
+        let spent = self.lost || late == 1;
         match self.fired {
             None => return Err("the lock never fired".to_owned()),
             Some(None) if closes != (0, 0) || unsaid => {
@@ -166,7 +182,7 @@ impl World {
             Some(Some(B)) if closes.0 > 0 => return Err(format!("B's closed A: {closes:?}")),
             Some(Some(login)) => match closes.0 + closes.1 {
                 1 => {}
-                0 if self.lost && !unsaid => {}
+                0 if spent && !unsaid => {}
                 0 => return Err(format!("the one close is lost on {login}")),
                 _ => return Err(format!("sent more than once on {login}: {closes:?}")),
             },
@@ -205,15 +221,15 @@ impl World {
 
 fn every_sequence(start: &[Op]) {
     let (mut wrong, mut cases) = (Vec::new(), 0);
-    for number in 0..OPS.len().pow(3) {
+    for number in 0..2 * OPS.len().pow(3) {
         let mut ops = start.to_vec();
         ops.extend((0..3).map(|place| OPS[number / OPS.len().pow(place) % OPS.len()]));
         cases += 1;
-        let mut world = World::new();
+        let mut world = World::new(number >= OPS.len().pow(3));
         if let Err(why) = world.judge(&ops) {
             wrong.push(format!(
-                "{ops:?}: {why}\n   fired {:?}, said {:#?}\n   did {:?}",
-                world.fired, world.said, world.day.exchange.log
+                "{ops:?}, prompt {}: {why}\n   fired {:?}, said {:#?}\n   did {:?}",
+                world.prompt, world.fired, world.said, world.day.exchange.log
             ));
         }
     }
