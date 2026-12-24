@@ -93,16 +93,18 @@ impl Book {
                 .map(|(price, quantity)| level(price, quantity))
                 .collect()
         };
+        self.update(0, levels(bids), levels(asks));
+    }
+
+    /// `after_ms` on, these levels change.
+    fn update(&mut self, after_ms: i64, bids: Vec<BookLevel>, asks: Vec<BookLevel>) {
+        self.session.latest_ms += after_ms;
+        let id = self.session.update_id;
         self.session.engine.handle_depth_event(DepthEvent::Update {
             symbol: "WINZ26".to_owned(),
             generation: self.generation,
             event_time_ms: self.session.latest_ms,
-            delta: BookDelta::new(
-                self.session.update_id,
-                self.session.update_id,
-                levels(bids),
-                levels(asks),
-            ),
+            delta: BookDelta::new(id, id, bids, asks),
         });
         self.session.update_id += 1;
     }
@@ -186,6 +188,36 @@ fn last_bar(settled: &SettledProjection, bars: usize) -> impl PartialEq + std::f
         .collect();
     bands.sort();
     bands
+}
+
+/// Levels of one row trade sizes: its total and its largest size stand, and
+/// it is dated anew, the same wherever a read of it began.
+#[test]
+fn levels_trading_sizes_date_a_row_alike_in_every_read() {
+    for (tape, cells) in [(false, None), (false, Some(10)), (true, None)] {
+        let mut visual = config(false, 15_000);
+        visual.display_grouping = DisplayGrouping::Multiple(5);
+        visual.max_visible_cells = cells.unwrap_or(visual.max_visible_cells);
+        let mut book = Book::new(40_000, 47, visual);
+        let mut steps = Lcg(48);
+        let mut turned = [false; 11];
+        for step in 0..250 {
+            let row = steps.below(11);
+            let turn = &mut turned[usize::try_from(row).expect("a row")];
+            *turn = !*turn;
+            let (near, far) = if *turn { (500, 300) } else { (300, 500) };
+            // The second and third levels above a row's edge.
+            let price = MID + (row * 5 + 1) * TICK;
+            let asks = vec![level(price, near), level(price + TICK, far)];
+            book.update(1 + steps.below(900), Vec::new(), asks);
+            book.print();
+            let mut ask = book.newest();
+            ask.lane = tape;
+            let whole = &mut HeatBlocks::whole_open_bar();
+            let (added, whole) = settled_against(&mut book.session, &ask, whole);
+            assert_eq!(rounded(&added), rounded(&whole), "tape {tape}, step {step}");
+        }
+    }
 }
 
 /// Whether the settled half marks evicted book.
