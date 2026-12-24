@@ -20,6 +20,8 @@ use crate::fake_core::{Failure, FakeCore, Goodbye};
 const RETRY: Duration = Duration::from_millis(50);
 /// What a busy machine may add to a limit of the protocol.
 const GRACE: Duration = Duration::from_secs(2);
+/// How often a scenario that stalled itself is tried.
+const ATTEMPTS: usize = 3;
 
 /// The caller's fake broker, behind the plugin under test. A hook acts at once
 /// and panics when it cannot.
@@ -410,6 +412,60 @@ impl<'a> Stage<'a> {
                 received.iter().any(begun)
             })?;
         Ok(call)
+    }
+
+    /// `false` when a stall of this process, and not a late plugin, let the wait for
+    /// the cancels run out before the fills; everything is flat again then.
+    fn closes_after_its_cancels(&mut self, attempt: usize) -> Result<bool, Failure> {
+        let (a, b) = (format!("a{attempt}"), format!("b{attempt}"));
+        self.open_position(&a)?;
+        let stop = self.protect(&format!("one{attempt}"))?.remove(0);
+        self.place_entry(&b)?;
+        self.broker.hold(Hold::Cancels, true);
+        self.broker.hold(Hold::Position, true);
+        let before = self.broker.requests_received().len();
+        let in_time = self.core.limits().cancel.saturating_sub(self.core.quiet());
+        let (begun, stalled) = (Instant::now(), self.core.stalled());
+        let request = self.flatten()?;
+        if self.venue_flattens()? {
+            return Ok(true);
+        }
+        for id in [&stop, &b] {
+            self.at_broker(&BrokerRequest::Cancel(Some(id.clone())))?;
+        }
+        self.core.listen(self.core.quiet())?;
+        let received = self.broker.requests_received().split_off(before);
+        // 2 are open: the stop sells 1 of them and the entry buys 2 more.
+        self.broker.fill(&stop, Decimal::ONE, self.price(-50));
+        self.broker.fill(&b, Self::SIZE, self.price(-10));
+        let spent = begun.elapsed();
+        let stalled = self.core.stalled().saturating_sub(stalled);
+        if spent >= in_time && spent.saturating_sub(stalled) < in_time {
+            self.broker.hold(Hold::Cancels, false);
+            self.broker.hold(Hold::Position, false);
+            self.flatten_result(request)?;
+            let shown = |_: &[OrderReport], position: &PositionReport| !position.inferred;
+            self.complete_snapshot("after a stall", shown)?;
+            self.flatten_all()?;
+            return Ok(false);
+        }
+        ensure(
+            !received.iter().any(is_flatten),
+            "the flatten closed before its cancels were answered",
+        )?;
+        self.core.order(&stop, OrderStatus::PartiallyFilled)?;
+        self.core.order(&b, OrderStatus::Filled)?;
+        self.broker.hold(Hold::Cancels, false);
+        self.flatten_result(request)?;
+        self.broker.hold(Hold::Position, false);
+        let (_, position) = self.complete_snapshot("after the flatten", |orders, _| {
+            orders.iter().all(|order| order.status.is_final())
+        })?;
+        ensure(
+            position.net.is_zero(),
+            format!("the flatten left a position of {}", position.net),
+        )?;
+        Ok(true)
     }
 
     /// Three entries, the first of which the broker received and leaves unanswered.
@@ -920,39 +976,12 @@ fn flatten_closes_what_is_open_after_its_cancels(
     broker: &mut dyn Broker,
 ) -> Outcome {
     let mut stage = Stage::open(core, broker)?;
-    stage.open_position("a")?;
-    let stop = stage.protect("one")?.remove(0);
-    stage.place_entry("b")?;
-    stage.broker.hold(Hold::Cancels, true);
-    stage.broker.hold(Hold::Position, true);
-    let request = stage.flatten()?;
-    if stage.venue_flattens()? {
-        return Ok(());
+    for attempt in 1..=ATTEMPTS {
+        if stage.closes_after_its_cancels(attempt)? {
+            return Ok(());
+        }
     }
-    for id in [stop.as_str(), "b"] {
-        stage.at_broker(&BrokerRequest::Cancel(Some(id.to_string())))?;
-    }
-    stage.core.listen(stage.core.quiet())?;
-    let received = stage.broker.requests_received();
-    ensure(
-        !received.iter().any(is_flatten),
-        "the flatten closed before its cancels were answered",
-    )?;
-    // 2 are open: the stop sells 1 of them and the entry buys 2 more.
-    stage.broker.fill(&stop, Decimal::ONE, stage.price(-50));
-    stage.broker.fill("b", Stage::SIZE, stage.price(-10));
-    stage.core.order(&stop, OrderStatus::PartiallyFilled)?;
-    stage.core.order("b", OrderStatus::Filled)?;
-    stage.broker.hold(Hold::Cancels, false);
-    stage.flatten_result(request)?;
-    stage.broker.hold(Hold::Position, false);
-    let (_, position) = stage.complete_snapshot("after the flatten", |orders, _| {
-        orders.iter().all(|order| order.status.is_final())
-    })?;
-    ensure(
-        position.net.is_zero(),
-        format!("the flatten left a position of {}", position.net),
-    )
+    Err(Failure::TooSlow)
 }
 
 fn flatten_waits_two_seconds_for_its_cancels(

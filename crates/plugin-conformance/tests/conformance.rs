@@ -6,7 +6,11 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use quantick_plugin_conformance::scenarios::ALL;
-use quantick_plugin_conformance::{Failure, FakeBroker, FakeCore, Limits, PluginCommand, Scenario};
+use quantick_plugin_conformance::{
+    Broker, BrokerRequest, Failure, FakeBroker, FakeCore, Hold, Limits, Market, PluginCommand,
+    Scenario,
+};
+use quantick_plugin_protocol::Decimal;
 use serde_json::{Value, json};
 
 mod scratch {
@@ -41,19 +45,70 @@ fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginComman
 /// Run one scenario against the fake with `config`, on a broker of its own.
 fn run(
     scenario: &Scenario,
-    mut config: Value,
+    config: Value,
     limits: Limits,
     deadline: Duration,
 ) -> Result<(), Failure> {
+    run_stalled(scenario, config, limits, deadline, 0)
+}
+
+/// The same, on a broker whose first `stalls` fills of a stop hold up this process.
+fn run_stalled(
+    scenario: &Scenario,
+    mut config: Value,
+    limits: Limits,
+    deadline: Duration,
+    stalls: usize,
+) -> Result<(), Failure> {
     let dir = ScratchDir::new(scenario.name);
-    let mut broker = FakeBroker::start()?;
+    let broker = FakeBroker::start()?;
     config["broker"] = json!(broker.port());
+    let mut broker = Stalling { broker, stalls };
     config["cancel_ms"] = json!(limits.cancel.as_millis() as u64);
     config["flatten_ms"] = json!(limits.flatten.as_millis() as u64);
     let mut command = command(&dir, &config, deadline);
     command.limits = limits;
     let mut core = FakeCore::launch(&command)?;
     (scenario.run)(&mut core, &mut broker)
+}
+
+struct Stalling {
+    broker: FakeBroker,
+    stalls: usize,
+}
+
+impl Broker for Stalling {
+    fn market(&self) -> Market {
+        self.broker.market()
+    }
+
+    fn requests_received(&mut self) -> Vec<BrokerRequest> {
+        self.broker.requests_received()
+    }
+
+    fn fill(&mut self, id: &str, quantity: Decimal, price: Decimal) {
+        if self.stalls > 0 && id.ends_with("-stop") {
+            self.stalls -= 1;
+            std::thread::sleep(SHORT.cancel);
+        }
+        self.broker.fill(id, quantity, price);
+    }
+
+    fn hold(&mut self, what: Hold, held: bool) {
+        self.broker.hold(what, held);
+    }
+
+    fn block_entries(&mut self) {
+        self.broker.block_entries();
+    }
+
+    fn place_foreign(&mut self) {
+        self.broker.place_foreign();
+    }
+
+    fn link(&mut self, up: bool) {
+        self.broker.link(up);
+    }
 }
 
 /// Check every row on a few threads, since a failing plugin may spend its whole
@@ -175,6 +230,7 @@ flatten_runs_once_per_request | flatten_runs_again | a repeated flatten request 
 flatten_runs_once_per_request | repeated_flatten_is_silent | the repeated flatten_result
 flatten_is_per_symbol | flatten_ignores_the_symbol | was answered sent: false
 flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed before its cancels were answered
+flatten_closes_what_is_open_after_its_cancels | flatten_is_late | closed before its cancels were answered
 flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_position | left a position of 1
 flatten_waits_two_seconds_for_its_cancels | flatten_waits_for_every_cancel | the broker to receive a flatten
 flatten_waits_two_seconds_for_its_cancels | replaced_flatten_restarts_the_wait | began its wait again
@@ -226,6 +282,18 @@ fn each_scenario_fails_on_a_plugin_that_breaks_its_rule() {
             )),
         }
     });
+}
+
+#[test]
+fn a_stall_of_the_test_itself_is_tried_again_and_never_a_pass() {
+    let name = "flatten_closes_what_is_open_after_its_cancels";
+    let scenario = ALL.iter().find(|scenario| scenario.name == name);
+    let scenario = scenario.expect("a scenario of this name");
+    let verdict = |stalls| run_stalled(scenario, json!({}), SHORT, PATIENT, stalls);
+    let once = verdict(1);
+    assert!(once.is_ok(), "{once:?}");
+    let always = verdict(3);
+    assert!(matches!(always, Err(Failure::TooSlow)), "{always:?}");
 }
 
 #[test]

@@ -680,6 +680,9 @@ impl Plugin {
             });
         }
         self.running = earlier;
+        if self.fault("flatten_is_late") {
+            thread::sleep(self.config.limits.cancel * 2);
+        }
         for id in self.cancellable(&flatten.symbol) {
             self.own_request += 1;
             flatten.cancels.insert(self.own_request);

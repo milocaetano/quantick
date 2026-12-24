@@ -25,6 +25,8 @@ use quantick_plugin_protocol::{
 const HANDSHAKE: Duration = Duration::from_secs(30);
 /// How often a condition outside the socket is looked at again.
 const TICK: Duration = Duration::from_millis(5);
+/// A wait that overruns by less than this is ordinary scheduling, not a stall.
+const JITTER: Duration = Duration::from_millis(50);
 
 /// Why a session or a scenario failed.
 #[derive(Debug)]
@@ -37,6 +39,8 @@ pub enum Failure {
     Timeout(String),
     /// The plugin closed the connection in the middle of a scenario.
     Closed,
+    /// The caller's own process stalled each time, so nothing was learnt.
+    TooSlow,
     Io(io::Error),
 }
 
@@ -47,6 +51,7 @@ impl fmt::Display for Failure {
             Self::Broken(why) => write!(f, "rule broken: {why}"),
             Self::Timeout(what) => write!(f, "timed out waiting for {what}"),
             Self::Closed => f.write_str("the plugin closed the connection"),
+            Self::TooSlow => f.write_str("this machine was too slow to judge"),
             Self::Io(error) => write!(f, "i/o: {error}"),
         }
     }
@@ -118,6 +123,9 @@ pub struct FakeCore {
     mark: usize,
     execution: PluginExecution,
     last_request: u64,
+    /// When the last read ended.
+    read: Instant,
+    stalled: Duration,
 }
 
 impl FakeCore {
@@ -162,6 +170,8 @@ impl FakeCore {
             mark: 0,
             execution,
             last_request: now_ms(),
+            read: Instant::now(),
+            stalled: Duration::ZERO,
         })
     }
 
@@ -180,6 +190,13 @@ impl FakeCore {
     #[must_use]
     pub fn limits(&self) -> Limits {
         self.plugin.limits
+    }
+
+    /// How long this process did something other than wait for the plugin. A late
+    /// plugin adds nothing to it.
+    #[must_use]
+    pub fn stalled(&self) -> Duration {
+        self.stalled + overrun(self.read, Duration::ZERO)
     }
 
     /// Send one message. Later waits look at what arrives from here on.
@@ -399,7 +416,10 @@ impl FakeCore {
 
     /// Read at most one message, checked by type; `false` when none came.
     fn pump(&mut self, wait: Duration) -> Result<bool, Failure> {
-        let message = match self.inbox.recv_timeout(wait) {
+        let read = self.inbox.recv_timeout(wait);
+        self.stalled += overrun(self.read, wait);
+        self.read = Instant::now();
+        let message = match read {
             Ok(Ok(message)) => message,
             Ok(Err(error)) => return Err(error),
             Err(RecvTimeoutError::Timeout) => return Ok(false),
@@ -419,6 +439,12 @@ impl FakeCore {
         self.log.push(message);
         Ok(true)
     }
+}
+
+/// What passed since `from` beyond `wait`, when it is more than [`JITTER`].
+fn overrun(from: Instant, wait: Duration) -> Duration {
+    let over = from.elapsed().saturating_sub(wait);
+    if over > JITTER { over } else { Duration::ZERO }
 }
 
 fn refused<T>(why: impl Into<String>) -> Result<T, Failure> {
