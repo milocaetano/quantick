@@ -367,3 +367,43 @@ fn an_order_live_after_a_never_called_error_is_shown_and_can_be_closed() {
     }
     none_wrong(&wrong);
 }
+
+/// An order that went out behind an unclear answer fills in part, the
+/// terminal logs out and in, and he presses: the rest is still waited for.
+#[test]
+fn the_rest_of_an_unclear_order_is_waited_for_after_a_log_in() {
+    let mut wrong = Vec::new();
+    for answer in [
+        Answer::Out(10012, true),
+        Answer::Out(10012, false),
+        Answer::Timeout(Some(100)),
+    ] {
+        for (start, order) in [(0, 3), (1, -3)] {
+            for log_out in [false, true] {
+                let mut desk = Desk::new(start);
+                desk.exchange.answers.push_back(answer);
+                desk.order(order);
+                for _ in 0..8 {
+                    desk.pump(1_000);
+                }
+                desk.exchange.fill(0, 1);
+                desk.pump(100);
+                desk.exchange.logged_out = log_out;
+                desk.pump(100);
+                desk.exchange.logged_out = false;
+                for _ in 0..4 {
+                    desk.pump(100);
+                }
+                desk.said.clear();
+                desk.exit(Exit::Flatten);
+                desk.settle();
+                if let Err(why) = desk.flat() {
+                    wrong.push(format!(
+                        "{answer:?}, {start}, {order}, logged out {log_out}: {why}"
+                    ));
+                }
+            }
+        }
+    }
+    none_wrong(&wrong);
+}
