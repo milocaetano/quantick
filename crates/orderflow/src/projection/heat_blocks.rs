@@ -291,6 +291,25 @@ impl HeatBlocks {
         }
     }
 
+    /// Blocks that hold only the heat of bars whose first book was evicted
+    /// from `history`: what no other blocks can read there again.
+    #[cfg(test)]
+    pub(crate) fn evicted(&self, history: &LiquidityHistory) -> Self {
+        let Some(floor) = floor_ms(history) else {
+            return Self::default();
+        };
+        let held = |block: &Arc<HeatBlock>| block.held_from_ms.is_some();
+        Self {
+            epoch: self.epoch,
+            blocks: (self.blocks.iter())
+                .filter(|(_, block)| held(block))
+                .map(|(key, block)| (*key, Arc::clone(block)))
+                .collect(),
+            growing: self.growing.evicted(floor),
+            ..Self::default()
+        }
+    }
+
     /// Whether the forming bar adds up across builds.
     fn grows(&self) -> bool {
         #[cfg(test)]
@@ -471,7 +490,7 @@ impl HeatBlocks {
             self.growing.advance(
                 ask,
                 &slots,
-                floor,
+                (sealed, floor),
                 |slot| kept(blocks, slot).is_some(),
                 &mut self.stats,
             );

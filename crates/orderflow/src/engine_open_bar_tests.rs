@@ -253,7 +253,11 @@ fn an_open_bar_added_up_equals_one_read_of_it() {
             let (added, whole) =
                 settled_against(&mut book.session, &ask, &mut HeatBlocks::whole_open_bar());
             assert_eq!(added, whole, "seed {seed}, step {step}: {name}");
-            assert!(!added.cells.is_empty() || back > 0, "step {step}: heat");
+            // A bar that opened into a gap draws nothing beside sealed ones.
+            assert!(
+                !added.cells.is_empty() || !added.tiles.is_empty(),
+                "seed {seed}, step {step}: heat"
+            );
             carried += usize::from(book.stats().since(before).open_bar_reads == 0);
             let open_ms = book.session.bars.last().expect("bars").open_time;
             assert!(

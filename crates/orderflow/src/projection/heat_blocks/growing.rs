@@ -43,7 +43,7 @@ struct Key {
 }
 
 /// One bar's sums over `[from_ms, cut_ms)`.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Growing {
     /// The first instant the sums hold: the bar's open, or later where the
     /// book before it was gone when the bar was first read.
@@ -88,7 +88,7 @@ impl Growing {
 pub(super) type Grown<'a> = (SlotSpan, &'a Growing);
 
 /// The bars still adding up, by open.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(super) struct GrowingBars {
     key: Option<Key>,
     /// Why the bars kept before were dropped, until a bar is read again.
@@ -97,6 +97,14 @@ pub(super) struct GrowingBars {
 }
 
 impl GrowingBars {
+    /// The bars whose first book `floor` has passed.
+    #[cfg(test)]
+    pub(super) fn evicted(&self, floor: i64) -> Self {
+        let mut held = self.clone();
+        held.bars.retain(|open_ms, _| *open_ms <= floor);
+        held
+    }
+
     /// The bars of `slots` adding up, in slot order.
     pub(super) fn within(&self, slots: &[SlotSpan]) -> Vec<Grown<'_>> {
         (slots.iter())
@@ -109,12 +117,13 @@ impl GrowingBars {
     }
 
     /// Read what arrived of the newest of `slots` and of those already
-    /// adding up, but for the bars a block serves.
+    /// adding up, but for the bars a block serves; a closed bar the seal has
+    /// passed is read to its end, so its block is built in this same build.
     pub(super) fn advance(
         &mut self,
         ask: &HeatAsk<'_>,
         slots: &[SlotSpan],
-        floor: Option<i64>,
+        (sealed, floor): (Option<i64>, Option<i64>),
         served: impl Fn(&SlotSpan) -> bool,
         stats: &mut HeatBlockStats,
     ) {
@@ -161,7 +170,8 @@ impl GrowingBars {
                 self.bars.remove(&open_ms);
                 continue;
             }
-            let to_ms = settled_ms.min(slot.end_ms);
+            let sealed = sealed.filter(|sealed| !last && *sealed >= slot.end_ms);
+            let to_ms = sealed.unwrap_or(settled_ms).min(slot.end_ms);
             if let Some(bar) = self.bars.get(&open_ms) {
                 let lost = if slot.end_ms < bar.cut_ms {
                     Some("bar")
