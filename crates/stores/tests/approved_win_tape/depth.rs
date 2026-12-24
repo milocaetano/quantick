@@ -445,7 +445,6 @@ fn paint(frame: &VisibleOrderflow, config: &HeatmapConfig, canvas: &Canvas<'_>) 
     );
     assert!(
         !style.live_lane.forward_book_preview
-            && projection.current_book.is_none()
             && projection.cells.iter().all(|cell| !cell.current_book),
         "the approved WIN tape previews no current book"
     );

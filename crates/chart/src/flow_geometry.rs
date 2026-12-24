@@ -599,7 +599,9 @@ impl<'a> ProjectedLayout<'a> {
         // A lane cell can begin exactly at the shared slot boundary. Its
         // opening belongs to the padded tape, while a historical cell ending
         // there still belongs to the candles' viewport.
-        let lane_start = 1.0 - 1.0 / self.slot_count.max(1) as f64;
+        // Divided as cells are placed: `1 - 1/7` lies past `6/7`.
+        let regions = self.slot_count.max(1) as f64;
+        let lane_start = (regions - 1.0) / regions;
         let time = if self.lane_left_x().is_some() && x0 >= lane_start && x1 > lane_start {
             self.with_lane_only()
         } else {
