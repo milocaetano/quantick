@@ -10,9 +10,9 @@
 use eframe::egui;
 
 use crate::theme;
-use crate::toolbar::ToolbarAction;
 use quantick_engine::bar_registry::BarDefinition;
 use quantick_replay::recorder::{DealRecordingAction, RecState, RecordingView, fmt_count, fmt_hms};
+use quantick_ui_model::chrome_toolbar::ToolbarAction;
 
 /// The popover's width, in points.
 const POPOVER_WIDTH_PX: f32 = 360.0;

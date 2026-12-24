@@ -42,8 +42,7 @@ fn a_switch_keeps_drawings_with_each_market() {
         "B has none of A's"
     );
 
-    let intent = switch_to(app, "TESTUSDT", None);
-    app.apply_palette_intent(intent);
+    app.apply_palette_intent(switch_to(app, "TESTUSDT", None));
     h.step();
     let app = h.state_mut();
     assert_eq!(app.active_tab().core.active.1, "TESTUSDT");
@@ -54,13 +53,12 @@ fn a_switch_keeps_drawings_with_each_market() {
     );
     assert_eq!(app.active_tab().flow_pane.spec.spec(), bars);
 
-    let intent = switch_to(app, "ETHUSDT", Some("tick:7"));
-    app.apply_palette_intent(intent);
+    app.apply_palette_intent(switch_to(app, "ETHUSDT", Some("tick:7")));
     let bars = app.active_tab().flow_pane.spec.spec();
     assert_eq!(bars.to_config_string(), "tick:7");
 }
 
-/// The row of a market already open brings its tab forward.
+/// The row of a market already open brings its tab forward, off Home.
 #[test]
 fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
     let (mut app, _, _, _) = test_app();
@@ -68,7 +66,9 @@ fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
     let (tab_id, symbol) = (app.runtime.tabs.active_id(), "TESTUSDT".to_owned());
     let _second = adopt_second_tab(&mut app, "ETHUSDT");
     assert_ne!(app.runtime.tabs.active_id(), tab_id);
+    quantick_control_handlers::home_tab::show_home(app.as_window()).unwrap();
     app.apply_palette_intent(PaletteIntent::Focus { tab_id, symbol });
+    assert!(!app.chrome.title_bar.surface.is_home());
     assert_eq!(app.runtime.tabs.active_id(), tab_id);
 }
 

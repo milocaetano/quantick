@@ -401,7 +401,7 @@ fn an_arm_on_a_context_pane_keys_the_instance_by_that_panes_id() {
 }
 
 /// A feed with traded volume and a deal counter.
-pub(crate) fn counting() -> FeedCapabilities {
+fn counting() -> FeedCapabilities {
     FeedCapabilities {
         traded_volume: true,
         deal_counter: true,
