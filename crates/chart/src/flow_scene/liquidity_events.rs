@@ -8,8 +8,8 @@
 //! for a zoomed-in chart: each side draws them only while a second of market
 //! time is at least [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] wide
 //! ([`DepthOnlyZoom`]). A bubble's own carve stays at every zoom.
-//! The violet lands on whole device pixels, so a mark the clock slides keeps its size
-//! every frame.
+//! The violet lands on whole device pixels, so a mark the clock slides keeps
+//! its size every frame.
 //!
 //! Three passes, painted in this order: the holes (every reduction's, then
 //! the carve behind each consuming bubble), the depth-only tails, and the
