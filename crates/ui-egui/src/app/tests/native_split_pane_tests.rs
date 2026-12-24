@@ -207,7 +207,8 @@ fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
             let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
             let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
             let shift = egui::Modifiers::SHIFT;
-            step_with_modifiers(&mut h, [press_at(at, true)], shift);
+            // Not `step_with_modifiers`: its queued key release would drop the press.
+            step_with(&mut h, [held(shift, press_at(at, true))]);
             let press = h.state().active_tab().paper.desk.gesture.entry_press;
             assert!(press.is_some(), "the press aimed an order");
             if switched {
