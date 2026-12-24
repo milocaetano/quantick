@@ -25,6 +25,7 @@ members = [
     "crates/sim",
     "crates/session",
     "crates/platform",
+    "crates/plugin-protocol",
     "crates/sources",
     "crates/stores",
     "crates/paper",

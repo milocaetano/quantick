@@ -86,6 +86,7 @@ crates/script-lint/src/lib.rs std::thread::Builder the parser recurses once per 
 shell-runtime consumed by `ui-egui` only; the shell layer's non-egui runtime (worker spawns, sound, the wall clock, OS file dialogs, the journal and replay homes). Its second consumer is the next shell.
 script-js consumed by `shell-runtime` only; the QuickJS engine behind `strategy`'s `ScriptRuntime` port, restricted by `CONSUMED_ONLY_BY` because QuickJS is C and never builds for wasm32. One consumer is the design: the shell injects the engine, the core keeps the port.
 gateway consumed by `shell-runtime` only; the loopback control listener and threads the shell runtime hosts behind `ControlAccess`, restricted to `SHELL_LAYER` by `CONSUMED_ONLY_BY`. One consumer is the design: only the shell runtime opens sockets.
+plugin-protocol consumed by `sources` only; the wire contract an external plugin depends on alone, so it links no quantick crate. Its other consumers live outside this workspace.
 # Each venue below is an adapter the feed host runs behind `FeedEvent`, and
 # feeds never depend on each other. One consumer is the design: the feed host
 # is the only runtime a venue may run in.
