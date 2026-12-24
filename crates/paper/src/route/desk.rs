@@ -10,12 +10,16 @@
 //! ceasing to route disarms. Tabs come as an [`AccountsPort`]; nothing reads a clock.
 
 use quantick_trading::broker::{ChartRoute, FEED_CANNOT_ROUTE};
+use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState, VenueEvent, VenueNotice};
 
 use super::{
     AccountKey, AccountRoute, Actor, Leave, Refusal, Route, RouteChange, RouteFacts, RouteRequest,
 };
 use crate::PaperAccount;
+
+/// An order in doubt was cleared with no account to journal it.
+const NOT_RECORDED: &str = "order in doubt cleared - not recorded, no chart holds the broker now";
 
 /// The host's tabs, as the desk reaches them: which one is active, and each
 /// one's account by a key the host keeps stable for the tab's life.
@@ -346,7 +350,7 @@ impl BrokerDesk {
                 self.route.cancel_leave();
                 Ok(())
             }
-            RoutePress::AckReconcile(rev) => self.ack(port, Actor::Trader, rev),
+            RoutePress::AckReconcile(rev) => self.ack(port, Actor::Trader, rev, now_ms),
             RoutePress::Leave(Some(leave)) => self
                 .request(
                     port,
@@ -454,14 +458,32 @@ impl BrokerDesk {
         self.standby = standby;
     }
 
-    /// The trader's ack, on the account that holds the venue.
-    pub fn ack(&self, port: &mut dyn AccountsPort, by: Actor, rev: u64) -> Result<(), Refusal> {
+    /// The trader's ack, on the account that holds the venue, at the told
+    /// `now_ms`; what it could not do is left as the toast. With no account
+    /// holding it there is no journal: an order in doubt is cleared and that
+    /// is said.
+    pub fn ack(
+        &mut self,
+        port: &mut dyn AccountsPort,
+        by: Actor,
+        rev: u64,
+        now_ms: i64,
+    ) -> Result<(), Refusal> {
         if by == Actor::Agent {
             return Err(Refusal::AgentCannotAckReconcile);
         }
-        let home = self.home.and_then(|key| port.account_mut(key));
-        let acked = home.ok_or(Refusal::NoAccount)?.ack_reconcile(rev);
-        acked.map_err(Refusal::Reconcile)
+        let said = if let Some(home) = self.home.and_then(|key| port.account_mut(key)) {
+            home.ack_reconcile(rev, now_ms)
+        } else {
+            let loose = (self.loose.as_mut())
+                .filter(|venue| venue.reconcile().unacked().any(Mismatch::is_doubt));
+            let acked = loose.ok_or(Refusal::NoAccount)?.ack_doubts(rev);
+            acked.map(|()| Some(NOT_RECORDED.to_owned()))
+        };
+        if let Some(said) = said.map_err(Refusal::Reconcile)? {
+            self.toast = Some(said);
+        }
+        Ok(())
     }
 
     /// The tab whose account holds the venue, if one does.

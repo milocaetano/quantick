@@ -123,6 +123,12 @@ impl Mismatch {
         MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
 
+    /// Whether it is an order nobody knows the fate of, not a disagreement.
+    #[must_use]
+    pub fn is_doubt(&self) -> bool {
+        matches!(self.kind, MismatchKind::OrderInDoubt { .. })
+    }
+
     /// What acking it moves the deal-booked net by: the broker's less the book's.
     pub fn delta(&self) -> Option<Decimal> {
         match self.kind {
@@ -192,11 +198,17 @@ impl ReconcileReport {
         (self.mismatches.iter().filter(blocks)).filter(|m| !self.acked.contains(m))
     }
 
-    /// Why an ack of what `revision` showed is refused now, if it is.
+    /// Why an ack of the mismatches `revision` showed is refused now, if it is.
     pub fn ack_block(&self, revision: u64) -> Option<&'static str> {
         if self.paused {
             return Some("the broker view is settling - acknowledge again in a moment");
         }
+        self.doubt_ack_block(revision)
+    }
+
+    /// The same for the orders in doubt: only that the list moved. Nothing in
+    /// flight or unread can say more of an order whose answer is over.
+    pub fn doubt_ack_block(&self, revision: u64) -> Option<&'static str> {
         (revision != self.revision).then_some("the mismatches changed since they were shown")
     }
 }

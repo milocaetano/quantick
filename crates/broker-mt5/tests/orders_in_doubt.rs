@@ -7,7 +7,7 @@ mod support;
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_engine::Side;
-use quantick_trading::reconcile::{MismatchKind, ORDER_IN_DOUBT};
+use quantick_trading::reconcile::{MismatchKind, ORDER_IN_DOUBT, UNRECONCILED};
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
     VenueRequest,
@@ -219,8 +219,9 @@ fn without_a_comment_or_a_ticket_only_the_trader_settles_it() {
     assert_eq!(venue.working_orders().len(), 1, "shown all the same");
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "19 s later");
     let revision = venue.core().reconcile_report().revision;
-    assert!(BrokerVenue::ack_reconcile(&mut venue, revision - 1).is_err());
+    assert!(BrokerVenue::ack_doubts(&mut venue, revision - 1).is_err());
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT));
+    BrokerVenue::ack_doubts(&mut venue, revision).unwrap();
     BrokerVenue::ack_reconcile(&mut venue, revision).unwrap();
     push(&mut venue, &bridge, &listed.line());
     assert_eq!(
@@ -285,8 +286,71 @@ fn a_restart_a_silence_and_no_answer_put_the_order_in_doubt() {
             "{lost}: nothing resent"
         );
         let revision = venue.core().reconcile_report().revision;
-        BrokerVenue::ack_reconcile(&mut venue, revision).unwrap();
+        BrokerVenue::ack_doubts(&mut venue, revision).unwrap();
         assert_eq!(venue.entry_block(), None, "{lost}");
+    }
+}
+
+/// Neither a close queued at the exchange, an unread account, a lost link nor
+/// a market with no price keeps the trader from clearing a doubt.
+#[test]
+fn a_doubt_is_acknowledged_whatever_else_waits() {
+    for waits in ["a queued close", "the account unread", "the link down"] {
+        let (mut venue, bridge, held) = held_with_doubt(Side::Buy);
+        wait(&mut venue, &bridge, &held, [1, 9]);
+        match waits {
+            "a queued close" => {
+                venue.close(CloseAmount::All);
+                let close = only(&bridge.take_sent(), "close");
+                bridge.push(&reply(close["id"].as_str().unwrap(), 10009, "done", 900));
+                let queued = order(900, "sell", "market", 1, 0, MAGIC);
+                wait(&mut venue, &bridge, &held.clone().order(queued), [9, 60]);
+            }
+            "the account unread" => {
+                let mut line = held.line();
+                line["own_elsewhere_unknown"] = json!(true);
+                push(&mut venue, &bridge, &line);
+            }
+            _ => {
+                bridge.disconnect();
+                venue.poll();
+            }
+        }
+        assert_eq!(venue.mark_timestamp_ms(), None, "no price yet");
+        let report = venue.core().reconcile_report();
+        assert_eq!(report.paused, waits != "the link down", "{waits}");
+        assert!(BrokerVenue::ack_doubts(&mut venue, report.revision + 1).is_err());
+        assert_eq!(doubts(&venue), 1, "{waits}: not the list that was shown");
+        BrokerVenue::ack_doubts(&mut venue, report.revision).unwrap();
+        assert_eq!(doubts(&venue), 0, "{waits}");
+        if report.paused {
+            // A mismatch keeps its own rule.
+            assert!(BrokerVenue::ack_reconcile(&mut venue, report.revision).is_err());
+        }
+    }
+}
+
+/// Each acknowledgement clears its own kind alone.
+#[test]
+fn a_doubt_and_a_mismatch_are_acknowledged_apart() {
+    for doubt_first in [true, false] {
+        let (mut venue, bridge, _) = in_doubt();
+        let stray = Snapshot::new().order(order(777, "sell", "limit", 1, 126_000, MAGIC));
+        for _ in 0..2 {
+            push(&mut venue, &bridge, &stray.line());
+        }
+        let revision = venue.core().reconcile_report().revision;
+        if doubt_first {
+            BrokerVenue::ack_doubts(&mut venue, revision).unwrap();
+            assert_eq!(venue.entry_block(), Some(UNRECONCILED));
+            BrokerVenue::ack_reconcile(&mut venue, revision).unwrap();
+        } else {
+            BrokerVenue::ack_reconcile(&mut venue, revision).unwrap();
+            assert!(!venue.core().unreconciled().is_empty());
+            assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT));
+            BrokerVenue::ack_doubts(&mut venue, revision).unwrap();
+        }
+        assert_eq!(venue.entry_block(), None);
     }
 }
 

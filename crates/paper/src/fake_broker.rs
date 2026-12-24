@@ -211,8 +211,15 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().reconcile.clone()
     }
     fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
-        let fresh: Vec<_> = self.reconcile().unacked().cloned().collect();
+        let report = self.reconcile();
+        let fresh = report.unacked().filter(|m| !m.is_doubt()).cloned();
         self.script.borrow_mut().reconcile.acked.extend(fresh);
+        Ok(())
+    }
+    fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        let report = &mut self.script.borrow_mut().reconcile;
+        report.doubt_ack_block(revision).map_or(Ok(()), Err)?;
+        report.mismatches.retain(|m| !m.is_doubt());
         Ok(())
     }
 }

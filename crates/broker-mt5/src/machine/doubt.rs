@@ -93,10 +93,13 @@ impl BrokerCore {
         comment.is_some_and(|id| (self.doubts.open.iter()).any(|doubt| doubt.is_tagged(id)))
     }
 
-    /// The trader checked the terminal himself.
-    pub(super) fn ack_doubts(&mut self) {
+    /// The trader checked the terminal himself. Refused only when `revision`
+    /// is not what is shown: never for the link, the market or the time.
+    pub fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        (self.reconcile_report().doubt_ack_block(revision)).map_or(Ok(()), Err)?;
         let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
         (self.doubts.open).retain(|doubt| !doubt.is_on(symbol, account));
+        Ok(())
     }
 
     /// Settle each doubt whose order `state` shows: working, filled or ended.

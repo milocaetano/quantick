@@ -1053,14 +1053,14 @@ impl BrokerCore {
         }
     }
 
-    /// The trader's ack of what `revision` showed; a position's re-bases by its delta.
+    /// The trader's ack of the mismatches `revision` showed; a position's
+    /// re-bases by its delta. The orders in doubt are [`Self::ack_doubts`]'s.
     pub fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
         let report = self.reconcile_report();
         report.ack_block(revision).map_or(Ok(()), Err)?;
-        let fresh: Vec<_> = report.unacked().cloned().collect();
+        let fresh: Vec<_> = (report.unacked().filter(|m| !m.is_doubt()).cloned()).collect();
         self.recon.booked += fresh.iter().filter_map(Mismatch::delta).sum::<Decimal>();
         self.recon.acked.extend(fresh);
-        self.ack_doubts();
         Ok(())
     }
 

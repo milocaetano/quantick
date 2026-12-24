@@ -545,6 +545,49 @@ fn the_route_block_counts_the_mismatches_and_its_press_acks_the_revision_shown()
     );
 }
 
+/// With no price printed, on the chart that holds the broker or on none, the
+/// trader clears an order in doubt and an agent never does.
+#[test]
+fn only_the_trader_clears_an_order_in_doubt_and_always_can() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    for held in [true, false] {
+        let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+        let mut host = Host::new(LIVE);
+        let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+        session.request(&mut host, demo).expect("DEMO arms");
+        session.frame(&mut host);
+        if !held {
+            let sim = RouteRequest::new(Route::Sim, Actor::Trader, None);
+            session.request(&mut host, sim).expect("nothing is open");
+            session.frame(&mut host);
+        }
+        let attached = |host: &Host| host.tabs.accounts.values().any(|a| a.broker().is_some());
+        assert_eq!(attached(&host), held);
+        let script = wiring.borrow().script.clone().expect("built");
+        script.borrow_mut().reconcile.mismatches = vec![Mismatch {
+            symbol: "WINZ26".to_owned(),
+            ticket: None,
+            kind: MismatchKind::OrderInDoubt {
+                tag: "q-1".to_owned(),
+                side: quantick_engine::Side::Buy,
+                volume: Decimal::ONE,
+                price: None,
+            },
+        }];
+        let doubts = || script.borrow().reconcile.unacked().count();
+        let mut call = RouteCall::new(&mut session, Box::new(Host::new(LIVE)));
+        let refused = call.ack_reconcile(Actor::Agent, 0);
+        assert_eq!(refused, Err(Refusal::AgentCannotAckReconcile));
+        assert_eq!(doubts(), 1, "still in doubt");
+        session.press(&mut host, RoutePress::AckReconcile(0));
+        assert_eq!(doubts(), 0);
+        session.frame(&mut host);
+        let not_recorded = "order in doubt cleared - not recorded, no chart holds the broker now";
+        let said = host.toasts.iter().any(|toast| toast == not_recorded);
+        assert_eq!(said, !held, "{:?}", host.toasts);
+    }
+}
+
 #[test]
 fn a_session_tripped_at_start_latches_every_simulator_on_its_first_frame() {
     let (session, _wiring) = session(None, None);

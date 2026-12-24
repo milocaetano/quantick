@@ -275,4 +275,8 @@ impl BrokerVenue for Mt5Venue {
     fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
         self.core.ack_reconcile(revision)
     }
+
+    fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        self.core.ack_doubts(revision)
+    }
 }
