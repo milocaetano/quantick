@@ -70,6 +70,9 @@ impl<O: WorkspaceOwner + ?Sized> WorkspaceOwner for Held<'_, O> {
     fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
         self.0.workspace_menu()
     }
+    fn tab_leave_block(&self, tab: u64) -> Option<String> {
+        self.0.tab_leave_block(tab)
+    }
     fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
         self.0.close_market_tab(tab, close)
     }

@@ -10,6 +10,7 @@ use rust_decimal::Decimal;
 use super::Desk;
 use super::ticket::{ENTRY_FACE_MAX_CHARS, entry_face, entry_label};
 use crate::PaperAccount;
+use crate::account::REVERSE_WAITS;
 use crate::trading_lock::{LockRefusal, Verdict};
 
 // The toolbar paints these widths; they live beside the faces that fit them.
@@ -96,7 +97,7 @@ pub const BREAKEVEN_NOT_IN_PROFIT: &str = "the stop can only move to entry while
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PositionActions {
     /// Why Reverse is off, when it is: it opens the other side, so whatever holds
-    /// an entry holds it ([`TradeBar::blocked`]).
+    /// an entry holds it ([`TradeBar::blocked`]), and so does anything on its way.
     pub reverse_block: Option<String>,
     /// Close, Close 50% and Flatten only take exposure off, so nothing that holds
     /// an entry holds them. `false` only while flat.
@@ -165,6 +166,11 @@ fn opening_block(
     }
 }
 
+/// Why Reverse alone is off now: [`REVERSE_WAITS`].
+fn reverse_waits(account: &PaperAccount) -> Option<&'static str> {
+    (account.venue().in_flight() > 0).then_some(REVERSE_WAITS)
+}
+
 impl Desk {
     /// What the open position's buttons may do now. See [`PositionActions`].
     #[must_use]
@@ -173,7 +179,8 @@ impl Desk {
         let (state, locked) = self.risk_report(account);
         let standing = account.lock_standing();
         PositionActions {
-            reverse_block: opening_block(account, &standing, locked, || state.sentence()),
+            reverse_block: opening_block(account, &standing, locked, || state.sentence())
+                .or_else(|| reverse_waits(account).map(str::to_owned)),
             exits: position.is_some(),
             breakeven: PositionActions::breakeven_stop(account).ok(),
             close_half: position.map(|open| (open.quantity / Decimal::TWO).normalize()),
@@ -216,9 +223,14 @@ impl Desk {
             buy: texts(Side::Buy),
             sell: texts(Side::Sell),
             close: account.close_button_label(),
-            reverse_hover: format!(
-                "reverse the open simulated position: one market order closes it and opens the \
-                 same size the other way at the next print · {reverse_key}"
+            reverse_hover: reverse_waits(account).map_or_else(
+                || {
+                    format!(
+                        "reverse the open simulated position: one market order closes it and \
+                         opens the same size the other way at the next print · {reverse_key}"
+                    )
+                },
+                str::to_owned,
             ),
             notice: None,
         }

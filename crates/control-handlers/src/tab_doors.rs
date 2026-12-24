@@ -6,6 +6,8 @@
 //! window's shell implements; nothing else here names the window. Owner:
 //! `quantick_control_handlers`.
 
+use std::borrow::Borrow as _;
+
 use quantick_chart::loading::LoadingTracker;
 use quantick_chart::state::{BarConfiguration, SpecSelector};
 use quantick_chart_interaction::pane::PaneSide;
@@ -97,6 +99,9 @@ impl<S: TabHooks> MarketTab for Tab<S> {
     }
     fn paper_open(&self) -> bool {
         !self.paper.is_flat()
+    }
+    fn leave_block(&self) -> Option<String> {
+        self.paper.account().borrow().leave_block()
     }
     fn unlisted(&self) -> Option<String> {
         self.link.notice.unlisted_symbol().map(str::to_owned)

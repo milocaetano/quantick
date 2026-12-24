@@ -27,7 +27,7 @@ type Case = (MenuCommand, &'static str, Value, Reading);
 #[test]
 fn a_menu_call_and_its_named_call_leave_the_same_window() {
     let preset = &LAYOUT_PRESETS[2];
-    let section = quantick_stores::ui_state::PanelSection::L2;
+    let section = quantick_workspace::orderflow_panel::PanelSection::L2;
     let cases: [Case; 9] = [
         (Invoke(open_alerts()), "alerts.open", json!({}), |a| {
             a.surfaces.alerts.is_open().to_string()

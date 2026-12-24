@@ -181,7 +181,7 @@ impl TradeOutcome {
                 refusal: Some(TradeRefusal::Locked(refusal)),
                 ..Self::default()
             },
-            EntryRefusal::Risk(refusal) => Self::refused(refusal.sentence()),
+            EntryRefusal::Risk(_) | EntryRefusal::ReverseWaits => Self::refused(refusal.sentence()),
         }
     }
 }
@@ -195,6 +195,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 refusal: Some(TradeRefusal::Paused(gate)),
                 ..TradeOutcome::default()
             };
+        }
+        // Whatever is not named here waits for the broker venue.
+        let waits = !matches!(
+            command,
+            TradeCommand::Market { .. } | TradeCommand::Place { .. } | TradeCommand::Kill { .. }
+        );
+        if waits && let Some(refused) = self.core_mut().nothing_goes_out() {
+            return TradeOutcome::sent(refused);
         }
         match command {
             TradeCommand::Market { side } => self.market_entry(side),

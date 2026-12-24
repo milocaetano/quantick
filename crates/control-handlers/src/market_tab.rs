@@ -42,6 +42,11 @@ pub trait MarketTab {
     fn switch_market(&mut self, config: &AppConfig, feed_id: &str, symbol: &str) -> SourceOutcome;
     /// A paper position or a working order on the tab.
     fn paper_open(&self) -> bool;
+    /// Why the tab must stay on its asset, if it must
+    /// ([`quantick_paper::PaperAccount::leave_block`]).
+    fn leave_block(&self) -> Option<String> {
+        None
+    }
     /// The contract the tab's feed reported it does not list, as the feed's
     /// structured report names it.
     fn unlisted(&self) -> Option<String>;

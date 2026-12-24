@@ -133,6 +133,11 @@ pub trait WorkspaceOwner: TabDirectory {
     fn close_market_tab(&mut self, _tab: u64, _close: bool) -> bool {
         false
     }
+    /// Why the broker keeps this tab open, if it does
+    /// ([`quantick_paper::PaperAccount::leave_block`]).
+    fn tab_leave_block(&self, _tab: u64) -> Option<String> {
+        None
+    }
 }
 
 /// The workspace book family: every call borrows the window's
@@ -667,7 +672,8 @@ pub fn set_autosave<H: WorkspaceOwner + ?Sized>(
 /// edit first, and asks for a copy it did not write.
 ///
 /// # Errors
-/// Edits held and no decision, no book, a failed save, or the last tab.
+/// Edits held and no decision, no book, a failed save, the last tab, or
+/// something open at the broker on its asset.
 pub fn close_tab<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     app: &mut H,
     to: &mut Journal<'_, A>,
@@ -677,6 +683,11 @@ pub fn close_tab<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
     // First: the tab that stays open writes and asks nothing.
     if !app.close_market_tab(tab, false) {
         return Err(last_tab());
+    }
+    if let Some(why) = app.tab_leave_block(tab) {
+        let mut error = ControlError::invalid_request(why);
+        error.context.details = Some(json!({ "code": BROKER_HOLDS_CODE }));
+        return Err(error);
     }
     flush(app, to, tab)?;
     let saved = match (close_question(app, tab), save) {
@@ -769,7 +780,8 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
 ) -> Option<String> {
     let tabs = queue.scope() == Some(CloseScope::Tabs);
     let ask = |app: &mut H, tab| {
-        let stays = tabs && !app.close_market_tab(tab, false);
+        let held = |app: &H| app.tab_leave_block(tab).is_some();
+        let stays = tabs && (!app.close_market_tab(tab, false) || held(app));
         if stays {
             None
         } else {

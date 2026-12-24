@@ -9,9 +9,10 @@
 use std::path::PathBuf;
 
 use quantick_engine::{Side, Trade};
-use quantick_paper::PaperAccount;
+use quantick_paper::route::UNREAD_BLOCK;
+use quantick_paper::{PaperAccount, fake_broker};
 use quantick_strategy::runner::StrategyPort;
-use quantick_trading::{Command, VenueEvent};
+use quantick_trading::{Command, OrderId, RejectReason, TradeMode, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::paper::{CaptureHooks, TabPaper, TradeCommand};
@@ -359,4 +360,35 @@ fn staged_capture_orders_rest_on_the_first_print_once() {
     assert_eq!(paper.working_orders().len(), 2, "one rung, both sides");
     paper.on_trade(&print(2, 100_000));
     assert_eq!(paper.working_orders().len(), 2, "a second print adds none");
+}
+
+/// One rule for every command but an entry: while the broker has not said what
+/// is open, each is refused aloud, where a press on nothing would be silent.
+#[test]
+fn no_command_is_silent_before_the_broker_is_read() {
+    let commands = [
+        TradeCommand::Cancel { id: OrderId(1) },
+        TradeCommand::CancelAll,
+        TradeCommand::protect_leg(true, None),
+        TradeCommand::ClosePartial {
+            quantity: Decimal::ONE,
+        },
+        TradeCommand::Close,
+        TradeCommand::Reverse,
+        TradeCommand::Flatten,
+    ];
+    let (venue, script) = fake_broker::broker(TradeMode::Real);
+    script.borrow_mut().unread = true;
+    let mut paper = flat();
+    paper.account.attach_broker(venue);
+    let refused = VenueEvent::Rejected(RejectReason::Blocked(UNREAD_BLOCK));
+    for command in commands {
+        let outcome = paper.execute(command.clone());
+        assert_eq!(
+            outcome.events,
+            std::slice::from_ref(&refused),
+            "{command:?}"
+        );
+        assert!(paper.take_toast().is_some(), "{command:?}");
+    }
 }

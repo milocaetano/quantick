@@ -182,7 +182,7 @@ fn close_replay_is_refused_while_home_hides_the_chart() {
 fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
     use super::super::menu_bar::{MenuCommand, apply_menu_command_on};
     use quantick_session::window_act::WindowAct;
-    use quantick_stores::ui_state::PanelSection;
+    use quantick_workspace::orderflow_panel::PanelSection;
     let (mut app, _, _, _) = test_app();
     let ctx = egui::Context::default();
     let _second = two_tabs(&mut app, &ctx);
