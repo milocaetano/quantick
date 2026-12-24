@@ -2,7 +2,7 @@
 //! free, what ends the doubt, and one that turns up after all.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_trading::TradingVenue;
+use quantick_trading::BrokerVenue;
 
 use super::desk::{Desk, Exit};
 use super::exchange::{Answer, Comments};
