@@ -209,7 +209,7 @@ impl BookEngine {
         if let Some(frame) = &frame {
             let held = self.view.held.as_ref();
             let column_ms = held.map_or(frame.projection.heat_column_ms, |held| {
-                held.tape.heat.column_ms
+                held.shown().heat.column_ms
             });
             if std::mem::replace(&mut self.rebuilds.tape_heat_column_ms, column_ms) != column_ms {
                 super::live_tape::journal_tape_heat_column(&self.symbol, column_ms);
