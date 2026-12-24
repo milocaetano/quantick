@@ -68,7 +68,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     title: "Choose whether the first recorded burst sets Tape or FLOW region size references",
     keys: &[(
         Source::Authored,
-        "opening-scale preferences are checkboxes inside the volume-dot settings and the tick FLOW Bubbles layer menu",
+        "checkboxes and a menu check, not registry entries",
     )],
     mapping: Mapping::Capabilities(&["orderflow.tape.opening_scale.set"]),
 }];

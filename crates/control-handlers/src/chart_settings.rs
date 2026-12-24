@@ -152,7 +152,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Apply, save, delete or reset a candle preset",
         keys: &[(
             Source::Authored,
-            "the Candles tab's preset row, save field and Reset are widgets, not registry entries",
+            "preset buttons, the save field and Reset are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["chart.settings.set"]),
     },
@@ -161,7 +161,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Save drawing changes independently of workspace configuration",
         keys: &[(
             Source::Authored,
-            "the chart menu's SetDrawingAutosave intent",
+            "a `SetDrawingAutosave` menu intent, not a toolbar action",
         )],
         mapping: Mapping::Capabilities(&["chart.drawings.autosave.set"]),
     },
@@ -170,7 +170,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Open the footprint's settings window",
         keys: &[(
             Source::Authored,
-            "a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum",
+            "a glyph's right click and a menu entry, not entries in the toolbar's action enum",
         )],
         mapping: Mapping::Capabilities(&["chart.settings.set"]),
     },

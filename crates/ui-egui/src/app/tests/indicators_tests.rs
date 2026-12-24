@@ -303,17 +303,17 @@ fn the_indicator_set_restores_from_disk_and_saves_back() {
 fn both_panes_reopen_with_the_legend_the_trader_folded() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(50);
-    app.restore_workspace(ui_state::Workspace::new(
+    app.restore_workspace(Workspace::new(
         true,
         None,
         0,
-        vec![ui_state::SavedTab {
+        vec![SavedTab {
             split_fraction: Some(0.5),
-            focus: Some(ui_state::SavedFocus::Flow),
+            focus: Some(SavedFocus::Flow),
             time_bars: Some("time:1m".to_owned()),
             flow_legend_collapsed: true,
             time_legend_collapsed: true,
-            ..ui_state::SavedTab::new(
+            ..SavedTab::new(
                 "binance",
                 "TESTUSDT",
                 quantick_stores::config::DeclaredLayout::TimeAndFlow,
@@ -760,7 +760,7 @@ fn the_second_context_pane_takes_focus_bars_and_indicators() {
 
     // The workspace remembers which of the two it was.
     let (tabs, _chrome) = app.workspace_state().capture_arrangement();
-    assert_eq!(tabs[0].focus, Some(ui_state::SavedFocus::Time));
+    assert_eq!(tabs[0].focus, Some(SavedFocus::Time));
     assert_eq!(tabs[0].focus_slot, 1, "the slot travels with the word");
 }
 

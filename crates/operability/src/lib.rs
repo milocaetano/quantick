@@ -131,7 +131,8 @@ pub enum Source {
     ScriptedMenu,
     /// No registry stands behind it — a gesture drawn straight onto a pane, or
     /// a field inside a panel. Its key is the reason why, not an entry to look
-    /// up, and it is exempt from the walk in both directions.
+    /// up, and it is exempt from the walk in both directions. The reason says why no
+    /// registry entry exists, never where the control sits on screen.
     ///
     /// A row *declares* this rather than being inferred from carrying no keys.
     /// Inferring it made a forgotten key indistinguishable from a deliberate

@@ -10,7 +10,7 @@ use quantick_broker_mt5::machine::STALE_AFTER_MS;
 use quantick_engine::Side;
 use quantick_trading::{
     Bracket, BracketTarget, CloseAmount, ExitReason, FillRole, OrderIntent, RejectReason,
-    TradingVenue, VenueEvent,
+    TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::{Value, json};
 use support::{MAGIC, Snapshot, connected, deal, dec, only, order, position, with_stops};
@@ -95,7 +95,11 @@ fn while_latched_exits_and_tightened_stops_go_and_everything_else_is_refused() {
         }]
     );
     assert!(venue.cancel(id).is_empty());
-    assert!(venue.close(CloseAmount::All).is_empty());
+    assert_eq!(
+        venue.close(CloseAmount::All),
+        [VenueEvent::Notice(VenueNotice::ExitWaits)],
+        "sent now; what the order may still fill is closed after its cancel"
+    );
     let sent = bridge.take_sent();
     only(&sent, "sltp");
     only(&sent, "cancel");

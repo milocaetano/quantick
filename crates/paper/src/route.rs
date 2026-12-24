@@ -16,7 +16,7 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 
-pub use desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
+pub use desk::{AccountsPort, BrokerDesk, EXIT_READ_MS, RoutePress, SourceFacts};
 pub use scene::Scene;
 pub use session::{BrokerSession, KillReport, RouteCall, RouteHost, RouteRead, Staged};
 pub use sheet::{
@@ -30,6 +30,25 @@ pub const HOLD_TO_ARM_MS: i64 = 1_000;
 /// How long an armed route waits for its lost link before it disarms, in
 /// milliseconds.
 pub const RECONNECT_GRACE_MS: i64 = 30_000;
+
+/// Why an entry is refused on a chart that cannot route while a broker route
+/// is armed on another.
+pub const STANDBY_ENTRY_BLOCK: &str = "a broker account is armed on another chart - this chart cannot route orders, so nothing was sent; switch back to that chart or choose the simulator";
+
+/// Why a chart of another asset takes no broker orders while the broker venue
+/// stays with what is open on its own.
+pub const HELD_ENTRY_BLOCK: &str = "another chart's asset has an open position or order at the broker: close it first or go back to Simulated";
+
+/// Why an entry waits while a close on another chart has a result not read.
+pub const UNREAD_ENTRY_BLOCK: &str = "a close on another chart has a result not read yet, and the day limit must count it first: show that chart to read it - closing here works";
+
+/// Why nothing goes out of a chart for a moment, an exit included.
+pub const READING_BLOCK: &str =
+    "nothing sent: the result of a close on another chart was being read - press again now";
+
+/// Why nothing goes out while the broker has not said what is open here.
+pub const UNREAD_BLOCK: &str =
+    "nothing sent: the broker has not said yet what is open here - wait a moment and press again";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Route {
@@ -83,7 +102,7 @@ impl Route {
 
 /// Which account a terminal is logged into: its login and a fingerprint of
 /// its server. Two REAL accounts share a route word; they never share this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct AccountKey {
     pub login: u64,
     server: u64,

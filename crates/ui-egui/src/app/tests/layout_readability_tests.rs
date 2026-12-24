@@ -192,8 +192,8 @@ fn top_rail_has_no_unpainted_gutter_after_restore() {
         quantick_appearance::Builtin::Dark,
     ] {
         let mut chrome = chrome_with_popup_at(None);
-        chrome.rail_dock = ui_state::SavedRailDock::Top;
-        let mut workspace = ui_state::Workspace::default();
+        chrome.rail_dock = SavedRailDock::Top;
+        let mut workspace = Workspace::default();
         workspace.chrome = Some(chrome);
         let (mut app, events, _commands, _book) =
             test_app_with_workspace_and_launch(workspace, AppLaunch::default());

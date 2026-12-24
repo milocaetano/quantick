@@ -10,3 +10,4 @@ command = ["quantick-plugin-cedro.exe"]
 single_connection = true
 bridged = true
 default_symbols = ["WINFUT", "WDOFUT", "WINZ26", "WING27", "PETR4"]
+asset_families = ["WIN*", "WDO*"]

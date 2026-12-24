@@ -45,6 +45,9 @@ pub struct SourceFacts {
     pub transport: bool,
     /// Market time of the newest print the chart holds.
     pub latest_trade_ms: Option<i64>,
+    /// Something is open at the broker on the chart's asset, which must stay
+    /// on it ([`quantick_paper::PaperAccount::leave_block`]).
+    pub broker_holds: bool,
 }
 
 /// Why a command changed nothing.
@@ -58,6 +61,9 @@ pub enum SourceRefusal {
     NoTransport,
     /// The tab's feed id is not in the config.
     UnknownFeed,
+    /// Something is open at the broker on the chart's asset; the selection
+    /// went back to it.
+    BrokerHolds,
 }
 
 /// What one command did.
@@ -83,7 +89,10 @@ impl SourceOutcome {
     /// layout follows the settled tab.
     #[must_use]
     pub fn selection_changed(self) -> bool {
-        matches!(self, Self::Applied | Self::SnappedBack)
+        matches!(
+            self,
+            Self::Applied | Self::SnappedBack | Self::Refused(SourceRefusal::BrokerHolds)
+        )
     }
 }
 
@@ -157,6 +166,9 @@ pub fn execute<O: SourceOwners>(
 ) -> SourceOutcome {
     match command {
         SourceCommand::Switch => switch(config, facts, owners),
+        SourceCommand::OpenRecording(_) if facts.broker_holds => {
+            SourceOutcome::Refused(SourceRefusal::BrokerHolds)
+        }
         SourceCommand::OpenRecording(recording) => {
             open_recording(config, recording, owners);
             SourceOutcome::Applied
@@ -176,6 +188,10 @@ fn switch<O: SourceOwners>(
         return SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource);
     }
     let parts = owners.parts();
+    if facts.broker_holds && parts.core.symbol != parts.core.active.1 {
+        (parts.core.feed_id, parts.core.symbol) = parts.core.active.clone();
+        return SourceOutcome::Refused(SourceRefusal::BrokerHolds);
+    }
     let provider = match parts.core.settle_selection(config) {
         Selection::Unchanged => return SourceOutcome::Refused(SourceRefusal::Unchanged),
         Selection::SnappedBack => return SourceOutcome::SnappedBack,

@@ -32,7 +32,7 @@ fn bookmark(name: &str) -> NamedArrangement {
     }
 }
 
-fn on_disk(files: &WorkspaceFiles) -> ui_state::Workspace {
+fn on_disk(files: &WorkspaceFiles) -> quantick_workspace::workspace_document::Workspace {
     ui_state::load(files.ui_state_path())
 }
 
