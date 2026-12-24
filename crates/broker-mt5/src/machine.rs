@@ -902,6 +902,12 @@ impl BrokerCore {
         format!("{}-{number}", self.config.session_tag)
     }
 
+    /// The request of this session that `id`, or a comment, names.
+    fn request_number(&self, id: &str) -> Option<u64> {
+        let number = id.strip_prefix(self.config.session_tag.as_str())?;
+        number.strip_prefix('-')?.parse().ok()
+    }
+
     fn queue(&mut self, pending: Pending, request: &Request) {
         let number = self.next_request;
         self.next_request = self.next_request.saturating_add(1);

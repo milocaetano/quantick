@@ -698,3 +698,74 @@ fn an_order_the_link_lost_before_its_answer_can_be_acknowledged() {
         assert_eq!(venue.entry_block(), blocked, "{back}");
     }
 }
+
+/// Long 3, a sell in doubt and a close taken without a ticket. A sell's deal
+/// that names its request is counted for that one alone. Without a name, as
+/// from an old bridge, it is the close's once the sell had its time.
+#[test]
+fn a_deal_that_names_its_request_is_no_other_requests() {
+    for (names, late, dropped) in [
+        ("the sell", false, true),
+        ("the sell", true, true),
+        ("the close", false, false),
+        ("the close", true, false),
+        ("nothing", false, true),
+        ("nothing", true, false),
+    ] {
+        let (mut venue, bridge) = connected();
+        let held = |volume| Snapshot::new().position(position(77, "buy", volume, 125_000, MAGIC));
+        push(&mut venue, &bridge, &held(3).line());
+        let sell = OrderIntent::market(Side::Sell, dec(1));
+        let (sell, _) = answered(&mut venue, &bridge, sell, code(10012));
+        let start = if late { 9 } else { 1 };
+        wait(&mut venue, &bridge, &held(3), [1, start]);
+        venue.close(CloseAmount::Partial(dec(1)));
+        let close = only(&bridge.take_sent(), "close")["id"].clone();
+        push(
+            &mut venue,
+            &bridge,
+            &reply(close.as_str().unwrap(), 10009, "done", 0),
+        );
+        let mut fill = deal(950, 950, 77, "sell", "out", "expert", 1, 125_000);
+        match names {
+            "the sell" => fill["comment"] = json!(sell),
+            "the close" => fill["comment"] = close,
+            _ => {}
+        }
+        push(&mut venue, &bridge, &held(2).deal(fill).line());
+        let mut said = Vec::new();
+        for second in start..start + 9 {
+            said.extend(push(&mut venue, &bridge, &held(2).line()));
+            said.extend(venue.tick(second * 1_000));
+        }
+        let unknown = VenueEvent::Notice(VenueNotice::OutcomeUnknown {
+            request: VenueRequest::Close,
+            id: None,
+        });
+        let case = format!("names {names}, late {late}: {said:?}");
+        assert_eq!(said.contains(&unknown), dropped, "{case}");
+        assert_eq!(doubts(&venue), usize::from(names != "the sell"), "{case}");
+        assert_eq!(venue.position().unwrap().quantity, dec(2), "{case}");
+    }
+}
+
+/// Two buys taken without a ticket: the deal of the second leaves the first
+/// on its way.
+#[test]
+fn a_deal_that_names_an_entry_is_not_the_other_ones() {
+    let (mut venue, bridge) = connected();
+    let mut placed = Vec::new();
+    for quantity in [1, 2] {
+        let buy = OrderIntent::market(Side::Buy, dec(quantity));
+        placed.push(answered(&mut venue, &bridge, buy, code(10009)).0);
+    }
+    let mut fill = deal(901, 501, 501, "buy", "in", "expert", 2, 125_000);
+    fill["comment"] = json!(placed[1]);
+    let long = Snapshot::new().position(position(501, "buy", 2, 125_000, MAGIC));
+    push(&mut venue, &bridge, &long.deal(fill).line());
+    let mut entries = Vec::new();
+    venue.in_flight_entries(&mut entries);
+    assert_eq!(entries.len(), 1);
+    let left = venue.in_flight_entry(entries[0]).unwrap();
+    assert_eq!(left.quantity, dec(1));
+}

@@ -70,9 +70,9 @@ pub(super) struct Loose {
     unclaimed: Vec<Unsettled>,
     /// Answered without saying whether they went out, and until when they may.
     doubted: Vec<(Unsettled, i64)>,
-    /// Closes accepted without a ticket: what no deal accounts for yet, and
-    /// when that has to be said.
-    unticketed: Vec<(Side, Decimal, i64)>,
+    /// Closes accepted without a ticket, by request: what no deal accounts for
+    /// yet, and when that has to be said.
+    unticketed: Vec<(u64, Side, Decimal, i64)>,
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
@@ -247,24 +247,25 @@ impl BrokerCore {
 
     /// Follow a close whose answer named no ticket: if the exchange drops it,
     /// nothing else says so.
-    pub(super) fn follow_unticketed(&mut self, side: Side, volume: Decimal) {
+    pub(super) fn follow_unticketed(&mut self, request: u64, side: Side, volume: Decimal) {
         if let Some(now) = self.silence.clock {
             let until = now.saturating_add(STALE_AFTER_MS);
-            self.loose.unticketed.push((side, volume, until));
+            self.loose.unticketed.push((request, side, volume, until));
         }
     }
 
-    /// An own deal no known order explains. With another order in doubt on
-    /// its side it may be that one's, so it settles nothing here.
-    pub(super) fn fill_unticketed(&mut self, side: Side, quantity: Decimal) {
+    /// An own deal no known order explains. One that names its `request` is
+    /// that one's alone. Without a name, and with another order in doubt on its
+    /// side, it may be that one's, so it settles nothing here.
+    pub(super) fn fill_unticketed(&mut self, request: Option<u64>, side: Side, quantity: Decimal) {
         let doubted = self.loose.doubted.iter().filter(|(of, _)| of.side == side);
-        let closes = self.loose.unticketed.iter().filter(|(of, ..)| *of == side);
-        if doubted.count() > closes.count() {
+        let closes = (self.loose.unticketed.iter()).filter(|(_, of, ..)| *of == side);
+        if request.is_none() && doubted.count() > closes.count() {
             return;
         }
         let mut filled = quantity;
-        self.loose.unticketed.retain_mut(|(of, left, _)| {
-            if *of == side {
+        self.loose.unticketed.retain_mut(|(close, of, left, _)| {
+            if *of == side && request.is_none_or(|request| request == *close) {
                 let part = filled.min(*left);
                 *left -= part;
                 filled -= part;
@@ -276,9 +277,9 @@ impl BrokerCore {
     fn give_up_unticketed(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         let mut events = Vec::new();
         let known_flat = self.account.is_some() && self.book.position().is_none();
-        for (side, volume, until) in std::mem::take(&mut self.loose.unticketed) {
+        for (request, side, volume, until) in std::mem::take(&mut self.loose.unticketed) {
             if now_ms < until {
-                self.loose.unticketed.push((side, volume, until));
+                (self.loose.unticketed).push((request, side, volume, until));
             } else if !known_flat {
                 let of = self.view_key();
                 self.abandon(Pending::Close { side, volume, of }, &mut events);

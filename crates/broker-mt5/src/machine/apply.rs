@@ -183,13 +183,7 @@ impl BrokerCore {
     }
 
     fn on_reply(&mut self, reply: &Reply) -> Vec<VenueEvent> {
-        let prefix = format!("{}-", self.config.session_tag);
-        let Some(number) = reply
-            .id
-            .as_deref()
-            .and_then(|id| id.strip_prefix(prefix.as_str()))
-            .and_then(|number| number.parse::<u64>().ok())
-        else {
+        let Some(number) = (reply.id.as_deref()).and_then(|id| self.request_number(id)) else {
             return Vec::new();
         };
         // A reply nobody is waiting for — a repeat of one already handled —
@@ -324,7 +318,7 @@ impl BrokerCore {
             }
             Pending::Close { side, volume, of } if ok => {
                 if of == self.view_key() {
-                    self.follow_unticketed(side, volume);
+                    self.follow_unticketed(number, side, volume);
                 }
             }
             Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
@@ -670,11 +664,17 @@ impl BrokerCore {
     /// deal's order ticket. One sent and not answered yet has no deal: the
     /// bridge answers before it reads, so that deal is an older order's.
     /// A reply that carried no ticket must not leave its entry in flight
-    /// forever.
-    fn claim_unticketed_entry(&mut self, side: Side, ticket: u64) -> Option<OrderId> {
+    /// forever. A deal that names its request is no other entry's.
+    fn claim_unticketed_entry(
+        &mut self,
+        side: Side,
+        ticket: u64,
+        named: Option<&str>,
+    ) -> Option<OrderId> {
         let loose = self.may_be_loose(side);
         let id = (self.entries.iter())
             .filter(|order| order.side == side && self.ids.ticket(order.id).is_none())
+            .filter(|order| named.is_none_or(|tag| self.may_be_tagged(order.id, tag)))
             .find(|order| self.may_be_answered_by_deal(order.id, loose))?
             .id;
         self.forget_submit(id);
@@ -801,13 +801,15 @@ impl BrokerCore {
                 self.closing.remove(&deal.order);
             }
         }
+        let request = (deal.comment.as_deref()).and_then(|id| self.request_number(id));
         let mut order = self.ids.order(deal.order);
         if order.is_none()
             && !is_close
             && deal.magic == self.config.magic
             && !self.is_doubted(deal.comment.as_deref())
         {
-            order = self.claim_unticketed_entry(side, deal.order);
+            let named = deal.comment.as_deref().filter(|_| request.is_some());
+            order = self.claim_unticketed_entry(side, deal.order, named);
         }
         let ours = deal.magic == self.config.magic
             || order.is_some()
@@ -819,7 +821,7 @@ impl BrokerCore {
             return;
         }
         if order.is_none() && !is_close && deal.reason == "expert" {
-            self.fill_unticketed(side, quantity);
+            self.fill_unticketed(request, side, quantity);
         }
         let (role, exit) = match deal.reason.as_str() {
             "sl" => (FillRole::StopLoss, ExitReason::StopLoss),

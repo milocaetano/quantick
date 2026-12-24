@@ -120,6 +120,11 @@ impl BrokerCore {
         })
     }
 
+    /// Whether `tag` may name order `id`: it does, or its own is not known.
+    pub(super) fn may_be_tagged(&self, id: OrderId, tag: &str) -> bool {
+        (self.doubts.sent.get(&id)).is_none_or(|sent| sent.is_tagged(tag))
+    }
+
     /// Whether `comment` names an order in doubt, acknowledged or not: its
     /// deal is no other order's.
     pub(super) fn is_doubted(&self, comment: Option<&str>) -> bool {
