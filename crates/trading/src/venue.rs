@@ -125,7 +125,8 @@ pub trait TradingVenue {
 
     /// Actions accepted but not yet answered by the market — a market
     /// order between the click and the print that fills it, a close
-    /// waiting for the same. A count rather than the actions themselves:
+    /// waiting for the same; at a broker, everything sent that may still
+    /// change the position. A count rather than the actions themselves:
     /// nothing paints them, and most callers only ask whether the account
     /// is truly idle.
     fn in_flight(&self) -> usize;

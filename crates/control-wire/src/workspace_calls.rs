@@ -39,6 +39,9 @@ pub const TAB_CLOSED_EVENT_KIND: &str = "workspace.tab_closed";
 pub const UNSAVED_EDITS_CODE: &str = "workspace.unsaved_edits";
 /// The last tab of the window cannot close.
 pub const LAST_TAB_CODE: &str = "workspace.last_tab";
+/// Something is open at the broker on the tab's asset: closing it would lose
+/// sight of it.
+pub const BROKER_HOLDS_CODE: &str = "workspace.broker_holds";
 
 /// The `details.code` of a write that did not reach the disk.
 pub const WRITE_FAILED_CODE: &str = "workspace.write_failed";
@@ -397,7 +400,7 @@ crate::define_capability! {
     spec: TAB_CLOSE = {
         module: TAB_MODULE_ID,
         title: "Close a market tab",
-        description: "Closes one tab. With autosave on an edit on its way is written first and it closes at once; a tab whose copy autosave did not write (marked) asks as held edits do. With autosave off and edits held, a call without save refuses with workspace.unsaved_edits, naming the workspace, the tabs a save also changes and what changed, and closes nothing; save true writes the edits first, save false drops them. The window's last tab refuses with workspace.last_tab before anything is saved or written.",
+        description: "Closes one tab. With autosave on an edit on its way is written first and it closes at once; a tab whose copy autosave did not write (marked) asks as held edits do. With autosave off and edits held, a call without save refuses with workspace.unsaved_edits, naming the workspace, the tabs a save also changes and what changed, and closes nothing; save true writes the edits first, save false drops them. The window's last tab refuses with workspace.last_tab before anything is saved or written, and so does a tab whose asset has a position or an order open at the broker, or one that may be, with workspace.broker_holds.",
         permissions: DESK_PERMISSIONS,
         stale_input_safety: Some(
             "A closed tab is gone, so a repeat names an unknown tab and is refused with workspace.unknown_tab; nothing else closes.",

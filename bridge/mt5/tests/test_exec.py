@@ -360,6 +360,22 @@ def test_deals_are_pushed_once_per_connection():
     check("a new connection starts over", [d["ticket"] for d in session(broker).build_state()["deals"]] == [901], "reconnect")
 
 
+def test_watching_no_symbol_and_back_pushes_the_whole_deal_window_again():
+    """How quantick reads an account again after a log-in."""
+    broker = FakeBroker()
+    broker.deals = [
+        ns(ticket=901, order=501, position_id=77, symbol=SYMBOL, type=0, entry=0, reason=3, volume=2.0, price=125000.0, magic=MAGIC, time_msc=5_000),
+    ]
+    s = session(broker)
+    s.build_state()
+    check("pushed once", s.build_state()["deals"] == [], "repeat")
+    for number, symbol in enumerate(["-", SYMBOL]):
+        reply = s.answer({"type": "watch", "id": f"w-{number}", "symbol": symbol})
+        check("answered", reply["watching"] == symbol, reply)
+    state = s.build_state()
+    check("the window again, for the symbol", (state["symbol"], [d["ticket"] for d in state["deals"]]) == (SYMBOL, [901]), state)
+
+
 def test_a_vanished_order_is_reported_with_how_it_ended():
     broker = FakeBroker()
     broker.orders = [ns(ticket=601, symbol=SYMBOL, type=2, volume_current=1.0, price_open=124900.0, sl=0.0, tp=0.0, magic=MAGIC, time_setup_msc=1, type_time=1)]
@@ -603,6 +619,38 @@ def test_a_deal_recorded_late_with_an_older_time_is_sent_exactly_once():
     check("the sweep sends it", tickets() == [904], broker.deal_ranges)
     s.deals_swept_at -= exe.DEAL_SWEEP_S
     check("and never twice", tickets() == [], broker.deal_ranges)
+
+
+def test_every_refusal_before_order_send_reads_as_quantick_knows_it():
+    """`unsent_refusals.json` is read by `crates/broker-mt5/tests/orders_in_doubt.rs`
+    too: a text changed here alone would turn a sure refusal into a doubt."""
+    cases = json.loads(Path(__file__).with_name("unsent_refusals.json").read_text(encoding="utf-8"))
+    clock, exe.now_ms = exe.now_ms, lambda: 1_000
+    try:
+        for case in cases:
+            broker = FakeBroker()
+            for name in ("info", "tick"):
+                if name in case["terminal"]:
+                    setattr(broker, name, case["terminal"][name])
+            if case["terminal"].get("held"):
+                broker.positions = [position()]
+            reply = session(broker).answer(case["request"])
+            check(case["error"], reply["retcode"] is None and reply.get("error") == case["error"], reply)
+            check("the terminal saw nothing", broker.sent == [], broker.sent)
+    finally:
+        exe.now_ms = clock
+
+
+def test_an_order_and_a_deal_carry_the_comment_of_the_request_that_placed_them():
+    broker = FakeBroker()
+    resting = dict(symbol=SYMBOL, type=2, volume_current=1.0, price_open=124900.0, sl=0.0, tp=0.0, magic=MAGIC, time_setup_msc=1, type_time=1)
+    broker.orders = [ns(ticket=601, comment="q1-7", **resting), ns(ticket=602, **resting)]
+    broker.deals = [
+        ns(ticket=901, order=600, position_id=77, symbol=SYMBOL, type=0, entry=0, reason=3, volume=1.0, price=125000.0, magic=MAGIC, comment="q1-6", time_msc=1_000)
+    ]
+    state = session(broker).build_state()
+    check("the orders' comments", [o["comment"] for o in state["orders"]] == ["q1-7", ""], state["orders"])
+    check("the deal's comment", [d["comment"] for d in state["deals"]] == ["q1-6"], state["deals"])
 
 
 if __name__ == "__main__":
