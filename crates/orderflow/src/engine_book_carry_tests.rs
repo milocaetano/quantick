@@ -15,6 +15,8 @@ const CONFIRM_MS: i64 = 50;
 const EPSILON: f64 = 1e-9;
 /// The one print: the tape is quiet after it, as on the trader's frame.
 const PRINT_MS: i64 = 1_000;
+/// The market time one chunk of the recorded book spans (`chunk_tiles`).
+const CHUNK_MS: i64 = 30_000;
 
 fn config() -> HeatmapConfig {
     HeatmapConfig {
@@ -730,8 +732,9 @@ mod live_strip_tests;
 
 /// How far right the pane paints the walls at 95 and 108 with its clock at
 /// `painted_ms`, `1.0` being the live edge: the frame moved onto that clock
-/// as the painter moves it, the shorter of the two walls.
-fn painted_reach(visible: &VisibleOrderflow, painted_ms: i64) -> f64 {
+/// as the painter moves it, the shorter of the two walls. Unless `averaged`,
+/// the current rows are the forward preview, no heat on the lane.
+fn painted_reach(visible: &VisibleOrderflow, painted_ms: i64, averaged: bool) -> f64 {
     let own = visible.live_edge.expect("a lane");
     let edge = crate::LiveEdge::new(painted_ms, own.window_ms);
     let map = crate::projection::MarketTransform::on_clock(
@@ -743,6 +746,7 @@ fn painted_reach(visible: &VisibleOrderflow, painted_ms: i64) -> f64 {
     let wall = |price: i64| {
         (visible.projection.cells.iter())
             .filter(|cell| cell.price_bucket == Decimal::from(price))
+            .filter(|cell| averaged || !cell.current_book)
             .filter_map(|cell| map.cell_on(cell, false))
             .map(|cell| cell.x1)
             .fold(f64::NEG_INFINITY, f64::max)
@@ -758,6 +762,11 @@ struct Quiet {
     lead_share: f64,
     /// The quiet-tape hold: the lane stops at 45% of its window past the print.
     hold: bool,
+    /// The book confirms every 0.6 s until this long before the first 30 s
+    /// chunk of market time ends, then never; the frames go on to this clock.
+    across: Option<(i64, i64)>,
+    /// The forward preview of the current book, past the live edge.
+    preview: bool,
 }
 
 /// The frames, of 800 at 60 fps with no print after the first, on which a
@@ -767,6 +776,7 @@ struct Quiet {
 fn bare_frames(quiet: Quiet) -> (usize, Option<String>) {
     let mut config = config();
     config.live_lane.depth_time_averaging = quiet.averaging;
+    config.live_lane.forward_book_preview = quiet.preview;
     if let Some(ms) = quiet.window_ms {
         config.live_lane.window = crate::LaneWindow::Fixed { ms };
     }
@@ -775,16 +785,29 @@ fn bare_frames(quiet: Quiet) -> (usize, Option<String>) {
     let mut engine = engine_with(config);
     let started = Instant::now();
     let mut cadence = crate::book_worker::SettledCadence::default();
-    let gaps_ms = [600, 600, 600, 600, 600, 600, 2_000, 600, 600, 5_000, 600];
-    let mut book_ms = PRINT_MS;
-    let mut confirms = gaps_ms.into_iter().map(move |gap_ms| {
-        book_ms += gap_ms;
-        book_ms
-    });
+    let confirms: Vec<i64> = match quiet.across {
+        Some((before_ms, _)) => {
+            let last_ms = CHUNK_MS - before_ms;
+            let mut at: Vec<i64> = (PRINT_MS + 600..last_ms).step_by(600).collect();
+            at.push(last_ms);
+            at
+        }
+        None => [600, 600, 600, 600, 600, 600, 2_000, 600, 600, 5_000, 600]
+            .iter()
+            .scan(PRINT_MS, |book_ms, gap_ms| {
+                *book_ms += gap_ms;
+                Some(*book_ms)
+            })
+            .collect(),
+    };
+    let frames = quiet
+        .across
+        .map_or(800, |(_, until_ms)| until_ms / FRAME_MS);
+    let mut confirms = confirms.into_iter();
     let mut next_confirm = confirms.next();
     let mut update_id = 11;
     let (mut bare, mut first) = (0, None);
-    for frame in 0..800_i64 {
+    for frame in 0..frames {
         let now_ms = PRINT_MS + FRAME_MS + frame * FRAME_MS;
         while let Some(at_ms) = next_confirm.filter(|at_ms| *at_ms <= now_ms) {
             confirm(&mut engine, update_id, at_ms);
@@ -803,7 +826,7 @@ fn bare_frames(quiet: Quiet) -> (usize, Option<String>) {
             .project(&mut engine, &ask, cache_now, || cache_now)
             .expect("the tape projects");
         let painted_ms = cap_ms.map_or(now_ms, |cap_ms| now_ms.min(cap_ms));
-        let reach = painted_reach(&visible, painted_ms);
+        let reach = painted_reach(&visible, painted_ms, quiet.averaging);
         if reach < 1.0 - 1e-6 {
             bare += 1;
             let book_ms = engine.history.latest_book_ms();
@@ -867,7 +890,57 @@ fn an_averaged_long_tape_with_an_inset_stays_at_the_live_edge_through_a_silence(
         averaging: true,
         window_ms: Some(20_000),
         lead_share: 0.25,
-        hold: false,
+        ..Quiet::default()
     };
     assert_eq!(bare_frames(quiet), (0, None));
+}
+
+/// Trader 2026-12-23, CAKEUSDT at 22:27:00: the book was silent across the
+/// half minute, and the heat stopped there until its next update.
+#[test]
+fn a_book_silent_across_a_chunks_end_stays_at_the_live_edge() {
+    for window_ms in [None, Some(20_000)] {
+        for across in [
+            (100, 33_000),
+            (1_000, 33_000),
+            (6_000, 33_000),
+            (1_000, 63_000),
+        ] {
+            for preview in [false, true] {
+                let quiet = Quiet {
+                    window_ms,
+                    across: Some(across),
+                    preview,
+                    ..Quiet::default()
+                };
+                let bare = bare_frames(quiet);
+                assert_eq!(bare, (0, None), "{window_ms:?} {across:?} {preview}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_wall_held_across_a_chunks_end_is_drawn_once() {
+    let mut engine = engine_with(config());
+    confirm(&mut engine, 11, CHUNK_MS - 100);
+    let now = Instant::now();
+    let visible = crate::book_worker::SettledCadence::default()
+        .project(&mut engine, &request(CHUNK_MS + 100), now, || now)
+        .expect("the tape projects");
+    let mut wall: Vec<(f64, f64)> = (visible.projection.cells.iter())
+        .filter(|cell| cell.price_bucket == Decimal::from(95) && !cell.current_book)
+        .map(|cell| (cell.x0, cell.x1))
+        .collect();
+    wall.sort_by(|a, b| a.0.total_cmp(&b.0));
+    assert!(
+        wall.len() > 1,
+        "a band each side of the chunk's end: {wall:?}"
+    );
+    for pair in wall.windows(2) {
+        assert!(
+            pair[1].0 >= pair[0].1 - EPSILON,
+            "one band over another: {wall:?}"
+        );
+    }
 }
