@@ -122,8 +122,7 @@ pub(super) fn read_shortcuts(
     }
     let collapse = chart_on_screen && context_column && pressed(&COLLAPSE_CONTEXT_SHORTCUT);
     commands.extend(collapse.then_some(MenuCommand::ToggleContextCharts));
-    // Layout by number, straight off the registry. The same `tab::layout::pick`
-    // the picker and the menu call — three doors, one room.
+    // Layout by number: the same `tab::layout::pick` the picker and the menu call.
     for (index, preset) in crate::canvas_layout::LAYOUT_PRESETS.iter().enumerate() {
         let Some(shortcut) = layout_preset_shortcut(index) else {
             break;
