@@ -643,7 +643,7 @@ bye                          optional clean goodbye
 ### exec_hello
 
 ```json
-{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}
+{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c","halts_by_account":true}
 ```
 
 `instance` is unique per bridge process. Quantick compares it across
@@ -675,7 +675,7 @@ the time.
 {"type":"modify","id":"a1b2-5","order":601,"price":"125250","sl":null,"tp":"124900","expires_ms":1763380806000}
 {"type":"sltp","id":"a1b2-6","symbol":"WINZ26","position":77,"sl":"124800","tp":"125400","magic":7710001,"expires_ms":1763380806000}
 {"type":"close","id":"a1b2-7","position":77,"volume":"1","magic":7710001,"deviation":10,"comment":"a1b2-7","expires_ms":1763380806000}
-{"type":"halt","id":"a1b2-8"}
+{"type":"halt","id":"a1b2-8","accounts":[{"login":1234567,"server":"Broker-DEMO"}]}
 {"type":"resume","id":"a1b2-9"}
 ```
 
@@ -717,15 +717,23 @@ sentinel file whose path quantick passes at launch as `--halt-file` (with
 `--magic` and `--deviation` for its closes); by default `kill-switch.halt`
 beside `trading-lock.toml` (`[broker.metatrader] halt_file` overrides it).
 The bridge checks the file every pass, and a `halt` request writes it, so a
-halt survives a restart of either side. Only `resume` removes it. While
-latched, on the bridge's own magic only and on every symbol, the bridge:
+halt survives a restart of either side. Only `resume` removes it.
+
+A halt is for the accounts it names (`accounts`, kept in the file), and one
+more `halt` adds to them. A file that names none, as an older bridge or a
+hand writes it (`halted`), latches for no known account. A `halt` without
+`accounts` comes from an older quantick: it means the account logged in, or
+the first to log in to this process; while a latch stands it adds none.
+
+While latched, on the bridge's own magic only and on every symbol, the bridge:
 
 1. refuses every `submit`, a `modify` that moves an order's price, and a
    `modify` or `sltp` that moves a stop away from the price, removes it, or
    moves it on a side it cannot name (`retcode` `null`,
    `"code":"kill.halted"`); cancels, closes, tightened stops and edited
    targets still run;
-2. every second for as long as it is latched, reads the whole account,
+2. every second for as long as it is latched, and only while an account it
+   is for is logged in, reads the whole account,
    cancels every own working order, and on a symbol with none left closes
    every own position at market. Its own closes still working are left
    alone; one is sent again only once it is gone and the position remains.
@@ -809,7 +817,8 @@ every reply, and at least every two seconds.
   terminal writes late, stamped older than the newest one already pushed, is
   pushed when the bridge next reads the whole history window (every ten
   seconds), once.
-- `halted` — the bridge's kill switch is latched (account-wide).
+- `halted` — the bridge's kill switch is latched: entries are refused on
+  every account. `halted_on`, while latched, lists the accounts it is for.
 - `own_elsewhere` — own-magic exposure on every symbol but the watched one,
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not

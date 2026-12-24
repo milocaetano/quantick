@@ -181,6 +181,8 @@ pub const NOTICE_LEAD: &str = "orders →";
 const EXIT_LEAD: &str = "exit waits for";
 const EXIT_WAITS_FOR: &str = "an order still on its way";
 const SIMULATED: &str = "Simulated";
+/// The status line while a halt stands that is not this account's alone.
+const HALT_ELSEWHERE: &str = "kill switch on, see the Trading panel";
 
 /// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
 /// orders now go to Simulated`.
@@ -338,13 +340,15 @@ impl BrokerDesk {
             ),
         };
         let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
+        let halt = venue.and_then(|venue| venue.kill_bridge().note);
         let status = match reconnecting {
             Some(since) => Some(reconnecting_status(since, now_ms)),
             None if exit_waits => Some(format!("{EXIT_LEAD} {EXIT_WAITS_FOR}")),
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
-                .map(|(reason, at)| lost_status(reason, at, now_ms)),
+                .map(|(reason, at)| lost_status(reason, at, now_ms))
+                .or_else(|| halt.is_some().then(|| HALT_ELSEWHERE.to_owned())),
         };
         let label = self.connector.label();
         let (rows, refusal) = rows(route, &facts, source, (venue, label), &ticket, now_ms);
@@ -386,7 +390,9 @@ impl BrokerDesk {
                 let elsewhere = r.mismatches.iter().find(own).map(ToString::to_string);
                 let exit = exit_waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
                 let first = open.or(unread);
-                Some((first.or(exit).or(elsewhere)?, ack))
+                let rest = first.or(exit).or(elsewhere);
+                let lines: Vec<_> = halt.into_iter().chain(rest).collect();
+                (!lines.is_empty()).then(|| (lines.join("; "), ack))
             }),
         }
     }

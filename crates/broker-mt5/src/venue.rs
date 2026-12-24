@@ -283,6 +283,10 @@ impl BrokerVenue for Mt5Venue {
         self.core.is_acknowledged(id)
     }
 
+    fn hold_halt(&mut self) -> Vec<VenueEvent> {
+        self.write(BrokerCore::hold_halt)
+    }
+
     fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
         self.core.kill_bridge()
     }

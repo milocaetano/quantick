@@ -48,7 +48,14 @@ impl BrokerCore {
             }
         }
         events.extend(match inbound {
-            Inbound::ExecHello { schema, instance } => self.on_hello(schema, instance),
+            Inbound::ExecHello {
+                schema,
+                instance,
+                halts_by_account,
+            } => {
+                self.kill.by_account = halts_by_account;
+                self.on_hello(schema, instance)
+            }
             Inbound::Reply(reply) => self.on_reply(&reply),
             Inbound::State(state) => self.on_state(&state),
             // The link drops next; the transport reports that on its own.
@@ -332,13 +339,7 @@ impl BrokerCore {
 
     fn on_state(&mut self, state: &State) -> Vec<VenueEvent> {
         // Account-wide, so read whatever symbol the state is for.
-        self.kill.bridge = state.halted;
-        if state.halted {
-            self.kill.latched = true;
-        } else if self.kill.resume_answered {
-            self.kill.latched = false;
-            self.kill.resume_answered = false;
-        }
+        self.kill_on_state(state);
         if state.symbol != self.config.symbol {
             return Vec::new();
         }
@@ -871,7 +872,7 @@ impl BrokerCore {
                 ),
                 // An own close this side never sent, while latched: the
                 // bridge's kill-switch sweep.
-                None if self.kill.latched && deal.magic == self.config.magic => {
+                None if self.sweeps_here() && deal.magic == self.config.magic => {
                     (FillRole::Close, ExitReason::KillSwitch)
                 }
                 None => (FillRole::Close, ExitReason::Manual),

@@ -9,6 +9,7 @@ in this folder.
 
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import sys
@@ -25,6 +26,8 @@ import quantick_bridge_kill as kill_module  # noqa: E402  (on the path test_exec
 
 OTHER = "WDOZ26"
 FOREIGN = 4242
+HERE = {"login": 1234567, "server": "Broker-DEMO"}
+THERE = {"login": 7654321, "server": "Broker-REAL"}
 
 
 def order(ticket, symbol=SYMBOL, magic=MAGIC, kind=2, price=125000.0, sl=0.0):
@@ -68,7 +71,7 @@ def test_the_halt_file_cancels_then_closes_own_exposure_on_every_symbol():
         broker.positions = [held(77), held(78, OTHER, side=1), held(79, magic=FOREIGN)]
         s = latched_session(broker, folder)
         Path(s.kill.path).parent.mkdir(parents=True)
-        Path(s.kill.path).write_text("halted\n")
+        Path(s.kill.path).write_text(f"halted\n{json.dumps([HERE])}\n")
         s.pump()
         check("own pendings on both symbols cancelled, nothing closed yet", [(t["action"], t["order"]) for t in broker.sent] == [(8, 601), (8, 602)], broker.sent)
         check("the state says halted", s.lines[-1]["halted"] is True, s.lines[-1])
@@ -97,7 +100,7 @@ def test_a_failed_read_is_never_taken_as_flat():
     broker = FakeBroker()
     broker.positions = [held(77)]
     s = latched_session(broker, None)
-    s.kill.trip("test")
+    s.answer({"type": "halt", "id": "h-0"})
     real = broker.positions_get
     broker.positions_get = lambda symbol=None, ticket=None: None
     s.pump()
@@ -130,7 +133,7 @@ def test_no_price_means_no_close_until_one_comes():
     broker.positions = [held(77)]
     broker.tick = None
     s = latched_session(broker, None)
-    s.kill.trip("test")
+    s.answer({"type": "halt", "id": "h-0"})
     s.pump()
     check("no close without a price", broker.sent == [], broker.sent)
     broker.tick = ns(bid=124995.0, ask=125000.0)
@@ -143,7 +146,7 @@ def test_a_close_uses_a_filling_the_symbol_allows():
     broker.positions = [held(77)]
     broker.info = ns(digits=0, filling_mode=3, trade_exemode=2)
     s = latched_session(broker, None)
-    s.kill.trip("test")
+    s.answer({"type": "halt", "id": "h-0"})
     s.pump()
     check("immediate-or-cancel over fill-or-kill where return is not allowed", broker.sent[0]["type_filling"] == 1, broker.sent)
 
@@ -152,7 +155,7 @@ def test_a_close_resting_too_long_is_cancelled_and_its_remainder_closed():
     broker = FakeBroker()
     broker.positions = [held(77, volume=2.0)]
     s = latched_session(broker, None)
-    s.kill.trip("test")
+    s.answer({"type": "halt", "id": "h-0"})
     s.pump()
     broker.orders = [order(501, kind=1)]  # part filled, the rest resting
     broker.positions = [held(77, volume=1.0)]
@@ -180,7 +183,7 @@ def test_a_frozen_order_does_not_strand_the_position():
 
     broker.order_send = frozen
     s = latched_session(broker, None)
-    s.kill.trip("test")
+    s.answer({"type": "halt", "id": "h-0"})
     s.pump()
     again(s)
     check("cancel only while it may still go", [t["action"] for t in broker.sent] == [8, 8], broker.sent)
@@ -373,6 +376,138 @@ def test_a_halt_closes_on_its_own_account_after_a_log_out_and_a_restart():
         check("and by a new bridge", [t["position"] for t in broker.sent] == [77, 77], broker.sent)
     finally:
         shutil.rmtree(folder, ignore_errors=True)
+
+
+def closed(broker):
+    return [t.get("position") for t in broker.sent]
+
+
+def test_a_halt_pressed_on_a_second_account_halts_both():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        broker.positions = [held(77)]
+        s = latched_session(broker, folder)
+        s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+        first = broker.account
+        another(broker)
+        s.pump()
+        check("nothing before the press", broker.sent == [], broker.sent)
+        s.answer({"type": "halt", "id": "h-2", "accounts": [HERE, THERE]})
+        s.pump()
+        check("closed on the second", closed(broker) == [77], broker.sent)
+        check("both are named", s.lines[-1]["halted_on"] == [HERE, THERE], s.lines[-1])
+        broker.account = first
+        restarted = latched_session(broker, folder)
+        restarted.pump()
+        check("and on the first, after a restart", closed(broker) == [77, 77], broker.sent)
+        check("entries refused", restarted.answer(submit("market")).get("code") == "kill.halted", broker.sent)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_file_that_names_no_account_sends_nothing_until_the_halt_is_pressed_again():
+    for text in ("halted\n", "", "halted\n[{", 'halted\n{"login": 1234567}\n', 'halted\n[{"login": "1234567", "server": "Broker-DEMO"}]\n'):
+        folder = a_folder()
+        try:
+            broker = FakeBroker()
+            broker.positions = [held(77)]
+            s = latched_session(broker, folder)
+            Path(s.kill.path).parent.mkdir(parents=True)
+            Path(s.kill.path).write_text(text)
+            s.pump()
+            s.answer({"type": "halt", "id": "h-1"})  # an older app, on a new link
+            s.answer({"type": "halt", "id": "h-2", "accounts": []})  # the app holds it, and knows none
+            again(s)
+            check(f"nothing sent: {text!r}", broker.sent == [], broker.sent)
+            check(f"halted on no known account: {text!r}", s.lines[-1]["halted"] is True and s.lines[-1]["halted_on"] == [], s.lines[-1])
+            check(f"entries refused: {text!r}", s.answer(submit("market")).get("code") == "kill.halted", broker.sent)
+            s.answer({"type": "halt", "id": "h-3", "accounts": [HERE]})
+            s.pump()
+            check(f"pressed again, it closes: {text!r}", closed(broker) == [77], broker.sent)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_an_older_app_that_halts_while_nobody_is_logged_in_means_the_first_to_log_in():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        broker.positions = [held(77)]
+        account, broker.account = broker.account, None
+        s = latched_session(broker, folder)
+        s.answer({"type": "halt", "id": "h-1"})
+        s.pump()
+        check("nothing sent while logged out", broker.sent == [], broker.sent)
+        restarted = latched_session(broker, folder)
+        broker.account = account
+        again(s)
+        check("closed on the first account", closed(broker) == [77], broker.sent)
+        another(broker)
+        again(s)
+        check("and on no other", closed(broker) == [77], broker.sent)
+        restarted.pump()
+        check("the file names it since", restarted.lines[-1]["halted_on"] == [HERE], restarted.lines[-1])
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_file_that_cannot_be_replaced_keeps_the_halt_it_had():
+    folder = a_folder()
+    real = kill_module.os
+    try:
+        broker = FakeBroker()
+        s = latched_session(broker, folder)
+        s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+
+        def refuse(_from, _to):
+            raise PermissionError("in use")
+
+        kill_module.os = types.SimpleNamespace(path=os.path, makedirs=os.makedirs, replace=refuse)
+        reply = s.answer({"type": "halt", "id": "h-2", "accounts": [HERE, THERE]})
+        check("the second is not durable", reply["durable"] is False and reply["halted"] is True, reply)
+        kill_module.os = real
+        restarted = latched_session(broker, folder)
+        restarted.pump()
+        check("the first still is", restarted.lines[-1]["halted_on"] == [HERE], restarted.lines[-1])
+    finally:
+        kill_module.os = real
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_file_that_cannot_be_read_now_is_read_later_and_never_replaced():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        latched_session(broker, folder).answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+        broker.positions = [held(77)]
+        s = latched_session(broker, folder)
+
+        def busy(*_args, **_named):
+            raise PermissionError("in use")
+
+        kill_module.open = busy
+        s.pump()
+        reply = s.answer({"type": "halt", "id": "h-2", "accounts": []})
+        check("halted, and nothing sent yet", reply["halted"] is True and broker.sent == [], broker.sent)
+        del kill_module.open
+        again(s)
+        check("closed once the file is read", closed(broker) == [77], broker.sent)
+    finally:
+        kill_module.__dict__.pop("open", None)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_resume_forgets_every_account():
+    broker = FakeBroker()
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1", "accounts": [HERE, THERE]})
+    s.answer({"type": "resume", "id": "r-1"})
+    another(broker)
+    broker.positions = [held(77)]
+    s.answer({"type": "halt", "id": "h-2", "accounts": [HERE]})
+    s.pump()
+    check("only the account halted since", s.lines[-1]["halted_on"] == [HERE] and broker.sent == [], s.lines[-1])
 
 
 if __name__ == "__main__":

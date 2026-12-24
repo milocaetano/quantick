@@ -2,10 +2,12 @@
 
 The latch is a sentinel file (``--halt-file``), checked every pass, written on
 ``halt`` and removed only on ``resume``, so a halt survives a restart of either
-side. What it refuses and sweeps is the "Kill switch" section of PROTOCOL.md.
+side. It holds the accounts it stands for and sweeps no other. What it refuses
+and sweeps is the "Kill switch" section of PROTOCOL.md.
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 from decimal import Decimal
@@ -36,13 +38,31 @@ class KillSwitch:
         self.magic = magic
         self.deviation = deviation
         self.latched = False
+        # The accounts halted. None while latched: not known, so nothing is swept.
+        self.accounts: list[dict] = []
+        # An app that names no account halted with none logged in: the first
+        # one to log in is meant, in this process only.
+        self.first_login = False
+        # The file is there and could not be read: read again, never replaced.
+        self.unread = False
         self.next_sweep_at = 0.0
         # The sweep's own closes, by position ticket: (order, sent at).
         self.closing: dict[int, tuple[int, float]] = {}
         self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
-        if not self.latched and self.path and os.path.exists(self.path):
+        if (self.latched and not self.unread) or not self.path or not os.path.exists(self.path):
+            return
+        try:
+            with open(self.path, encoding="ascii") as file:
+                text = file.read()
+            self.unread = False
+            self.accounts += [a for a in accounts_in(json.loads(text.partition("\n")[2])) if a not in self.accounts]
+        except (OSError, ValueError) as error:
+            self.unread = isinstance(error, OSError)
+            if not self.latched:
+                log("EXEC_KILL_SWITCH_ACCOUNT_UNKNOWN", halt_file=self.path, reason=str(error), action="sweep_nothing")
+        if not self.latched:
             self.trip("halt_file")
 
     def trip(self, cause: str) -> None:
@@ -50,18 +70,32 @@ class KillSwitch:
         self.next_sweep_at = 0.0
         log("EXEC_KILL_SWITCH_LATCHED", cause=cause, halt_file=self.path, magic=self.magic)
 
-    def halt(self) -> bool:
-        """Latch and sweep at once; whether the latch reached its file."""
-        durable = bool(self.path)
-        if self.path:
+    def halt(self, terminal, named: object = None) -> bool:
+        """Latch for the accounts `named` and sweep at once; whether the latch
+        reached its file. An older quantick names none: the account logged in
+        is meant, unless a halt stands, as it asks again on every new link."""
+        self.refresh()
+        if named is None and not self.latched:
+            here = account_of(terminal)
+            self.first_login = here is None
+            named = [here]
+        self.accounts += [a for a in accounts_in(named) if a not in self.accounts]
+        durable = self.save()
+        self.trip("halt_request")
+        return durable
+
+    def save(self) -> bool:
+        """Write the latch and its accounts, whole or not at all."""
+        durable = bool(self.path) and not self.unread
+        if durable:
             try:
                 os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
-                with open(self.path, "w", encoding="ascii") as file:
-                    file.write("halted\n")
+                with open(f"{self.path}.new", "w", encoding="ascii") as file:
+                    file.write("halted\n" + json.dumps(self.accounts) + "\n")
+                os.replace(f"{self.path}.new", self.path)
             except OSError as error:
                 durable = False
                 log("EXEC_KILL_SWITCH_FILE_UNWRITTEN", halt_file=self.path, reason=str(error))
-        self.trip("halt_request")
         return durable
 
     def resume(self) -> str | None:
@@ -72,7 +106,8 @@ class KillSwitch:
             except OSError as error:
                 log("EXEC_KILL_SWITCH_FILE_KEPT", halt_file=self.path, reason=str(error), action="stay_latched")
                 return f"the halt file could not be removed ({error}): still halted"
-        self.latched = False
+        self.latched = self.first_login = self.unread = False
+        self.accounts = []
         self.closing.clear()
         self.cancel_fails.clear()
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
@@ -105,13 +140,21 @@ class KillSwitch:
     def sweep(self, terminal) -> None:
         """While latched, once a second: cancel own working orders (a close
         resting too long among them), and on a symbol with none left, or
-        whose cancels keep failing, close own positions not already closing."""
+        whose cancels keep failing, close own positions not already closing.
+        Only on an account the halt is for."""
         if not self.latched or time.monotonic() < self.next_sweep_at:
             return
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
         all_orders, all_positions = terminal.orders_get(), terminal.positions_get()
         if all_orders is None or all_positions is None:
             log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
+            return
+        # Read after the lists: a list of another account never goes out here.
+        here = account_of(terminal)
+        if here is not None and self.first_login:
+            self.accounts, self.first_login = [here], False
+            self.save()
+        if here not in self.accounts:
             return
         working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
         self.closing = {p: (t, at) for p, (t, at) in self.closing.items() if t in working and at > fresh}
@@ -178,6 +221,22 @@ class KillSwitch:
             {"symbol": symbol, "net_volume": format(net.normalize(), "f"), "positions": count, "orders": pending}
             for symbol, (net, count, pending) in sorted(by_symbol.items())
         ]
+
+
+def account_of(terminal) -> dict | None:
+    """The account logged in, as a halt names it."""
+    info = terminal.account_info()
+    return None if info is None else {"login": int(info.login), "server": str(info.server)}
+
+
+def accounts_in(value: object) -> list[dict]:
+    """The accounts a request or the file names; anything else names none."""
+    lines = value if isinstance(value, list) else []
+    return [
+        {"login": line["login"], "server": line["server"]}
+        for line in lines
+        if isinstance(line, dict) and isinstance(line.get("login"), int) and isinstance(line.get("server"), str)
+    ]
 
 
 def filling(terminal, info) -> int:

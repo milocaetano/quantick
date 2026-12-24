@@ -78,6 +78,8 @@ pub struct BrokerSession {
     revived_ms: Option<i64>,
     /// The kill switch is tripped.
     killed: bool,
+    /// An earlier run tripped it, and it was not pressed in this one.
+    kept: bool,
     /// A trip whose day is not locked yet ([`TradingLock::trip_day`]).
     ///
     /// [`TradingLock::trip_day`]: crate::trading_lock::TradingLock::trip_day
@@ -103,7 +105,7 @@ impl BrokerSession {
     /// The same, tripped from the start: a halt file the bridge left.
     #[must_use]
     pub fn tripped(mut self, killed: bool) -> Self {
-        self.killed = killed;
+        (self.killed, self.kept) = (killed, killed);
         self
     }
 
@@ -123,6 +125,7 @@ impl BrokerSession {
             return Err(Refusal::AgentCannotClearKill);
         }
         self.ensure_venue(host);
+        self.kept = false;
         let refused = self.desk.kill(host, on) && !on;
         self.killed = on || refused;
         self.day_pending |= on;
@@ -341,7 +344,10 @@ impl BrokerSession {
             }
             return;
         }
-        if let Some(venue) = self.desk.connector.connect(account.symbol()) {
+        if let Some(mut venue) = self.desk.connector.connect(account.symbol()) {
+            if self.kept {
+                let _ = venue.hold_halt();
+            }
             self.desk.install(venue);
         }
     }

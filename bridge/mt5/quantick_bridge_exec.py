@@ -229,6 +229,7 @@ class ExecSession(TransportMixin):
                 "bridge": EXEC_BRIDGE_NAME,
                 "bridge_version": EXEC_BRIDGE_VERSION,
                 "instance": self.instance,
+                "halts_by_account": True,
             }
         )
         self.flush()
@@ -320,7 +321,7 @@ class ExecSession(TransportMixin):
             # late resume shows in the next state either way.
             reply = {"type": "reply", "id": request["id"], "retcode": None}
             if kind == "halt":
-                reply["durable"] = self.kill.halt()
+                reply["durable"] = self.kill.halt(self.terminal, request.get("accounts"))
             elif (kept := self.kill.resume()) is not None:
                 reply["error"] = kept
             reply["halted"] = self.kill.latched
@@ -548,6 +549,8 @@ class ExecSession(TransportMixin):
         another.
         """
         state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.kill.latched}
+        if self.kill.latched:
+            state["halted_on"] = list(self.kill.accounts)
         elsewhere = self.kill.own_elsewhere(self.terminal, self.symbol)
         state["own_elsewhere"] = elsewhere or []
         if elsewhere is None:
