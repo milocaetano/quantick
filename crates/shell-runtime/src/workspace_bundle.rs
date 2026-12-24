@@ -5,6 +5,7 @@
 //! Where the cockpit lives, the feed a restored tab opens on and the layers
 //! the painters register are the shell's, injected.
 
+use std::borrow::Borrow as _;
 use std::path::{Path, PathBuf};
 
 use quantick_drawings::presets::PresetStore as DrawingPresets;
@@ -98,8 +99,15 @@ where
     }
 
     /// Open a workspace file over the live cockpit; [`bundle_desk::import`]
-    /// owns the order.
+    /// owns the order. Refused while a tab has something open at the broker:
+    /// the import closes every tab.
     pub fn import_workspace_from(&mut self, path: &Path) {
+        let held = (self.arrangement.tabs.iter())
+            .find_map(|tab| tab.paper.account().borrow().leave_block());
+        if let Some(why) = held {
+            self.note(why);
+            return;
+        }
         let stores = self.home.stores;
         bundle_desk::import(self, path, stores, &quantick_stores::bundle::live_paths);
     }

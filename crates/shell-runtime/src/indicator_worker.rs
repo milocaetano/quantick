@@ -24,6 +24,12 @@ mod library_parity_tests;
 #[cfg(test)]
 mod poc_tests;
 
+#[cfg(test)]
+mod exhaustion_reversal_rule_tests;
+
+#[cfg(test)]
+mod force_bar_rule_tests;
+
 /// The bar paint channel end to end: the embedded script, the real worker,
 /// the real delta events, the views the renderer reads.
 ///
@@ -36,8 +42,8 @@ mod paint_tests;
 
 /// The marker channel end to end, for `exhaustion_reversal.js`.
 ///
-/// `exhaustion_reversal_semantics.rs` proves the rules against the corpus
-/// copy with shrunken windows. This proves the other half: that the script
+/// `exhaustion_reversal_rule_tests.rs` proves the rules with shrunken
+/// windows. This proves the other half: that the script
 /// the menu actually offers, run with **its own declared defaults** through
 /// the real worker and the real delta events, puts a triangle in the column
 /// the renderer reads. A script can be semantically perfect and still reach

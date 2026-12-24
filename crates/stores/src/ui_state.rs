@@ -27,23 +27,15 @@ use crate::config::AppConfig;
 #[cfg(test)]
 use crate::config::DeclaredLayout;
 use crate::versioned_store::{self, Format, Unusable};
-pub use quantick_workspace::arrangement_document::{
-    SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
-};
-pub use quantick_workspace::orderflow_panel::{
-    AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
-};
+use quantick_workspace::arrangement_document::SavedTab;
+#[cfg(test)]
+use quantick_workspace::workspace_document::NamedArrangement;
+use quantick_workspace::workspace_document::{FORMAT_VERSION, Workspace};
+// `control-wire` names these and does not depend on `quantick-workspace`.
+pub use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel, PanelSection};
 
 /// The file's name inside the durable cockpit home; see `crate::home`.
 pub const UI_STATE_FILE: &str = "ui-state.toml";
-pub use quantick_workspace::workspace_document::{
-    FORMAT_VERSION, MAX_WORKSPACE_NAME, NamedArrangement, Workspace, clean_workspace_name,
-};
-
-/// The [`SavedTab::context_layouts`] entry for a pane whose layout the file does
-/// not state. Zero names no layout (ids start at `1`), so the pane opens on the
-/// book's active one, as for an absent entry.
-pub use quantick_workspace::arrangement_document::LAYOUT_UNRECORDED;
 
 /// The keys in this file that describe *this installation* (recent files,
 /// bookmarks, replay folder, autosave) rather than the arrangement, and so never

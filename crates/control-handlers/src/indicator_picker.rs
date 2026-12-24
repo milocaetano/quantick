@@ -48,7 +48,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     title: "Open and search the indicator library",
     keys: &[(
         Source::Authored,
-        "the glyph is a pane header widget, not an entry in the toolbar's action enum",
+        "the glyph is a widget, not an entry in the toolbar's action enum",
     )],
     mapping: Mapping::Capabilities(&["indicator.picker.set"]),
 }];

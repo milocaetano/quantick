@@ -140,7 +140,8 @@ pub struct Sheet {
     /// The status line's words while a broker account is shown without a
     /// link: `no link with the broker for 14 s · disarmed`.
     pub status: Option<String>,
-    /// Unacked mismatches, with the revision an ack names, or the account unread.
+    /// Unacked mismatches, with the revision an ack names, the account unread,
+    /// or the exit that waits.
     pub reconcile: Option<(String, Option<u64>)>,
 }
 
@@ -176,6 +177,9 @@ pub const LEAVE_CHOICES: [(&str, Option<Leave>); 3] = [
 ];
 
 pub const NOTICE_LEAD: &str = "orders →";
+/// The same notice while an exit waits: nothing opens until it is done.
+const EXIT_LEAD: &str = "exit waits for";
+const EXIT_WAITS_FOR: &str = "an order still on its way";
 const SIMULATED: &str = "Simulated";
 
 /// The toast a disarm leaves: `REAL: no link with the broker - disarmed,
@@ -333,8 +337,10 @@ impl BrokerDesk {
                     .word()
             ),
         };
+        let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
         let status = match reconnecting {
             Some(since) => Some(reconnecting_status(since, now_ms)),
+            None if exit_waits => Some(format!("{EXIT_LEAD} {EXIT_WAITS_FOR}")),
             None => (tone == RouteTone::Lost)
                 .then(|| route.last_disarm())
                 .flatten()
@@ -350,8 +356,12 @@ impl BrokerDesk {
             selector: face.clone(),
             locked,
             notice: RouteNotice {
-                lead: NOTICE_LEAD,
-                text: face,
+                lead: if exit_waits { EXIT_LEAD } else { NOTICE_LEAD },
+                text: if exit_waits {
+                    EXIT_WAITS_FOR.to_owned()
+                } else {
+                    face
+                },
                 tone,
                 dot,
             },
@@ -362,12 +372,21 @@ impl BrokerDesk {
             status,
             reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
                 let open: Vec<_> = r.unacked().collect();
-                let (n, ack) = (open.len(), open.first().map(|_| r.revision));
+                let ack = open.first().map(|_| r.revision);
+                let (doubts, rest): (Vec<&Mismatch>, _) =
+                    (open.iter().copied()).partition(|m| m.is_doubt());
+                let n = rest.len();
                 let line = |m| format!("broker and book disagree ({n}): {m}");
+                // One press acknowledges them all, so every order is named.
+                let mut lines: Vec<_> = doubts.iter().map(ToString::to_string).collect();
+                lines.extend(rest.first().map(line));
+                let open = (!lines.is_empty()).then(|| lines.join("; "));
                 let unread = r.account_unread.then(|| ACCOUNT_UNREAD.to_owned());
                 let own = |m: &&Mismatch| matches!(m.kind, MismatchKind::ExposureElsewhere(_));
                 let elsewhere = r.mismatches.iter().find(own).map(ToString::to_string);
-                Some((open.first().map(line).or(unread).or(elsewhere)?, ack))
+                let exit = exit_waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
+                let first = open.or(unread);
+                Some((first.or(exit).or(elsewhere)?, ack))
             }),
         }
     }

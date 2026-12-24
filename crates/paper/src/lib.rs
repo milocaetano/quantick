@@ -22,6 +22,8 @@ pub mod trading_lock;
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake_broker;
+#[cfg(any(test, feature = "test-support"))]
+pub mod two_charts;
 
 pub use account::PaperAccount;
 pub use error::PaperError;
