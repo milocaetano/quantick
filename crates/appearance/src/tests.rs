@@ -540,7 +540,7 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
             fixed_gutter: None,
             price_size: 11.0,
             price_advance_em: 0.6,
-            price_clear: 9.0,
+            price_clear: 12.0,
         }
     );
     let large = ResolvedTheme::parse(
@@ -556,7 +556,7 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
             fixed_gutter: None,
             price_size: 22.0,
             price_advance_em: 0.6,
-            price_clear: 18.0,
+            price_clear: 24.0,
         }
     );
 }

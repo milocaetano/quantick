@@ -34,6 +34,13 @@ pub fn last_price_rgb(theme: &ResolvedTheme, candles: &CandleStyle, up: bool) ->
 /// Padding either side of a tag's text, in pixels.
 pub const TAG_PAD_X_PX: f32 = 3.0;
 
+/// What stays blank between the widest tag and the pane's edge, in pixels: a
+/// tag there would touch the divider or be cut by it.
+pub const TAG_EDGE_PX: f32 = 3.0;
+
+/// What a gutter keeps clear beside a tag's text.
+pub(crate) const TAG_CLEAR_PX: f32 = AXIS_LABEL_GAP_PX + TAG_PAD_X_PX + TAG_EDGE_PX;
+
 /// How much smaller a tag's second line is than its price, in points.
 pub const SECOND_LINE_SMALLER_PT: f32 = 1.0;
 
@@ -90,9 +97,8 @@ impl PriceScale {
     /// The width a tag's text has, in the gutter or inside the plot.
     #[must_use]
     pub(crate) fn text_room(&self) -> f32 {
-        self.inside_tags().map_or(self.tag_room(), |tags| {
-            tags - AXIS_LABEL_GAP_PX - TAG_PAD_X_PX
-        })
+        self.inside_tags()
+            .map_or(self.tag_room(), |tags| tags - TAG_CLEAR_PX)
     }
 
     /// The right edge `plot` leaves to what is anchored there, the order tags:
@@ -242,8 +248,7 @@ impl GutterFit {
         if self.closed {
             return -(self.inside).unwrap_or_else(|| AxisMetrics::default().gutter);
         }
-        let clear = AXIS_LABEL_GAP_PX + TAG_PAD_X_PX;
-        (self.drawn).map_or(f32::INFINITY, |width| (width - clear).max(0.0))
+        (self.drawn).map_or(f32::INFINITY, |width| (width - TAG_CLEAR_PX).max(0.0))
     }
 
     /// Seconds until the host should draw the width the last prices asked
