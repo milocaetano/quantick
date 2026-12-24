@@ -385,6 +385,7 @@ fn draw_flow_header(
             .orderflow
             .as_ref()
             .is_some_and(|tape| tape.settings_panel.is_open()),
+        lights_on: pane.surface() == quantick_appearance::ChartSurface::LitFlow,
     };
     chrome.surfaces.pane_header.update_scoped(
         pane.id,
@@ -629,7 +630,9 @@ fn draw_panes(
                 .map(|areas| (0 as PaneIndex, areas.body.egui())),
         )
         .collect();
-    let pointer = ui.ctx().pointer_latest_pos();
+    let pointer = crate::pane::gesture_input::hand(ui, None)
+        .at
+        .map(egui::Pos2::from);
     let hovered = pointer.and_then(|at| addressed.iter().find(|(_, rect)| rect.contains(at)));
     let trading_pane = aim(AimFacts {
         hovered: hovered.map(|(side, _)| *side),

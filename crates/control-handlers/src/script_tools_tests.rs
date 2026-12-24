@@ -123,6 +123,11 @@ fn save_and_enable_refuse_what_they_cannot_take() {
             NOT_JAVASCRIPT,
         ),
         (
+            "a Pine indicator",
+            refusal::<SaveInput>(json!({"name": "x.pine", "source": source, "role": "indicator"})),
+            NOT_JAVASCRIPT,
+        ),
+        (
             "an alarm asked to attach",
             refusal::<SaveInput>(
                 json!({"name": "x.js", "source": source, "role": "alarm", "attach": true}),
@@ -243,12 +248,6 @@ fn a_save_keeps_each_role_in_its_library() {
         ),
         (Some("indicators"), Some(true))
     );
-    let pine = "//@version=5\nindicator(\"fake\")\nplot(close)\n";
-    let fallback = save("fake_line.pine", "indicator", pine, false).expect("saves");
-    assert_eq!(
-        (fallback["library"].as_str(), fallback["title"].as_str()),
-        (Some("indicators"), Some("fake line"))
-    );
     let alarm = save("ring.js", "alarm", template("alarm"), false).expect("saves");
     assert_eq!(alarm["library"], "strategies");
     let strategy = save("trade.js", "strategy", template("strategy"), false).expect("saves");
@@ -282,13 +281,6 @@ fn a_save_keeps_each_role_in_its_library() {
             "indicator('x');\nconst = ;",
             "JS_SYNTAX line 2",
         ),
-        (
-            "a Pine indicator that does not compile",
-            "broken.pine",
-            "indicator",
-            "indicator(",
-            "does not compile",
-        ),
     ];
     for (row, name, role, source, needle) in rows {
         let message = save(name, role, source, false).expect_err(row).message;
@@ -296,8 +288,8 @@ fn a_save_keeps_each_role_in_its_library() {
     }
     assert_eq!(
         window.indicators.written.len(),
-        2,
-        "only the indicators went to their library"
+        1,
+        "only the indicator went to its library"
     );
     assert_eq!(window.indicators.added, ["line.js"]);
     for kept in ["ring.js", "trade.js"] {

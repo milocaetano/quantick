@@ -19,7 +19,11 @@ fn an_armed_click_places_over_the_tape_lane() {
             armed: Some(armed),
             ..Desk::default()
         };
-        let outcome = desk.handle_input(&account, &at, Some(&LinearAxis));
+        let click = ChartFrame {
+            primary_released: true,
+            ..at
+        };
+        let outcome = desk.handle_input(&account, &click, Some(&LinearAxis));
         assert_eq!(
             outcome.command,
             Some(ChartCommand::PlaceArmed {
@@ -109,7 +113,11 @@ fn an_armed_click_asks_to_place_and_escape_peels_one_layer() {
     desk.armed = Some(armed);
     let at = Point::new(400.0, 50.0);
 
-    let outcome = desk.handle_input(&account, &frame(at, false, true), Some(&LinearAxis));
+    let click = ChartFrame {
+        primary_released: true,
+        ..frame(at, false, true)
+    };
+    let outcome = desk.handle_input(&account, &click, Some(&LinearAxis));
     assert_eq!(
         outcome.command,
         Some(ChartCommand::PlaceArmed {

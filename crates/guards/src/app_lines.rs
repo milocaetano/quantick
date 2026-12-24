@@ -3,7 +3,7 @@
 //! The number the refactor sprints were graded on was `ui-egui`'s *share* of the
 //! workspace, `crate.lines.ui-egui_percent`. A share is a proxy that can be moved
 //! without touching the trunk: it falls when any other crate grows, so a
-//! branch that adds 5,000 lines to `pine` and none anywhere else reads as an
+//! branch that adds 5,000 lines to `chart` and none anywhere else reads as an
 //! architectural improvement. The file-size ratchet cannot see it either —
 //! splitting a file lowers every per-file number while the crate stays the
 //! size it was.

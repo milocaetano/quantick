@@ -4,12 +4,13 @@
   "description": "What an attach takes: the script, its name, and optionally which pane.",
   "properties": {
     "name": {
+      "description": "A `.js` name.",
       "maxLength": 80,
       "minLength": 1,
       "type": "string"
     },
     "source": {
-      "description": "Quantick Pine source, exactly as a `.pine` file would hold it.",
+      "description": "JavaScript source, as a `.js` file holds it.",
       "maxLength": 65536,
       "minLength": 1,
       "type": "string"

@@ -6,9 +6,8 @@ use quantick_drawings::{ChartPoint, DRAWING_TOOLS, DrawingBand, DrawingStyle, Ne
 use quantick_engine::BarSpec;
 use serde_json::{Value, json};
 
-/// A library folder of Pine files; every library also lists the bundled
-/// JavaScript scripts.
-const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../pine/tests/corpus/ok");
+/// A folder with no script in it; every library also lists the bundled ones.
+const BUNDLED: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
 
 const TAB: u64 = 31;
 const FLOW: u64 = 5;
@@ -46,17 +45,7 @@ impl crate::lend::Lend<crate::indicator_host::Indicators> for Window {
     }
 }
 
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == TAB).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        TAB
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [TAB]);
 
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {
@@ -178,8 +167,8 @@ fn arm_list_and_disarm_a_script_strategy() {
     assert_eq!(listed["library"]["folder"], BUNDLED);
     let scripts = listed["library"]["scripts"].as_array().expect("names");
     assert!(
-        scripts.contains(&json!("renko_poc_flip.js")) && !scripts.contains(&json!("switch.pine")),
-        "only scripts that arm are listed: {scripts:?}"
+        scripts.contains(&json!("renko_poc_flip.js")),
+        "the bundled scripts are listed: {scripts:?}"
     );
     let ids: Vec<_> = (listed["armed"].as_array().expect("armed").iter())
         .map(|strategy| strategy["id"].clone())

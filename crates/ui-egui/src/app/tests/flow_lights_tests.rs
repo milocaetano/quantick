@@ -1,5 +1,5 @@
-//! The flow pane's lights: the named call the settings page's White ground row
-//! sends, and its place in the saved tab. The band carries no key for them.
+//! The flow pane's lights: the named call the settings page's colour rows
+//! send, the lamp right of the band's gear, and its place in the saved tab.
 use super::*;
 use quantick_appearance::ChartSurface;
 use quantick_control_wire::orderflow_settings::LIGHTS_CAPABILITY_ID;
@@ -17,19 +17,25 @@ fn lit(app: &QuantickApp) -> bool {
     app.active_tab().flow_pane.surface() == ChartSurface::LitFlow
 }
 
-/// Light's band ends on the gear with no key between it and Tape; the call
-/// lights the pane, which then paints with the lit surface's palette.
+/// Light's band ends on the lamp, right of the gear. Each press on it flips
+/// the pane's ground with no pointer move at all, slowly or as a double click.
 #[test]
-fn the_band_has_no_lights_key_and_the_call_lights_the_pane() {
+fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
     let band = &h.state().active_tab().flow_pane.frame.header_controls;
     let settings =
         |(control, _): &(HeaderControl, egui::Rect)| matches!(control, HeaderControl::Settings(_));
-    assert_eq!(band.iter().filter(|seen| settings(seen)).count(), 1);
+    let keys: Vec<_> = band.iter().filter(|seen| settings(seen)).collect();
+    assert_eq!(keys[1].0, HeaderControl::Settings(PanelControl::Lights));
+    assert!(keys[0].1.right() < keys[1].1.left(), "{keys:?}");
+    let lamp = keys[1].1.center();
     assert!(!lit(h.state()));
-    settings_call(h.state_mut(), LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
-    h.step();
-    assert!(lit(h.state()));
+    let press = [true, false].map(|down| vec![pointer_button(lamp, down)]);
+    for (frames, on) in [(1, true), (60, false), (1, true), (1, false), (1, true)] {
+        step_with(&mut h, press.clone());
+        h.run_steps(frames);
+        assert_eq!(lit(h.state()), on, "{frames}");
+    }
     let palette = h.state().active_tab().flow_pane.palette(&h.ctx);
     assert!(palette.resolved.orderflow.surface_bound);
     assert_eq!(
@@ -38,20 +44,24 @@ fn the_band_has_no_lights_key_and_the_call_lights_the_pane() {
     );
 }
 
-/// Dark has no lit surface: the call refuses and keeps nothing.
+/// Dark has no lit surface: its band has no lamp, and the call refuses
+/// and keeps nothing.
 #[test]
-fn dark_refuses_the_call() {
+fn dark_has_no_lamp_and_refuses_the_call() {
     let (mut h, _ends) = in_theme(quantick_appearance::DARK);
+    let band = &h.state().active_tab().flow_pane.frame.header_controls;
+    let lamp = HeaderControl::Settings(PanelControl::Lights);
+    assert!(band.iter().all(|(control, _)| *control != lamp));
     let app = h.state_mut();
     let refused = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true }));
     assert!(refused.is_err());
     assert!(!app.active_tab().tape().settings_panel.lights_on());
 }
 
-/// The call sets, reads back, repeats without effect and refuses bad input;
-/// the settings scope reports the same value.
+/// The call sets and reads back, and the settings scope reports the same
+/// value. Its retry and its refusals are tested with the call.
 #[test]
-fn the_lights_call_reads_back_retries_safely_and_refuses_bad_input() {
+fn the_lights_call_reads_back_and_the_settings_scope_agrees() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
     let app = h.state_mut();
     let first = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
@@ -59,18 +69,6 @@ fn the_lights_call_reads_back_retries_safely_and_refuses_bad_input() {
         (first["lights_on"].clone(), first["changed"].clone()),
         (json!(true), json!(true))
     );
-    let again = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
-    assert_eq!(
-        (again["lights_on"].clone(), again["changed"].clone()),
-        (json!(true), json!(false))
-    );
-    for bad in [
-        json!({}),
-        json!({ "on": 1 }),
-        json!({ "on": true, "pane_id": "1" }),
-    ] {
-        assert!(settings_call(app, LIGHTS_CAPABILITY_ID, bad).is_err());
-    }
     assert!(lit(app));
     let scope = observer_scope("orderflow.settings");
     let capture = crate::control::standard_registry()

@@ -123,7 +123,7 @@ impl BubbleLook {
     pub fn offered_looks(&self) -> Vec<&BubblePreset> {
         let asset = self.asset.as_ref();
         let declared = |preset: &&BubblePreset| asset.is_some_and(|a| a.declares(&preset.name));
-        let mut looks: Vec<_> = (self.presets.presets.iter())
+        let mut looks: Vec<_> = (self.presets.looks())
             .filter(|preset| {
                 preset.name == self.look_name || asset.is_none_or(|a| a.offers(&preset.name))
             })
@@ -146,11 +146,12 @@ impl BubbleLook {
         self.asset.as_ref()
     }
 
-    /// Whether the name field names a stored preset the panel may delete.
+    /// Whether the name field names a preset of the file, which the panel may
+    /// delete; a shipped look the file lacks is not one.
     #[must_use]
     pub fn draft_is_stored(&self) -> bool {
         let name = self.name_draft.trim();
-        !name.is_empty() && self.presets.get(name).is_some()
+        !name.is_empty() && self.presets.own(name).is_some()
     }
 
     /// Hold what a launch hook asks for this run and put it on `config`.
@@ -381,7 +382,7 @@ impl BubbleLook {
         config: &mut HeatmapConfig,
         appearance: &quantick_appearance::orderflow::OrderflowAppearance,
     ) -> bool {
-        let Some(preset) = self.presets.pick(name).cloned() else {
+        let Some(preset) = self.presets.get(name).cloned() else {
             return false;
         };
         dress(&preset, config, appearance);

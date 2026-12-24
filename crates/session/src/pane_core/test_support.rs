@@ -26,8 +26,12 @@ impl ChartPane {
 /// A pane on `spec` with no marks and the default layer catalog, its
 /// indicator worker on the test host, titles passed through verbatim.
 fn open(id: u64, spec: BarConfiguration, flow: Option<()>) -> ChartPane {
-    let worker =
-        IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned);
+    let worker = IndicatorWorker::start::<TestThreads>(
+        monotonic(),
+        INDICATOR_EVENT_QUEUE,
+        str::to_owned,
+        Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
+    );
     ChartPane::new(
         id,
         spec,

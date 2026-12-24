@@ -1,7 +1,7 @@
 //! The force-bar ruler: is this closed bar an institutional push?
 //!
 //! The ruler is the one the trader already trusts on the chart — the
-//! embedded `force_bar.pine` (itself a port of the TradingView original in
+//! embedded `force_bar.js` (itself a port of the TradingView original in
 //! `.claude/refs/`): a bar is *force* when its body sits inside a closed
 //! band of `min_factor`× to `max_factor`× the simple average of the last
 //! `window` bodies, **including the bar being judged**, exactly like
@@ -16,7 +16,7 @@ use std::collections::VecDeque;
 use quantick_engine::{Bar, Side};
 use rust_decimal::Decimal;
 
-/// The force-bar band, mirroring the `force_bar.pine` inputs — plus one
+/// The force-bar band, mirroring the `force_bar.js` inputs — plus one
 /// gate the script never needed on time candles.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ForceParams {
