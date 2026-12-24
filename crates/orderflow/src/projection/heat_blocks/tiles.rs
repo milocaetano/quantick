@@ -29,6 +29,9 @@ use crate::{LiquidityHistory, VisualLiquidityRun};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::projection) struct ColourKey {
     measured: bool,
+    /// A heat profile left and taken again leaves equal settings on new
+    /// scales.
+    restarts: u64,
     epoch: CacheEpoch,
 }
 
@@ -36,6 +39,7 @@ impl ColourKey {
     pub(in crate::projection) fn of(history: &LiquidityHistory, epoch: CacheEpoch) -> Self {
         Self {
             measured: history.heat_scale_at(i64::MIN).is_some(),
+            restarts: history.heat_scale_restarts(),
             epoch,
         }
     }
@@ -107,7 +111,7 @@ impl Tiles {
     ) -> (HeatTile, usize) {
         let open_ms = slot.start_ms;
         let oldest_since_ms = || {
-            (block.pieces.iter())
+            (block.runs.pieces.iter())
                 .map(|piece| piece.run.since_ms)
                 .min()
                 .unwrap_or(i64::MAX)
@@ -115,8 +119,8 @@ impl Tiles {
         let drafts = || {
             let span = (block.end_ms - open_ms).max(1) as f64;
             let local = |time_ms: i64| (time_ms - open_ms) as f64 / span;
-            let mut drafts = Vec::with_capacity(block.pieces.len());
-            drafts.extend(block.pieces.iter().filter_map(|Piece { run, .. }| {
+            let mut drafts = Vec::with_capacity(block.runs.pieces.len());
+            drafts.extend(block.runs.pieces.iter().filter_map(|Piece { run, .. }| {
                 let (y0, y1) = rows.get(run.price_bucket)?;
                 let (x0, x1) = (local(run.start_ms), local(run.end_ms));
                 let run = VisualLiquidityRun {

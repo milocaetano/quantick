@@ -1,46 +1,45 @@
 //! The script panel right of the chart, and its app-owned background compiler
 //! handle. It paints after the dock, so the chart keeps what is left.
 use super::SurfaceResponse;
+use crate::widgets::{HeldKeys, hold_keys, release_keys};
 use eframe::egui;
+use egui::text::{CCursor, CCursorRange, LayoutJob, TextFormat};
 use egui_phosphor::regular as icons;
 use quantick_stores::script_editor::copy_id;
-use quantick_stores::script_library::{ScriptEditorAction, ScriptEntry};
+use quantick_stores::script_library::{ScriptDocument, ScriptEditorAction, ScriptEntry};
 use quantick_ui_model::UpdateSession;
+use quantick_ui_model::code_edit::{EditKey, Selection, press_all, take_keys};
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State, owns_keys};
 use quantick_ui_model::script_editor_host::CompileResult;
-use std::{sync::mpsc::Receiver, time::Instant};
+use quantick_ui_model::script_problems::{Problems, Step};
+use quantick_ui_model::source_colours::SourceColours;
+use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
-/// The panel's width when first opened, in points.
-const PANEL_WIDTH: f32 = 520.0;
-/// The narrowest the panel resizes to, in points.
-const PANEL_MIN_WIDTH: f32 = 320.0;
-
+#[derive(Default)]
 pub(crate) struct View {
     pub compilation: Option<(u64, Receiver<CompileResult>)>,
-    pub epoch: Instant,
+    /// When the editor's clock started: its first frame.
+    pub epoch: Option<Instant>,
     source: String,
     source_revision: Option<u64>,
+    colours: SourceColours,
+    /// The source's layout, in its colours.
+    coloured: LayoutJob,
+    /// The characters a clicked problem selects next frame.
+    goto: Option<std::ops::Range<usize>>,
     /// The keys taken this frame, for the panel to read.
-    captured: Option<(Vec<egui::Event>, std::collections::HashSet<egui::Key>)>,
+    captured: Option<HeldKeys>,
+    /// Keys left for the next frame, so that they act in the order typed.
+    later: Vec<egui::Event>,
     /// The panel as last painted: viewport, pass, response and source editor.
     painted: Option<(egui::ViewportId, u64, egui::Response, egui::Id)>,
-}
-impl Default for View {
-    fn default() -> Self {
-        Self {
-            compilation: None,
-            epoch: quantick_shell_runtime::metrics::instant_now(),
-            source: String::new(),
-            source_revision: None,
-            captured: None,
-            painted: None,
-        }
-    }
 }
 impl super::View<Model> for View {
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
         // Keys no panel read last frame are stale, never replayed.
         self.captured = None;
+        let mut events = std::mem::take(&mut self.later);
         let Some((viewport, pass, ref panel, editor)) = self.painted else {
             return;
         };
@@ -53,12 +52,9 @@ impl super::View<Model> for View {
         let top = at.and_then(|at| ctx.layer_id_at(at));
         let covered = top.is_some_and(|top| top != panel.layer_id);
         if owns_keys(on_screen, focused, over, covered) {
-            self.captured = Some(ctx.input_mut(|input| {
-                let events = std::mem::take(&mut input.events).into_iter();
-                let (taken, left) = events.partition(crate::widgets::keyboard_event);
-                input.events = left;
-                (taken, std::mem::take(&mut input.keys_down))
-            }));
+            let (typed, keys) = hold_keys(ctx);
+            events.extend(typed);
+            self.captured = Some((events, keys));
         }
     }
     fn id(&self) -> &'static str {
@@ -72,6 +68,7 @@ impl View {
         session: &mut UpdateSession<'_, Model>,
         ui: &mut egui::Ui,
         entries: &[ScriptEntry],
+        kept_old: usize,
     ) {
         let ctx = &ui.ctx().clone();
         let state = session.state();
@@ -82,134 +79,234 @@ impl View {
             return;
         };
         if self.source_revision != Some(editor.revision) {
-            self.source.clone_from(&document.source);
+            self.source = editor.text();
             self.source_revision = Some(editor.revision);
         }
+        let source_id = egui::Id::unique((ctx.viewport_id(), "script-source", &document.id));
         let owns = self.captured.is_some();
+        let mut changed = false;
         if let Some((mut events, keys)) = self.captured.take() {
-            ctx.input_mut(|input| {
-                input.events.append(&mut events);
-                input.keys_down = keys;
-            });
+            if !document.read_only && ctx.memory(|memory| memory.has_focus(source_id)) {
+                changed = self.edit(ctx, source_id, &mut events);
+            }
+            release_keys(ctx, (events, keys));
         }
         let palette = crate::theme::get(ctx);
         let mut intents = Vec::new();
         let run_key = owns
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
-        let mut source_id = egui::Id::NULL;
+        if owns
+            && ctx.memory(|memory| memory.has_focus(source_id))
+            && let Some(step) = problem_step(ctx)
+        {
+            let field = egui::TextEdit::load_state(ctx, source_id).unwrap_or_default();
+            let range = field.cursor.char_range().unwrap_or_default();
+            let at = range.primary.index.0.min(range.secondary.index.0);
+            self.goto = state.problems().jump(&self.source, at, step);
+        }
         let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
         // Each width mode keeps its own stored width.
-        let panel = egui::Panel::right(id.with(state.maximized)).frame(crate::panel_chrome::line_inside(
-            egui::Frame::NONE
-                .fill(palette.chrome())
-                .inner_margin(egui::Margin::symmetric(10, 8)),
-            |m| m.left = -1,
-        ));
-        let panel = if state.maximized {
-            panel.exact_size(ui.available_width()).resizable(false)
-        } else {
-            let widest = (ui.available_width() - PANEL_MIN_WIDTH).max(PANEL_MIN_WIDTH);
-            (panel.resizable(true))
-                .default_size(PANEL_WIDTH.min(widest))
-                .size_range(PANEL_MIN_WIDTH..=widest)
-        };
+        let frame = egui::Frame::NONE.fill(palette.chrome());
+        let frame = frame.inner_margin(egui::Margin::symmetric(10, 8));
+        let frame = crate::panel_chrome::line_inside(frame, |m| m.left = -1);
+        let (width, range) = state.width(ui.available_width());
+        let panel = egui::Panel::right(id.with(state.maximized)).frame(frame);
+        let panel = panel.resizable(!state.maximized).default_size(width);
+        let panel = panel.size_range(range);
         let shown = panel.show(ui, |ui| {
             ui.horizontal(|ui| {
                 ui.label(egui::RichText::new(&document.title).strong());
                 ui.label(egui::RichText::new(&document.id).color(palette.text_muted()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let close = ui.small_button("×").on_hover_text("close the script panel");
-                    if close.clicked() {
-                        intents.push(Intent::Close);
-                    }
+                    intents.extend(close.clicked().then_some(Intent::Close));
                     let (glyph, hover) = if state.maximized {
                         (icons::CORNERS_IN, "give the chart its width back")
                     } else {
                         (icons::CORNERS_OUT, "widen the panel over the chart")
                     };
-                    if ui.small_button(glyph).on_hover_text(hover).clicked() {
-                        intents.push(Intent::ToggleMaximized);
-                    }
+                    let toggle = ui.small_button(glyph).on_hover_text(hover);
+                    intents.extend(toggle.clicked().then_some(Intent::ToggleMaximized));
                     let run = (ui.button(format!("{} Run", icons::PLAY)))
                         .on_hover_text("save and apply to the chart (Ctrl+Enter)");
-                    if run.clicked() || run_key {
-                        let source = self.source.clone();
-                        intents.push(Intent::Run { source });
-                    }
+                    let run = run.clicked() || run_key || state.run_due();
+                    let source = run.then(|| self.source.clone());
+                    intents.extend(source.map(|source| Intent::Run { source }));
                 });
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
-                if document.read_only {
-                    let note = "Built-in script: read only.";
+                if let Some((note, discard)) = state.notice() {
                     ui.label(egui::RichText::new(note).color(palette.amber()));
+                    let discard = discard.filter(|label| ui.button(*label).clicked());
+                    intents.extend(discard.map(|_| Intent::Discard));
                 }
                 let copy =
                     (ui.button("Make a copy")).on_hover_text("an editable copy in your library");
-                if copy.clicked() {
-                    let new_id = copy_id(&document.id, entries);
-                    intents.push(Intent::MakeCopy { new_id });
-                }
+                let new_id = copy.clicked().then(|| copy_id(&document.id, entries));
+                intents.extend(new_id.map(|new_id| Intent::MakeCopy { new_id }));
             });
             ui.separator();
-            let footer = if editor.diagnostics.is_some() {
-                110.0
-            } else {
-                28.0
-            };
+            let rows = state.problems().rows();
+            let footer = if rows.is_empty() { 28.0 } else { 110.0 };
             egui::ScrollArea::both()
                 .id_salt("script-editor-source")
                 .max_height((ui.available_height() - footer).max(40.0))
                 .show(ui, |ui| {
-                    let mut readonly = document.source.as_str();
-                    let buffer: &mut dyn egui::TextBuffer = if document.read_only {
-                        &mut readonly
-                    } else {
-                        &mut self.source
-                    };
-                    let response = ui.add(
-                        egui::TextEdit::multiline(buffer)
-                            .code_editor()
-                            .desired_rows(24)
-                            .desired_width(f32::INFINITY),
-                    );
-                    source_id = response.id;
-                    if response.changed() {
+                    if self.source_field(ui, document, (source_id, state.problems()), changed) {
                         // A refused edit restores the document's text.
                         self.source_revision = None;
                         let source = self.source.clone();
-                        let actions = vec![ScriptEditorAction::ReplaceSource { source }];
+                        let actions = vec![ScriptEditorAction::Type { source }];
                         intents.push(Intent::Requests { actions });
                     }
                 });
             ui.separator();
-            if let Some(error) = &editor.diagnostics {
-                egui::ScrollArea::vertical()
-                    .id_salt("script-editor-diagnostics")
-                    .max_height(80.0)
-                    .show(ui, |ui| ui.colored_label(palette.sell(), error));
-                ui.label("The chart keeps the last valid version.");
-            } else {
-                ui.label(state.status());
-            }
+            let tones = [palette.amber(), palette.sell()];
+            egui::ScrollArea::vertical()
+                .id_salt("script-editor-diagnostics")
+                .max_height(80.0)
+                .show(ui, |ui| {
+                    for (index, row) in rows.iter().enumerate() {
+                        let text =
+                            egui::RichText::new(&row.text).color(tones[usize::from(row.error)]);
+                        let label = egui::Label::new(text).sense(egui::Sense::click());
+                        if ui.add(label).clicked() {
+                            self.goto = state.problems().caret(index, &self.source);
+                        }
+                    }
+                });
+            ui.label(state.footer(kept_old));
         });
         crate::dock::note_panel(ctx, id, shown.response.rect);
-        let pass = ctx.cumulative_pass_nr();
-        self.painted = Some((ctx.viewport_id(), pass, shown.response, source_id));
+        let (viewport, pass) = (ctx.viewport_id(), ctx.cumulative_pass_nr());
+        self.painted = Some((viewport, pass, shown.response, source_id));
         if owns {
-            ctx.input_mut(|input| {
-                input
-                    .events
-                    .retain(|event| !crate::widgets::keyboard_event(event));
-                input.keys_down.clear();
-            });
+            drop(hold_keys(ctx));
         }
-        if editor.dirty || editor.validation_pending() {
+        if editor.validation_pending() || !self.later.is_empty() || self.goto.is_some() {
             ctx.request_repaint_after(std::time::Duration::from_millis(50));
         }
         for intent in intents {
             session.update(intent);
         }
+    }
+
+    /// Answer the source's own keys, leaving in `events` what its text field
+    /// reads this frame; whether the text changed. Each key is one undo step.
+    fn edit(&mut self, ctx: &egui::Context, id: egui::Id, events: &mut Vec<egui::Event>) -> bool {
+        let (keys, later) = take_keys(events, edit_key);
+        self.later = later;
+        let mut field = egui::TextEdit::load_state(ctx, id).unwrap_or_default();
+        let range = field.cursor.char_range().unwrap_or_default();
+        let (anchor, cursor) = (range.secondary.index.0, range.primary.index.0);
+        let steps = press_all(&self.source, Selection { anchor, cursor }, &keys);
+        let changed = !steps.is_empty();
+        let (mut undoer, now) = (field.undoer(), ctx.input(|input| input.time));
+        for (at, text) in steps {
+            let range = CCursorRange::two(CCursor::new(at.anchor), CCursor::new(at.cursor));
+            field.cursor.set_char_range(Some(range));
+            self.source.clone_from(&text);
+            undoer.feed_state(now, &(range, text.clone()));
+            undoer.add_undo(&(range, text));
+        }
+        if changed {
+            field.set_undoer(undoer);
+            field.store(ctx, id);
+        }
+        changed
+    }
+
+    /// The coloured source with its problems underlined, `edited` by a key
+    /// this frame; whether its text changed.
+    fn source_field(
+        &mut self,
+        ui: &mut egui::Ui,
+        document: &ScriptDocument,
+        (id, problems): (egui::Id, &Problems),
+        edited: bool,
+    ) -> bool {
+        let goto = self.goto.take();
+        let scroll = edited || goto.is_some();
+        if let Some(span) = goto {
+            let mut field = egui::TextEdit::load_state(ui.ctx(), id).unwrap_or_default();
+            let range = CCursorRange::two(CCursor::new(span.start), CCursor::new(span.end));
+            field.cursor.set_char_range(Some(range));
+            field.store(ui.ctx(), id);
+            ui.memory_mut(|memory| memory.request_focus(id));
+        }
+        let (colours, coloured) = (&mut self.colours, &mut self.coloured);
+        let mut layouter = |ui: &egui::Ui, text: &dyn egui::TextBuffer, width: f32| {
+            let font = egui::TextStyle::Monospace.resolve(ui.style());
+            let laid = coloured.sections.first();
+            let same = coloured.wrap.max_width == width
+                && laid.is_some_and(|section| section.format.font_id == font);
+            let (dark, marks) = (ui.visuals().dark_mode, problems.marks(text.as_str()));
+            if colours.follow(&document.id, text.as_str(), dark, marks) || !same {
+                *coloured = LayoutJob::default();
+                coloured.wrap.max_width = width;
+                let rgb = |[r, g, b]: [u8; 3]| egui::Color32::from_rgb(r, g, b);
+                for (range, colour, line) in colours.pieces().iter().cloned() {
+                    let mut format = TextFormat::simple(font.clone(), rgb(colour));
+                    format.underline = line.map_or_else(Default::default, |c| (1.5, rgb(c)).into());
+                    coloured.append(&text.as_str()[range], 0.0, format);
+                }
+            }
+            ui.fonts_mut(|fonts| fonts.layout_job(coloured.clone()))
+        };
+        let mut readonly = document.source.as_str();
+        let buffer: &mut dyn egui::TextBuffer = if document.read_only {
+            &mut readonly
+        } else {
+            &mut self.source
+        };
+        let shown = (egui::TextEdit::multiline(buffer).id(id).code_editor())
+            .desired_rows(24)
+            .desired_width(f32::INFINITY)
+            .layouter(&mut layouter)
+            .show(ui);
+        if scroll && let Some(range) = shown.cursor_range {
+            let cursor = shown.galley.pos_from_cursor(range.primary);
+            ui.scroll_to_rect(cursor.translate(shown.galley_pos.to_vec2()), None);
+        }
+        let (response, galley) = (&shown.response.response, &shown.galley);
+        // The character under the pointer: the one left of the nearest cursor
+        // when the pointer is left of that cursor.
+        let under = |p: egui::Pos2| {
+            let p = p - shown.galley_pos;
+            let at = galley.cursor_from_pos(p);
+            (at.index.0).checked_sub(usize::from(galley.pos_from_cursor(at).min.x > p.x))
+        };
+        let at = response.hover_pos().and_then(under);
+        if let Some(message) = at.and_then(|at| problems.hover(galley.text(), at)) {
+            response.clone().on_hover_text_at_pointer(message);
+        }
+        edited || response.changed()
+    }
+}
+
+/// The jump F8 or Shift+F8 asks for, its key taken.
+fn problem_step(ctx: &egui::Context) -> Option<Step> {
+    ctx.input_mut(|input| {
+        if input.consume_key(egui::Modifiers::SHIFT, egui::Key::F8) {
+            Some(Step::Previous)
+        } else {
+            (input.consume_key(egui::Modifiers::NONE, egui::Key::F8)).then_some(Step::Next)
+        }
+    })
+}
+
+/// The key the source answers itself; any other is its text field's.
+fn edit_key(event: &egui::Event) -> Option<EditKey> {
+    match event {
+        egui::Event::Text(text) => (text == "}").then_some(EditKey::CloseBrace),
+        egui::Event::Key {
+            key,
+            pressed: true,
+            modifiers: held,
+            ..
+        } => EditKey::chord(key.name(), held.shift, held.command, held.alt),
+        _ => None,
     }
 }
 
@@ -219,11 +316,12 @@ pub(crate) fn draw_panel(
     surface: &mut ScriptEditorSurface,
     ui: &mut egui::Ui,
     entries: &[ScriptEntry],
+    kept_old: usize,
 ) -> SurfaceResponse {
     let mut response = SurfaceResponse::default();
     surface.with_updates(
         |effect| response.merge(effect),
-        |view, session| view.panel(session, ui, entries),
+        |view, session| view.panel(session, ui, entries, kept_old),
     );
     response
 }

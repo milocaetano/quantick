@@ -131,10 +131,8 @@ fn settings_opens_with_the_switches_that_left_the_menus() {
         click_entry(&mut app, &ctx, &output, section.title());
         run_frame(&mut app, &ctx);
         output = run_frame(&mut app, &ctx);
-        assert_eq!(
-            app.surfaces.settings_window.model_state.shown(),
-            Some(section)
-        );
+        let shown = app.surfaces.settings_window.model_state.shown();
+        assert_eq!(shown, Some(section));
         for row in section.rows() {
             let label = row.label();
             assert!(painted_text_center(&output, label).is_some(), "{label}");
@@ -182,10 +180,8 @@ fn the_status_bar_clock_opens_settings_on_display() {
     let clock = painted_text_center(&output, &clock).expect("the clock is on the status bar");
     click_sized(&mut app, &ctx, TEST_WINDOW, clock);
     run_frame(&mut app, &ctx);
-    assert_eq!(
-        app.surfaces.settings_window.model_state.shown(),
-        Some(SettingsSection::Display)
-    );
+    let shown = app.surfaces.settings_window.model_state.shown();
+    assert_eq!(shown, Some(SettingsSection::Display));
 }
 
 #[test]
@@ -452,10 +448,10 @@ fn list_door_opens_window_menu_below_itself() {
 }
 
 #[test]
-fn local_agent_menu_opens_registered_panel_in_the_same_frame() {
+fn manage_clients_with_agent_access_off_opens_its_panel_in_the_same_frame() {
     let (mut app, _evt, _cmd, _book) = test_app();
     let ctx = egui::Context::default();
-    app.control.control_access = Some(crate::control::new_access());
+    assert_agent_access_off(&app);
     let agent = SettingsSection::AgentAccess;
     let (menu, settings) = (
         &mut app.chrome.window_menu,

@@ -92,6 +92,25 @@ impl JsRun {
         Ok(intents)
     }
 
+    /// Run the body over `bars`, closed before the arm, in the host's own
+    /// batches: the window, `state`, `cvd` and the carried `ta.*` values then
+    /// stand where the chart's copy of the script has them. Alerts are
+    /// dropped: these closes ring and place nothing.
+    pub(crate) fn warm(&mut self, bars: &[(Bar, Option<Decimal>)]) -> Result<(), ScriptFault> {
+        let bars: Vec<IndicatorBar> = (bars.iter())
+            .map(|(bar, poc)| {
+                IndicatorBar::from(&FootprintBar {
+                    bar: bar.clone(),
+                    poc: *poc,
+                })
+            })
+            .collect();
+        let account = json!({ "position": self.position.json() });
+        (self.script)
+            .run(&bars, &account, |_| {})
+            .map_err(|(_, error)| fault_of(error))
+    }
+
     /// One of this instance's own fills: the position moves, and the next
     /// closed bar reads it in `fills`.
     pub(crate) fn on_fill(&mut self, fill: &Fill) {

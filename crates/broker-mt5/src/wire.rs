@@ -6,8 +6,9 @@
 //! directions, so nothing on this side ever holds a float.
 
 use quantick_engine::Side;
+use quantick_trading::broker::HaltedAccount;
 use rust_decimal::Decimal;
-use serde::Deserialize;
+use serde::{Deserialize, Deserializer};
 use serde_json::{Map, Value, json};
 
 /// The protocol version this crate speaks. A bridge announcing another is
@@ -26,6 +27,10 @@ pub enum Inbound {
         /// Unique per bridge process: the same value after a reconnect means
         /// the bridge still remembers every reply it gave.
         instance: String,
+        /// It keeps a halt to the accounts the halt names. An older bridge
+        /// sweeps whatever account is logged in.
+        #[serde(default)]
+        halts_by_account: bool,
     },
     /// The answer to one request.
     Reply(Reply),
@@ -75,6 +80,8 @@ pub struct Reply {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct State {
     pub symbol: String,
+    /// The account logged in; login 0, as an older bridge writes it, is none.
+    #[serde(default, deserialize_with = "logged_in")]
     pub account: Option<AccountLine>,
     #[serde(default)]
     pub positions: Vec<PositionLine>,
@@ -89,12 +96,20 @@ pub struct State {
     /// The bridge's kill switch is latched, account-wide.
     #[serde(default)]
     pub halted: bool,
+    /// The accounts it is latched for. None: not known, or an older bridge.
+    #[serde(default)]
+    pub halted_on: Vec<HaltedAccount>,
     /// Own-magic exposure on every symbol but the watched one.
     #[serde(default)]
     pub own_elsewhere: Vec<OwnElsewhereLine>,
     /// The terminal could not list the account: `own_elsewhere` says nothing.
     #[serde(default)]
     pub own_elsewhere_unknown: bool,
+}
+
+fn logged_in<'de, D: Deserializer<'de>>(line: D) -> Result<Option<AccountLine>, D::Error> {
+    let line = Option::<AccountLine>::deserialize(line)?;
+    Ok(line.filter(|line| line.login != 0))
 }
 
 /// Own exposure on one other symbol: net volume (bought positive), open
@@ -253,8 +268,10 @@ pub enum Request {
         volume: Decimal,
     },
     /// Latch the bridge's kill switch: it flattens own exposure on every
-    /// symbol and refuses entries until resumed.
-    Halt,
+    /// symbol of these accounts and refuses entries until resumed.
+    Halt {
+        accounts: Vec<HaltedAccount>,
+    },
     /// Clear the kill switch.
     Resume,
 }
@@ -285,6 +302,7 @@ impl Request {
         match self {
             Self::Watch { symbol } => {
                 put("type", json!("watch"));
+                put("halts_by_account", json!(true));
                 put("symbol", json!(symbol));
             }
             Self::Submit {
@@ -347,12 +365,15 @@ impl Request {
                 put("deviation", json!(stamp.deviation_points));
                 put("comment", json!(id));
             }
-            Self::Halt => put("type", json!("halt")),
+            Self::Halt { accounts } => {
+                put("type", json!("halt"));
+                put("accounts", json!(accounts));
+            }
             Self::Resume => put("type", json!("resume")),
         }
         // A late halt is still wanted, and a resume trades nothing.
         if let Some(expires_ms) = stamp.expires_ms
-            && !matches!(self, Self::Watch { .. } | Self::Halt | Self::Resume)
+            && !matches!(self, Self::Watch { .. } | Self::Halt { .. } | Self::Resume)
         {
             line.insert("expires_ms".into(), json!(expires_ms));
         }

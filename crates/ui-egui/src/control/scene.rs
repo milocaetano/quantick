@@ -18,7 +18,7 @@ use quantick_control_handlers::scene::{
     DockLend, DrawnRow, FeedDrawn, FeedLend, HeaderRow, PaneRow, QuickRangeRow, SceneSource,
     ScreenRect, StripRow, TitleBar,
 };
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::SettingsShown;
 
 use super::types::visible_panes;
 
@@ -222,8 +222,8 @@ impl<P: TabsPort + ChromePort + ?Sized> SceneSource for Painted<'_, P> {
         })
     }
 
-    fn settings_section(&self) -> Option<SettingsSection> {
-        self.0.chrome_reads().settings_section()
+    fn settings_shown(&self) -> SettingsShown {
+        self.0.chrome_reads().settings
     }
 
     fn feed_drawn(&self) -> FeedDrawn {
