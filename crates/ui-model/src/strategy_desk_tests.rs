@@ -7,7 +7,7 @@ fn row(id: u64, state: DeskState, link: DeskLink<DrawingId>) -> DeskRow<DrawingI
         tab_id: 7,
         pane_id: 1,
         id: InstanceRef::Script(id),
-        name: "renko_poc_flip.pine".to_owned(),
+        name: "renko_poc_flip.js".to_owned(),
         state,
         link,
         action: DeskAction::Alarm,
@@ -114,7 +114,7 @@ fn a_page_word_opens_that_page_and_any_other_the_summary() {
 #[test]
 fn the_summary_lists_where_action_inputs_asset_and_fires_today() {
     let window = window(DeskState::Watching, Some("//@version=6"), vec![]);
-    assert_eq!(window.title(), "renko_poc_flip.pine");
+    assert_eq!(window.title(), "renko_poc_flip.js");
     assert!(window.readable());
     assert_eq!(window.description(), "flip");
     assert_eq!(window.code(), Some("//@version=6"));

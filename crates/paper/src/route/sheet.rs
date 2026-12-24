@@ -5,13 +5,14 @@
 
 use rust_decimal::Decimal;
 
+use quantick_engine::display::display_decimal;
 use quantick_trading::reconcile::{ACCOUNT_UNREAD, Mismatch, MismatchKind};
 use quantick_trading::{AccountFacts, BrokerVenue, LinkState};
 use quantick_workspace::dock::DockTab;
 
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
 use super::{AccountRoute, Disarm, Leave, Refusal, Route};
-use crate::format::{fmt_decimal, position_word};
+use crate::format::position_word;
 
 /// The colour family a route wears. The window owns the pixels; the two
 /// broker tones are fixed here because a trader learns them as meaning.
@@ -506,7 +507,7 @@ fn real_facts(venue: Option<&dyn BrokerVenue>, ticket: &TicketFacts) -> Vec<Stri
         instrument.push_str(&format!(" · {value}"));
     }
     if let Some(quantity) = ticket.quantity {
-        instrument.push_str(&format!(" · qty {}", fmt_decimal(quantity)));
+        instrument.push_str(&format!(" · qty {}", display_decimal(quantity)));
     }
     let own = venue.and_then(|venue| venue.position()).map_or_else(
         || "flat".to_owned(),
@@ -514,7 +515,7 @@ fn real_facts(venue: Option<&dyn BrokerVenue>, ticket: &TicketFacts) -> Vec<Stri
             format!(
                 "{} {}",
                 position_word(position.side),
-                fmt_decimal(position.quantity)
+                display_decimal(position.quantity)
             )
         },
     );

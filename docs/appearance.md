@@ -213,7 +213,7 @@ at a dark ground. Both are absent from Dark and from Light's paper and island.
 ## Lit flow surface
 
 The optional `[lit_flow]` table is the order-flow pane with its lights on, picked
-by White ground in the order-flow settings (`orderflow.settings.lights.set`). Its
+by the On white colours in the order-flow settings (`orderflow.settings.lights.set`). Its
 `[lit_flow.colors]` and `[lit_flow.orderflow]` derive from the root theme, not
 from `[bookmap]`, so drawings, VWAP and plot inks are the root's paper colors.
 Its order-flow palette outranks a palette the pane picked for the island. A theme

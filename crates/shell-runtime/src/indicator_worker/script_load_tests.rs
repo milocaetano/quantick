@@ -2,38 +2,47 @@ use super::*;
 use quantick_chart::indicator_session::{IndicatorCommand, IndicatorSource};
 use quantick_chart::indicator_views::IndicatorViews;
 
-/// The M2 acceptance: a script using request.security loads into an
-/// error slot whose message carries the line number and the stable code.
+/// A script the worker cannot run becomes an error slot, never a dead
+/// worker: the line and the stable code, or a Pine file's way out.
 #[test]
-fn a_rejected_script_surfaces_its_error_with_line_and_code() {
+fn a_rejected_script_surfaces_its_error_in_its_slot() {
+    let rows = [
+        (
+            "broken.js",
+            "indicator(\"t\");\nconst = ;\n",
+            ["broken.js", "JS_SYNTAX line 2"],
+        ),
+        (
+            "mine.pine",
+            "//@version=5\nindicator(\"t\")\nplot(close)\n",
+            [
+                "mine.pine",
+                "Pine is no longer supported; convert the script to JavaScript (.js)",
+            ],
+        ),
+    ];
     let worker = spawn();
     let mut views = IndicatorViews::new();
-    let slot = views.allocate_slot("test.indicator");
-    worker.send(IndicatorCommand::Add {
-        slot,
-        source: IndicatorSource::Script {
-            name: "sec.pine".to_owned(),
-            text: "//@version=5\nindicator(\"t\")\ns = request.security(close)\nplot(s)\n"
-                .to_owned(),
-        },
-    });
+    for (name, text, _) in rows {
+        worker.send(IndicatorCommand::Add {
+            slot: views.allocate_slot(name),
+            source: IndicatorSource::Script {
+                name: name.to_owned(),
+                text: text.to_owned(),
+            },
+        });
+    }
     worker.flush();
     for event in worker.drain_events() {
         views.apply(event);
     }
-    let view = &views.all()[0];
-    let error = view.error.as_ref().expect("the slot carries the error");
-    assert!(error.message.contains("sec.pine:3:"), "{}", error.message);
-    assert!(
-        error.message.contains("PINE_NO_SECURITY"),
-        "{}",
-        error.message
-    );
-    assert!(
-        error.message.contains("activity-sampled"),
-        "{}",
-        error.message
-    );
+    for (view, (name, _, expected)) in views.all().iter().zip(rows) {
+        let error = view.error.as_ref().expect("the slot carries the error");
+        for part in expected {
+            assert!(error.message.contains(part), "{name}: {}", error.message);
+        }
+    }
+    assert_eq!(views.all().len(), rows.len());
 }
 
 /// An embedded starter script runs end to end through the worker: bars

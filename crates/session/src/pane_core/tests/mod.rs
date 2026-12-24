@@ -244,8 +244,8 @@ fn venue_prefix_shifts_the_pane_view_as_before() {
     shared_mark_at(&mut pane, 4, 100.0);
     pane.model.viewport.pan_pixels(20.0, pane.slots());
     pane.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
-        name: "Close".to_owned(),
-        text: "indicator(\"Close\")\nplot(close)".to_owned(),
+        name: "close.js".to_owned(),
+        text: quantick_indicators::javascript::fake::closes("Close", 1),
     });
     finish_prefix_indicators(&mut pane);
     let edge = pane.model.viewport.right_edge_bar(pane.slots());

@@ -247,7 +247,7 @@ fn entry(kind: crate::indicator_document::SavedKind) -> SavedIndicator {
 
 fn force_bar() -> SavedIndicator {
     entry(SavedKind::Script {
-        name: "force_bar.pine".to_owned(),
+        name: "force_bar.js".to_owned(),
     })
 }
 

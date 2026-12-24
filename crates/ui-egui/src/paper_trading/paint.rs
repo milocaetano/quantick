@@ -7,6 +7,7 @@
 //! ✕ is pressable exactly while it is painted because both ask this module
 //! the same question.
 
+use crate::paper_chrome::display_decimal;
 use eframe::egui;
 use quantick_appearance::paper::{LevelState, outlined_tag};
 use quantick_appearance::{PremultipliedRgba, Token};
@@ -28,7 +29,6 @@ use super::paint_ctx::{
 };
 use super::{Leg, PaperTrading, kind_word, side_word};
 use crate::chart::PriceScale;
-use crate::paper_chrome::fmt_decimal;
 use crate::{scene_painter, theme};
 
 impl PaperTrading {
@@ -119,7 +119,7 @@ impl PaperTrading {
             let color = role_color(&ctx, order.role);
             let scene = &mut ctx.scene;
             scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-            scene.gutter_chip(y, color, &fmt_decimal(shown.level));
+            scene.gutter_chip(y, color, &display_decimal(shown.level));
             let plate = account.plate_id(order.id);
             let text = order_tag_text(order, plate, shown.level, expanded);
             // The ✕ is painted exactly when the press-side offers it —
@@ -157,7 +157,7 @@ impl PaperTrading {
                 let line_hovered = ctx.hovers_line(entry_y);
                 let scene = &mut ctx.scene;
                 scene.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
-                scene.gutter_chip(entry_y, color, &fmt_decimal(position.avg_price));
+                scene.gutter_chip(entry_y, color, &display_decimal(position.avg_price));
                 let side_text = self.paper.account().position_chip().unwrap_or_default();
                 let points = self
                     .paper
@@ -236,12 +236,12 @@ impl PaperTrading {
                 }
                 let scene = &mut ctx.scene;
                 scene.level_line(y, color, true, LINE_WIDTH_PX, false, false);
-                scene.level_chip(y, color, &fmt_decimal(level), LevelState::Moving);
+                scene.level_chip(y, color, &display_decimal(level), LevelState::Moving);
                 // A ladder labels each rung with the slice it closes: "TP" on
                 // three lines at three prices says nothing about which part
                 // each one belongs to.
                 let slice =
-                    laddered.then(|| part.quantity.map_or_else(|| "all".to_owned(), fmt_decimal));
+                    laddered.then(|| part.quantity.map_or_else(|| "all".into(), display_decimal));
                 let aim = AimLeg {
                     leg,
                     side: preview.side,
@@ -301,7 +301,7 @@ impl PaperTrading {
                 let hovered = ctx.hovers_line(y);
                 let scene = &mut ctx.scene;
                 scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
-                scene.gutter_chip(y, color, &fmt_decimal(shown.level));
+                scene.gutter_chip(y, color, &display_decimal(shown.level));
                 let share = part.quantity.unwrap_or(Decimal::ZERO);
                 let text = rung_tag_text(leg, side, reference, shown.level, share, pnl);
                 // The cross only where a press would take it: a rung of a
@@ -432,7 +432,7 @@ impl PaperTrading {
             dragging,
         );
         // A leg under the hand wears the paper plate on a light chart.
-        scene.level_chip(y, color, &fmt_decimal(shown), state_of(dragging));
+        scene.level_chip(y, color, &display_decimal(shown), state_of(dragging));
         let open = gesture.open_tag(TagKey::Leg(paint.owner, paint.leg));
         let pnl = self.paper.account().symbol_pnl();
         let text = leg_tag_text(paint, shown, dragging || open.is_some(), dragging, pnl);
@@ -464,7 +464,7 @@ impl PaperTrading {
             Some(AimPaint::Echo { side, y, price }) => {
                 let color = side_color(ctx, side);
                 let band = scene_painter::flow_rect(band);
-                return ctx.scene.aim_echo(band, y, color, &fmt_decimal(price));
+                return ctx.scene.aim_echo(band, y, color, &display_decimal(price));
             }
             None => return,
         };
@@ -472,7 +472,7 @@ impl PaperTrading {
         let (start, end, label) = cmd_preview_layout(band, ctx.axis_x, pos(preview.pointer));
         let route = self.paper.account().route_kind();
         let text = aim_label(route, preview.side, preview.kind, preview.quantity);
-        let price = fmt_decimal(preview.price);
+        let price = display_decimal(preview.price);
         let label = scene_painter::flow_rect(label);
         ctx.scene.aim(
             [start.into(), end.into()],

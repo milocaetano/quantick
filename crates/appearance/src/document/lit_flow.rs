@@ -1,5 +1,5 @@
 //! The flow pane with its lights on: a second surface a theme may author for
-//! the order-flow pane, picked by White ground in its settings. It derives from
+//! the order-flow pane, picked by the On white colours in its settings. It derives from
 //! the root theme, not from the dark island, so drawings, plot inks and every
 //! colour it leaves out are the root's paper defaults.
 use crate::orderflow::OrderflowOverride;

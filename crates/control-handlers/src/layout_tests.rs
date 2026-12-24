@@ -123,17 +123,7 @@ impl LayoutTab for FakeCanvas {
 /// The fake, lent for one call.
 struct Lent<'a>(&'a mut FakeLayout);
 
-impl TabDirectory for Lent<'_> {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == 1).then_some(0)
-    }
-    fn tab_id_at(&self, _: usize) -> u64 {
-        1
-    }
-}
+crate::test_support::fake_tab_directory!(Lent<'_>, |_host| [1]);
 
 impl LayoutOwner for Lent<'_> {
     fn layout_book(&self) -> &LayoutBook {

@@ -402,7 +402,7 @@ buy = ["#0A2D2B", "#0D3B38", "#11554E", "#0D6A5F", "#009880", "#29D9AE"]
 sell = ["#510E16", "#6A111A", "#951520", "#BD1217", "#FE3800", "#FDAF89"]
 ink = ["#96A0AF", "#96A0AF", "#D2DAE2", "#D2DAE2", "#0E121A", "#0E121A"]
 
-# The flow pane with its lights on, picked by White ground in its settings: a white
+# The flow pane with its lights on, picked by the On white colours in its settings: a white
 # plot with liquidity darker as size grows. Whatever it leaves out is this theme's paper,
 # never the island's [bookmap] overrides: drawings, VWAP and plot inks included.
 [lit_flow]

@@ -71,17 +71,7 @@ impl ReplayTransportPort for &mut Window {
     }
 }
 
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        [10, 20].iter().position(|id| *id == tab_id)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        [10, 20][index]
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [10, 20]);
 
 fn run<C: Call<Window>>(window: &mut Window, input: Value) -> Result<Value, ControlError> {
     let actor: ActorContext = FakeWindow::assistant();
