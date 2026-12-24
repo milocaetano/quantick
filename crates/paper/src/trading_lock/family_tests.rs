@@ -363,9 +363,9 @@ fn the_rules_a_family_was_given_follow_the_traders_edits() {
     assert!(form.for_asset("WIN*").max_size.enabled, "given");
     form.daily_loss.limit_points = points(600);
     hosted.handle.set_rules(form).expect("a tighter limit");
-    let today = hosted.handle.report().rules;
-    assert_eq!(limit(&today), points(600), "the shared edit reaches it");
-    assert!(today.for_asset("WIN*").max_size.enabled);
+    let rules = hosted.handle.report().rules;
+    assert_eq!(limit(&rules), points(600), "the shared edit reaches it");
+    assert!(rules.for_asset("WIN*").max_size.enabled);
     hosted.save();
     let file = store::load_rules(&home.rules);
     assert!(!file.assets.contains_key("WIN*"), "never the trader's own");
@@ -376,13 +376,48 @@ fn the_rules_a_family_was_given_follow_the_traders_edits() {
     hosted.handle.set_rules(own).expect("his own section");
     assert_eq!(limit(&hosted.handle.report().rules), points(900));
 
-    let home = Home::new("lock-family-restore", "");
-    std::fs::remove_file(&home.day).expect("no day yet");
-    std::fs::write(&home.rules, toml::to_string(&set).expect("toml")).expect("written");
-    drop(home.open());
-    std::fs::write(&home.rules, "?").expect("broken by hand");
-    let hosted = home.launch(20, &win);
-    (hosted.handle.restore_last_good(Actor::Trader)).expect("restored");
-    let today = hosted.handle.report().rules;
-    assert!(today.for_asset("WIN*").max_size.enabled, "restored with it");
+    // A contract's section set later is asked for, and today's while quiet.
+    let mut added = shared(1000);
+    added.assets.insert("WING27".to_owned(), shared(400));
+    hosted.handle.set_rules(added).expect("a new section");
+    assert!(hosted.handle.families_stale(), "the host is asked again");
+    let seat = hosted.handle.seat();
+    seat.tell_open(FAMILY, None);
+    hosted.handle.carry_families(&win);
+    (hosted.handle).tell(at(21), today(), ClockTime::hm(9, 0));
+    assert!(!hosted.handle.families_stale());
+    assert_eq!(limit(&hosted.handle.report().rules), points(400));
+}
+
+/// Restoring the rules that last read brings back what judged the family,
+/// given or written for it, and the trader's own section stays in his file.
+#[test]
+fn a_restore_brings_back_the_familys_rules() {
+    let mut given = loss_on(LossBasis::Net, 1000);
+    (given.assets).insert("WINZ26".to_owned(), loss_on(LossBasis::Net, 400));
+    let mut own = loss_on(LossBasis::Net, 1000);
+    (own.assets).insert("WIN*".to_owned(), loss_on(LossBasis::Net, 400));
+    for (row, set) in [("given", given), ("own", own)] {
+        let home = Home::new(&format!("lock-family-restore-{row}"), "");
+        std::fs::remove_file(&home.day).expect("no day yet");
+        std::fs::write(&home.rules, toml::to_string(&set).expect("toml")).expect("written");
+        let first = home.launch(20, &win);
+        let dated = RouteAsset {
+            asset: "WINZ26",
+            ..FAMILY
+        };
+        (first.handle).record_close(dated, &closed(at(20), 1, -10));
+        first.save();
+        drop(first);
+        std::fs::write(&home.rules, "?").expect("broken by hand");
+        let hosted = home.launch(21, &win);
+        (hosted.handle.restore_last_good(Actor::Trader)).expect("restored");
+        hosted.save();
+        assert_eq!(store::load_rules(&home.rules), set, "{row}: his file");
+        let limit = |rules: &LockRules| rules.for_asset("WIN*").daily_loss.limit_points;
+        assert_eq!(limit(&hosted.handle.report().rules), points(400), "{row}");
+        (hosted.handle).tell(at(22), tomorrow(), ClockTime::hm(9, 0));
+        let next = hosted.handle.report().rules;
+        assert_eq!(limit(&next), points(400), "{row}: the next session");
+    }
 }

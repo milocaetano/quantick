@@ -33,6 +33,10 @@ pub struct LockReport {
     /// Whether the trader's rules file read; while `unreadable` every rule
     /// is off but a saved day's (see `rules`).
     pub rules_file: LockRulesState,
+    /// The rules as the trader set them, without the sections a family was
+    /// given (`family.rs`): what an edit starts from. Off the wire.
+    #[serde(skip)]
+    pub(super) own: LockRules,
 }
 
 /// One route's day.
@@ -103,11 +107,11 @@ pub enum EditTakesEffect {
 }
 
 impl LockReport {
-    /// The rules the next session date starts with: the edited ones, or
-    /// today's.
+    /// The rules the next session date starts with, as the trader set them:
+    /// the edited ones, or today's.
     #[must_use]
     pub fn wanted(&self) -> &LockRules {
-        self.next_rules.as_ref().unwrap_or(&self.rules)
+        &self.own
     }
 }
 
@@ -161,6 +165,7 @@ pub(super) fn of(
         },
         routes,
         rules_file: LockRulesState::Read,
+        own: wanted.clone(),
     }
 }
 
