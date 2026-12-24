@@ -10,9 +10,10 @@ use quantick_orderflow::config::painting::{
     RETAINED_EDGE_LABEL_GAP_PX, RETAINED_EDGE_LABEL_TOP_PX,
 };
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
-use quantick_orderflow::projection::TapeHorizontalGeometry;
+use quantick_orderflow::projection::{PastTape, TapeHorizontalGeometry};
 use quantick_orderflow::tape_view::{
-    AVERAGED_BOOK_LABEL, PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, retained_edge_fraction,
+    AVERAGED_BOOK_LABEL, PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, merged_book_label,
+    retained_edge_fraction,
 };
 
 use super::context::RenderContext;
@@ -187,30 +188,43 @@ fn corner_label(lane: FlowRect, text: &str) -> ScenePrim {
     tape_label([lane.left + x, lane.top + y], text, Align::TopLeft)
 }
 
-/// A live tape whose book is averaged over time says so on its top edge.
-/// `None` when it draws no averaged band.
+/// What a tape says of a book it merged in time, while it draws it.
+fn merged_book(style: &OrderflowRenderStyle, column_ms: Option<i64>) -> Option<String> {
+    (column_ms.filter(|_| style.lane_depth_layer)).map(merged_book_label)
+}
+
+/// A live tape whose book is averaged over time, or merged in it, says so on
+/// its top edge. `None` when it draws no such band.
 #[must_use]
 pub fn averaged_book_label(frame: FlowFrame<'_>) -> Option<SceneLayer> {
     let (style, lane) = (frame.style, frame.layout.lane_rect());
     let averages = style.lane_depth_layer && style.live_lane.depth_time_averaging;
     (averages && (frame.projection.cells.iter()).any(|cell| cell.time_averaged))
-        .then(|| layer(lane, vec![corner_label(lane, AVERAGED_BOOK_LABEL)]))
+        .then(|| AVERAGED_BOOK_LABEL.to_owned())
+        .or_else(|| merged_book(style, frame.projection.heat_column_ms))
+        .map(|text| layer(lane, vec![corner_label(lane, &text)]))
 }
 
 /// A held tape says so on its top edge; where the retained tape begins inside
 /// its window, a line marks it and the stretch before it is shaded, labelled.
-/// `held` is `Some` for a held tape, with where its retained tape begins
-/// once its past tape says. `None` for a live tape, or one with no clock yet.
+/// Where the retained tape begins and what its book was merged in are
+/// `past`'s own, never the frame's. A tape with no `tape_edge`, as without
+/// volume dots, says only what its book was merged in.
 #[must_use]
 pub fn past_tape_edge(
     frame: FlowFrame<'_>,
     tape_edge: Option<LiveEdge>,
-    held: Option<Option<i64>>,
+    past: Option<&PastTape>,
 ) -> Option<SceneLayer> {
-    let (retained_from_ms, edge) = (held?, tape_edge?);
+    let retained_from_ms = past.and_then(|past| past.retained_from_ms);
     let lane = frame.layout.lane_rect();
     let color = Ink::Token(Token::TapeLabel, 1.0);
-    let mut prims = vec![corner_label(lane, PAST_TAPE_LABEL)];
+    let merged = merged_book(frame.style, past.and_then(|past| past.heat.column_ms));
+    let Some(edge) = tape_edge else {
+        return merged.map(|text| layer(lane, vec![corner_label(lane, &text)]));
+    };
+    let merged = merged.map_or_else(String::new, |text| format!(" · {text}"));
+    let mut prims = vec![corner_label(lane, &format!("{PAST_TAPE_LABEL}{merged}"))];
     let edge_at = retained_edge_fraction(edge.now_ms, edge.window_ms, retained_from_ms);
     if let Some(fraction) = edge_at {
         let geometry =

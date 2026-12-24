@@ -144,14 +144,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "appearance.dialog.toggle",
         title: "Open the chart settings on the Candles tab — candles, canvas, grid",
-        reach: "Settings window, a double click on a candle",
         keys: &[(Source::MenuEntry, "Appearance…")],
         mapping: Mapping::Capabilities(&["chart.settings.set"]),
     },
     UiBehaviour {
         id: "appearance.candle_presets",
         title: "Apply, save, delete or reset a candle preset",
-        reach: "the chart settings window's Candles tab",
         keys: &[(
             Source::Authored,
             "the Candles tab's preset row, save field and Reset are widgets, not registry entries",
@@ -161,7 +159,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.drawings.autosave.set",
         title: "Save drawing changes independently of workspace configuration",
-        reach: "Save drawing checkbox in the chart context menu",
         keys: &[(
             Source::Authored,
             "the chart menu's SetDrawingAutosave intent",
@@ -171,7 +168,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layer.footprint.settings.open",
         title: "Open the footprint's settings window",
-        reach: "right-click the capsule's footprint glyph; the pane's footprint menu",
         keys: &[(
             Source::Authored,
             "a capsule glyph's right click and the pane menu's entry, not entries in the toolbar's action enum",

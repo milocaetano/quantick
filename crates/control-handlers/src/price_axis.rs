@@ -90,7 +90,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.pan",
         title: "Drag the chart horizontally through history",
-        reach: "horizontal primary drag on the canvas",
         keys: &[(
             Source::Authored,
             "a pointer drag the canvas handles directly; no registry names it",
@@ -104,7 +103,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.price_axis.set",
         title: "Set a pane's price range or resume automatic fitting",
-        reach: "drag or wheel on the price axis; double-click it to reset",
         keys: &[(
             Source::Authored,
             "price-axis gestures update the pane's PriceView directly",
@@ -114,7 +112,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.price_tag.progress.set",
         title: "Show or hide the forming bar's progress on the last-price tag",
-        reach: "the price axis menu's first row, per market",
         keys: &[(
             Source::Authored,
             "a checkbox in the price axis context menu, not an entry in an action enum",
@@ -124,7 +121,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.price_axis.flip_on_drag.set",
         title: "Let a pane's price-axis drag flip the chart, or only zoom",
-        reach: "the price axis menu's Flip on drag row, per pane",
         keys: &[(
             Source::Authored,
             "a checkbox in the price axis context menu, not an entry in an action enum",
@@ -134,7 +130,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.lock_mark.set",
         title: "Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even",
-        reach: "the price axis menu's day-lock section, while a mark stands",
         keys: &[(
             Source::Authored,
             "rows in the price axis context menu, not an entry in an action enum",

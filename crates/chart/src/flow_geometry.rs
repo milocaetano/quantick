@@ -341,7 +341,7 @@ impl<'a> ProjectedLayout<'a> {
     pub fn on_frame(self, frame: &VisibleOrderflow, axis: Option<(f64, f64)>) -> Self {
         self.with_transform(
             MarketTransform::between(&frame.projection, frame.live_edge, frame.slot_count, axis)
-                .carrying_to_now(&frame.projection, frame.current_book_live),
+                .carrying_to_now(&frame.projection),
         )
     }
 
@@ -599,7 +599,9 @@ impl<'a> ProjectedLayout<'a> {
         // A lane cell can begin exactly at the shared slot boundary. Its
         // opening belongs to the padded tape, while a historical cell ending
         // there still belongs to the candles' viewport.
-        let lane_start = 1.0 - 1.0 / self.slot_count.max(1) as f64;
+        // Divided as cells are placed: `1 - 1/7` lies past `6/7`.
+        let regions = self.slot_count.max(1) as f64;
+        let lane_start = (regions - 1.0) / regions;
         let time = if self.lane_left_x().is_some() && x0 >= lane_start && x1 > lane_start {
             self.with_lane_only()
         } else {
@@ -617,14 +619,14 @@ impl<'a> ProjectedLayout<'a> {
     /// pointer alike; nothing for a current row that only previews the book.
     /// The native tape's book spans its whole lane (`book_span_px`).
     #[must_use]
-    pub fn heat_cell_rect(self, cell: &HeatmapCell, min: f32, live: bool) -> FlowRect {
+    pub fn heat_cell_rect(self, cell: &HeatmapCell, min: f32, to_edge: bool) -> FlowRect {
         let inset = self.tape_geometry.is_some();
         let Some(cell) = self.transform.cell_on(cell, inset) else {
             return FlowRect::NOTHING;
         };
         let cell = cell.as_ref();
         let (top, bottom) = (self.y(cell.y0), self.y(cell.y1));
-        match self.tape_x(|tape| tape.book_span_px(cell, self.slot_count, live)) {
+        match self.tape_x(|tape| tape.book_span_px(cell, self.slot_count, to_edge)) {
             // A lead cut away at the pane edge paints and hits nothing.
             Some((x0, x1)) if x1 <= x0 => FlowRect::NOTHING,
             Some((x0, x1)) => readable_band(

@@ -4,12 +4,12 @@
 //! The pane paints the last published frame at its own slots, so a pan, a
 //! zoom or a worker behind the live edge leaves slots no cell can land in.
 //! None of them is ever bare canvas, which a trader reads as an empty book:
-//! past the frame's newest book, while that book is current, the book is
-//! carried as it stands (a book is state that persists until it changes);
+//! past the frame's newest book, the book is carried as it stands (a book
+//! is state that persists until it changes);
 //! a recorded bar the worker has not projected yet shows the heat an earlier
 //! frame drew for it, or its neighbour's book carried ([`KeptScreen`]);
 //! and where no book exists — venue bars before capture, a gap open at the
-//! edge, a book no longer current — the band says why.
+//! edge — the band says why.
 
 use std::ops::Range;
 
@@ -18,9 +18,7 @@ use quantick_appearance::scene::{Align, Quads, ScenePrim};
 use quantick_orderflow::config::theme::{OrderflowRenderStyle, Palette, heat_fill_parts};
 use quantick_orderflow::engine::VisibleOrderflow;
 use quantick_orderflow::kept_screen::KeptScreen;
-use quantick_orderflow::projection::{
-    BEFORE_CAPTURE, BOOK_NOT_CURRENT, MarketTransform, gap_label,
-};
+use quantick_orderflow::projection::{BEFORE_CAPTURE, MarketTransform, gap_label};
 
 use super::heatmap::{
     DEPTH_CAPTION_OFFSET, GAP_DASH_PX, corners, fill_unread, palette_of, read_layout,
@@ -100,10 +98,10 @@ pub fn uncovered_bands(
     };
     // A book read as of an older frame says nothing about the bars since: a
     // pane shown again after a while owes them, it does not lack them.
-    let newer_bars = match newest {
-        Uncovered::NoBook(why) if why == gap_label(BOOK_NOT_CURRENT) => Uncovered::Pending,
-        newest if frame.on_newest_bar => newest,
-        _ => Uncovered::Pending,
+    let newer_bars = if frame.on_newest_bar {
+        newest
+    } else {
+        Uncovered::Pending
     };
     let edge = |slot: usize| layout.slot_edge_x(slot);
     let stretches = [
@@ -173,15 +171,11 @@ fn framed_slots(frame: &VisibleOrderflow) -> Range<usize> {
     frame.first_bar_index..frame.first_bar_index + frame.bar_slots()
 }
 
-/// What the frame's newest book says past its edge: carried while it is
-/// current, or the reason there is none — a gap still open at the edge, or a
-/// book that stopped being current.
+/// What the frame's newest book says past its edge: carried, or the reason
+/// there is none, a gap still open at the edge.
 fn newest_book(frame: &VisibleOrderflow) -> Uncovered {
     if let Some(gap) = frame.gap_at_newest() {
         return Uncovered::NoBook(gap_label(&gap.reason));
-    }
-    if !frame.current_book_live {
-        return Uncovered::NoBook(gap_label(BOOK_NOT_CURRENT));
     }
     Uncovered::CarriedBook
 }
@@ -251,8 +245,6 @@ pub fn uncovered_depth(
                 });
                 fill_unread(&mut mesh, rows, &style, booked);
             }
-            // A lull is no stop: the preview keeps the last known book there.
-            Uncovered::NoBook(why) if previewed && why == gap_label(BOOK_NOT_CURRENT) => {}
             Uncovered::NoBook(label) => {
                 prims.push(ScenePrim::Rect(corners(rect), 0.0, palette.gap_fill.into()));
                 let boundary = stroke(1.0, palette.gap_boundary);
