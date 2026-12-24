@@ -188,8 +188,11 @@ const LEAST_PRICE_GLYPHS: usize = 6;
 const MONO_ADVANCE_EM: f32 = 0.6;
 /// What the gutter keeps clear beside a label at reference size: the gap from
 /// the axis rule (`quantick_chart`'s `AXIS_LABEL_GAP_PX`, 6) and the price
-/// chip's right padding (`TAG_PAD_X_PX`, 3), so the chip ends at the pane edge.
+/// chip's right padding (`TAG_PAD_X_PX`, 3).
 const PRICE_LABEL_CLEAR_PX: f32 = 9.0;
+/// What a price gutter leaves blank past its widest chip, so the chip never
+/// touches the pane's edge: `quantick_chart`'s `TAG_EDGE_PX`.
+const PRICE_TAG_EDGE_PX: f32 = 3.0;
 
 /// Text-dependent reservations shared by chart input and painting.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -252,7 +255,7 @@ impl AxisMetrics {
             price_size: size * scale,
             price_advance_em: advance_em,
             // The gap and the padding are painted at one size under any font.
-            price_clear: PRICE_LABEL_CLEAR_PX * scale.max(1.0),
+            price_clear: (PRICE_LABEL_CLEAR_PX + PRICE_TAG_EDGE_PX) * scale.max(1.0),
         }
     }
 }
