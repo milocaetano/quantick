@@ -1,7 +1,7 @@
 //! The account cannot be read for a while and the position stays shown as it
 //! was read last, true or not: what may be sent on it, and what is left after.
 
-use quantick_trading::BrokerVenue;
+use quantick_trading::{BrokerVenue, RejectReason, VenueEvent};
 
 use super::desk::{Desk, Exit};
 
@@ -41,6 +41,12 @@ fn one(
     }
     if desk.shown() != start {
         return Err(format!("away, {start} is shown as {}", desk.shown()));
+    }
+    let before = desk.exchange.log.len();
+    desk.order(1);
+    desk.pump(100);
+    if desk.exchange.log.len() != before {
+        return Err(format!("an entry was sent while away: {}", desk.log()));
     }
     let (true_net, from) = (desk.exchange.net, desk.exchange.log.len());
     if press == Press::Away {
@@ -152,5 +158,61 @@ fn a_kept_position_goes_when_another_account_logs_in() {
             desk.pump(100);
         }
         assert_eq!(desk.shown(), 2);
+    }
+}
+
+/// One list that failed: how long an exit is refused, that each refusal is
+/// said, and that the first one taken closes the position.
+#[test]
+fn one_failed_read_refuses_an_exit_for_a_moment_and_says_so() {
+    for start in [2, -3] {
+        let mut desk = Desk::commented(start);
+        desk.exchange.logged_out = true;
+        desk.pump(50);
+        desk.exchange.logged_out = false;
+        let (from, mut refused) = (desk.now, 0);
+        loop {
+            desk.said.clear();
+            let sent = desk.exchange.log.len();
+            desk.exit(Exit::Flatten);
+            let blocked = (desk.said.iter())
+                .any(|event| matches!(event, VenueEvent::Rejected(RejectReason::Blocked(_))));
+            desk.pump(50);
+            if desk.exchange.log.len() > sent {
+                break;
+            }
+            assert!(blocked, "neither sent nor refused aloud: {:?}", desk.said);
+            refused += 1;
+            assert!(refused < 20, "still refused after {} ms", desk.now - from);
+        }
+        assert!(
+            refused <= 4,
+            "refused {refused} times, {} ms",
+            desk.now - from
+        );
+        desk.settle();
+        assert_eq!(desk.flat(), Ok(()));
+    }
+}
+
+/// A Flatten that waits for an order goes on after one failed list, once.
+#[test]
+fn a_waiting_flatten_outlives_one_failed_read() {
+    for passes in [1, 5, 20] {
+        let mut desk = Desk::commented(2);
+        desk.order(-4);
+        desk.pump(100);
+        desk.exit(Exit::Flatten);
+        assert!(desk.venue.exit_waits());
+        desk.exchange.logged_out = true;
+        for _ in 0..passes {
+            desk.pump(100);
+        }
+        desk.exchange.logged_out = false;
+        desk.pump(100);
+        assert!(desk.venue.exit_waits(), "{passes}: {:?}", desk.said);
+        desk.exchange.fill_all();
+        desk.settle();
+        assert_eq!(desk.flat(), Ok(()), "{passes}");
     }
 }

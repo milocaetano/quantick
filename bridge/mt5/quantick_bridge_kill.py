@@ -27,6 +27,8 @@ CANCEL_TRIES = 3
 
 #: The terminal's codes for a request it took, and every refusal's code here.
 TAKEN = (10008, 10009)
+#: Its codes for a request whose fate is not known yet.
+UNCLEAR = (10010, 10011, 10012, 10023, 10028, 10031)
 HALTED = "kill.halted"
 
 
@@ -50,8 +52,9 @@ class KillSwitch:
         # The file lacks something held here: written again until it does not.
         self.unread = self.unsaved = False
         self.next_sweep_at = 0.0
-        # The sweep's own closes, by position ticket: (order, sent at).
-        self.closing: dict[int, tuple[int, float]] = {}
+        # The sweep's own closes, by position ticket: (order, sent at); the
+        # order is 0 while no answer named one.
+        self.closing: dict[int, tuple[int, float, bool]] = {}
         self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
@@ -157,7 +160,8 @@ class KillSwitch:
         """While latched, once a second: cancel own working orders (a close
         resting too long among them), and on a symbol with none left, or
         whose cancels keep failing, close own positions not already closing.
-        Only on an account the halt is for."""
+        Only on an account the halt is for: looked at again before each send.
+        What is left then waits for the next pass, which reads it afresh."""
         if not self.latched or time.monotonic() < self.next_sweep_at:
             return
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
@@ -177,19 +181,22 @@ class KillSwitch:
         if not self.covers(here):
             return
         working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
-        self.closing = {p: (t, at) for p, (t, at) in self.closing.items() if t in working and at > fresh}
-        mine = {t for t, _ in self.closing.values()}
+        self.closing = {p: c for p, c in self.closing.items() if c[1] > fresh and (c[2] or c[0] in working)}
+        mine = {t for t, *_ in self.closing.values()}
         orders = [o for o in all_orders if int(o.magic) == self.magic and int(o.ticket) not in mine]
+        own = [p for p in all_positions if int(p.magic) == self.magic and int(p.ticket) not in self.closing]
         failed = set()
-        for order in orders:
+        for at, order in enumerate(orders):
+            if not self.still(terminal, here, orders[at:], own):
+                return
             retcode, _ = self.send(terminal, {"action": const(terminal, "TRADE_ACTION_REMOVE", 8), "order": int(order.ticket)}, "cancel")
             if retcode not in TAKEN:
                 failed.add(order.symbol)
         self.cancel_fails = {s: self.cancel_fails.get(s, 0) + 1 for s in failed}
         waiting = {o.symbol for o in orders if self.cancel_fails.get(o.symbol, 0) < CANCEL_TRIES}
-        for position in all_positions:
+        for at, position in enumerate(own):
             ticket = int(position.ticket)
-            if int(position.magic) != self.magic or position.symbol in waiting or ticket in self.closing:
+            if position.symbol in waiting:
                 continue
             tick = terminal.symbol_info_tick(position.symbol)
             if tick is None:
@@ -208,9 +215,23 @@ class KillSwitch:
                 "comment": "quantick kill switch",
                 "type_filling": filling(terminal, terminal.symbol_info(position.symbol)),
             }
-            _, order = self.send(terminal, trade, "close")
-            if order:
-                self.closing[ticket] = (order, time.monotonic())
+            if not self.still(terminal, here, [], own[at:]):
+                return
+            retcode, order = self.send(terminal, trade, "close")
+            if order or retcode is None or retcode in TAKEN + UNCLEAR:
+                # Unclear, it is held even if the order it names is not listed.
+                unclear = not order or retcode is None or retcode in UNCLEAR
+                self.closing[ticket] = (order, time.monotonic(), unclear)
+
+    @staticmethod
+    def still(terminal, here: dict, orders: list, positions: list) -> bool:
+        """Whether the account swept is still the one logged in. One that
+        cannot be read is not: nothing is sent on a guess."""
+        now = account_of(terminal)
+        if now != here:
+            left = {"orders": [int(o.ticket) for o in orders], "positions": [int(p.ticket) for p in positions]}
+            log("EXEC_KILL_SWITCH_PAUSED", reason="account_unread" if now is None else "account_changed", left=left, action="retry")
+        return now == here
 
     @staticmethod
     def send(terminal, trade: dict, what: str) -> tuple[int | None, int]:

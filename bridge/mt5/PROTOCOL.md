@@ -746,8 +746,11 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    is for is logged in, reads the whole account,
    cancels every own working order, and on a symbol with none left closes
    every own position at market. Its own closes still working are left
-   alone; one is sent again only once it is gone and the position remains.
-   A failed read is retried, never taken as flat.
+   alone; one is sent again only once it is gone and the position remains,
+   and one the terminal gave no clear answer to only after 3 seconds.
+   A failed read is retried, never taken as flat. The account is read again
+   before each send: if it is another one or cannot be read, nothing more is
+   sent, and what is left waits for the next pass on the right account.
 
 Orders and positions with another magic are never touched. `halt` is
 answered `{"type":"reply","id":…,"retcode":null,"durable":true,"halted":true}`,
@@ -805,7 +808,9 @@ One line holds everything about the watched symbol, so quantick applies it as
 one fact — deals before positions. Pushed when anything in it changes, after
 every reply, and at least every two seconds.
 
-- `account` — `null` when the terminal is logged out. `trade_mode` is
+- `account` — `null` when the terminal is logged out, or could not list its
+  positions or orders. The lists beside it say nothing: quantick keeps showing
+  what it read last, marked as such, and sends nothing. `trade_mode` is
   `demo`, `contest` or `real`, read from `account_info().trade_mode`.
   `margin_mode` is `netting`, `exchange` or `hedging`; quantick refuses a
   hedging account (the bridge reports it, it does not refuse it).

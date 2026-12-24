@@ -6,6 +6,7 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
+use quantick_broker_mt5::machine::NO_ACCOUNT;
 use quantick_broker_mt5::wire::EXEC_SCHEMA_VERSION;
 use quantick_trading::broker::HaltedAccount;
 use quantick_trading::{BrokerVenue, ExitReason, OrderIntent, TradingVenue, VenueEvent};
@@ -304,4 +305,34 @@ fn a_close_is_booked_as_the_kill_switchs_only_on_an_account_it_is_for() {
         });
         assert_eq!(reason, Some(booked), "{on:?}");
     }
+}
+
+/// An older bridge writes login 0 while the terminal is logged out: no
+/// account was seen, so the halt is for the first that logs in.
+#[test]
+fn login_zero_is_no_account_anywhere() {
+    let (mut venue, bridge) = venue();
+    bridge.connect("b");
+    venue.poll();
+    hello(&bridge, false);
+    let mut out = state(0, None);
+    out["account"]["server"] = json!("");
+    out["positions"] = json!([]);
+    bridge.push(&out);
+    venue.poll();
+    venue.tick(0);
+    assert!(venue.account().is_none());
+    assert_eq!(venue.core().write_block(), Some(NO_ACCOUNT));
+    venue.halt();
+    bridge.push(&out);
+    venue.poll();
+    let said = note(&venue);
+    assert!(said.contains("the first account that logs in"), "{said}");
+    assert!(venue.kill_bridge().accounts.is_empty(), "{said}");
+
+    bridge.push(&state(LOGIN, None));
+    venue.poll();
+    let accounts = venue.kill_bridge().accounts;
+    assert_eq!(accounts.len(), 1);
+    assert_eq!(accounts[0].login, LOGIN);
 }

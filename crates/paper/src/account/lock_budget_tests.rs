@@ -489,6 +489,32 @@ fn a_terminal_that_logs_out_never_reads_as_a_closed_position() {
     }
 }
 
+/// A position kept on screen while its account cannot be read counts for no
+/// rule: the lock judges it, and closes once, when it was read again.
+#[test]
+fn the_lock_does_not_count_a_position_that_cannot_be_read() {
+    let dir = ScratchDir::new("account-lock-unreadable");
+    let (mut account, lock, script) = long_on_demo(&dir);
+    let _ = frame(&mut account, 0);
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    let _ = frame(&mut account, 100);
+    account.on_trade(&print(3, 8900));
+    assert_eq!(account.route_kind(), Route::Demo);
+    assert_eq!(account.open_points(), Some(Decimal::ZERO));
+    let due = |lock: &LockHandle| lock.flatten_due(Route::Demo).is_some();
+    assert!(!due(&lock));
+    script.borrow_mut().logged_out = false;
+    for (unread, sent) in [(true, 0), (false, 1)] {
+        script.borrow_mut().unread = unread;
+        for tick in 2..5 {
+            let _ = frame(&mut account, tick * 100);
+        }
+        assert_eq!(script.borrow().flattens, sent, "not read yet: {unread}");
+        assert_eq!(due(&lock), !unread);
+    }
+}
+
 #[test]
 fn a_close_with_no_state_after_it_is_said_too() {
     let dir = ScratchDir::new("account-lock-close-no-state");
@@ -640,4 +666,53 @@ fn an_edit_waits_while_the_account_holds_a_position_or_cannot_say() {
         crate::trading_lock::ClockTime::hm(9, 0),
     );
     assert_eq!(quiet.report().rules, standard, "known flat: today");
+}
+
+/// The day passed its limit, and then the account cannot be read while the
+/// price comes back: the day stays closed, away and after.
+#[test]
+fn a_day_past_its_limit_stays_closed_through_an_absence() {
+    let dir = ScratchDir::new("account-lock-stays-closed");
+    let (mut account, lock, script) = long_on_demo(&dir);
+    let _ = frame(&mut account, 0);
+    script.borrow_mut().loses_flattens = true;
+    account.on_trade(&print(3, 8900));
+    let _ = frame(&mut account, 100);
+    assert_eq!(script.borrow().flattens, 1);
+    let closed = |account: &PaperAccount| !matches!(account.lock_standing(), Verdict::Pass);
+    assert!(closed(&account));
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    for tick in 2..60 {
+        let _ = frame(&mut account, tick * 100);
+        account.on_trade(&print(tick as u64 + 2, 10_000));
+        assert!(closed(&account), "away, {tick}");
+    }
+    script.borrow_mut().logged_out = false;
+    for tick in 60..70 {
+        let _ = frame(&mut account, tick * 100);
+        assert!(closed(&account), "back, {tick}");
+    }
+    assert!(lock.flatten_due(Route::Demo).is_some());
+    assert_eq!(script.borrow().flattens, 1, "asked once");
+}
+
+/// The loss grows while the account cannot be read: the lock closes with the
+/// first frame that finds it read, no new price needed.
+#[test]
+fn a_loss_grown_while_away_is_closed_with_the_first_read() {
+    let dir = ScratchDir::new("account-lock-grown");
+    let (mut account, _lock, script) = long_on_demo(&dir);
+    let _ = frame(&mut account, 0);
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    let _ = frame(&mut account, 100);
+    for (id, price) in [(3, 9500), (4, 9000), (5, 8800)] {
+        account.on_trade(&print(id, price));
+        let _ = frame(&mut account, 100 * id as i64);
+    }
+    assert_eq!(script.borrow().flattens, 0);
+    script.borrow_mut().logged_out = false;
+    let _ = frame(&mut account, 1_000);
+    assert_eq!(script.borrow().flattens, 1);
 }
