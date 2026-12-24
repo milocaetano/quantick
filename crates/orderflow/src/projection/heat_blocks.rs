@@ -496,7 +496,7 @@ impl HeatBlocks {
                 |slot| kept(blocks, slot).is_some(),
                 &mut self.stats,
             );
-        } else if !lane_form && swept_from < read_to {
+        } else if !lane_form && slots.last().is_some_and(|last| swept_from <= last.start_ms) {
             self.stats.read_open_bar("no_tape");
         }
         let grown = self.growing.within(if grows { &slots } else { &[] });
@@ -626,7 +626,10 @@ impl HeatBlocks {
             }
         }
 
-        heat.events = joined_events(ask.start_ms, &fresh, &grown_events, &served);
+        // Heat outlives its evicted book here; a reduction does not: the
+        // prints it is matched to are gone, and it would read as unattributed.
+        let events_from_ms = ask.start_ms.max(floor.unwrap_or(i64::MIN));
+        heat.events = joined_events(events_from_ms, &fresh, &grown_events, &served);
         // A block cut at a closed slice's last print holds reductions past it.
         if served
             .last()

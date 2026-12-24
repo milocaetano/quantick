@@ -107,10 +107,15 @@ impl Book {
     }
 
     fn print(&mut self) {
+        self.print_at(MID, 0);
+    }
+
+    /// A print `ahead_ms` past the newest book.
+    fn print_at(&mut self, price: i64, ahead_ms: i64) {
         let trade = Trade {
             agg_id: self.session.agg_id,
-            timestamp_ms: self.session.latest_ms,
-            price: Decimal::from(MID),
+            timestamp_ms: self.session.latest_ms + ahead_ms,
+            price: Decimal::from(price),
             quantity: Decimal::from(1 + self.random.below(20)),
             side: Side::Buy,
         };
@@ -197,9 +202,11 @@ fn an_open_bar_added_up_equals_one_read_of_it() {
         book.advance(100_000, 250);
         let mut steps = Lcg(seed + 100);
         let (mut centre, mut half_span, mut back) = (MID, 100, 0);
-        let mut carried = 0;
-        for step in 0..120 {
-            let name = match steps.below(13) {
+        let (mut carried, mut ahead_ms) = (0, 0);
+        for step in 0..130 {
+            // The book reaches the prints that ran ahead of it.
+            book.change(std::mem::take(&mut ahead_ms));
+            let name = match steps.below(14) {
                 0..=3 => {
                     let span_ms = 100 + steps.below(4_000);
                     book.advance(span_ms, 40);
@@ -242,6 +249,11 @@ fn an_open_bar_added_up_equals_one_read_of_it() {
                 11 => {
                     book.advance(5_000 + steps.below(20_000), 200);
                     "a long pause between builds"
+                }
+                12 => {
+                    ahead_ms = 1 + steps.below(6_000);
+                    book.print_at(MID, ahead_ms);
+                    "a print ahead of the book"
                 }
                 _ => {
                     book.advance(40_000, 400);
@@ -466,6 +478,42 @@ fn an_eviction_inside_the_open_bar_keeps_its_heat() {
     assert_eq!(capped.stats().open_bar_cause, Some("prices"));
     assert_ne!(last_bar(&kept), last_bar(&free.build(&ask)), "read again");
     assert!(marks_eviction(&kept), "the bar says its start is gone");
+}
+
+/// A reduction leaves with its evicted book: the prints it was matched to are
+/// gone, so one kept would turn unattributed.
+#[test]
+fn an_eviction_inside_the_open_bar_takes_its_reductions() {
+    for native_tape in [false, true] {
+        let mut visual = config(false, 15_000);
+        visual.live_lane.native_tape = native_tape;
+        visual.max_history_runs = 300;
+        visual.min_unattributed_reduction = 0.0;
+        visual.min_unattributed_pull_share = 0.0;
+        let mut book = Book::new(20_000, 41, visual);
+        let (mut evicted, mut drawn) = (0, 0);
+        for step in 0..150 {
+            for _ in 0..8 {
+                book.change(120);
+                let row = book.random.below(20);
+                book.print_at(MID + TICK + row * TICK, 0);
+            }
+            let ask = book.newest();
+            let (added, whole) =
+                settled_against(&mut book.session, &ask, &mut HeatBlocks::whole_open_bar());
+            assert_eq!(
+                added.liquidity_events, whole.liquidity_events,
+                "native tape {native_tape}, step {step}"
+            );
+            drawn += whole.liquidity_events.len();
+            let first_ms = ask.closed.first().map_or(i64::MAX, |bar| bar.open_time);
+            evicted += usize::from(retained_from_ms(&book) > first_ms);
+        }
+        assert!(
+            evicted > 20 && drawn > 0,
+            "{evicted} evicted, {drawn} drawn"
+        );
+    }
 }
 
 /// Book evicted while no build read it is a hole: the bar is read again and
