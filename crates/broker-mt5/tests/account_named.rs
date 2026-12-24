@@ -1,0 +1,264 @@
+//! A request names the account it was made for. Refused because another is
+//! logged in, it leaves no doubt and is not sent again; one still waiting when
+//! the login changes is never sent to the new one.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+mod support;
+
+use quantick_broker_mt5::Mt5Venue;
+use quantick_broker_mt5::fake::FakeBridgeHandle;
+use quantick_engine::Side;
+use quantick_trading::{
+    Bracket, BracketTarget, BrokerVenue, CloseAmount, OrderIntent, TradingVenue, VenueEvent,
+    VenueNotice, VenueRequest,
+};
+use serde_json::{Value, json};
+use support::{
+    LOGIN, MAGIC, Snapshot, account, dec, log_in, notices, only, order, position, reply, venue,
+};
+
+const OTHER: u64 = 7;
+
+type Press = fn(&mut Mt5Venue) -> Vec<VenueEvent>;
+
+fn on(login: u64) -> Snapshot {
+    Snapshot::new().account(account(login, "demo", "exchange"))
+}
+
+fn long(login: u64) -> Snapshot {
+    on(login).position(position(77, "buy", 2, 125_000, MAGIC))
+}
+
+/// A long of 2 beside a resting buy and a resting sell stop under it.
+fn working() -> Snapshot {
+    long(LOGIN)
+        .order(order(500, "buy", "limit", 1, 124_000, MAGIC))
+        .order(order(501, "sell", "stop", 2, 124_500, MAGIC))
+}
+
+fn read(first: &Snapshot) -> (Mt5Venue, FakeBridgeHandle) {
+    let (mut venue, bridge) = venue();
+    bridge.connect("bridge-1");
+    venue.poll();
+    bridge.push(&first.line());
+    venue.poll();
+    venue.tick(0);
+    bridge.take_sent();
+    (venue, bridge)
+}
+
+/// Every order request sent since the last look.
+fn asked(bridge: &FakeBridgeHandle) -> Vec<Value> {
+    let kinds = ["submit", "cancel", "modify", "sltp", "close"];
+    let sent = bridge.take_sent().into_iter();
+    sent.filter(|line| kinds.contains(&line["type"].as_str().unwrap_or_default()))
+        .collect()
+}
+
+fn amend(venue: &mut Mt5Venue, side: Side, price: i64) -> Vec<VenueEvent> {
+    let order = (venue.working_orders().iter()).find(|order| order.side == side);
+    let id = order.expect("it rests").id;
+    venue.amend_price(id, dec(price))
+}
+
+const STOP: i64 = 124_800;
+
+/// Each press over [`working`], what it asks for, and whether it is an exit:
+/// told by the position, never by the type of the order.
+fn presses() -> [(Press, VenueRequest, bool); 9] {
+    [
+        (
+            |v| v.submit(OrderIntent::market(Side::Buy, dec(1))),
+            VenueRequest::Submit,
+            false,
+        ),
+        (
+            |v| v.submit(OrderIntent::stop(Side::Buy, dec(1), dec(126_000))),
+            VenueRequest::Submit,
+            false,
+        ),
+        (
+            |v| v.submit(OrderIntent::stop(Side::Sell, dec(2), dec(STOP))),
+            VenueRequest::Submit,
+            true,
+        ),
+        // Reverse is one order for twice the position: it has no second half.
+        (
+            |v| v.submit(OrderIntent::market(Side::Sell, dec(4))),
+            VenueRequest::Submit,
+            true,
+        ),
+        (
+            |v| amend(v, Side::Buy, 123_900),
+            VenueRequest::Modify,
+            false,
+        ),
+        (
+            |v| amend(v, Side::Sell, 124_600),
+            VenueRequest::Modify,
+            true,
+        ),
+        (
+            |v| {
+                let id = v.working_orders()[0].id;
+                v.cancel(id)
+            },
+            VenueRequest::Cancel,
+            true,
+        ),
+        (
+            |v| {
+                v.amend_bracket(
+                    BracketTarget::Position,
+                    Bracket::whole(Some(dec(STOP)), None),
+                )
+            },
+            VenueRequest::Stops,
+            true,
+        ),
+        (
+            |v| v.close(CloseAmount::Partial(dec(1))),
+            VenueRequest::Close,
+            true,
+        ),
+    ]
+}
+
+#[test]
+fn each_order_request_names_its_account_and_an_exit_says_so() {
+    for (at, (press, _, exit)) in presses().into_iter().enumerate() {
+        let (mut venue, bridge) = read(&working());
+        press(&mut venue);
+        let sent = asked(&bridge);
+        assert_eq!(sent.len(), 1, "press {at}: {sent:?}");
+        let name = json!({"login": LOGIN, "server": "Broker-DEMO"});
+        assert_eq!(sent[0]["account"], name, "press {at}");
+        assert_eq!(sent[0]["exit"] == true, exit, "press {at}: {sent:?}");
+    }
+}
+
+/// The same sell stop opens a short while nothing is open, and cannot be told
+/// from a protection while a buy is on its way.
+#[test]
+fn a_stop_order_is_an_entry_when_flat_and_an_exit_when_that_is_not_sure() {
+    let stop = || OrderIntent::stop(Side::Sell, dec(1), dec(STOP));
+    let (mut venue, bridge) = read(&on(LOGIN));
+    venue.submit(stop());
+    assert!(only(&bridge.take_sent(), "submit").get("exit").is_none());
+
+    let (mut venue, bridge) = read(&on(LOGIN));
+    venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+    bridge.take_sent();
+    venue.submit(stop());
+    assert_eq!(only(&bridge.take_sent(), "submit")["exit"], true);
+}
+
+#[test]
+fn a_request_refused_over_the_account_leaves_no_doubt_and_is_not_sent_again() {
+    for (code, here) in [("account.other", Some(OTHER)), ("account.unread", None)] {
+        for (at, (press, request, exit)) in presses().into_iter().enumerate() {
+            let (mut venue, bridge) = read(&working());
+            let before = venue.working_orders().to_vec();
+            press(&mut venue);
+            let sent = asked(&bridge);
+            let logged_in = here.map(|login| json!({"login": login, "server": "Broker-DEMO"}));
+            bridge.push(&json!({
+                "type": "reply", "id": sent[0]["id"], "retcode": null, "code": code,
+                "error": "not executed: it is for another account", "logged_in": logged_in,
+            }));
+            let events = venue.poll();
+            let said = VenueNotice::OtherAccount {
+                request,
+                made_for: Some(format!("{LOGIN} at Broker-DEMO")),
+                logged_in: here.map(|login| format!("{login} at Broker-DEMO")),
+                exit,
+            };
+            assert_eq!(notices(&events), [said], "press {at}, {code}");
+            let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
+            assert_eq!(events.iter().filter(|event| refused(event)).count(), 1);
+
+            assert_eq!(venue.in_flight(), 0, "press {at}: nothing is left open");
+            assert_eq!(venue.entry_block(), None, "press {at}");
+            assert_eq!(venue.working_orders(), before, "press {at}: as it was");
+            assert_eq!(venue.position().unwrap().stop_loss, None, "press {at}");
+            for second in 1..10 {
+                bridge.push(&working().line());
+                venue.poll();
+                venue.tick(second * 1_000);
+            }
+            assert!(asked(&bridge).is_empty(), "press {at}: never again");
+        }
+    }
+}
+
+/// What still waits for something when the login changes: it was asked for on
+/// the first account and goes to neither, not even back on the first.
+#[test]
+fn an_exit_that_waits_is_never_sent_to_the_next_account() {
+    let flatten_behind_a_cancel: Press = |v| v.flatten();
+    let close_behind_an_order: Press = |v| {
+        v.submit(OrderIntent::market(Side::Buy, dec(1)));
+        v.close(CloseAmount::All)
+    };
+    let cancel_behind_its_ticket: Press = |v| {
+        v.submit(OrderIntent::limit(Side::Buy, dec(1), dec(123_000)));
+        let id = v.working_orders().last().expect("it rests").id;
+        v.cancel(id)
+    };
+    for (what, press) in [
+        ("a flatten behind a cancel", flatten_behind_a_cancel),
+        ("a close behind an order", close_behind_an_order),
+        ("a cancel behind its ticket", cancel_behind_its_ticket),
+    ] {
+        let (mut venue, bridge) = read(&working());
+        press(&mut venue);
+        let sent = asked(&bridge);
+        assert!(!sent.is_empty(), "{what}");
+
+        let events = log_in(&mut venue, &bridge, &long(OTHER));
+        assert!(notices(&events).contains(&VenueNotice::AccountChanged));
+        assert!(!venue.core().exit_waits(), "{what} waits no more");
+        for (ticket, line) in (900..).zip(&sent) {
+            // The first account's answers still arrive.
+            bridge.push(&reply(line["id"].as_str().unwrap(), 10009, "done", ticket));
+        }
+        for second in 1..10 {
+            bridge.push(&long(OTHER).line());
+            venue.poll();
+            venue.tick(second * 1_000);
+        }
+        assert_eq!(asked(&bridge), [] as [Value; 0], "{what}: not on the other");
+
+        log_in(&mut venue, &bridge, &long(LOGIN));
+        for second in 10..20 {
+            bridge.push(&long(LOGIN).line());
+            venue.poll();
+            venue.tick(second * 1_000);
+        }
+        assert_eq!(
+            asked(&bridge),
+            [] as [Value; 0],
+            "{what}: nor back on its own"
+        );
+    }
+}
+
+/// The answer was lost with the link: the question names the first account,
+/// whoever is logged in by now.
+#[test]
+fn a_request_asked_about_again_keeps_its_account() {
+    let (mut venue, bridge) = read(&long(LOGIN));
+    venue.close(CloseAmount::Partial(dec(1)));
+    let close = only(&bridge.take_sent(), "close");
+    log_in(&mut venue, &bridge, &long(OTHER));
+    bridge.disconnect();
+    venue.poll();
+    bridge.connect("bridge-1");
+    venue.poll();
+    let again = only(&bridge.take_sent(), "close");
+    assert_eq!(again["account"], close["account"]);
+    assert_eq!(
+        (&again["id"], &again["replay_only"]),
+        (&close["id"], &json!(true))
+    );
+}

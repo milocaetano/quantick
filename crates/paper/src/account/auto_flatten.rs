@@ -40,8 +40,8 @@ pub(super) const RESULT_WAIT_MS: i64 = 10_000;
 /// the time jumps before the broker's lines are in; the jump is no wait.
 pub(super) const LONGEST_STEP_MS: i64 = 1_000;
 
-/// The trading lock's close did not go through: what the window keeps in
-/// front of the trader until it is dismissed.
+/// The trading lock's close did not go through, or an exit was not sent: what
+/// the window keeps in front of the trader until it is dismissed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LockCloseNotice {
     pub title: String,
@@ -74,6 +74,10 @@ impl PaperAccount {
                 }
                 | VenueNotice::NotSent {
                     request: VenueRequest::Close,
+                }
+                | VenueNotice::OtherAccount {
+                    request: VenueRequest::Close,
+                    ..
                 }
                 | VenueNotice::ExitDropped
                 | VenueNotice::ExitCut { .. }),

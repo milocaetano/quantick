@@ -1,0 +1,39 @@
+//! An exit that was not sent because another account is logged in. The trader
+//! believes the position closed or protected, and the toast of the account
+//! change follows at once: it goes to the popup the lock's close uses.
+
+use quantick_trading::{VenueEvent, VenueNotice};
+
+use super::{LockCloseNotice, PaperAccount};
+
+impl PaperAccount {
+    /// Keep what `event` says of an exit not sent. An entry stays a toast.
+    pub(super) fn note_unsent_exit(&mut self, event: &VenueEvent) {
+        if let VenueEvent::Notice(notice @ VenueNotice::OtherAccount { exit: true, .. }) = event {
+            let said = format!("{notice}.");
+            let exits = &mut self.outbox.unsent_exits;
+            if !exits.contains(&said) {
+                exits.push(said);
+            }
+        }
+    }
+
+    /// What the popup has to show, once: the exits not sent and the lock's close
+    /// that did not go through, in one, as a later popup covers the one shown.
+    pub fn take_lock_close(&mut self) -> Option<LockCloseNotice> {
+        let close = self.outbox.lock_close.take();
+        let mut said = std::mem::take(&mut self.outbox.unsent_exits);
+        if said.is_empty() {
+            return close;
+        }
+        said.push(
+            "It is not sent again: check the position and its stop on that account.".to_owned(),
+        );
+        said.extend(close.map(|close| close.message));
+        Some(LockCloseNotice {
+            title: "NOT sent to the broker".to_owned(),
+            message: said.join("\n"),
+            update: false,
+        })
+    }
+}

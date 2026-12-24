@@ -116,6 +116,7 @@ pub struct BrokerConfig {
     pub session_tag: String,
 }
 
+use quantick_trading::broker::HaltedAccount;
 /// Whether the execution channel is up: the venue-neutral state.
 pub use quantick_trading::broker::LinkState;
 
@@ -215,6 +216,9 @@ struct Unanswered {
     sent: Option<i64>,
     /// Asked about again on a new connection: a state may answer it first.
     asked_again: bool,
+    /// The account it was made for, and whether it takes risk off.
+    made_for: Option<HaltedAccount>,
+    exit: bool,
 }
 
 /// The broker venue's state machine. See the module doc.
@@ -928,7 +932,26 @@ impl BrokerCore {
         number.strip_prefix('-')?.parse().ok()
     }
 
+    /// Whether a refusal of `request` leaves a position the trader believes
+    /// closed or protected. A new or changed order does when it is against what
+    /// is open, and when that cannot be told: the position not read, or an order
+    /// on its way that this one would be against.
+    fn is_exit(&self, pending: &Pending, request: &Request) -> bool {
+        let side = match (pending, request) {
+            (Pending::Modify { previous, .. }, _) => previous.side,
+            (_, Request::Submit { side, .. }) => *side,
+            _ => return true,
+        };
+        let against = |of: Side| of != side;
+        self.torn
+            || self.position_unknown()
+            || (self.book.position()).is_some_and(|open| against(open.side))
+            || (self.unsettled()).any(|sent| !sent.close && against(sent.side))
+    }
+
     fn queue(&mut self, pending: Pending, request: &Request) {
+        let made_for = self.known_account.as_ref().map(kill::name_of);
+        let exit = self.is_exit(&pending, request);
         let number = self.next_request;
         self.next_request = self.next_request.saturating_add(1);
         let id = self.request_id(number);
@@ -938,6 +961,8 @@ impl BrokerCore {
                 magic: self.config.magic,
                 deviation_points: self.config.deviation_points,
                 expires_ms: self.expiry(),
+                account: made_for.as_ref(),
+                exit,
             },
         );
         self.outbox.push(line.clone());
@@ -947,6 +972,8 @@ impl BrokerCore {
             line,
             sent,
             asked_again: false,
+            made_for,
+            exit,
         };
         self.requests.insert(number, request);
     }

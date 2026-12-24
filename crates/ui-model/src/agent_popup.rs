@@ -36,11 +36,12 @@ impl Intent {
         })
     }
 
-    /// The trading lock's popup, held until it is dismissed; an `update` only
+    /// The popup of a close or a stop the broker did not get, the trading
+    /// lock's or the trader's, held until it is dismissed; an `update` only
     /// changes the one shown.
     #[must_use]
     pub fn lock(title: String, message: String, update: bool) -> Self {
-        let author = "Trading lock".to_owned();
+        let author = "Broker orders".to_owned();
         let popup = AgentPopup {
             title,
             message,

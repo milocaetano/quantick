@@ -10,5 +10,8 @@
   {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "1", "price": "125000", "deviation": 10, "magic": "mine"}, "terminal": {}, "error": "magic must be a whole number"},
   {"request": {"type": "sltp", "id": "u-1", "position": 77, "magic": 7710001}, "terminal": {}, "error": "symbol is missing"},
   {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001}, "terminal": {}, "error": "position 77 is not open: nothing to close"},
-  {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001}, "terminal": {"held": true, "tick": null}, "error": "no price for WINZ26: the terminal has no tick to close at"}
+  {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001}, "terminal": {"held": true, "tick": null}, "error": "no price for WINZ26: the terminal has no tick to close at"},
+  {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001, "account": {"login": 1234567, "server": "Broker-DEMO"}}, "terminal": {"held": true, "account": {"login": 7, "server": "Broker-REAL"}}, "error": "not executed: it is for 1234567 at Broker-DEMO, and 7 at Broker-REAL is logged in"},
+  {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001, "account": {"login": 1234567, "server": "Broker-DEMO"}}, "terminal": {"held": true, "account": null}, "error": "not executed: it is for 1234567 at Broker-DEMO, and the account logged in cannot be read"},
+  {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001, "account": null}, "terminal": {"held": true, "account": {"login": 7, "server": "Broker-REAL"}}, "error": "not executed: it is for no known account, and 7 at Broker-REAL is logged in"}
 ]

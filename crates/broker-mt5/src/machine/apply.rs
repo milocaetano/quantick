@@ -2,6 +2,7 @@
 //! reply, each pushed state and the deals inside it.
 
 use quantick_engine::Side;
+use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::{self, Expected, Observed, Persisting, SymbolSummary};
 use quantick_trading::{
     Bracket, CancelReason, EntryKind, ExitReason, Fill, FillRole, Order, OrderId, OrderRole,
@@ -11,7 +12,7 @@ use rust_decimal::Decimal;
 
 use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
-    OwnElsewhere, Pending, accepted,
+    OwnElsewhere, Pending, Unanswered, accepted,
     exit::{Closing, is_whole, unsure},
     signed,
 };
@@ -218,6 +219,7 @@ impl BrokerCore {
         // The bridge's latch refused it: this side is latched too.
         self.kill.latched |= reply.code.as_deref() == Some(wire::KILL_HALTED);
         let refusal = refusal(reply, request.pending.request());
+        let other_account = other_account(reply, &request);
         let ok = accepted(reply.retcode);
         let unticketed = ok && reply.order == 0;
         let unsure = unsure(reply);
@@ -248,7 +250,7 @@ impl BrokerCore {
                 } else {
                     // Still waited for, and given up on like the unanswered.
                     // No line: there is nothing left to ask again.
-                    let waiting = super::Unanswered {
+                    let waiting = Unanswered {
                         line: String::new(),
                         ..request
                     };
@@ -334,6 +336,8 @@ impl BrokerCore {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }
+        // Last: it says more than the refusal.
+        events.extend(other_account);
         events
     }
 
@@ -1074,6 +1078,19 @@ pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectRea
             request,
         },
     }
+}
+
+/// Which account a request the bridge refused over it was made for, and which
+/// one is logged in.
+fn other_account(reply: &Reply, request: &Unanswered) -> Option<VenueEvent> {
+    let refused = wire::ACCOUNT_REFUSED.contains(&reply.code.as_deref()?);
+    let name = |account: &HaltedAccount| format!("{} at {}", account.login, account.server);
+    refused.then_some(VenueEvent::Notice(VenueNotice::OtherAccount {
+        request: request.pending.request()?,
+        made_for: request.made_for.as_ref().map(name),
+        logged_in: reply.logged_in.as_ref().map(name),
+        exit: request.exit,
+    }))
 }
 
 fn broker_order(

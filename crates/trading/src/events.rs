@@ -412,6 +412,15 @@ pub enum VenueNotice {
     },
     /// An action never reached the venue, and never will.
     NotSent { request: VenueRequest },
+    /// The same, because the venue is not on the account the request was made
+    /// for, or could not say which it is on. An `exit` leaves a position the
+    /// trader may believe closed or protected.
+    OtherAccount {
+        request: VenueRequest,
+        made_for: Option<String>,
+        logged_in: Option<String>,
+        exit: bool,
+    },
     /// An exit was pressed while an order was still on its way: the rest of it
     /// waits for that order.
     ExitWaits,
@@ -470,6 +479,25 @@ impl std::fmt::Display for VenueNotice {
             ),
             Self::OutcomeUnknown { request, .. } => f.write_str(request.unclear()),
             Self::NotSent { request } => f.write_str(request.not_sent()),
+            Self::OtherAccount {
+                request,
+                made_for,
+                logged_in,
+                ..
+            } => {
+                let made_for = made_for.as_deref().unwrap_or("no known account");
+                let sent = request.not_sent();
+                match logged_in {
+                    Some(here) => write!(
+                        f,
+                        "{sent} - it was for account {made_for}, and {here} is logged in"
+                    ),
+                    None => write!(
+                        f,
+                        "{sent} - it was for account {made_for}, and the terminal did not say which account is logged in"
+                    ),
+                }
+            }
             Self::ExitWaits => write!(
                 f,
                 "an order is still on its way - the exit closes what is left as soon as it is answered"

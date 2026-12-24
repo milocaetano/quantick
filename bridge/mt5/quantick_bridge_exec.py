@@ -18,7 +18,7 @@ that secret.
 The wire contract is the "Execution channel" section of PROTOCOL.md, and
 ``crates/broker-mt5`` is its executable counterpart.
 
-Three promises shape this file:
+Four promises shape this file:
 
 - **quantick listens and this bridge dials.** A local process that connects to
   quantick's port can at worst show it a false account; a bridge that listened
@@ -36,6 +36,9 @@ Three promises shape this file:
   silence; one reached at or past it is refused unexecuted, so a bridge that
   hung and wakes on the same socket never fills what quantick already gave up
   on.
+- **A request is for one account.** It names the login and server it was made
+  for. While another is logged in, or none can be read, it is refused, looked
+  at first and again right before ``order_send``.
 - **Nothing is decided here.** The terminal's return code and comment travel
   verbatim; which ones mean success, and what is the trader's and what is
   another program's, is quantick's to judge. The refusals this file makes on
@@ -63,7 +66,7 @@ from quantick_bridge_core import (
     log,
     mt5,
 )
-from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch, account_of
+from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch, account_of, accounts_in
 from quantick_bridge_transport import TransportMixin
 
 EXEC_SCHEMA_VERSION = 3
@@ -112,6 +115,11 @@ MAX_UNRESOLVED_PASSES = 200
 #: Seconds between two state pushes when nothing changed, so quantick can tell
 #: a quiet account from a dead bridge.
 STATE_HEARTBEAT_S = 2.0
+
+#: How often an exit looks for the account while it cannot be read, and the
+#: seconds between two looks. Only the reading is repeated, never the send.
+ACCOUNT_LOOKS = 3
+ACCOUNT_LOOK_S = 0.1
 
 #: The request types this channel answers.
 REQUEST_TYPES = ("watch", "submit", "cancel", "modify", "sltp", "close", "halt", "resume")
@@ -181,7 +189,12 @@ class ReplyCache:
 
 
 class RequestError(Exception):
-    """A request this bridge cannot even put to the terminal."""
+    """A request this bridge cannot even put to the terminal, with what else
+    its reply carries."""
+
+    def __init__(self, text: str, **reply) -> None:
+        super().__init__(text)
+        self.reply = reply
 
 
 class ExecSession(TransportMixin):
@@ -282,7 +295,7 @@ class ExecSession(TransportMixin):
         try:
             reply = self.execute(request)
         except RequestError as error:
-            reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error)}
+            reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error), **error.reply}
             if str(error).startswith(HALTED) and self.shows_halt():
                 reply["code"] = HALTED
         reply["cached"] = False
@@ -327,6 +340,8 @@ class ExecSession(TransportMixin):
                 reply["error"] = kept
             reply["halted"] = self.kill.latched
             return reply
+        # First of all: on another account a close would read "not open".
+        self.refuse_other_account(request)
         if kind == "submit" and self.kill.latched:
             raise RequestError(self.kill.refusal(self.terminal, kind))
         symbol = request.get("symbol") if isinstance(request.get("symbol"), str) else self.symbol
@@ -345,8 +360,32 @@ class ExecSession(TransportMixin):
         refused = self.kill.refusal(self.terminal, kind, trade_request, long)
         if refused:
             raise RequestError(refused)
+        self.refuse_other_account(request)
         refuse_if_expired(request)
         return self.send_order(request["id"], trade_request)
+
+    def refuse_other_account(self, request: dict) -> None:
+        """Refuse a request made for another account than the one logged in, or
+        while that cannot be read. Without the field, quantick is from before
+        it and is served as before."""
+        if "account" not in request:
+            return
+        meant = accounts_in([request["account"]])
+        here = account_of(self.terminal)
+        for _ in range(ACCOUNT_LOOKS - 1 if request.get("exit") is True else 0):
+            if here is not None:
+                break
+            time.sleep(ACCOUNT_LOOK_S)
+            here = account_of(self.terminal)
+        if meant == [here]:
+            return
+        name = "{login} at {server}".format_map
+        raise RequestError(
+            f"not executed: it is for {name(meant[0]) if meant else 'no known account'}, "
+            + (f"and {name(here)} is logged in" if here else "and the account logged in cannot be read"),
+            code="account.other" if here else "account.unread",
+            logged_in=here,
+        )
 
     def long_side(self, kind: str, request: dict) -> bool | None:
         """Whether the protection belongs to a long (True), a short (False),

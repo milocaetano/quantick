@@ -27,6 +27,7 @@ mod capture_orders;
 mod journal;
 mod lock;
 mod orders;
+mod other_account;
 mod readout;
 mod risk;
 mod ticket_edit;
@@ -115,6 +116,8 @@ pub struct AccountResponse {
     /// The trading lock's close that did not go through, for a popup the
     /// trader dismisses. The newest replaces the one waiting.
     pub lock_close: Option<LockCloseNotice>,
+    /// Exits not sent because another account is logged in, for the same popup.
+    pub(crate) unsent_exits: Vec<String>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -471,11 +474,6 @@ impl PaperAccount {
         self.outbox.toast.take()
     }
 
-    /// The lock's close that did not go through, once.
-    pub fn take_lock_close(&mut self) -> Option<LockCloseNotice> {
-        self.outbox.lock_close.take()
-    }
-
     /// Whether a close was journaled since the last ask, clearing the flag.
     /// See [`AccountResponse::journal_changed`].
     pub fn take_journal_changed(&mut self) -> bool {
@@ -816,6 +814,7 @@ impl PaperAccount {
             }
             self.note_broker(&event);
             self.note_lock_close(&event, route);
+            self.note_unsent_exit(&event);
             match event {
                 VenueEvent::Rejected(reason) => {
                     let leaves = self.refusal_leaves(&reason);

@@ -667,14 +667,27 @@ woke on the same socket never executes what quantick already reported as of
 unknown outcome. Quantick sends no order request before it has been handed
 the time.
 
+Those requests also carry `account`, the login and server the request was made
+for. While another is logged in, or none can be read, the bridge sends nothing
+and answers `retcode` `null`, `code` `account.other` or `account.unread`, and
+`logged_in`, the account it read or `null`. It looks before it reads anything
+for the request and again right before `order_send`. `exit`, `true` or left out,
+marks one that takes risk off: while the account cannot be read it is looked
+for up to three times, 100 ms apart. Only the reading is repeated, never the
+send. `"account":null` is refused.
+
+Without the field, as from an older quantick, the request is served as before;
+an older bridge ignores it. The terminal can still change account between the
+last look and `order_send`: that gap cannot be closed from here.
+
 ```json
 {"type":"watch","id":"a1b2-1","symbol":"WINZ26","halts_by_account":true}
-{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000}
-{"type":"submit","id":"a1b2-3","symbol":"WINZ26","side":"sell","kind":"limit","volume":"1","price":"125300","sl":null,"tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-3","expires_ms":1763380806000}
-{"type":"cancel","id":"a1b2-4","order":601,"expires_ms":1763380806000}
-{"type":"modify","id":"a1b2-5","order":601,"price":"125250","sl":null,"tp":"124900","expires_ms":1763380806000}
-{"type":"sltp","id":"a1b2-6","symbol":"WINZ26","position":77,"sl":"124800","tp":"125400","magic":7710001,"expires_ms":1763380806000}
-{"type":"close","id":"a1b2-7","position":77,"volume":"1","magic":7710001,"deviation":10,"comment":"a1b2-7","expires_ms":1763380806000}
+{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"}}
+{"type":"submit","id":"a1b2-3","symbol":"WINZ26","side":"sell","kind":"limit","volume":"1","price":"125300","sl":null,"tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-3","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"}}
+{"type":"cancel","id":"a1b2-4","order":601,"expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"exit":true}
+{"type":"modify","id":"a1b2-5","order":601,"price":"125250","sl":null,"tp":"124900","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"}}
+{"type":"sltp","id":"a1b2-6","symbol":"WINZ26","position":77,"sl":"124800","tp":"125400","magic":7710001,"expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"exit":true}
+{"type":"close","id":"a1b2-7","position":77,"volume":"1","magic":7710001,"deviation":10,"comment":"a1b2-7","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"exit":true}
 {"type":"halt","id":"a1b2-8","accounts":[{"login":1234567,"server":"Broker-DEMO"}]}
 {"type":"resume","id":"a1b2-9"}
 ```
@@ -766,6 +779,7 @@ with an `error` when the file could not be removed.
 {"type":"reply","id":"a1b2-2","retcode":10009,"comment":"Request executed","order":501,"deal":901,"volume":"2","price":"125000","cached":false}
 {"type":"reply","id":"a1b2-3","retcode":10016,"comment":"Invalid stops","order":0,"deal":0,"volume":"0","price":"0","cached":false}
 {"type":"reply","id":"a1b2-7","retcode":null,"error":"position 77 is not open: nothing to close","cached":false}
+{"type":"reply","id":"a1b2-7","retcode":null,"error":"not executed: it is for 1234567 at Broker-DEMO, and 7 at Broker-DEMO is logged in","code":"account.other","logged_in":{"login":7,"server":"Broker-DEMO"},"cached":false}
 ```
 
 `retcode` and `comment` are the terminal's, verbatim; quantick decides which
@@ -788,7 +802,7 @@ same `instance`, same id and same line plus `"replay_only":true`: it asks for
 the remembered answer, never for an execution.
 
 ```json
-{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000,"replay_only":true}
+{"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000,"account":{"login":1234567,"server":"Broker-DEMO"},"replay_only":true}
 {"type":"reply","id":"a1b2-2","retcode":null,"unknown":true,"error":"never received: not executed","cached":false}
 ```
 
