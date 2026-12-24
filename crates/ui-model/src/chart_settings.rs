@@ -60,6 +60,10 @@ impl State {
     pub fn is_open(&self) -> bool {
         self.open
     }
+    /// The tab on screen, while the window is up.
+    pub fn shown(&self) -> Option<ChartSettingsTab> {
+        self.open.then_some(self.tab)
+    }
     pub fn is_open_on(&self, tab: ChartSettingsTab) -> bool {
         self.open && self.tab == tab
     }

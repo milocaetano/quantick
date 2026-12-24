@@ -14,13 +14,13 @@ use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_session::workspace_menu::WorkspaceMenuState;
 use quantick_stores::config::AppConfig;
-use quantick_stores::ui_state;
 use quantick_ui_model::chrome_tab_strip::{self as tab_strip, Action, Step};
 use quantick_ui_model::indicator_manager::IndicatorManager;
 use quantick_ui_model::tab_record::TabInheritance;
 use quantick_ui_model::tool_rail::ToolboxDock;
 use quantick_workspace::arrangement::strip::{MarketShown, StripSurface, TabKeys};
 use quantick_workspace::arrangement::{Arrangement, ArrangementError, Effect, Transition};
+use quantick_workspace::arrangement_document::SavedChrome;
 use quantick_workspace::canvas_layout::PaneIdAllocator;
 use quantick_workspace::dock::DockTab;
 
@@ -315,16 +315,19 @@ impl<S: TabShell + 'static, C: ArrangementChrome<S>> ArrangementAdapter<'_, S, C
     /// One function because there are two callers and no way for the compiler
     /// to notice when only one of them learns a new field: the startup
     /// workspace and a named bookmark describe the same thing, and
-    /// [`ui_state::NamedArrangement`] says so in as many words. Restoring them
+    /// [`NamedArrangement`] says so in as many words. Restoring them
     /// through two copies of the same eight lines is how a field comes to
     /// persist but never come back from a bookmark — a bug with no compile
     /// error behind it.
     ///
     /// The starred tools are the one thing it does not speak for: they live at
     /// the file's own level rather than inside an arrangement
-    /// ([`ui_state::Workspace::favorite_tools`]), precisely so that opening a
+    /// ([`Workspace::favorite_tools`]), precisely so that opening a
     /// bookmark cannot rearrange the rail the trader curated.
-    pub fn restore_chrome(&mut self, chrome: &ui_state::SavedChrome) {
+    ///
+    /// [`NamedArrangement`]: quantick_workspace::workspace_document::NamedArrangement
+    /// [`Workspace::favorite_tools`]: quantick_workspace::workspace_document::Workspace::favorite_tools
+    pub fn restore_chrome(&mut self, chrome: &SavedChrome) {
         *self.tz = TzOffset::new(chrome.timezone_minutes);
         let dock_tab = chrome.dock_tab.and_then(DockTab::from_saved);
         self.chrome.restore_dock(chrome.dock_visible, dock_tab);

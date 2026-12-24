@@ -130,9 +130,8 @@ key_env = "OPENAI_API_KEY"
 #                   in until the trader picks colours in the L2 settings:
 #                   "calm" (Bluish, every asset without a key: most of a deep
 #                   book dark, its largest levels lit, on a navy-to-cream ramp
-#                   over any palette), "default" (Colourful, the palette's own
-#                   ramp), "classic" (Classic, fewer steps of the same
-#                   colours), "black_and_white" (greys made for the white
+#                   over any palette), "classic" (Classic, eight steps from
+#                   navy to white), "black_and_white" (greys made for the white
 #                   ground), or a profile this file defines as a top-level table:
 #                     [heat_profiles.<name>]
 #                     band_cuts      — fifteen rising shares between 0 and 1:

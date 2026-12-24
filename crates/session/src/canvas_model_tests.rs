@@ -204,3 +204,21 @@ fn only_a_popped_out_flow_pane_is_in_its_own_window() {
     model.state.float(flow, area).unwrap();
     assert!(!model.flow_in_own_window(), "over the canvas");
 }
+
+/// The toggle puts the charts away beside a docked flow pane and brings them
+/// back; with the flow pane in no split of the canvas it asks for nothing.
+#[test]
+fn the_context_toggle_asks_only_beside_a_docked_flow_pane() {
+    let mut model = CanvasModel::default();
+    assert_eq!(model.context_toggle(), None, "the flow pane alone");
+    model.switch_layout(CanvasLayout::TimeAndFlow, 0, FLOW);
+    assert_eq!(model.context_toggle(), Some(true));
+    model.fold(false, true);
+    assert_eq!(model.context_toggle(), Some(false));
+    model.fold(false, false);
+
+    let area = CanvasRect::new(0.0, 0.0, 400.0, 300.0);
+    let flow = seat_slot(&model.state, &mut model.seats, None).expect("the flow pane");
+    model.state.float(flow, area).unwrap();
+    assert_eq!(model.context_toggle(), None, "the flow pane floats");
+}
