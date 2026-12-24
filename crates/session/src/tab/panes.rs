@@ -351,17 +351,13 @@ impl<S: TabShell> Tab<S> {
         }
     }
 
-    /// What a REC action left the tab: the focused pane recut on the `trades`
-    /// rule its selector took, or its refusal, for the window to show.
-    pub fn carry_out_deal(&mut self, outcome: DealOutcome) -> Result<(), SelectionError> {
+    /// What a REC action left the tab.
+    pub fn carry_out_deal(&mut self, outcome: DealOutcome) {
         match outcome {
             DealOutcome::Recut(recut) => self.recut_deals(recut),
-            DealOutcome::ShowAsTrades { index, spec } => self.recut_on_spec(index, spec),
-            DealOutcome::Refused(refusal) => return Err(refusal),
             DealOutcome::Reveal(dir) => S::reveal(&dir),
             DealOutcome::Nothing => {}
         }
-        Ok(())
     }
 
     /// See [`TabDeals::observe`].
@@ -384,12 +380,11 @@ impl<S: TabShell> Tab<S> {
         self.recut_deals(recut);
     }
 
-    /// See [`TabDeals::execute`]; the refusal is the window's to show.
-    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) -> Result<(), SelectionError> {
-        let (focused, now) = (self.focused_side().index(), self.core.now.wall_ms);
-        let capabilities = self.link.feed_capabilities;
-        let outcome = self.deals().execute(act, now, focused, capabilities);
-        self.carry_out_deal(outcome)
+    /// See [`TabDeals::execute`].
+    pub fn apply_deal_recording(&mut self, act: DealRecordingAction) {
+        let now = self.core.now.wall_ms;
+        let outcome = self.deals().execute(act, now);
+        self.carry_out_deal(outcome);
     }
 
     /// The recorder as the chrome sees it now ([`DealRecorder::live_view`]),
@@ -909,8 +904,7 @@ impl<S: TabShell> Tab<S> {
     }
 
     /// Apply one complete rule through the shared selector-and-recut path
-    /// ([`PaneStackMut::select_bar_spec`]), which the REC popover's
-    /// `TabDeals` also selects through. The toolbar and control plane land here.
+    /// ([`PaneStackMut::select_bar_spec`]). The toolbar and control plane land here.
     pub fn set_pane_bar_spec(
         &mut self,
         index: usize,

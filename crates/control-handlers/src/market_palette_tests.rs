@@ -6,6 +6,7 @@ use crate::feed_source::SourceSwitchRefusal;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
+use crate::market_windows::{TabOperation, WindowsSnapshot};
 use crate::test_support::call_as_assistant;
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::PersistError;
@@ -13,6 +14,7 @@ use quantick_control::envelope::ActorContext;
 use quantick_control::error::codes;
 use quantick_control_wire::market_palette::LIST_COMMAND;
 use quantick_control_wire::market_palette::default_bar_size;
+use quantick_control_wire::workspace::MarketWindowSnapshot;
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
 use quantick_sources::recovery::Recovery;
 use quantick_stores::config::AppConfig;
@@ -48,6 +50,8 @@ struct Host {
     default: quantick_sources::history_reach::HistoryReach,
     /// Whether the window lends its workspaces; a host without them refuses.
     lends_workspaces: bool,
+    /// The select call refuses.
+    refuses_select: bool,
 }
 
 impl Host {
@@ -117,6 +121,7 @@ impl Host {
             flow_bars: Vec::new(),
             default: crate::test_support::FAKE_DEFAULT_REACH,
             lends_workspaces: true,
+            refuses_select: false,
         }
     }
 }
@@ -237,6 +242,13 @@ impl MarketTab for PaletteTab {
     fn history(&mut self, _config: &AppConfig, _act: HistoryAct) -> HistoryOutcome {
         unreachable!("the palette never presses History")
     }
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
+        unreachable!("the palette never asks for candles")
+    }
     fn session(&self) -> SessionSnapshot {
         unreachable!("the palette never presses History")
     }
@@ -277,6 +289,45 @@ impl MarketTabHost for Host {
     }
 }
 
+/// Window 3 holds every open tab; a select on it is a focus.
+impl NativeWindowHost for Host {
+    fn market_windows(&self) -> WindowsSnapshot {
+        let open = self.snapshot.open.iter();
+        WindowsSnapshot {
+            windows: vec![MarketWindowSnapshot {
+                window_id: WireU64::new(3),
+                ordered_tab_ids: open.map(|tab| WireU64::new(tab.tab_id)).collect(),
+                selected_tab_id: WireU64::new(5),
+                omitted_tabs: WireU64::new(0),
+                observed: None,
+            }],
+            ..WindowsSnapshot::default()
+        }
+    }
+    fn operate_market_tabs(
+        &mut self,
+        operation: TabOperation,
+    ) -> Result<TabOperationResult, ControlError> {
+        let TabOperation::Select(asked) = operation else {
+            unreachable!("the palette only selects")
+        };
+        if self.refuses_select {
+            return Err(ControlError::invalid_request("market_window.missing_tab"));
+        }
+        assert_eq!(asked.window_id.get(), 3, "the window that holds the tab");
+        let mut open = self.snapshot.open.iter();
+        (self.focused).extend(open.position(|tab| tab.tab_id == asked.tab_id.get()));
+        Ok(TabOperationResult {
+            changed: true,
+            tab_id: Some(asked.tab_id),
+            source_window_id: None,
+            window_id: Some(asked.window_id),
+            position: None,
+            drag: Default::default(),
+        })
+    }
+}
+
 /// What [`MarketTabs::open_tab`] records for an open that names no bar.
 const INHERITED: &str = "inherited";
 
@@ -290,6 +341,7 @@ fn registry() -> ActionRegistry<Host, FakeAccess> {
     let mut actions = ActionRegistry::new();
     register(&mut actions).unwrap();
     crate::feed_source::register(&mut actions).unwrap();
+    crate::market_windows::register(&mut actions).unwrap();
     actions
 }
 
@@ -544,7 +596,7 @@ fn an_add_with_a_bad_bar_or_workspace_adds_nothing() {
 }
 
 /// A replay row's Enter focuses its tab by id and opens nothing; a tab gone
-/// since is refused.
+/// since is refused, and so is a select the window turns down, in its words.
 #[test]
 fn a_focus_brings_the_tab_forward_and_opens_nothing() {
     let mut host = Host::new();
@@ -557,7 +609,12 @@ fn a_focus_brings_the_tab_forward_and_opens_nothing() {
         Ok(Some("Focused BTCUSDT \u{b7} tab 1".to_owned()))
     );
     assert_eq!(host.focused, [0]);
-    assert!(settle(&mut host, focus(77)).is_err());
+    let closed = settle(&mut host, focus(77)).unwrap_err().to_string();
+    assert_eq!(closed, "The tab showing BTCUSDT has closed");
+    host.refuses_select = true;
+    let refused = settle(&mut host, focus(5)).unwrap_err().to_string();
+    assert_eq!(refused, "market_window.missing_tab");
+    assert_eq!(host.focused, [0], "neither refusal moved a tab");
     assert!(host.opened.is_empty());
 }
 
@@ -967,7 +1024,9 @@ fn calls_without_a_palette_refuse_and_move_nothing() {
     assert!(open(&mut host, &btc).is_err(), "focus by open");
     assert!(remove(&mut host, "binance", "PEPEUSDT").is_err(), "remove");
     assert!(settle(&mut host, PaletteIntent::Add(pepe)).is_err(), "add");
-    assert!(focus(&mut host, 5, "BTCUSDT").is_err(), "focus");
+    let (tab_id, symbol) = (5, "BTCUSDT".to_owned());
+    let focus = PaletteIntent::Focus { tab_id, symbol };
+    assert!(settle(&mut host, focus).is_err(), "focus");
     assert_eq!(
         show(&mut host, "", false).unwrap_err().message,
         UNAVAILABLE_MESSAGE
@@ -1257,8 +1316,8 @@ fn each_palette_command_invokes_its_call_and_a_hand_journals_the_agents_row() {
     }
 }
 
-/// Each palette act runs the calls that say exactly it, in order; a focus by
-/// tab id and a roll run none. Only a switch that landed journals, the row an
+/// Each palette act runs the calls that say exactly it, in order; a roll runs
+/// none. Only a switch that landed journals, the row an
 /// agent's `tab.market.set` writes, as `HumanUi`.
 #[test]
 fn each_palette_act_runs_its_calls_and_only_a_switch_journals() {
@@ -1312,7 +1371,7 @@ fn each_palette_act_runs_its_calls_and_only_a_switch_journals() {
             &["catalog.add", "tab.market.set"],
             1,
         ),
-        (focus, &[], 0),
+        (focus, &["layout.market_tab.select"], 0),
         (roll, &[], 0),
     ];
     for (intent, calls, journaled) in rows {

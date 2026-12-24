@@ -41,6 +41,7 @@ impl WorkspaceScopeTab for FakeTab {
             focused_index: self.focused_index,
             split_fraction: self.split_fraction,
             folds: self.folds,
+            context_toggle: None,
             canvas: CanvasView {
                 preset_id: None,
                 panes: Vec::new(),

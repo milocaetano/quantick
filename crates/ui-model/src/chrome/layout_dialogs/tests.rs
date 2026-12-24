@@ -205,3 +205,223 @@ fn external_commit_needs_no_matching_draft_and_cancel_ignores_delete() {
     assert!(state.rename().is_none());
     assert_eq!(state.pending_delete(), Some(LayoutId(9)));
 }
+
+const PANE: PaneAt = (7, PaneSide::Flow);
+const CHART: PixelRect = PixelRect {
+    left: 10.0,
+    top: 0.0,
+    right: 410.0,
+    bottom: 300.0,
+};
+/// On the open strip, off it, and on the time axis under it.
+const ON: [f32; 2] = [50.0, 290.0];
+const OFF: [f32; 2] = [50.0, 100.0];
+const AXIS: [f32; 2] = [50.0, 310.0];
+
+/// A frame at `now` with the pointer at `at`, `held` there or not.
+fn frame(now: f64, at: [f32; 2], held: bool) -> StripFrame {
+    StripFrame {
+        now,
+        strips: vec![(PANE, strip_rect(CHART), LayoutId(1))],
+        axes: vec![PixelRect {
+            top: 300.0,
+            bottom: 326.0,
+            ..CHART
+        }],
+        pointer: Some(at),
+        press: held.then_some(at),
+        held,
+        menu: false,
+    }
+}
+
+fn show(state: &mut State, frame: StripFrame) -> bool {
+    Model::update(state, Intent::StripFrame(frame));
+    state.strip_open(PANE)
+}
+
+fn open(state: &mut State) -> bool {
+    Model::update(state, Intent::OpenStrip(PANE)) != Effects::None
+}
+
+/// A state whose strip was opened at second 1 with the pointer on it.
+fn opened() -> State {
+    let mut state = State::default();
+    assert!(!show(&mut state, frame(1.0, ON, false)));
+    assert!(open(&mut state));
+    assert!(show(&mut state, frame(1.0, ON, false)));
+    state
+}
+
+#[test]
+fn the_strip_and_its_label_lie_at_the_charts_foot_above_the_time_axis() {
+    let strip = strip_rect(CHART);
+    assert_eq!((strip.top, strip.bottom), (272.0, 300.0));
+    let label = label_rect(strip, 80.0);
+    assert_eq!([label.left, label.top], [10.0, 278.0]);
+    assert_eq!([label.right, label.bottom], [90.0, 300.0]);
+    assert_eq!(label_rect(strip, 900.0).right, 410.0, "inside the chart");
+    let tiny = PixelRect {
+        bottom: 5.0,
+        ..CHART
+    };
+    assert_eq!(strip_rect(tiny), tiny, "a tiny chart never inverts");
+
+    let foot = PixelRect {
+        top: 326.0,
+        bottom: 326.0,
+        ..CHART
+    };
+    let axis = PixelRect {
+        top: 300.0,
+        bottom: 326.0,
+        ..CHART
+    };
+    let row = handle_row(foot, Some(axis));
+    assert_eq!((row.top, row.bottom), (278.0, 326.0));
+    assert_eq!(handle_row(foot, None), foot);
+}
+
+#[test]
+fn the_strip_opens_only_for_a_free_hand_on_a_pane_that_has_one() {
+    let mut state = State::default();
+    assert!(!open(&mut state), "nothing drawn yet");
+    show(&mut state, frame(1.0, OFF, true));
+    assert!(!open(&mut state), "a button is down");
+    show(&mut state, frame(1.1, OFF, false));
+    assert!(open(&mut state), "a press on the chart is no axis drag");
+    Model::update(&mut state, Intent::CloseStrip);
+    assert!(!state.strip_open(PANE));
+
+    show(&mut state, frame(2.0, AXIS, true));
+    show(&mut state, frame(2.3, OFF, false));
+    assert!(!open(&mut state), "an axis was just dragged");
+    show(&mut state, frame(2.5, OFF, false));
+    assert!(open(&mut state));
+    let other = (7, PaneSide::Time(0));
+    assert_eq!(
+        Model::update(&mut state, Intent::OpenStrip(other)),
+        Effects::None
+    );
+    assert!(state.strip_open(PANE), "a refusal closes nothing");
+}
+
+#[test]
+fn the_strip_closes_a_while_after_the_pointer_leaves() {
+    let mut state = opened();
+    assert!(show(&mut state, frame(5.0, ON, false)), "under the pointer");
+    assert!(show(&mut state, frame(6.0, OFF, false)));
+    assert!(show(&mut state, frame(6.3, OFF, false)));
+    assert!(show(&mut state, frame(6.35, ON, false)), "back in time");
+    assert!(show(&mut state, frame(7.0, OFF, false)));
+    assert!(!show(&mut state, frame(7.5, OFF, false)), "left for good");
+
+    let mut state = opened();
+    show(&mut state, frame(2.0, OFF, true));
+    assert!(show(&mut state, frame(3.0, OFF, true)), "dragged off it");
+    let menu = StripFrame {
+        menu: true,
+        ..frame(4.0, OFF, false)
+    };
+    assert!(show(&mut state, menu), "under its own menu");
+    let gone = StripFrame {
+        strips: Vec::new(),
+        ..frame(4.1, ON, false)
+    };
+    assert!(!show(&mut state, gone), "its chart went");
+}
+
+#[test]
+fn a_strip_opened_by_a_key_waits_for_the_pointer() {
+    let mut state = State::default();
+    show(&mut state, frame(1.0, OFF, false));
+    assert!(open(&mut state));
+    assert!(show(&mut state, frame(9.0, OFF, false)));
+    show(&mut state, frame(9.1, ON, false));
+    show(&mut state, frame(9.2, OFF, false));
+    assert!(!show(&mut state, frame(9.7, OFF, false)));
+}
+
+/// `frame` once the pane shows layout 2.
+fn switched(now: f64, at: [f32; 2]) -> StripFrame {
+    StripFrame {
+        strips: vec![(PANE, strip_rect(CHART), LayoutId(2))],
+        ..frame(now, at, false)
+    }
+}
+
+/// The first click of a double click on a tab picks it; the second still finds
+/// the strip, and the rename it asks for keeps the strip open.
+#[test]
+fn a_pick_closes_the_strip_unless_a_rename_follows() {
+    let mut state = opened();
+    assert!(show(&mut state, switched(3.0, ON)));
+    assert!(show(&mut state, switched(3.3, ON)));
+    assert!(!show(&mut state, switched(3.5, ON)), "picked");
+
+    let mut state = opened();
+    show(&mut state, switched(2.0, ON));
+    begin(&mut state, 7, PaneSide::Flow, LayoutId(2));
+    assert!(show(&mut state, switched(2.1, OFF)));
+    assert!(show(&mut state, switched(9.0, OFF)), "a rename holds it");
+}
+
+/// A pick by key or by call closes the strip no pointer ever visited.
+#[test]
+fn a_pick_off_the_strip_closes_it_too() {
+    let mut state = State::default();
+    show(&mut state, frame(1.0, OFF, false));
+    assert!(open(&mut state));
+    assert!(show(&mut state, switched(2.0, OFF)));
+    assert!(!show(&mut state, switched(2.5, OFF)));
+}
+
+#[test]
+fn a_new_layout_leaves_the_strip_open_and_the_next_pick_closes_it() {
+    let mut state = opened();
+    show(&mut state, frame(2.0, ON, false));
+    assert_eq!(state.take_strip(vec![StripAction::Create]).len(), 1);
+    show(&mut state, switched(2.1, ON));
+    assert!(show(&mut state, switched(3.0, ON)), "added, not picked");
+    show(&mut state, frame(4.0, ON, false));
+    assert!(!show(&mut state, frame(4.5, ON, false)), "picked");
+
+    let mut state = opened();
+    show(&mut state, frame(2.0, ON, false));
+    state.take_strip(vec![StripAction::Create]);
+    show(&mut state, frame(2.1, ON, false));
+    show(&mut state, switched(3.0, ON));
+    assert!(
+        !show(&mut state, switched(3.5, ON)),
+        "picked after a failed `+`"
+    );
+}
+
+/// Just after the strip opens, a double click on the label reaches a tab or
+/// the `+`: it renames and adds nothing, while a quick pick counts.
+#[test]
+fn the_labels_double_click_reaches_nothing_on_the_strip() {
+    let mut state = opened();
+    show(&mut state, frame(1.2, ON, false));
+    let begin = StripAction::BeginRename(LayoutId(1));
+    let late = vec![begin.clone(), StripAction::Create];
+    assert!(state.take_strip(late).is_empty());
+    let pick = vec![StripAction::Switch(LayoutId(2))];
+    assert_eq!(state.take_strip(pick.clone()), pick);
+    show(&mut state, frame(1.5, ON, false));
+    assert_eq!(state.take_strip(vec![begin.clone()]), [begin]);
+}
+
+/// The window menu's rename types on the strip, so it shows with no click, and
+/// the strip stays a moment after it for the click that ended it.
+#[test]
+fn a_rename_shows_the_strip_of_its_own_pane() {
+    let mut state = State::default();
+    show(&mut state, frame(1.0, OFF, false));
+    begin(&mut state, 7, PaneSide::Flow, LayoutId(1));
+    assert!(show(&mut state, frame(5.0, OFF, false)));
+    assert!(!state.strip_open((7, PaneSide::Time(0))));
+    Model::update(&mut state, finish(false, false, true));
+    assert!(show(&mut state, frame(5.1, OFF, false)));
+    assert!(!show(&mut state, frame(5.6, OFF, false)));
+}

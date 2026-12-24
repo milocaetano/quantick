@@ -76,8 +76,8 @@ crates/shell-runtime/src/paper_account/export.rs fs::write the timestamped CSV e
 [headless]
 # Every production site in a headless crate that names a forbidden identifier, signed.
 # An entry is `<path> <identifier> <reason>`; the rule is in crates/guards/src/headless.rs.
-crates/script-lint/src/lib.rs std::thread::scope the parser recurses once per level of nesting; the check joins this one thread before it returns, so only the stack differs from a plain call
-crates/script-lint/src/lib.rs std::thread::Builder the parser recurses once per level of nesting; the check joins this one thread before it returns, so only the stack differs from a plain call
+crates/script-lint/src/lib.rs std::thread::scope the parser recurses once per level of nesting; the caller joins this one thread before it returns, so only the stack differs from a plain call
+crates/script-lint/src/lib.rs std::thread::Builder the parser recurses once per level of nesting; the caller joins this one thread before it returns, so only the stack differs from a plain call
 
 [single-consumer]
 # Crates with exactly one consumer, signed for: `<crate> <reason>`, no count.

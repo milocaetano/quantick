@@ -12,7 +12,10 @@ use std::time::Instant;
 
 use quantick_chart::state::BarConfiguration;
 use quantick_chart_interaction::pane::PaneSide;
-use quantick_control_handlers::layout::{LayoutOwner, LayoutTab};
+use quantick_control_handlers::layout::{
+    LayoutOwner, LayoutTab, OPEN_STRIP_CAPABILITY_ID, OpenLayoutStripInput,
+};
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_drawings::{DrawingTool, retarget_layout};
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
@@ -51,6 +54,15 @@ pub trait LayoutChrome<S: TabShell> {
     /// Run `intent` through the layout dialogs (rename box and delete
     /// confirmation); what they ask of the host.
     fn layout_dialog(&mut self, intent: Intent) -> Effects;
+}
+
+/// `layout.strip.open`: `Alt+0`.
+#[must_use]
+pub fn open_strip_call() -> Invoke {
+    Invoke::new(
+        CommandId::new(OPEN_STRIP_CAPABILITY_ID),
+        &OpenLayoutStripInput {},
+    )
 }
 
 /// A borrowed chrome lends the same surfaces, so an adapter can lend its own
@@ -142,11 +154,17 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
         self.ops().switch(at, id)
     }
 
+    /// The trader's answer to the delete confirmation.
+    pub fn answer_layout_delete(&mut self, yes: bool) {
+        if yes {
+            self.confirm_layout_delete();
+        } else {
+            self.chrome.layout_dialog(Intent::AnswerDelete(false));
+        }
+    }
+
     /// `layout.tab.switch` to the layout at strip position `index`: `Alt+N`.
-    pub fn switch_call_at(
-        &self,
-        index: usize,
-    ) -> Result<quantick_control_wire::command::Invoke, LayoutError> {
+    pub fn switch_call_at(&self, index: usize) -> Result<Invoke, LayoutError> {
         let id = self.store.book().at(index).ok_or(LayoutError::Unknown)?.id;
         Ok(quantick_control_wire::workspace::switch_layout(id.0))
     }
@@ -294,6 +312,11 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutOwner for LayoutAdapter<'_
 
     fn rename_layout(&mut self, id: LayoutId, name: &str) -> Result<bool, LayoutError> {
         self.ops().rename(id, name)
+    }
+
+    fn open_layout_strip(&mut self) -> bool {
+        let asked = Intent::OpenStrip(self.focused_at());
+        self.chrome.layout_dialog(asked) != Effects::None
     }
 
     /// Move a context chart within a tab's stack, and move everything keyed

@@ -31,18 +31,18 @@ The caller decides what becomes of the answer, and the code shows which it chose
 
 - **The trader is told.** `run_all` runs calls and toasts each refusal. `toast_refusal` does the same for one answer, for a caller that also uses it.
 - **The caller stays silent.** It writes `_ = window.invoke(call)`. Most toolbar buttons, the trade buttons and keys (the desk toasts its own refusal), replay transport, the palette's shortcuts and Esc on a running history drop the answer, refusal included. Silence is a choice at that call, not something the entry does.
-- **Another place shows it.** The alert editor and the Settings window's theme row show their own refusal; the canvas and the mark log theirs.
+- **Another place shows it.** The alert editor shows its own refusal, and the Settings window's theme menu keeps one that `settings_call` also toasts; the mark logs its own.
 - **The act happens another way.** When Save or Restore in the discipline window is refused, the window applies it to the lock directly and shows no toast.
 
 The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
-- `window_act`, `desk_act`, `settings_row`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it.
+- `window_act`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `desk_act` always has a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
 - An agent's request and a replayed trace are not the hand; nor is a launch hook, except `QUANTICK_CONTROL_MARK`, which marks as the human through `Hand::invoke`. Other hooks go through `run_hook_action` to `control_action` as an agent; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
 
-Some acts stay on an owner, for one of two reasons. Either no exact call exists: older candles, a script from the picker, hiding an indicator that is not saved, not loaded or in error, removing one that is neither saved nor an operator's overlay, and the recorder's folder, day and trades view. Or the nearest call adds a journal row the click does not leave: the `orders` notice opens the account list, and `dock.tab.open` would journal it. The code that sends such an act names its owner. The rest are listed under [What stays, and why](#what-stays-and-why).
+Some acts stay on an owner, for one of two reasons. Either no exact call exists: a script from the picker, hiding an indicator that is not saved, not loaded or in error, removing one that is neither saved nor an operator's overlay, and the recorder's folder and day. Or the nearest call adds a journal row the click does not leave: the `orders` notice opens the account list, and `dock.tab.open` would journal it. The code that sends such an act names its owner. The rest are listed under [What stays, and why](#what-stays-and-why).
 
 ## Why it has this shape
 
@@ -56,7 +56,7 @@ Some acts stay on an owner, for one of two reasons. Either no exact call exists:
 
 Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. Three of the older ways are finished: a `lent_host!` host trait, a `UiCommand` variant and a handler registered by hand. The guard refuses them everywhere, and no raise lifts that. It also refuses the names in `RETIRED` in every Rust file under `crates/`, tests included, and each token in `SCOPED` in one folder's production code, outside the few files that ban excepts.
 
-The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. Nor does placing or sizing a chart by hand, which never left one. An agent's are recorded.
+The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. Nor does placing, sizing or folding a chart, or loading older candles, by hand, which never left one. An agent's are recorded.
 
 ## What stays, and why
 
@@ -66,7 +66,7 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 
 **Effects local to the window.** Prompts, rename boxes, pickers, menus, sound auditions, the native title bar and dragging tabs change nothing an agent needs to repeat. Some `HostEffect` arms carry them, and alert edits use their own so that the answer returns to the editor that asked.
 
-**`HostEffect::MarketPalette`.** The palette sends a call wherever one matches exactly. Picking an open tab and rolling a contract do not match: `layout.market_tab.select` names a window and brings it forward, and the roll by hand leaves no status note. Keeping the trader's clicks unchanged was preferred.
+**`HostEffect::MarketPalette`.** The palette sends a call for every act but a roll, which by hand leaves no status note. Keeping the trader's clicks unchanged was preferred.
 
 **Trades from the ticket, the position card and the discipline window.** Their calls exist, but these widgets still send to the tab's desk themselves ([#2179](https://github.com/milocaetano/quantick/issues/2179)).
 

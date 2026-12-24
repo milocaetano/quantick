@@ -283,14 +283,15 @@ impl QuantickApp {
         }
     }
 
-    /// The chart background for the frame, then the keyboard claims: the
-    /// surfaces', then the tab keys, which may enter or leave Home.
+    /// The chart background, then the keyboard claims: none under the close or switch
+    /// prompt, else the surfaces', then the tab keys, which may enter or leave Home.
     fn tab_keys_stage(&mut self, ctx: &egui::Context, scratch: &mut FrameScratch) {
         scratch.background = Some(pane::background_color(&self.runtime.style));
-        self.surfaces.capture_keyboard(ctx);
-        let surface = &mut self.chrome.title_bar.surface;
-        super::home_wiring::observe_market(&self.runtime.tabs, surface);
-        self.handle_tab_keys(ctx);
+        super::home_wiring::observe_market(&self.runtime.tabs, &mut self.chrome.title_bar.surface);
+        if !self.chrome.window_menu.tab_workspace.asking() {
+            self.surfaces.capture_keyboard(ctx);
+            self.handle_tab_keys(ctx);
+        }
     }
 
     fn draw_drawing_rail_stage(&mut self, ui: &mut egui::Ui) {
@@ -415,9 +416,9 @@ impl QuantickApp {
                     panel_folds,
                 };
                 let lines = draw_canvas(tab, popup_tab, ui, area, &mut chrome);
-                // Each visible pane published its own reserved footer during
-                // the canvas split. Draw the shared catalogue into every one
-                // now, while their exact same-frame rectangles are available.
+                // Each docked chart published its rectangle during the canvas
+                // draw. Lay its layout label or open strip over it now, while
+                // those exact same-frame rectangles are available.
                 draw_layout_strips(self, ui);
                 super::canvas_wiring::finish_canvas(self, ui, lines);
                 // The grid, the indicator state and the price tag's progress

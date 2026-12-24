@@ -370,6 +370,9 @@ pub const AUTOSAVE_MENU_ROW: &str = "Auto save layout changes";
 /// The close prompt's buttons, Cancel first, the save last and default.
 pub const CLOSE_CANCEL: &str = "Cancel";
 pub const CLOSE_WITHOUT_SAVING: &str = "Close without saving";
+/// The exit prompt's title and save when the script panel holds edits.
+pub const EXIT_TITLE: &str = "Close quantick";
+pub const EXIT_SAVE_SCRIPT: &str = "Save and close";
 /// The switch prompt's middle button; Cancel and the save stand as the close's.
 pub const SWITCH_WITHOUT_SAVING: &str = "Switch without saving";
 /// The toast when a switch question was answered after its tab, its
@@ -410,6 +413,21 @@ pub fn close_prompt_body(workspace: &str, changes: &[String], followers: &[Strin
         body.push_str(&format!(" Saving also changes {}.", named(followers)));
     }
     body
+}
+
+/// The exit prompt's body when script `name` holds edits.
+#[must_use]
+pub fn exit_script_body(name: &str) -> String {
+    format!(
+        "{name} has edits that are not saved. \
+         If saving them fails, quantick stays open and says why."
+    )
+}
+
+/// Why the exit prompt is up again: its save was refused.
+#[must_use]
+pub fn exit_script_refused(reason: &str) -> String {
+    format!("Not saved: {reason}")
 }
 
 /// The toast after autosave wrote a tab through: only when other tabs follow.

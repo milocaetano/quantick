@@ -435,6 +435,8 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
             |_, _| json!({ "reach": "hours:2" }),
         ),
         ("feed.history.cancel", 1, Moves, |_, _| json!({})),
+        // This tab's feed publishes no candles: the state stays.
+        ("feed.candles.load_older", 1, Stays, |_, _| json!({})),
         // Live: flips the grid from what it shows now.
         ("layers.visibility.set", 1, Moves, |app, _| {
             json!({
@@ -619,6 +621,10 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         }),
         // Shown here and left below: the leave needs the show.
         ("home.show", 1, Moves, |_, _| json!({})),
+        ("settings.appearance.open", 1, Moves, |app, _| {
+            app.surfaces.chart_settings.model_state.close();
+            json!({})
+        }),
         // Live: flips the perf readings from what they read now.
         (
             "settings.set",

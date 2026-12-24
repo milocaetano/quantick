@@ -21,8 +21,8 @@
 /// seconds of fetching, and the intraday context already there.
 ///
 /// The quarter is not gone, it is asked for: each *load older* request reaches
-/// another span of this size further back and prepends it (see
-/// `Tab::request_older_ohlcv_history`), so the deep chart is thirteen clicks,
+/// another span of this size further back and prepends it
+/// (`feed.candles.load_older`), so the deep chart is thirteen clicks,
 /// paid by the trader who wants it rather than by everyone who does not.
 pub const TIME_HISTORY_SPAN_MS: i64 = 7 * 24 * 60 * 60 * 1_000;
 

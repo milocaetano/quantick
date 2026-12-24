@@ -2,6 +2,7 @@
 //! centres it. The rule is `quantick_chart::price_view`'s; this is its frame.
 use super::*;
 use egui::Pos2;
+use quantick_workspace::canvas::PaneKind;
 use rust_decimal::prelude::ToPrimitive as _;
 
 /// Native tape, tape only: the trail by its tape, by a plain lane; no trail.
@@ -134,6 +135,61 @@ fn work_elsewhere_leaves_the_price_followed() {
     step_with(&mut h, [press_at(at, true)]);
     rest(&mut h);
     run_price(&mut h, 101, Decimal::ONE, |h| assert_shown(h, "elsewhere"));
+}
+
+/// The pointer resting on the layout label, or on the strip it opens, is no
+/// hand on the chart either: the price never leaves the pane under it.
+#[test]
+fn a_pointer_resting_on_the_layout_label_or_strip_leaves_the_price_followed() {
+    for open in [false, true] {
+        let (mut h, _, _) = framed(LAYOUTS[0], (95.0, 107.0));
+        let id = format!("layout_strip.{}", h.state().active_tab().flow_pane.id);
+        let foot = |h: &AppHarness| drawn(h.state(), &id).expect("the label or the strip");
+        let label = foot(&h);
+        if open {
+            click_at(&mut h, label.center());
+        } else {
+            step_with(&mut h, [vec![egui::Event::PointerMoved(label.center())]]);
+        }
+        rest(&mut h);
+        run_price(&mut h, 101, Decimal::ONE, |h| {
+            assert_eq!(foot(h).width() > label.width(), open);
+            assert_shown(h, &format!("open {open}"));
+        });
+    }
+}
+
+/// Nor is one resting on the corner button, or dragging from it, which moves
+/// no scale and, with the ticket armed, rests no order.
+#[test]
+fn the_corner_button_holds_no_price_and_orders_nothing() {
+    for pressed in [false, true] {
+        let (mut h, _, candles) = framed(LAYOUTS[0], (95.0, 107.0));
+        let panes = h.state().active_tab().canvas.state.panes();
+        let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
+        let id = format!("pane_corner.{}", flow.expect("a flow chart").0);
+        step_with(&mut h, [vec![egui::Event::PointerMoved(candles)], vec![]]);
+        let button = drawn(h.state(), &id).expect("a button").center();
+        let paper = &mut h.state_mut().active_tab_mut().paper;
+        let (side, kind) = (
+            quantick_engine::Side::Buy,
+            quantick_trading::EntryKind::Limit,
+        );
+        paper.arm_for_tests(side, kind);
+        let mut events = press_at(button, true);
+        events.truncate(1 + usize::from(pressed));
+        step_with(&mut h, [events]);
+        rest(&mut h);
+        run_price(&mut h, 101, Decimal::ONE, |h| assert_shown(h, "corner"));
+        if pressed {
+            let before = range(&h);
+            // Held for a frame of its own, so a widget under the press would drag.
+            step_with(&mut h, [vec![egui::Event::PointerMoved(candles)], vec![]]);
+            step_with(&mut h, [press_at(candles, false)]);
+            assert_eq!(range(&h), before, "the drag moved no scale");
+        }
+        assert!(h.state().active_tab().paper.working_orders().is_empty());
+    }
 }
 
 /// The live tape's double click centres the price as the candles'. A held tape's is
