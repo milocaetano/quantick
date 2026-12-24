@@ -324,6 +324,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The UI mirror can lag while its consumers are hidden. Reading through here keeps
     /// profile and footprint rows from depending on a diagnostics log having run.
     pub fn capture_grouping_now(&mut self) -> Decimal {
+        self.revive_worker();
         let base = self.worker.published_base_grouping();
         // The mirror adopts the same base as every drawing consumer.
         self.published.base_price_grouping = base;

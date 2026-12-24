@@ -164,10 +164,11 @@ impl BookWorker {
     }
 
     /// Queue one command, or park it when the bounded queue is full; either
-    /// way it reaches the worker and the caller never waits. The first send
-    /// failure means the worker died: a bug worth one log line.
+    /// way it reaches the worker and the caller never waits. A send failure
+    /// means the worker died (a bug worth a log line); its owner logs a panic
+    /// once, not every command after it.
     pub fn send(&self, command: BookCommand) {
-        if self.commands.send(command).is_err() && self.progress().counts.failed_sends == 1 {
+        if self.commands.send(command).is_err() && !self.fell() {
             tracing::error!(
                 target: "quantick::app",
                 schema_version = 1_u8,

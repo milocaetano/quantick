@@ -45,13 +45,15 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             "the book worker panicked; its kept book and prints are lost"
         );
         if self.revival.gave_up {
+            self.show_fallen_worker();
             return;
         }
         self.revival.at = Some(now);
         // A reset not yet sent cannot be: the capture it restarts is gone.
         self.reject_capture_grouping_restart("book_worker_fell");
         self.kept.clear(Cleared::DataRemoved);
-        let rows = self.worker.published_base_grouping();
+        // The pane's rows, not the dead worker's: those may be another market's.
+        let rows = self.published.base_price_grouping;
         self.worker = BookWorker::start_live::<T>(&self.symbol).opening_on(rows);
         // First, so no publication goes out on other rows.
         self.worker.send(BookCommand::ApplyGroupingNow(rows));

@@ -156,6 +156,25 @@ fn a_worker_that_falls_again_at_once_stays_down_and_says_so() {
     assert!(!view.worker.fell(), "another market starts afresh");
 }
 
+/// The rows of the market left never size the next one, whoever looks first.
+#[test]
+fn a_market_changed_after_a_fall_sizes_its_own_rows() {
+    let mut view = pane_on(SYMBOL);
+    view.observe_tape_price_grid(Decimal::from(5), Some(Decimal::from(100)));
+    view.worker.flush();
+    view.sync_published();
+    let old = view.published.base_price_grouping;
+    assert_eq!(old, Decimal::from(5));
+    fall(&mut view);
+
+    view.reset_for_symbol("WDOF27");
+    assert_ne!(view.capture_grouping_now(), old);
+    view.observe_tape_price_grid(Decimal::ONE, Some(Decimal::from(100)));
+    view.worker.flush();
+    view.sync_published();
+    assert_eq!(view.published.base_price_grouping, Decimal::ONE);
+}
+
 /// No other test may pass over a book worker that panicked in it.
 #[test]
 #[should_panic(expected = "the book worker panicked during this test")]
