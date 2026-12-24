@@ -532,6 +532,13 @@ fn a_log_out_during_the_wait_gives_up_nothing() {
     desk.settle();
     assert_eq!(desk.log(), "submit -2, close 1");
     assert_eq!(desk.net(), 0);
+    let unknown = |event: &VenueEvent| {
+        matches!(
+            event,
+            VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+        )
+    };
+    assert!(!desk.said.iter().any(unknown), "{:?}", desk.said);
 }
 
 /// An order whose answer was lost fills in parts: the exit waits for all.
