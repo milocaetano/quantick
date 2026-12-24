@@ -33,4 +33,4 @@ pub use crate::script_runtime::NOT_JAVASCRIPT;
 pub use compiled::{ArmRefusal, Script, ScriptFault};
 pub use instance::{ArmSpec, ScriptInstance, ScriptState};
 pub use placement::{ResolvedPlacement, ScriptPlacement};
-pub use trigger::{SCRIPT_FAULT, ScriptTrigger, WARMUP_BARS};
+pub use trigger::{SCRIPT_FAULT, ScriptTrigger};

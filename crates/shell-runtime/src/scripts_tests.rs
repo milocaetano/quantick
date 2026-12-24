@@ -241,7 +241,7 @@ mod on_a_tape {
                 ..ArmSpec::alarm(side)
             },
         };
-        strategies.arm_script(request, |_| Vec::new())
+        strategies.arm_script(request, Vec::new)
     }
 
     /// Close each of `bars` on the pane in turn; the indexes that rang.
@@ -409,7 +409,7 @@ mod on_a_tape {
                 spec: ArmSpec::alarm(side),
             };
             let warmup = bricks[..split].to_vec();
-            (strategies.arm_script(request, |_| warmup)).expect("the example arms");
+            (strategies.arm_script(request, || warmup)).expect("the example arms");
             let mut account = account(&dir, LockRules::default());
             let mut port = TabPaper::new(&mut account);
             let rang = run_with_poc(&mut strategies, &mut port, &bricks[split..]);

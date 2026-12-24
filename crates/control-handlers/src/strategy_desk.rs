@@ -30,7 +30,7 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
     self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
-    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail,
+    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail, Warmup,
 };
 use quantick_stores::script_library::ScriptLibrary;
 use quantick_trading::ActionSide;
@@ -49,7 +49,7 @@ use crate::market_tab::MarketTabHost;
 use crate::notify::{Notify, toast};
 use crate::script_strategy::{
     DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
-    ScriptStrategyHost, ScriptTab, action_words, footprint_warmup, placement, signal_action,
+    ScriptStrategyHost, ScriptTab, action_words, chart_warmup, footprint_warmup, placement, signal_action,
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
@@ -847,8 +847,11 @@ pub fn send<H: StrategyDeskHost + ?Sized>(
         symbol: &symbol,
         panes: &bar_types,
     };
-    let warmup = |pane_id: u64, depth: usize| {
-        pane(&panes, pane_id).map_or_else(Vec::new, |p| footprint_warmup(&p.series, depth))
+    let warmup = |pane_id: u64, which: Warmup| {
+        pane(&panes, pane_id).map_or_else(Vec::new, |p| match which {
+            Warmup::Drawn(depth) => footprint_warmup(&p.series, depth),
+            Warmup::Chart => chart_warmup(&p.series),
+        })
     };
     let check = |pane_id: u64, drawing: DrawingId| {
         let held = pane(&panes, pane_id).ok_or("the chart closed while the call ran")?;
