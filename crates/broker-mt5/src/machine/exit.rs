@@ -301,7 +301,7 @@ impl BrokerCore {
         // While something is unsettled its deals may only be late: what they
         // leave unexplained for now is no lasting difference.
         let lasting = self.unsettled().next().is_none();
-        if !self.torn && (lasting || half_read) {
+        if !self.torn && (lasting || half_read || unbooked.is_zero()) {
             self.unbooked = unbooked;
         }
     }

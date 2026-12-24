@@ -880,3 +880,29 @@ fn a_late_deal_of_a_doubted_order_does_not_hide_a_dropped_close() {
     assert!(desk.said.contains(&unknown), "{:?}", desk.said);
     assert_eq!(desk.net(), 2);
 }
+
+/// The stop's deal is listed late and explains the position while a buy is on
+/// its way. The buy, half read, then differs by as much as the stop did.
+#[test]
+fn a_difference_explained_late_does_not_hide_the_next_half_read_fill() {
+    let mut desk = Desk::new(2);
+    desk.exchange.net = 0;
+    desk.exchange.state();
+    desk.poll();
+    desk.order(2);
+    desk.exchange.deals.push(json!({
+        "ticket": 801, "order": 800, "position_id": 77, "side": "sell", "entry": "out",
+        "reason": "sl", "volume": "2", "price": "10000", "magic": MAGIC, "time_msc": 0,
+    }));
+    desk.accept();
+    desk.exchange.fill();
+    desk.exchange.net = 0;
+    desk.exchange.state();
+    desk.poll();
+    desk.exchange.net = 2;
+    assert_eq!(desk.venue.in_flight(), 1, "half read");
+    desk.exit(Exit::Flatten);
+    desk.settle();
+    assert_eq!(desk.net(), 0, "{}", desk.log());
+    assert!(desk.venue.is_idle());
+}
