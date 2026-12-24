@@ -261,9 +261,9 @@ its `hello`, and again when the link changes.
     same `request` again sends nothing and repeats the answer, if there is one. The
     plugin drops its queued orders of the symbol and cancels those rule 6 lets it.
     Once the cancels are answered, or after 2 s, it closes what is then open, never
-    more than the position the broker shows, or the one the plugin infers: the last
-    one the broker stated since the plugin started, plus the fills since. One venue
-    call for all of this is fine. A flatten that arrives before an earlier one of the
+    more than the position the broker shows, or the last one it stated since the
+    plugin started, in both cases corrected by the fills the plugin has seen that
+    this does not include. One venue call for all of this is fine. A flatten that arrives before an earlier one of the
     symbol has sent its closing orders replaces it: the earlier one sends none and
     answers `sent: false`. The 2 s still count from the arrival of the first flatten
     replaced this way.
@@ -279,7 +279,7 @@ its `hello`, and again when the link changes.
 ### Position Without `net`
 
 - A plugin leaves `net` out when it cannot work it out from a position it knew plus
-  the fills since: the broker has not stated one since the plugin started; the sign
+  the fills it does not include: the broker has not stated one since the plugin started; the sign
   is not known; an order was changed outside the plugin after a fill and the broker
   does not show the position; or a known fill may or may not be included. This holds
   on a simulator too, and a plugin never adds up the day's orders instead.
@@ -293,7 +293,8 @@ its `hello`, and again when the link changes.
   and symbol. Protective orders already there stay, and a cancel, a flatten and the
   kill switch still go.
 - After a position line it refuses, the core treats the position as unknown until it
-  reads another: never as the old number, never as zero.
+  reads another: never as the old number, never as zero. If the line's symbol cannot
+  be read, that goes for every symbol of the session.
 
 ### What the Core Does
 
@@ -319,8 +320,8 @@ its `hello`, and again when the link changes.
 - Every exit and every protective set is sized when it is sent, never larger than the
   position corrected by the reported fills it does not include. If that position is
   `inferred`, the trader reads that it may already be closed; without `net`, that it
-  may be open. A close that waits when `net` becomes unknown is dropped, and the
-  trader is told. An exit that would not reduce the open position is not sent, except
+  may be open. When `net` becomes unknown, a waiting exit that is not a flatten
+  is dropped, and the trader is told. An exit that would not reduce the open position is not sent, except
   a flatten, which still cancels.
 - Whenever an order of a protective set, sent or held back, could fill more than the
   open position or is on the wrong side for it, whatever changed the position, the
