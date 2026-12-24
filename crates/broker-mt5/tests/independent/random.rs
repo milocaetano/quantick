@@ -292,3 +292,36 @@ fn whatever_the_kill_switch_does_the_last_flatten_ends_flat() {
     let step = prop_oneof![4 => press(), 4 => market(), 2 => kill];
     sessions(step, None);
 }
+
+/// Found by the property above: deals listed late, then a half-read fill that
+/// makes up for them. No position is shown, or only a part.
+#[test]
+fn late_deals_beside_a_fill_that_makes_up_for_them_end_flat() {
+    use Step::{Fill, Order, Press, Pump, Swift, Torn, Withhold};
+    let close = Press(Exit::Close);
+    let torn = |most| Torn(0, most, false);
+    let cases: [(i64, Vec<Step>); 3] = [
+        (
+            2,
+            vec![Order(2), close, Withhold(true), Swift(1), Swift(1), torn(2)],
+        ),
+        (3, vec![Withhold(true), Order(3), close, Swift(3), torn(3)]),
+        (
+            -2,
+            vec![
+                Order(-1),
+                Order(1),
+                Withhold(true),
+                Pump,
+                Fill(1, 1),
+                Order(-3),
+                Pump,
+                Fill(1, 3),
+                torn(1),
+            ],
+        ),
+    ];
+    for (start, steps) in cases {
+        assert_eq!(session(start, &steps, &[]), Ok(()), "{start}, {steps:?}");
+    }
+}

@@ -76,7 +76,7 @@ impl BrokerCore {
         self.state_reads += 1;
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
-        self.apply_orders(&state.orders);
+        self.apply_orders(&state.orders, &state.deals);
         self.apply_closed_orders(&state.closed_orders, &mut events);
         self.recon.paused = true;
         self.has_state = true;

@@ -708,7 +708,7 @@ impl BrokerCore {
             CloseAmount::Partial(quantity) => quantity.min(available),
         };
         self.send_close(ticket, side, volume);
-        Vec::new()
+        self.say_if_changing()
     }
 
     fn send_close(&mut self, position: u64, side: Side, volume: Decimal) {
@@ -730,7 +730,7 @@ impl BrokerCore {
         if self.book.position().is_some() {
             return self.close(CloseAmount::All);
         }
-        Vec::new()
+        self.say_if_changing()
     }
 
     /// Latch the kill switch here at once and ask the bridge to latch its own. The bridge
