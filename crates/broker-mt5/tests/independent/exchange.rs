@@ -12,9 +12,12 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use quantick_broker_mt5::fake::FakeBridgeHandle;
+use rust_decimal::Decimal;
 use serde_json::{Value, json};
 
 pub const SYMBOL: &str = "WINZ26";
+/// Never traded here, only looked at.
+pub const OTHER: &str = "WDOZ26";
 pub const MAGIC: u64 = 7_710_001;
 
 /// What the terminal answers to the next order or close.
@@ -24,6 +27,12 @@ pub enum Answer {
     Refuse,
     /// 10012: nobody knows. It goes out this many milliseconds later, or never.
     Timeout(Option<i64>),
+    /// 10031: the trade server was lost. As above.
+    ServerLost(Option<i64>),
+    /// `order_send` returned nothing. As above.
+    Nothing(Option<i64>),
+    /// Taken, without saying under which ticket.
+    NoTicket,
 }
 
 #[derive(Debug, Clone)]
@@ -47,13 +56,26 @@ pub struct Exchange {
     /// The session is broken: what the bridge says reaches nobody.
     pub mute: bool,
     pub logged_out: bool,
+    /// Another login, flat and without history, is in.
+    pub other_login: bool,
+    /// The newest deals are not in the terminal's list yet.
+    pub withhold: bool,
+    /// What the account holds on the other asset, never traded here.
+    pub other_net: i64,
+    /// Average entry, and the points every close made: what a day must count.
+    pub average: Decimal,
+    pub realised: Decimal,
     pub log: Vec<String>,
     /// Closes that opened the other side with nothing to excuse them.
     pub crossed: Vec<String>,
     /// A press or an event on its own can cross a close already sent.
     pub excused: bool,
     halted: bool,
-    watching: bool,
+    processes: u32,
+    /// The kill switch's own closes, and when it sweeps next.
+    swept: Vec<u64>,
+    sweeps_at: i64,
+    watching: Option<String>,
     tickets: u64,
     /// Sent and not read by the bridge yet.
     inbox: VecDeque<Value>,
@@ -77,11 +99,19 @@ impl Exchange {
             queue: Vec::new(),
             mute: false,
             logged_out: false,
+            other_login: false,
+            withhold: false,
+            other_net: 0,
+            average: Decimal::from(10_000),
+            realised: Decimal::ZERO,
             log: Vec::new(),
             crossed: Vec::new(),
             excused: false,
             halted: false,
-            watching: false,
+            processes: 1,
+            swept: Vec::new(),
+            sweeps_at: 0,
+            watching: None,
             tickets: 900,
             inbox: VecDeque::new(),
             late: Vec::new(),
@@ -147,7 +177,7 @@ impl Exchange {
         let kind = request["type"].as_str().unwrap().to_owned();
         match kind.as_str() {
             "watch" => {
-                let watching = request["symbol"] == SYMBOL;
+                let watching = request["symbol"].as_str().map(str::to_owned);
                 if watching != self.watching {
                     self.closed.clear();
                     self.deals_sent = 0;
@@ -157,14 +187,24 @@ impl Exchange {
             }
             "halt" => {
                 self.halted = true;
+                self.sweeps_at = 0;
                 return json!({"retcode": null, "durable": true, "halted": true});
             }
             "resume" => {
                 self.halted = false;
+                self.swept.clear();
                 return json!({"retcode": null, "halted": false});
             }
             "submit" | "close" | "cancel" => {}
             _ => return Self::done(0),
+        }
+        if self.other_login {
+            self.log.push(format!("{kind} on another login"));
+            return json!({"retcode": 10006, "comment": "Request rejected", "order": 0});
+        }
+        if kind == "submit" && request["symbol"] != SYMBOL {
+            self.log.push("WRONG ASSET".to_owned());
+            return json!({"retcode": 10006, "comment": "Request rejected", "order": 0});
         }
         if request["expires_ms"]
             .as_i64()
@@ -172,6 +212,10 @@ impl Exchange {
         {
             self.log.push(format!("{kind} expired"));
             return json!({"retcode": null, "error": "expired: not executed"});
+        }
+        if kind == "submit" && self.halted {
+            self.log.push("submit while halted".to_owned());
+            return json!({"retcode": null, "error": "halted: no new entries"});
         }
         if kind == "cancel" {
             return self.cancel(request["order"].as_u64().unwrap());
@@ -199,15 +243,58 @@ impl Exchange {
                 self.log.push(format!("{kind} {signed} refused"));
                 json!({"retcode": 10006, "comment": "Request rejected", "order": 0})
             }
+            Answer::NoTicket => {
+                self.log.push(format!("{kind} {signed} without a ticket"));
+                let order = request["kind"].as_str().unwrap_or("market").to_owned();
+                self.enqueue(signed, close, order);
+                Self::done(0)
+            }
             Answer::Timeout(goes_out) => {
-                self.log
-                    .push(format!("{kind} {signed} timeout {goes_out:?}"));
-                self.excused = true;
-                if let Some(after) = goes_out {
-                    self.late.push((self.now + after, signed, close));
-                }
+                self.unsure(&kind, signed, close, goes_out);
                 json!({"retcode": 10012, "comment": "Request timed out", "order": 0})
             }
+            Answer::ServerLost(goes_out) => {
+                self.unsure(&kind, signed, close, goes_out);
+                json!({"retcode": 10031, "comment": "No connection", "order": 0})
+            }
+            Answer::Nothing(goes_out) => {
+                self.unsure(&kind, signed, close, goes_out);
+                json!({"retcode": null, "error": "order_send returned nothing (-10005): timeout"})
+            }
+        }
+    }
+
+    fn unsure(&mut self, kind: &str, signed: i64, close: bool, goes_out: Option<i64>) {
+        self.log
+            .push(format!("{kind} {signed} unsure {goes_out:?}"));
+        if let Some(after) = goes_out {
+            self.late.push((self.now + after, signed, close));
+        }
+    }
+
+    /// A close is at the exchange or may still get there.
+    pub fn close_pending(&self) -> bool {
+        self.queue.iter().any(|order| order.close) || self.late.iter().any(|late| late.2)
+    }
+
+    /// The kill switch's sweep, once a second while it is latched: cancel
+    /// every order but its own closes, and once none is left close.
+    fn sweep(&mut self) {
+        if !self.halted || self.now < self.sweeps_at || self.logged_out {
+            return;
+        }
+        self.sweeps_at = self.now + 1_000;
+        let theirs: Vec<u64> = (self.queue.iter().map(|order| order.ticket))
+            .filter(|ticket| !self.swept.contains(ticket))
+            .collect();
+        for ticket in &theirs {
+            self.cancel(*ticket);
+        }
+        let closing = (self.queue.iter()).any(|order| self.swept.contains(&order.ticket));
+        if theirs.is_empty() && !closing && self.net != 0 {
+            self.log.push(format!("sweep {}", -self.net));
+            let ticket = self.enqueue(-self.net, true, "market".to_owned());
+            self.swept.push(ticket);
         }
     }
 
@@ -235,15 +322,17 @@ impl Exchange {
 
     /// The bridge's session is over: what it had not read is gone, what it
     /// had not said is not said. A new process forgets its answers too.
-    pub fn new_session(&mut self, same_process: bool) {
+    pub fn new_session(&mut self, same_process: bool) -> String {
         self.inbox.clear();
         self.closed.clear();
         self.deals_sent = 0;
-        self.watching = false;
+        self.watching = None;
         self.mute = false;
         if !same_process {
             self.cache.clear();
+            self.processes += 1;
         }
+        format!("bridge-{}", self.processes)
     }
 
     // --- the exchange -------------------------------------------------------
@@ -274,6 +363,19 @@ impl Exchange {
     fn deal(&mut self, order: u64, signed: i64, reason: &str, close: bool) {
         let before = self.net;
         self.net += signed;
+        let size = Decimal::from(signed.abs());
+        let price = Decimal::from(self.price);
+        if before == 0 || before.signum() == signed.signum() {
+            let held = Decimal::from(before.abs());
+            self.average = (self.average * held + price * size) / (held + size);
+        } else {
+            let closed = Decimal::from(before.abs().min(signed.abs()));
+            let side = Decimal::from(before.signum());
+            self.realised += (price - self.average) * side * closed;
+            if signed.abs() > before.abs() {
+                self.average = price;
+            }
+        }
         let turned = self.net != 0 && before != 0 && self.net.signum() != before.signum();
         let entry = if before == 0 || before.signum() == signed.signum() {
             "in"
@@ -289,8 +391,10 @@ impl Exchange {
         if before == 0 || turned {
             self.position = order;
         }
-        self.log
-            .push(format!("[{reason} {signed}: {before} to {}]", self.net));
+        self.log.push(format!(
+            "[{reason} {signed}: {before} to {} at {}]",
+            self.net, self.price
+        ));
         let deal = self.ticket();
         self.deals.push(json!({
             "ticket": deal, "order": order, "position_id": self.position,
@@ -329,14 +433,15 @@ impl Exchange {
             self.log.push(format!("late {signed}"));
             self.enqueue(signed, close, "market".to_owned());
         }
+        self.sweep();
         let orders = self.queue.clone();
-        self.push_state((self.net, self.position), &orders);
+        self.push_state((self.net, self.position, self.average), &orders);
     }
 
     /// A fill in the middle of one read: the position is from before it, the
     /// deals from after, and the order list from either side.
     pub fn torn_state(&mut self, at: usize, most: i64, orders_from_before: bool) {
-        let position = (self.net, self.position);
+        let position = (self.net, self.position, self.average);
         let before = self.queue.clone();
         self.fill(at, most);
         let orders = if orders_from_before {
@@ -347,14 +452,60 @@ impl Exchange {
         self.push_state(position, &orders);
     }
 
-    fn push_state(&mut self, (net, position): (i64, u64), orders: &[Queued]) {
-        if !self.watching || self.mute {
+    /// The same with the protective stop as the fill in the middle.
+    pub fn torn_stop(&mut self) {
+        let position = (self.net, self.position, self.average);
+        self.stop();
+        let orders = self.queue.clone();
+        self.push_state(position, &orders);
+    }
+
+    fn push_state(&mut self, (net, position, average): (i64, u64, Decimal), orders: &[Queued]) {
+        let Some(symbol) = self.watching.clone().filter(|_| !self.mute) else {
+            return;
+        };
+        if symbol == "-" {
             return;
         }
         if self.logged_out {
             self.bridge.push(&json!({
-                "type": "state", "symbol": SYMBOL, "account": null, "halted": self.halted,
+                "type": "state", "symbol": symbol, "account": null, "halted": self.halted,
                 "positions": [], "orders": [], "deals": [], "closed_orders": [],
+            }));
+            return;
+        }
+        let elsewhere = |symbol: &str, net: i64| {
+            let own = json!({
+                "symbol": symbol, "net_volume": net.to_string(), "positions": 1, "orders": 0,
+            });
+            if net == 0 { vec![] } else { vec![own] }
+        };
+        let account = json!({
+            "login": if self.other_login { 7 } else { 1_234_567 },
+            "server": "Broker-1", "company": "Broker Ltd",
+            "trade_mode": self.trade_mode, "margin_mode": "exchange",
+            "balance": "100000.00", "currency": "BRL",
+        });
+        if symbol != SYMBOL || self.other_login {
+            let away = symbol != SYMBOL && !self.other_login;
+            let held = if away && self.other_net != 0 {
+                vec![json!({
+                    "ticket": 88, "side": if self.other_net > 0 { "buy" } else { "sell" },
+                    "volume": self.other_net.abs().to_string(), "price_open": "5000",
+                    "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0,
+                })]
+            } else {
+                vec![]
+            };
+            let own = if away {
+                elsewhere(SYMBOL, self.net)
+            } else {
+                vec![]
+            };
+            self.bridge.push(&json!({
+                "type": "state", "symbol": symbol, "halted": self.halted, "account": account,
+                "positions": held, "orders": [], "deals": [], "closed_orders": [],
+                "own_elsewhere": own,
             }));
             return;
         }
@@ -363,7 +514,7 @@ impl Exchange {
         } else {
             vec![json!({
                 "ticket": position, "side": if net > 0 { "buy" } else { "sell" },
-                "volume": net.abs().to_string(), "price_open": self.price.to_string(),
+                "volume": net.abs().to_string(), "price_open": average.to_string(),
                 "sl": null, "tp": null, "magic": MAGIC, "time_msc": 0,
             })]
         };
@@ -386,17 +537,19 @@ impl Exchange {
         let ended: Vec<Value> = (ended.iter())
             .map(|(ticket, state)| json!({"ticket": ticket, "state": state}))
             .collect();
-        let deals = self.deals[self.deals_sent..].to_vec();
-        self.deals_sent = self.deals.len();
+        let deals = if self.withhold {
+            Vec::new()
+        } else {
+            self.deals[self.deals_sent..].to_vec()
+        };
+        if !self.withhold {
+            self.deals_sent = self.deals.len();
+        }
         self.bridge.push(&json!({
             "type": "state", "symbol": SYMBOL, "halted": self.halted,
-            "account": {
-                "login": 1_234_567, "server": "Broker-1", "company": "Broker Ltd",
-                "trade_mode": self.trade_mode, "margin_mode": "exchange",
-                "balance": "100000.00", "currency": "BRL",
-            },
+            "account": account,
             "positions": positions, "orders": listed, "deals": deals,
-            "closed_orders": ended,
+            "closed_orders": ended, "own_elsewhere": elsewhere(OTHER, self.other_net),
         }));
     }
 }
