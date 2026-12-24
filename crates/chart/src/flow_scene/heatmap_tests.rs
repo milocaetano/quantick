@@ -708,7 +708,7 @@ fn hole_width(x: f64, fraction: f32, px_per_bar: f32, marks: DepthOnlyMarks) -> 
         ..event(1, x, LiquidityEvidence::AggressionAligned)
     }]
     .into();
-    let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
+    let scene = liquidity_events(frame(&projection, layout, &style), &[], marks);
     let [left, _, right, _] = *quad_rects(&scene).first()?;
     Some(right - left)
 }
@@ -794,7 +794,7 @@ fn a_walking_price_paints_no_band_of_ground_over_the_tape() {
         });
         projection.liquidity_events = rows.collect::<Vec<_>>().into();
         let marks = marks_on_a_tape(minutes, LANE_PX);
-        let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
+        let scene = liquidity_events(frame(&projection, layout, &style), &[], marks);
         let ground = quad_rects(&scene);
         assert_eq!(ground.len(), holes, "{minutes} min");
         for [left, _, right, _] in ground {
