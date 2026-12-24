@@ -192,13 +192,13 @@ fn launch_hooks_override_the_restored_rail_and_stage_their_stars() {
     let mut workspace = seed.workspace_state().capture_workspace();
     workspace.tabs.clear();
     workspace.favorite_tools = vec!["measure".into()];
-    workspace.chrome.as_mut().unwrap().rail_dock = ui_state::SavedRailDock::Bottom;
+    workspace.chrome.as_mut().unwrap().rail_dock = SavedRailDock::Bottom;
     for &(case, env) in LAUNCH_CASES {
         launch_case(case, env, workspace.clone());
     }
 }
 
-fn launch_case(case: &str, env: Env, workspace: ui_state::Workspace) {
+fn launch_case(case: &str, env: Env, workspace: Workspace) {
     let (mut app, _, _, _) = test_app_with_workspace_and_launch(
         workspace,
         AppLaunch {

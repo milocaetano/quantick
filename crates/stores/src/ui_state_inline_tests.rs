@@ -1,4 +1,8 @@
 use super::*;
+use quantick_workspace::arrangement_document::{
+    LAYOUT_UNRECORDED, SavedChrome, SavedDockTab, SavedFocus, SavedRailDock,
+};
+use quantick_workspace::workspace_document::{MAX_WORKSPACE_NAME, clean_workspace_name};
 use std::path::PathBuf;
 
 fn temp_path(name: &str) -> PathBuf {

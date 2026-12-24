@@ -476,3 +476,32 @@ fn a_drain_tells_the_broker_the_time_before_the_prints_that_waited() {
     crate::metrics::pin_wall_clock(None);
     assert_eq!(script.borrow().prints_at, [Some(restored); 2]);
 }
+
+/// Something open at the broker keeps the tab open and on its asset, and the
+/// tab says why.
+#[test]
+fn a_tab_the_broker_holds_neither_closes_nor_changes_its_market() {
+    use quantick_paper::fake_broker::{TradeMode, broker};
+    use quantick_session::tab_core::source::{SourceOutcome, SourceRefusal};
+    let mut desk = Desk::new();
+    let tab = desk.runtime.active_tab_mut();
+    let was = tab.core.active.clone();
+    let account: &mut quantick_paper::PaperAccount = tab.paper.account_mut().borrow_mut();
+    account.attach_broker(broker(TradeMode::Demo).0);
+    account.seed(&quantick_session::tab::test_support::trade(1));
+    let entry = quantick_trading::OrderIntent::market(quantick_engine::Side::Buy, 1.into());
+    let sent = account.venue_mut().submit(entry);
+    account.handle_events(sent);
+    let why = account.leave_block().expect("an order is on its way");
+
+    tab.core.select("binance", "ETHUSDT");
+    let refused = SourceOutcome::Refused(SourceRefusal::BrokerHolds);
+    assert_eq!(tab.maybe_switch_feed(&test_config()), refused);
+    assert_eq!(tab.paper.take_toast(), Some(why.clone()));
+    let selected = (tab.core.feed_id.clone(), tab.core.symbol.clone());
+    assert_eq!((selected, &tab.core.active), (was.clone(), &was));
+
+    let id = desk.runtime.tabs.id_at(0);
+    let mut lent = Lent::new(&desk);
+    assert_eq!(desk.owners(&mut lent).tab_leave_block(id), Some(why));
+}

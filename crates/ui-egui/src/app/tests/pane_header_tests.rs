@@ -14,7 +14,7 @@ use quantick_control_wire::orderflow_settings::{
 };
 use quantick_engine::bar_selection::{BarInputAvailability, SelectionCommand};
 use quantick_orderflow::{LaneSide, LaneView};
-use quantick_stores::ui_state::PanelSection;
+use quantick_workspace::orderflow_panel::PanelSection;
 use quantick_workspace::orderflow_panel::{PANEL_MAX_WIDTH_PX, PANEL_MIN_WIDTH_PX, PanelControl};
 use serde_json::json;
 

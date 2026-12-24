@@ -17,6 +17,12 @@ pub(crate) enum BrokerLog {
         /// refused outright.
         at_fill: bool,
     },
+    /// The venue answered without saying whether it carried the request out.
+    Unclear {
+        retcode: Option<i64>,
+        comment: String,
+        request: &'static str,
+    },
     /// The venue said something about itself: its link, its account.
     Notice(String),
 }
@@ -41,6 +47,15 @@ pub(crate) fn broker_log(event: &VenueEvent) -> Option<BrokerLog> {
             comment: message.to_string(),
             request: request.map(|request| request.as_str()),
             at_fill,
+        },
+        RejectReason::Unclear {
+            code,
+            message,
+            request,
+        } => BrokerLog::Unclear {
+            retcode: *code,
+            comment: message.to_string(),
+            request: request.as_str(),
         },
         other => BrokerLog::Refused {
             retcode: None,
@@ -69,6 +84,21 @@ pub(crate) fn log_broker_event(event: &VenueEvent, route: &str, symbol: &str) {
             request,
             at_fill,
             "the broker refused"
+        ),
+        Some(BrokerLog::Unclear {
+            retcode,
+            comment,
+            request,
+        }) => tracing::warn!(
+            target: "quantick::app",
+            schema_version = 1_u8,
+            event_code = "BROKER_ANSWER_UNCLEAR",
+            route,
+            symbol,
+            retcode,
+            comment = %comment,
+            request,
+            "the broker did not say whether it was carried out"
         ),
         Some(BrokerLog::Notice(notice)) => tracing::info!(
             target: "quantick::app",

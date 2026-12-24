@@ -18,8 +18,9 @@ use quantick_workspace::workspace_commit::WorkspaceCommitSession;
 use crate::bubble_asset_store::{AssetBubblesStore, SharedAssetBubbles};
 use crate::market_settings::MarketSettingsStore;
 use crate::paths::ResolvedStorePaths;
-use crate::ui_state::{SavedTab, Workspace};
 use crate::workspaces::{WorkspaceBook, WorkspaceBookStore};
+use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::workspace_document::Workspace;
 
 /// Four named parts stay separate inside because they answer different
 /// questions and have different lifetimes — a path is fixed for the run, the
