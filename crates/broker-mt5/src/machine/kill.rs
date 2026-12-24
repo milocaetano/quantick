@@ -101,11 +101,17 @@ impl BrokerCore {
     }
 
     /// At each told time: whether what the sweep closes is still open.
+    /// Counted for one account; a state that names none leaves the count.
     pub(super) fn note_unclosed(&mut self, now_ms: i64) {
+        let Some(here) = self.account.as_ref().map(name_of) else {
+            return;
+        };
         let open = self.book.position().is_some()
             || self.recon.elsewhere.iter().any(|line| line.positions > 0);
         let left = open && self.kill.bridge && self.sweeps_here();
-        self.kill.open_since = left.then(|| self.kill.open_since.unwrap_or(now_ms));
+        let counted = self.kill.open_since.take().filter(|(of, _)| *of == here);
+        let since = counted.map_or(now_ms, |(_, since)| since);
+        self.kill.open_since = left.then_some((here, since));
     }
 
     /// What to say while the halt is for another account, or for none known,
@@ -119,8 +125,10 @@ impl BrokerCore {
         if !self.kill.latched {
             return None;
         }
-        let late = (self.kill.open_since.zip(self.silence.clock))
-            .filter(|(since, now)| now.saturating_sub(*since) >= SWEEP_LATE_MS)
+        let late = (self.kill.open_since.as_ref().zip(self.silence.clock))
+            .filter(|((of, since), now)| {
+                Some(of) == here.as_ref() && now.saturating_sub(*since) >= SWEEP_LATE_MS
+            })
             .map(|_| " A position on this account is not closed yet, check the terminal.");
         if others.is_empty() && self.halted_here() {
             return late.map(|late| format!("The kill switch is on.{late}"));

@@ -368,3 +368,21 @@ fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
         }
     }
 }
+
+/// Each account has its own wait, and a state that names none ends none.
+#[test]
+fn the_wait_of_a_position_left_open_belongs_to_its_account() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    for second in 1..=30 {
+        let login = if second <= 10 { LOGIN } else { OTHER };
+        let mut line = state(login, Some(&[LOGIN, OTHER]));
+        if second == 15 {
+            line["account"] = Value::Null;
+        }
+        bridge.push(&line);
+        venue.poll();
+        venue.tick(second * 1_000);
+        let said = note(&venue).contains("not closed yet");
+        assert_eq!(said, second >= 23, "at {second} s");
+    }
+}

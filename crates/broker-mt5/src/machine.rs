@@ -326,9 +326,8 @@ struct KillSwitch {
     halted_from: u64,
     /// The bridge's answer to the last halt: whether it wrote its halt file.
     durable: Option<bool>,
-    /// Since when the bridge sweeps the account logged in and something is
-    /// still open there.
-    open_since: Option<i64>,
+    /// The account the bridge sweeps with something still open, and since when.
+    open_since: Option<(quantick_trading::broker::HaltedAccount, i64)>,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
