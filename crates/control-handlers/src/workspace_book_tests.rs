@@ -1341,7 +1341,11 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
             (prompt.title.as_str(), prompt.note),
             ("Close quantick", None)
         );
-        assert!(prompt.body.starts_with("line.js has edits"));
+        // True of an indicator, checked first, and of a strategy, which is not.
+        let body = "line.js has edits that are not saved. \
+                    If saving them fails, quantick stays open and says why.";
+        assert_eq!(prompt.body, body);
+        assert!(menu.asking(), "the window's keys stand down for it");
         let answers = ["Cancel", "Close without saving", "Save and close"];
         assert_eq!(prompt.buttons, answers);
         assert_eq!((prompt.enter, prompt.escape), (2, 0));
@@ -1359,6 +1363,31 @@ fn an_exit_asks_about_the_script_panel_s_edits() {
         let saved = WorkspaceCommand::ScriptSaved(None);
         row(&mut host, &mut access, &actor, &mut menu, saved);
         assert!(menu.close.take_exit());
+    }
+}
+
+/// Script edits made while a tab's question is up are asked about in turn, and
+/// ones saved by then are not.
+#[test]
+fn an_exit_looks_at_the_script_once_the_tabs_are_answered() {
+    for (at_first, by_then) in [(None, Some("line.js")), (Some("line.js"), None)] {
+        let (mut host, mut access, actor) = parts();
+        edit(&mut host, 1);
+        host.unsaved_script = at_first.map(str::to_owned);
+        let mut menu = WorkspaceMenuState::default();
+        let exit = WorkspaceCommand::Close(CloseScope::App, vec![1, 2]);
+        row(&mut host, &mut access, &actor, &mut menu, exit);
+        assert_eq!(close_prompt(&menu.close).unwrap().title, "Close SYM1");
+        host.unsaved_script = by_then.map(str::to_owned);
+        let discard = || WorkspaceCommand::AnswerClose(CloseAnswer::CloseWithoutSaving);
+        row(&mut host, &mut access, &actor, &mut menu, discard());
+        let asked = menu.close.script_question().map(|asked| &*asked.name);
+        assert_eq!(asked, by_then);
+        assert_eq!(menu.close.take_exit(), by_then.is_none());
+        if by_then.is_some() {
+            row(&mut host, &mut access, &actor, &mut menu, discard());
+            assert!(menu.close.take_exit(), "asked once");
+        }
     }
 }
 

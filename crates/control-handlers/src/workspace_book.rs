@@ -223,13 +223,10 @@ pub fn apply_row_command<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             return None;
         }
         WorkspaceCommand::Close(scope, tabs) => {
-            if menu.close.request(scope, tabs) {
-                if let Some(book) = host.workspace_book() {
-                    book.outvote_rivals();
-                }
-                if let Some(script) = host.unsaved_script() {
-                    menu.close.hold_script(script);
-                }
+            if menu.close.request(scope, tabs)
+                && let Some(book) = host.workspace_book()
+            {
+                book.outvote_rivals();
             }
             return run_close(host, &mut to, &mut menu.close);
         }
@@ -805,7 +802,15 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             close_question(app, tab)
         }
     };
-    while let CloseStep::Settle { tab, save, scope } = queue.next(|tab| ask(app, tab)) {
+    loop {
+        let (tab, save, scope) = match queue.next(|tab| ask(app, tab)) {
+            CloseStep::Settle { tab, save, scope } => (tab, save, scope),
+            CloseStep::ReadScript => {
+                queue.script_read(app.unsaved_script());
+                continue;
+            }
+            _ => return None,
+        };
         let settled = match scope {
             CloseScope::Tabs => close_tab(app, to, tab, save).map(drop),
             CloseScope::App => settle_in_place(app, to, tab, save),
@@ -815,7 +820,6 @@ fn run_close<H: WorkspaceOwner + ?Sized, A: JournalAccess>(
             return (code_of(&error) != Some(&json!(LAST_TAB_CODE))).then_some(error.message);
         }
     }
-    None
 }
 
 /// Exit's settle, once every tab is answered (the queue defers them, so a

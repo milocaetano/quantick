@@ -121,7 +121,9 @@ impl WorkspaceMenuState {
     /// down for it, so Esc and Enter answer it alone.
     #[must_use]
     pub fn asking(&self) -> bool {
-        self.close.question().is_some() || self.switch.question().is_some()
+        self.close.question().is_some()
+            || self.close.script_question().is_some()
+            || self.switch.question().is_some()
     }
 
     /// The cell of `tab` was clicked, or its shortcut pressed: open the menu

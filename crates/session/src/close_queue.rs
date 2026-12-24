@@ -14,8 +14,8 @@
 //! the pending autosave writes) first and the discards last, so a save that
 //! fails ends the exit before anything is let go.
 //!
-//! An exit asks once more, after the tabs, when the script panel holds unsaved
-//! edits ([`CloseQueue::hold_script`]). Its save is a call the window makes, so
+//! An exit asks once more, after the tabs, when the script panel then holds
+//! unsaved edits ([`CloseStep::ReadScript`]). Its save is a call the window makes, so
 //! the queue waits for the outcome before it settles any tab: a refused save
 //! puts the question back with the reason, and the app stays open.
 
@@ -70,11 +70,11 @@ pub struct ScriptQuestion {
 /// Where an exit is with the script panel's edits.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 enum ScriptStep {
-    /// None are held, or the trader let them go, or they are saved.
+    /// To be read once every tab is answered.
     #[default]
+    Unread,
+    /// None are held, or the trader let them go, or they are saved.
     Settled,
-    /// To be asked once every tab is answered.
-    Held(ScriptQuestion),
     Asking(ScriptQuestion),
     /// The window owes the save.
     Saving(ScriptQuestion),
@@ -92,6 +92,9 @@ pub enum CloseStep {
     },
     /// A question is up: wait for [`CloseQueue::answer`].
     Ask,
+    /// Every tab is answered: tell the script panel's edits as they stand now
+    /// with [`CloseQueue::script_read`].
+    ReadScript,
     /// Save the script panel's edits, then [`CloseQueue::script_saved`].
     SaveScript,
     /// Every tab settled: the scope's close goes ahead.
@@ -134,17 +137,20 @@ impl CloseQueue {
             answered: None,
             decided: Vec::new(),
             settling: None,
-            script: ScriptStep::Settled,
+            script: ScriptStep::Unread,
         });
         true
     }
 
-    /// The exit just requested would lose the unsaved edits of script `name`.
-    pub fn hold_script(&mut self, name: String) {
-        let exit = |request: &&mut Request| request.scope == CloseScope::App;
-        if let Some(request) = self.request.as_mut().filter(exit) {
+    /// The answer to [`CloseStep::ReadScript`]: the script whose unsaved edits
+    /// the exit would lose, if any.
+    pub fn script_read(&mut self, unsaved: Option<String>) {
+        let unread = |request: &&mut Request| request.script == ScriptStep::Unread;
+        if let Some(request) = self.request.as_mut().filter(unread) {
             let refusal = None;
-            request.script = ScriptStep::Held(ScriptQuestion { name, refusal });
+            request.script = unsaved.map_or(ScriptStep::Settled, |name| {
+                ScriptStep::Asking(ScriptQuestion { name, refusal })
+            });
         }
     }
 
@@ -257,16 +263,11 @@ impl CloseQueue {
         if scope == CloseScope::Tabs {
             return self.finish(scope);
         }
-        match std::mem::take(&mut request.script) {
+        match &request.script {
+            ScriptStep::Unread => return CloseStep::ReadScript,
+            ScriptStep::Asking(_) => return CloseStep::Ask,
+            ScriptStep::Saving(_) => return CloseStep::SaveScript,
             ScriptStep::Settled => {}
-            ScriptStep::Held(asked) | ScriptStep::Asking(asked) => {
-                request.script = ScriptStep::Asking(asked);
-                return CloseStep::Ask;
-            }
-            saving @ ScriptStep::Saving(_) => {
-                request.script = saving;
-                return CloseStep::SaveScript;
-            }
         }
         // Saves and pending writes first, discards last: stable within each.
         let mut decided = std::mem::take(&mut request.decided);

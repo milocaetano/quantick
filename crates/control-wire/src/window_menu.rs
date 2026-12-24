@@ -418,7 +418,10 @@ pub fn close_prompt_body(workspace: &str, changes: &[String], followers: &[Strin
 /// The exit prompt's body when script `name` holds edits.
 #[must_use]
 pub fn exit_script_body(name: &str) -> String {
-    format!("{name} has edits that are not saved. Saving checks them as Run does.")
+    format!(
+        "{name} has edits that are not saved. \
+         If saving them fails, quantick stays open and says why."
+    )
 }
 
 /// Why the exit prompt is up again: its save was refused.

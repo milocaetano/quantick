@@ -24,9 +24,9 @@ them out and back in. A level is four spaces. Each key is one step of undo.
 
 Typing is checked after 350 ms but never saved: only Run writes it. A script
 with unsaved edits does not close, and no other opens over it, until Run saves
-them or **Discard edits** drops them. Closing quantick asks: **Save and close**
-saves them as Run does, and quantick stays open with the reason when that is
-refused; **Close without saving** drops them; **Cancel** keeps quantick open.
+them or **Discard edits** drops them. Closing quantick asks, after any tab with
+unsaved edits: **Save and close** saves them as Run does, and quantick stays open
+with the reason when that is refused; **Close without saving** drops them; **Cancel** keeps quantick open.
 When something else saves the open script, the panel shows the new text within a
 second; over unsaved edits it asks, and **Load the saved version** takes the file
 while Run replaces it.
