@@ -215,8 +215,15 @@ pub trait BrokerVenue: TradingVenue {
         crate::reconcile::ReconcileReport::default()
     }
 
-    /// The trader's ack of what [`Self::reconcile`] reported at `revision`.
+    /// The trader's ack of the mismatches [`Self::reconcile`] reported at
+    /// `revision`; the orders in doubt are [`Self::ack_doubts`]'s.
     fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    /// The trader checked the terminal for the orders in doubt reported at
+    /// `revision`: refused only when that list moved.
+    fn ack_doubts(&mut self, _revision: u64) -> Result<(), &'static str> {
         Ok(())
     }
 }

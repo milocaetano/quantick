@@ -536,7 +536,12 @@ fn a_trader_in_doubt_can_always_exit_and_is_not_kept_out() {
         let block = chart.account.entry_block();
         let revision = (chart.account.broker()).map(|venue| venue.reconcile().revision);
         let port = &mut OneTab(&mut chart.account);
-        let acked = (chart.desk).ack(port, Actor::Trader, revision.expect("a venue"));
+        let acked = (chart.desk).ack(
+            port,
+            Actor::Trader,
+            revision.expect("a venue"),
+            chart.now_ms,
+        );
         let after = chart.account.entry_block();
         random::log(&format!(
             "IN DOUBT, {case}: sent {}, blocked {block:?}, acknowledged {acked:?}, then {after:?}",
@@ -556,7 +561,12 @@ fn a_trader_in_doubt_can_always_exit_and_is_not_kept_out() {
             chart.pump();
             let revision = (chart.account.broker()).map(|venue| venue.reconcile().revision);
             let port = &mut OneTab(&mut chart.account);
-            let acked = (chart.desk).ack(port, Actor::Trader, revision.expect("a venue"));
+            let acked = (chart.desk).ack(
+                port,
+                Actor::Trader,
+                revision.expect("a venue"),
+                chart.now_ms,
+            );
             random::log(&format!("IN DOUBT, {case}, after a price: {acked:?}"));
         }
     }

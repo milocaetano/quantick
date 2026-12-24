@@ -777,19 +777,19 @@ fn an_acknowledged_broker_mismatch_is_journaled_first_and_own_exposure_elsewhere
         kind: MismatchKind::ExposureElsewhere(SymbolSummary::default()),
     };
     script.borrow_mut().reconcile.mismatches = vec![unbooked, elsewhere];
-    let refused = account.ack_reconcile(0);
+    let refused = account.ack_reconcile(0, 5_000);
     assert_eq!(refused, Err("no broker time yet to name the journal by"));
     account.seed(&print(1, 100));
     account.on_trade(&print(2, 100));
     assert_eq!(
-        account.ack_reconcile(1),
+        account.ack_reconcile(1, 5_000),
         Err("the mismatches changed since they were shown")
     );
     // A file where the symbol's folder belongs: the row cannot land.
     let folder = dir.path().join("real-trades").join("ACKX");
     std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
     std::fs::write(&folder, "").unwrap();
-    let refused = account.ack_reconcile(0);
+    let refused = account.ack_reconcile(0, 5_000);
     assert_eq!(
         refused,
         Err("the adjustment could not be journaled - nothing was acknowledged")
@@ -797,7 +797,9 @@ fn an_acknowledged_broker_mismatch_is_journaled_first_and_own_exposure_elsewhere
     assert!(script.borrow().reconcile.acked.is_empty(), "nothing acked");
 
     std::fs::remove_file(&folder).unwrap();
-    account.ack_reconcile(0).expect("journaled, then acked");
+    account
+        .ack_reconcile(0, 5_000)
+        .expect("journaled, then acked");
     assert_eq!(
         script.borrow().reconcile.acked.len(),
         1,
@@ -817,6 +819,79 @@ fn an_acknowledged_broker_mismatch_is_journaled_first_and_own_exposure_elsewhere
     );
     let parsed = quantick_sim::history::parse(&text).unwrap();
     assert!(parsed.trades.is_empty() && parsed.problems.is_empty());
+}
+
+/// With no price yet the row is named by the told time; a journal that cannot
+/// be written is said, and a mismatch beside it keeps its own rule.
+#[test]
+fn an_order_in_doubt_is_acknowledged_without_a_price_or_a_journal() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    let doubt = Mismatch {
+        symbol: "ACKX".to_owned(),
+        ticket: None,
+        kind: MismatchKind::OrderInDoubt {
+            tag: "q-1".to_owned(),
+            side: Side::Buy,
+            volume: Decimal::ONE,
+            price: None,
+        },
+    };
+    let unbooked = Mismatch {
+        symbol: "ACKX".to_owned(),
+        ticket: Some(9),
+        kind: MismatchKind::PositionUnbooked {
+            broker: Decimal::from(2),
+        },
+    };
+    for (journal, mismatch) in [(true, false), (false, false), (true, true)] {
+        let dir = ScratchDir::new("account-doubt-ack");
+        let mut account = PaperAccount::with_trades_dir(dir.path().join("paper"));
+        account.set_symbol("ACKX");
+        let (venue, script) = crate::fake_broker::broker(quantick_trading::TradeMode::Demo);
+        account.attach_broker(venue);
+        let folder = dir.path().join("real-trades").join("ACKX");
+        if !journal {
+            std::fs::create_dir_all(folder.parent().unwrap()).unwrap();
+            std::fs::write(&folder, "").unwrap();
+        }
+        script.borrow_mut().reconcile.mismatches = vec![doubt.clone()];
+        if mismatch {
+            let report = &mut script.borrow_mut().reconcile;
+            report.mismatches.push(unbooked.clone());
+            report.paused = true;
+        }
+        let changed = "the mismatches changed since they were shown";
+        assert_eq!(account.ack_reconcile(1, 1_700_000_000_000), Err(changed));
+        assert!(!folder.is_dir(), "refused, so nothing is journaled");
+
+        let said = account.ack_reconcile(0, 1_700_000_000_000);
+        let expected = match (journal, mismatch) {
+            (false, _) => {
+                Some("order in doubt cleared - not recorded, the journal could not be written")
+            }
+            (_, true) => Some(
+                "order in doubt cleared - the mismatch still waits: the broker view is settling - acknowledge again in a moment",
+            ),
+            _ => None,
+        };
+        assert_eq!(said, Ok(expected.map(str::to_owned)));
+        let left: Vec<_> = script.borrow().reconcile.unacked().cloned().collect();
+        let waits = if mismatch {
+            vec![unbooked.clone()]
+        } else {
+            Vec::new()
+        };
+        assert_eq!(left, waits, "the doubt is gone, the mismatch is not");
+        if journal {
+            let file = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+            let name = file.file_name().into_string().unwrap();
+            assert!(name.starts_with("20231114"), "{name}");
+            let text = std::fs::read_to_string(file.path()).unwrap();
+            let row = "# order with no clear answer acknowledged, outcome not known here: ";
+            assert!(text.contains(row) && text.contains("q-1"), "{text}");
+            assert!(!text.contains("position_unbooked"), "{text}");
+        }
+    }
 }
 
 /// The simulator's file slots never key the broker's closes: its two exits

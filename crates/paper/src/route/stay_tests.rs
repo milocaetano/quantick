@@ -142,7 +142,10 @@ fn an_entry_of_unknown_outcome_keeps_the_tab_until_the_next_read() {
     go_long(tabs.active());
     desk.frame(&mut tabs, LIVE, 2_000);
     script.borrow_mut().flat = true;
-    let lost = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
+    let lost = VenueEvent::Notice(VenueNotice::OutcomeUnknown {
+        request: quantick_trading::VenueRequest::Submit,
+        id: None,
+    });
     script.borrow_mut().said = vec![lost];
     show(&mut desk, &mut tabs, 2, 3_000);
     assert!(tabs.accounts[&1].broker_routed(), "stays on WIN");

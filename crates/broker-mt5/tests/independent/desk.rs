@@ -4,6 +4,7 @@
 use quantick_broker_mt5::fake::FakeBridge;
 use quantick_broker_mt5::{BrokerConfig, Mt5Venue};
 use quantick_engine::Side;
+use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
     VenueRequest,
@@ -144,8 +145,15 @@ impl Desk {
 
     /// The trader acknowledges what the panel shows.
     pub fn ack(&mut self) -> Result<(), &'static str> {
-        let revision = self.venue.reconcile().revision;
-        BrokerVenue::ack_reconcile(&mut self.venue, revision)
+        let report = self.venue.reconcile();
+        if report.unacked().any(Mismatch::is_doubt) {
+            BrokerVenue::ack_doubts(&mut self.venue, report.revision)?;
+        }
+        let report = self.venue.reconcile();
+        if report.unacked().next().is_some() {
+            BrokerVenue::ack_reconcile(&mut self.venue, report.revision)?;
+        }
+        Ok(())
     }
 
     pub fn doubts(&self) -> usize {
@@ -198,13 +206,21 @@ impl Desk {
         })
     }
 
+    /// A close was refused, or its answer said nothing sure.
     pub fn close_refused(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
                 event,
-                VenueEvent::Rejected(RejectReason::Venue {
-                    request: Some(VenueRequest::Close),
-                    ..
+                VenueEvent::Rejected(
+                    RejectReason::Venue {
+                        request: Some(VenueRequest::Close),
+                        ..
+                    } | RejectReason::Unclear {
+                        request: VenueRequest::Close,
+                        ..
+                    }
+                ) | VenueEvent::Notice(VenueNotice::NotSent {
+                    request: VenueRequest::Close
                 })
             )
         })

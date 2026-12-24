@@ -4,10 +4,10 @@
 //! Its absence from a state settles nothing. Only entries ask here: no exit,
 //! cancel or halt ever waits for one.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
-use quantick_trading::{Order, OrderId, VenueEvent, VenueRequest};
+use quantick_trading::{Order, OrderId, VenueEvent, VenueNotice, VenueRequest};
 
 use super::{BrokerCore, accepted, apply::refusal, exit::unsure};
 use crate::account::AccountFacts;
@@ -22,6 +22,9 @@ pub(super) struct Doubts {
     /// Every order sent and not ended, as it would be reported in doubt.
     pub(super) sent: BTreeMap<OrderId, Doubt>,
     open: Vec<Doubt>,
+    /// The tags of those the trader acknowledged: they hold nothing any more,
+    /// but a late deal is still theirs.
+    acked: BTreeSet<String>,
 }
 
 #[derive(Debug)]
@@ -88,15 +91,30 @@ impl BrokerCore {
             .map(|doubt| &doubt.order)
     }
 
-    /// Whether `comment` names an order in doubt: its deal is no other order's.
+    /// Whether `comment` names an order in doubt, acknowledged or not: its
+    /// deal is no other order's.
     pub(super) fn is_doubted(&self, comment: Option<&str>) -> bool {
-        comment.is_some_and(|id| (self.doubts.open.iter()).any(|doubt| doubt.is_tagged(id)))
+        comment.is_some_and(|id| {
+            self.doubts.acked.contains(id) || self.doubts.open.iter().any(|d| d.is_tagged(id))
+        })
     }
 
-    /// The trader checked the terminal himself.
-    pub(super) fn ack_doubts(&mut self) {
+    /// The trader checked the terminal himself. Refused only when `revision`
+    /// is not what is shown: never for the link, the market or the time.
+    pub fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        (self.reconcile_report().doubt_ack_block(revision)).map_or(Ok(()), Err)?;
         let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
-        (self.doubts.open).retain(|doubt| !doubt.is_on(symbol, account));
+        let acked = &mut self.doubts.acked;
+        (self.doubts.open).retain(|doubt| {
+            let shown = doubt.is_on(symbol, account);
+            if let MismatchKind::OrderInDoubt { tag, .. } = &doubt.order.kind
+                && shown
+            {
+                acked.insert(tag.clone());
+            }
+            !shown
+        });
+        Ok(())
     }
 
     /// Settle each doubt whose order `state` shows: working, filled or ended.
@@ -135,10 +153,12 @@ impl BrokerCore {
         if reply.unknown || !(accepted(reply.retcode) || unsure(reply)) {
             self.doubts.open.remove(at);
             self.recon.revision += 1;
-            return vec![VenueEvent::Rejected(refusal(
-                reply,
-                Some(VenueRequest::Submit),
-            ))];
+            let request = VenueRequest::Submit;
+            return vec![if reply.unknown {
+                VenueEvent::Notice(VenueNotice::NotSent { request })
+            } else {
+                VenueEvent::Rejected(refusal(reply, Some(request)))
+            }];
         }
         if reply.order != 0 {
             self.doubts.open[at].order.ticket = Some(reply.order);

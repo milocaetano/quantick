@@ -45,6 +45,8 @@ pub struct TwoBooks {
     pub log: Vec<String>,
     /// The next closes are refused.
     pub refuse_closes: u32,
+    /// The next entries never go out, and their answer does not say so.
+    pub unclear_entries: u32,
     /// The bridge reads nothing and says nothing, and its link is up.
     pub deaf: bool,
     watching: Option<String>,
@@ -76,6 +78,7 @@ impl TwoBooks {
             now: 0,
             log: Vec::new(),
             refuse_closes: 0,
+            unclear_entries: 0,
             deaf: false,
             watching: None,
             deals_sent: 0,
@@ -196,6 +199,11 @@ impl TwoBooks {
         if kind == "close" && self.refuse_closes > 0 {
             self.refuse_closes -= 1;
             return self.refused(format!("{symbol} close {signed}"));
+        }
+        if kind == "submit" && self.unclear_entries > 0 {
+            self.unclear_entries -= 1;
+            self.log.push(format!("{symbol} unclear {signed}"));
+            return json!({"retcode": 10012, "comment": "Request timed out", "order": 0});
         }
         self.log.push(format!("{symbol} {kind} {signed}"));
         let ticket = self.ticket();
@@ -351,6 +359,12 @@ impl TwoBooks {
             "positions": positions, "orders": orders, "deals": deals,
             "closed_orders": ended, "own_elsewhere": elsewhere,
         }));
+    }
+
+    /// A new connection of the app, to a new bridge.
+    pub fn replace_bridge(&mut self, bridge: FakeBridgeHandle) {
+        self.bridge = bridge;
+        self.reconnect(false);
     }
 
     /// The bridge's session breaks and comes back.

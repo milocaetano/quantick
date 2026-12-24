@@ -361,6 +361,12 @@ impl Exchange {
         }
     }
 
+    /// An own order nobody here sent rests at the broker.
+    pub fn stray(&mut self, left: i64) {
+        self.tag = "stray".to_owned();
+        self.enqueue(left, false, "limit".to_owned());
+    }
+
     fn enqueue(&mut self, left: i64, close: bool, kind: String) -> u64 {
         let ticket = self.ticket();
         self.queue.push(Queued {

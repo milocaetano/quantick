@@ -36,6 +36,11 @@ struct Two {
 impl Two {
     /// REAL armed on WIN, long `win` at 10000; WDO's chart, long `wdo` at 5000.
     fn long(win: i64, wdo: i64) -> Self {
+        Self::on(&[W, D], win, wdo)
+    }
+
+    /// The same with these assets on the two charts.
+    fn on(symbols: &[&str], win: i64, wdo: i64) -> Self {
         let dir = ScratchDir::new("two-books-independent");
         let (link, bridge) = FakeBridge::new();
         let config = BrokerConfig {
@@ -47,7 +52,7 @@ impl Two {
         let venue = Box::new(Mt5Venue::new(config, Box::new(link)));
         bridge.connect("bridge-1");
         let mut two = Self {
-            charts: Charts::new(dir.path(), &[W, D], venue),
+            charts: Charts::new(dir.path(), symbols, venue),
             broker: TwoBooks::new(bridge, &[(W, win, 10_000), (D, wdo, 5_000)]),
             told: Vec::new(),
             _dir: dir,
@@ -723,4 +728,74 @@ fn whatever_two_charts_do_the_day_is_exact() {
     random::try_all("two charts", 4, 1_000, &sessions, |(start, steps)| {
         run(*start, steps)
     });
+}
+
+/// One order at market from the chart under `key`: whether it went out.
+fn enters(two: &mut Two, key: u64) -> bool {
+    let before = two.broker.log.len();
+    let intent = OrderIntent::market(Side::Buy, Decimal::ONE);
+    let _ = two.at(key).try_place_intent(intent);
+    two.steps(2);
+    (two.broker.log[before..].iter()).any(|line| line.contains(" submit "))
+}
+
+/// An order on WIN is in doubt and a tab closes: the one that holds the
+/// broker, with WIN or with another asset. It may not close in silence, or
+/// what is in doubt is still known on the other tab.
+#[test]
+fn closing_a_tab_never_forgets_an_order_in_doubt() {
+    let mut wrong = Vec::new();
+    for (symbols, closes, other) in [([W, W], WIN, WDO), ([W, D], WDO, WIN)] {
+        let case = format!("{symbols:?}, tab {closes} closes");
+        let mut two = Two::on(&symbols, 0, 0);
+        two.broker.unclear_entries = 1;
+        assert!(!enters(&mut two, WIN));
+        assert!(two.at(WIN).entry_block().is_some(), "{case}: in doubt");
+        two.show(closes);
+        two.steps(5);
+        let mut free_at = None;
+        for tenth in 0..150 {
+            if two.at(closes).leave_block().is_none() {
+                free_at = Some(tenth * 100);
+                break;
+            }
+            two.step();
+        }
+        let held = two.held_by();
+        let Some(free_at) = free_at else {
+            random::log(&format!("CLOSING {case}: refused for 15 s"));
+            continue;
+        };
+        two.charts.tabs.accounts.remove(&closes);
+        two.show(other);
+        // The venue went with the tab: the app builds another.
+        if !two.charts.desk.has_venue() {
+            let (link, bridge) = FakeBridge::new();
+            let config = BrokerConfig {
+                symbol: W.to_owned(),
+                magic: MAGIC,
+                deviation_points: 10,
+                session_tag: "u".to_owned(),
+            };
+            let venue = Mt5Venue::new(config, Box::new(link));
+            two.charts.desk.install(Box::new(venue));
+            two.broker.replace_bridge(bridge);
+        }
+        two.steps(20);
+        let armed = two.charts.arm_real();
+        two.steps(20);
+        two.charts.print(other, 10_000);
+        let block = two.at(other).entry_block();
+        let entered = enters(&mut two, other);
+        random::log(&format!(
+            "CLOSING {case}: free after {free_at} ms, broker held by {held}, armed again {armed}, then {block:?}, an entry goes out {entered}, told {:?}",
+            two.told
+        ));
+        if entered {
+            wrong.push(format!(
+                "{case}: closed in silence, and the next entry went out"
+            ));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }

@@ -292,6 +292,12 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
         let crossed = !desk.exchange.crossed.is_empty();
         // Reported: flat, with an order still shown that the broker has not.
         if settled && !crossed && desk.exchange.net == 0 && desk.shown() == 0 {
+            if seen.ghosts.get() == 0 {
+                log(&format!(
+                    "GHOST {start}, {steps:?}, {after:?}: {}",
+                    desk.log()
+                ));
+            }
             count(&seen.ghosts);
             return Ok(());
         }

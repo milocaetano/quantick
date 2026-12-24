@@ -373,8 +373,8 @@ impl BrokerDesk {
             reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
                 let open: Vec<_> = r.unacked().collect();
                 let ack = open.first().map(|_| r.revision);
-                let (doubts, rest): (Vec<&Mismatch>, _) = (open.iter().copied())
-                    .partition(|m| matches!(m.kind, MismatchKind::OrderInDoubt { .. }));
+                let (doubts, rest): (Vec<&Mismatch>, _) =
+                    (open.iter().copied()).partition(|m| m.is_doubt());
                 let n = rest.len();
                 let line = |m| format!("broker and book disagree ({n}): {m}");
                 // One press acknowledges them all, so every order is named.

@@ -407,3 +407,110 @@ fn the_rest_of_an_unclear_order_is_waited_for_after_a_log_in() {
     }
     none_wrong(&wrong);
 }
+
+/// Acknowledged, and its deal comes after all with nothing on it to tell whose
+/// it is, beside another order on the same side taken without a ticket.
+#[test]
+fn a_late_deal_of_an_acknowledged_order_beside_one_without_a_ticket() {
+    let mut wrong = Vec::new();
+    for comments in KEPT {
+        for start in [0, 1, -1] {
+            for (doubted, second) in [(1, 2), (2, 1), (1, 1), (-2, -1)] {
+                for (late, wait) in [(9_000, 80), (9_000, 5), (3_000, 5)] {
+                    for (parts, press_between) in [(1, false), (3, false), (1, true), (3, true)] {
+                        let case = format!(
+                            "{comments:?}, {start}, {doubted} then {second}, late {late}, \
+                             {wait} frames, parts of {parts}, pressed between {press_between}"
+                        );
+                        let mut desk = Desk::new(start);
+                        desk.exchange.comments = comments;
+                        let answer = Answer::Code(10012, Some(late));
+                        desk.exchange.answers.push_back(answer);
+                        desk.order(doubted);
+                        for _ in 0..wait {
+                            desk.pump(100);
+                        }
+                        if let Err(why) = desk.ack() {
+                            wrong.push(format!("{case}: no acknowledgement: {why}"));
+                        }
+                        desk.exchange.answers.push_back(Answer::NoTicket);
+                        desk.order(second);
+                        desk.pump(100);
+                        // The late one goes out and is the first to fill.
+                        for _ in 0..100 {
+                            desk.pump(100);
+                            if desk.exchange.queue.len() == 2 {
+                                break;
+                            }
+                        }
+                        if let Some(last) = desk.exchange.queue.len().checked_sub(1) {
+                            desk.exchange.fill(last, parts);
+                        }
+                        desk.pump(100);
+                        let (net, shown) = (desk.exchange.net, desk.shown());
+                        if net != shown {
+                            wrong.push(format!("{case}: {net} at the broker, {shown} shown"));
+                        }
+                        if press_between {
+                            desk.exit(Exit::Flatten);
+                        } else {
+                            desk.settle();
+                            let (net, shown) = (desk.exchange.net, desk.shown());
+                            if net != shown || net != start + doubted + second {
+                                wrong.push(format!("{case}: {net} filled, {shown} shown"));
+                            }
+                            desk.exit(Exit::Flatten);
+                        }
+                        desk.settle();
+                        wrong.extend(desk.flat().err().map(|why| format!("{case}: {why}")));
+                    }
+                }
+            }
+        }
+    }
+    none_wrong(&wrong);
+}
+
+/// The book and the broker disagree and nobody acknowledges: entries wait for
+/// as long as it takes, one press still closes everything there is.
+#[test]
+fn an_unacknowledged_mismatch_never_holds_an_exit() {
+    let mut wrong = Vec::new();
+    for (what, stray, moved) in [("an order", 1, 0), ("a size", 0, 2), ("both", -1, 1)] {
+        for start in [1, 2, -2] {
+            for seconds in [1, 60, 600] {
+                for exit in [Exit::Flatten, Exit::Close] {
+                    let case = format!("{what}, {start}, {seconds} s, {exit:?}");
+                    let mut desk = Desk::new(start);
+                    if stray != 0 {
+                        desk.exchange.stray(stray);
+                    }
+                    desk.exchange.net += moved * start.signum();
+                    for _ in 0..seconds {
+                        desk.pump(1_000);
+                    }
+                    if desk.doubts() == 0 {
+                        wrong.push(format!("{case}: no mismatch reported"));
+                    }
+                    if enters(&mut desk) {
+                        wrong.push(format!("{case}: an entry went out"));
+                    }
+                    let before = desk.exchange.log.len();
+                    desk.exit(exit);
+                    desk.pump(100);
+                    let sent = (desk.exchange.log[before..].iter()).any(|l| l.starts_with("close"));
+                    desk.settle();
+                    if !sent || desk.exchange.net != 0 || desk.shown() != 0 {
+                        wrong.push(format!(
+                            "{case}: sent at once {sent}, ends {}, shown {}: {}",
+                            desk.exchange.net,
+                            desk.shown(),
+                            desk.log()
+                        ));
+                    }
+                }
+            }
+        }
+    }
+    none_wrong(&wrong);
+}

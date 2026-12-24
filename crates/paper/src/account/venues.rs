@@ -11,7 +11,7 @@ use std::path::PathBuf;
 
 use quantick_engine::Trade;
 use quantick_sim::history;
-use quantick_trading::reconcile::{Mismatch, MismatchKind};
+use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{
     Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts, Order,
     OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent,
@@ -836,19 +836,41 @@ impl PaperAccount {
         self.append_broker(trade.closed_ms, &rows)
     }
 
-    /// The trader's ack of what `revision` showed, journaled first as comment rows.
-    pub fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
+    /// The trader's ack of what `revision` showed, at the told `now_ms`. An
+    /// order in doubt is cleared whatever the market, the link or the disk do;
+    /// the answer is what is then still to be said. A mismatch is acknowledged
+    /// only once journaled ([`Self::ack_mismatches`]).
+    pub fn ack_reconcile(
+        &mut self,
+        revision: u64,
+        now_ms: i64,
+    ) -> Result<Option<String>, &'static str> {
+        let venue = self.broker().ok_or("no broker venue on this chart")?;
+        let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
+        let rows = journal_rows(DOUBT_ACKED, report.unacked().filter(|m| m.is_doubt()));
+        if rows.is_empty() {
+            return self.ack_mismatches(revision).map(|()| None);
+        }
+        (self.venue_broker_mut()).map_or(Ok(()), |venue| venue.ack_doubts(revision))?;
+        let mut said = Vec::new();
+        if !self.append_broker(stamp_ms.unwrap_or(now_ms), &rows) {
+            said.push("not recorded, the journal could not be written".to_owned());
+        }
+        if report.unacked().any(|m| !m.is_doubt())
+            && let Err(why) = self.ack_mismatches(revision)
+        {
+            said.push(format!("the mismatch still waits: {why}"));
+        }
+        let cleared = |said: String| format!("order in doubt cleared - {said}");
+        Ok((!said.is_empty()).then(|| cleared(said.join("; "))))
+    }
+
+    /// The mismatches alone, journaled first as comment rows.
+    fn ack_mismatches(&mut self, revision: u64) -> Result<(), &'static str> {
         let venue = self.broker().ok_or("no broker venue on this chart")?;
         let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
         report.ack_block(revision).map_or(Ok(()), Err)?;
-        let row = |m: &Mismatch| {
-            let lead = match m.kind {
-                MismatchKind::OrderInDoubt { .. } => DOUBT_ACKED,
-                _ => ADJUSTED,
-            };
-            lead.to_owned() + &serde_json::to_string(m).unwrap_or_default() + "\n"
-        };
-        let rows: String = report.unacked().map(row).collect();
+        let rows = journal_rows(ADJUSTED, report.unacked().filter(|m| !m.is_doubt()));
         let stamp_ms = stamp_ms.ok_or("no broker time yet to name the journal by")?;
         if !rows.is_empty() && !self.append_broker(stamp_ms, &rows) {
             return Err("the adjustment could not be journaled - nothing was acknowledged");
@@ -938,6 +960,13 @@ fn notices_of(events: &[VenueEvent]) -> Vec<VenueNotice> {
             VenueEvent::Notice(notice) => Some(notice.clone()),
             _ => None,
         })
+        .collect()
+}
+
+/// One comment row per acknowledged line, each led by `lead`.
+fn journal_rows<'a>(lead: &str, acked: impl Iterator<Item = &'a Mismatch>) -> String {
+    acked
+        .map(|m| lead.to_owned() + &serde_json::to_string(m).unwrap_or_default() + "\n")
         .collect()
 }
 
