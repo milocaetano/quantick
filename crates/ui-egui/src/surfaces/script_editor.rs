@@ -261,9 +261,13 @@ impl View {
             ui.scroll_to_rect(cursor.translate(shown.galley_pos.to_vec2()), None);
         }
         let (response, galley) = (&shown.response.response, &shown.galley);
-        let at = response
-            .hover_pos()
-            .map(|p| galley.cursor_from_pos(p - shown.galley_pos).index.0);
+        // The character under the pointer: the one left of the nearest cursor
+        // when the pointer is left of that cursor.
+        let under = |p: egui::Vec2| {
+            let at = galley.cursor_from_pos(p);
+            (at.index.0).saturating_sub(usize::from(galley.pos_from_cursor(at).min.x > p.x))
+        };
+        let at = response.hover_pos().map(|p| under(p - shown.galley_pos));
         if let Some(message) = at.and_then(|at| problems.hover(galley.text(), at)) {
             response.clone().on_hover_text_at_pointer(message);
         }

@@ -48,6 +48,13 @@ impl Problems {
     #[must_use]
     pub fn new(text: &str, found: Found, error: Option<&str>) -> Self {
         let lines = Lines::new(text);
+        // A lint error at the load error's line, or any for a syntax error,
+        // is the same mistake: it is listed once.
+        let syntax = error.is_some_and(|error| error.starts_with("JS_SYNTAX"));
+        let repeated = (found.lint.iter()).any(|finding| {
+            finding.severity == Severity::Error
+                && (syntax || Some(finding.line) == found.error_line)
+        });
         let mut problems = Self {
             text: text.to_owned(),
             ..Self::default()
@@ -62,7 +69,7 @@ impl Problems {
             problems.marks.push((bytes, finding.severity));
             problems.messages.push(finding.message);
         }
-        if let Some(error) = error {
+        if let Some(error) = error.filter(|_| !repeated) {
             let start = found.error_line.map(|line| lines.at(line, 1).1);
             problems.rows.push(Row {
                 error: true,
@@ -93,10 +100,11 @@ impl Problems {
         if text == self.text { &self.marks } else { &[] }
     }
 
-    /// What the finding under character `at` of `text` says.
+    /// What the finding under character `at` of `text` says: nothing past
+    /// a line's end.
     #[must_use]
     pub fn hover(&self, text: &str, at: usize) -> Option<&str> {
-        if text != self.text {
+        if text != self.text || text.chars().nth(at).is_none_or(|c| c == '\n') {
             return None;
         }
         let mut lint = self.rows.iter().zip(&self.messages);

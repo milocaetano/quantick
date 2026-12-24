@@ -153,3 +153,42 @@ fn a_newer_text_has_no_underline_or_hover() {
     assert_eq!(problems.hover("plot(bb)", 5), None);
     assert_eq!(problems.rows().len(), 1, "the rows stay");
 }
+
+#[test]
+fn a_load_error_the_lint_already_lists_is_listed_once() {
+    let text = "plot(close";
+    let lint = quantick_script_lint::check(text);
+    assert!(
+        lint.iter()
+            .any(|finding| finding.severity == Severity::Error)
+    );
+    let found = Found {
+        lint,
+        error_line: Some(1),
+    };
+    let problems = Problems::new(text, found, Some("JS_SYNTAX line 1: expected )"));
+    assert!(
+        problems
+            .rows()
+            .iter()
+            .all(|row| !row.text.starts_with("JS_SYNTAX"))
+    );
+    assert_eq!(problems.summary().as_deref(), Some("1 error."));
+}
+
+#[test]
+fn hover_says_nothing_past_a_line_end() {
+    let text = "plot(b)\n";
+    let found = vec![finding((1, 6), (2, 1), Severity::Error, "b")];
+    let problems = Problems::new(
+        text,
+        Found {
+            lint: found,
+            error_line: None,
+        },
+        None,
+    );
+    assert_eq!(problems.hover(text, 5), Some("b"));
+    assert_eq!(problems.hover(text, 7), None, "the line end");
+    assert_eq!(problems.hover(text, 8), None, "past the text");
+}
