@@ -243,9 +243,8 @@ type LevelKey = (SideKey, Decimal);
 /// A run changes only when the *aggregated bucket total* changes meaningfully
 /// (more than ~10% relative, or a level appearing/vanishing — see
 /// `quantity_diverged`); smaller churn is absorbed into the open run, whose
-/// recorded quantity stays the value observed when it opened. The exact
-/// totals, every change included, are kept beside the runs in an exact level
-/// log (`exact`), which reductions read.
+/// recorded quantity stays the value observed when it opened. Reductions read
+/// these runs, so they are exact only to that band ([`DEPTH_PRECISION`]).
 /// Closed runs are bounded; active levels are retained separately so a
 /// capacity limit can never corrupt the current book view.
 #[derive(Debug, Clone)]

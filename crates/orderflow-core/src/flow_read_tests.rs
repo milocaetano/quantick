@@ -650,8 +650,8 @@ fn every_fall_past_the_band_of_the_full_depth_fixture_is_read() {
     let precision = history.meta().depth_precision;
     assert_eq!(precision, dec("0.1"));
     assert!(
-        widest > Decimal::ZERO && widest <= precision,
-        "the fixture must hold moves the band absorbs, none wider: {widest}"
+        widest > Decimal::ZERO,
+        "the fixture must hold moves the band absorbs"
     );
 }
 
@@ -671,7 +671,7 @@ fn a_capped_history_reports_its_reduction_floor_and_reads_all_after_it() {
     }
     let (events, end) = read(|visit| history.reductions(window(1_000, 10_000, 4096), 1, visit));
     let FlowReadEnd::ClippedByRetention { retained_from_ms } = end else {
-        panic!("the capped log must report its clip, got {end:?}");
+        panic!("the capped history must report its clip, got {end:?}");
     };
     assert!(retained_from_ms > 1_001, "the cap evicted early depth");
     let meta = history.meta();

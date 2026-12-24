@@ -51,11 +51,14 @@
 //! Honesty rules:
 //! - Depth is exact to [`FlowReadMeta::depth_precision`], never finer: a base
 //!   bucket's run keeps its opening quantity until the live total moves past
-//!   that fraction of the larger of the two. A smaller fall is not visited; a
-//!   slow decline is visited once, at the instant it adds up past it; and
-//!   `before`, `after` and a run's quantity may each be that far from the live
-//!   total. Updates sharing one millisecond fold into one observation: a fall
-//!   a rise undid within it is not seen. The BBO steps are exact.
+//!   that fraction of the larger of the two. An update whose bucket stays
+//!   inside it is not visited; a slow decline is visited once, at the instant
+//!   it adds up past it. `before`, `after` and a run's quantity may each be
+//!   that far from the live total, so `removed`, their difference, can carry
+//!   the whole of `before`'s drift, and a range of several buckets can show a
+//!   fall while its live total rose. Updates sharing one millisecond fold into
+//!   one observation: a fall a rise undid within it is not seen. The BBO steps
+//!   are exact.
 //! - A reduction is a fall in displayed depth. Its label is
 //!   [`DepthOnly`](interaction::LiquidityEvidence::DepthOnly) or
 //!   [`AggressionAligned`](interaction::LiquidityEvidence::AggressionAligned),
@@ -93,9 +96,9 @@ use crate::interaction::{self, AggressionCluster, LiquidityEvent, cluster_aggres
 /// Version of the [`FlowRead`] contract and the shapes it visits.
 ///
 /// 4: reductions come from the liquidity runs, as [`FlowRead::resting`] does,
-/// so falls within [`FlowReadMeta::depth_precision`] are no longer visited and
-/// `before`, `after` and `removed` are exact only to it; in 3 they were the
-/// exact book.
+/// so an update that keeps its bucket within [`FlowReadMeta::depth_precision`]
+/// is no longer visited and `before` and `after` are exact only to it; in 3
+/// they were the exact book.
 pub const FLOW_READ_VERSION: u32 = 4;
 
 /// Most items one read visits before it is truncated.

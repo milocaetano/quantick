@@ -100,7 +100,8 @@ pub struct LiquidityEvent {
     pub before: Decimal,
     /// Displayed quantity after the reduction's instant.
     pub after: Decimal,
-    /// `before - after`, as exact as `before`.
+    /// `before - after`: it carries the drift of both totals, so it can exceed
+    /// what the book lost at this instant.
     pub removed: Decimal,
     /// Reduction divided by `before`.
     pub fraction: f32,
