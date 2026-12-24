@@ -179,10 +179,10 @@ pub fn draw_marked(
         let room = inner.with_min_x(left);
         side_control(&band, room, salt, segments, words, painted, &mut intent);
         let height = palette.layout(SEGMENT_HEIGHT_PX);
-        let mut right = inner.right();
+        let mut key_left = inner.right() - lamp_px - GEAR_KEY_PX;
         for key in header_scene::band_keys(row.settings_open, lamp) {
-            let rect = key_rect(right - GEAR_KEY_PX, GEAR_KEY_PX, inner, height);
-            right = rect.left() - SEGMENT_GAP_PX;
+            let rect = key_rect(key_left, GEAR_KEY_PX, inner, height);
+            key_left = rect.right() + SEGMENT_GAP_PX;
             bare_key(&band, rect, salt, &key, painted, &mut intent);
         }
     }

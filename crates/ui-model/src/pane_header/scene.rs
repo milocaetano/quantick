@@ -353,8 +353,9 @@ impl BandKey {
     }
 }
 
-/// The band's bare keys from its right edge inwards: the ground's lamp where
-/// the theme has two grounds (`lamp` says whether it is lit), then the gear.
+/// The band's bare keys, left to right, ending at its right edge: the gear,
+/// then the ground's lamp where the theme has two grounds (`lamp` says
+/// whether it is lit).
 pub fn band_keys(settings_open: bool, lamp: Option<bool>) -> impl Iterator<Item = BandKey> {
     let lamp = lamp.map(|on| BandKey {
         control: PanelControl::Lights,
@@ -372,7 +373,7 @@ pub fn band_keys(settings_open: bool, lamp: Option<bool>) -> impl Iterator<Item 
         lit: false,
         press: HeaderIntent::ToggleSettings,
     };
-    lamp.into_iter().chain([gear])
+    [gear].into_iter().chain(lamp)
 }
 
 /// A bare key on the flow band (the settings gear or the ground's lamp):
