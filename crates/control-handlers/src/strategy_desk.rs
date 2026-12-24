@@ -30,7 +30,8 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::script_strategies::SignalAction;
 use quantick_session::strategy_desk::{
     self as desk, Asset, DeskAction, DeskCommand as Command, DeskLink, DeskOutcome,
-    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail, Warmup,
+    DeskSent as Sent, DeskTab, InstanceRef, StrategyDeskCommand, StrategyDeskView, StrategyDetail,
+    Warmup,
 };
 use quantick_stores::script_library::ScriptLibrary;
 use quantick_trading::ActionSide;
@@ -49,7 +50,8 @@ use crate::market_tab::MarketTabHost;
 use crate::notify::{Notify, toast};
 use crate::script_strategy::{
     DEFAULT_LIBRARY, FireAction, Placement, READ_PERMISSIONS, SCRIPT_ACTION, ScriptPane,
-    ScriptStrategyHost, ScriptTab, action_words, chart_warmup, footprint_warmup, placement, signal_action,
+    ScriptStrategyHost, ScriptTab, action_words, chart_warmup, footprint_warmup, placement,
+    signal_action,
 };
 use crate::session::SessionTab;
 use crate::tabs::{tab_closed, tab_index};
