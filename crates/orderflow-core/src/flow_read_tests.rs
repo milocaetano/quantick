@@ -493,8 +493,8 @@ fn a_page_cut_inside_a_gap_instant_resumes_it() {
 }
 
 /// Bids 100 (100 lots) and 101 (10 lots), then: 100 -> 95 at 200 and 95 -> 92
-/// at 300, both inside the display runs' 10% band; up to 108 at 400; cut to
-/// 50 at 500; bid 101 10 -> 9 at 600; and two updates at 700, 50 -> 40 -> 45.
+/// at 300, up to 108 at 400, all inside the 10% band; cut to 50 at 500; bid
+/// 101 10 -> 9 at 600, exactly the band; and two updates at 700, 50 -> 40 -> 45.
 fn churning_bid() -> LiquidityHistory {
     let mut history = LiquidityHistory::new(config());
     let snapshot = BookSnapshot::new(
@@ -521,30 +521,18 @@ fn churning_bid() -> LiquidityHistory {
 }
 
 #[test]
-fn reductions_are_the_exact_book_inside_the_churn_band() {
+fn reductions_are_cut_where_the_total_leaves_the_precision_band() {
     let history = churning_bid();
     let rows = [
         (
             "one base bucket",
             1,
-            vec![
-                (200, "100", "100", "95"),
-                (300, "100", "95", "92"),
-                (500, "100", "108", "50"),
-                (600, "101", "10", "9"),
-                (700, "100", "50", "45"),
-            ],
+            vec![(500, "100", "100", "50"), (700, "100", "50", "45")],
         ),
         (
             "two base buckets a range",
             2,
-            vec![
-                (200, "100", "110", "105"),
-                (300, "100", "105", "102"),
-                (500, "100", "118", "60"),
-                (600, "100", "60", "59"),
-                (700, "100", "59", "54"),
-            ],
+            vec![(500, "100", "110", "60"), (700, "100", "60", "55")],
         ),
     ];
     for (row, multiple, expected) in rows {
@@ -579,37 +567,81 @@ fn reductions_are_the_exact_book_inside_the_churn_band() {
     }
 }
 
-/// Every fall of a level the full-depth fixture's updates make, as the book
-/// itself shows it: `(instant, side, price, before, after)`.
-fn shadow_reductions(snapshot: &BookSnapshot, updates: &[(i64, BookDelta)]) -> Vec<Fact> {
-    let mut book: BTreeMap<(u8, Decimal), Decimal> = BTreeMap::new();
+/// A level that shrinks 5% at a time is reported each time it adds up to more
+/// than 10% below the size its run opened with, and the reports chain: nothing
+/// between the first size and the last reported one is lost.
+#[test]
+fn a_slow_decline_is_read_once_it_adds_up_past_the_band() {
+    let mut history = LiquidityHistory::new(config());
+    let (bids, asks) = (vec![level("100", "1000")], vec![level("102", "10")]);
+    let snapshot = BookSnapshot::new(10, bids, asks, BookCoverage::Full);
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    let steps = [
+        (200, "950"),
+        (300, "902"),
+        (400, "857"),
+        (500, "814"),
+        (600, "773"),
+        (700, "734"),
+        (800, "697"),
+    ];
+    for (id, (at_ms, quantity)) in (11..).zip(steps) {
+        let delta = BookDelta::new(id, id, vec![level("100", quantity)], vec![]);
+        history.apply_delta(at_ms, &delta).unwrap();
+    }
+    let (events, _) = paged(100, 10_000, MAX_FLOW_ITEMS, |w, v| {
+        history.reductions(w, 1, v)
+    });
+    let expected = [(400, "1000", "857"), (700, "857", "734")];
+    let expected: Vec<_> = expected
+        .map(|(at_ms, before, after)| (at_ms, 0, dec("100"), dec(before), dec(after)))
+        .into();
+    assert_eq!(reduction_facts(&events), expected);
+}
+
+/// Every fall past the precision band the full-depth fixture's updates make,
+/// from the quantity last reported for the level, and the largest gap seen
+/// between that quantity and the book, as a fraction of the larger.
+fn shadow_reductions(
+    snapshot: &BookSnapshot,
+    updates: &[(i64, BookDelta)],
+) -> (Vec<Fact>, Decimal) {
+    let mut reported: BTreeMap<(u8, Decimal), Decimal> = BTreeMap::new();
     for (side, levels) in [(0, snapshot.bids()), (1, snapshot.asks())] {
         for level in levels {
-            book.insert((side, level.price()), level.quantity());
+            reported.insert((side, level.price()), level.quantity());
         }
     }
-    let mut falls = Vec::new();
+    let (mut falls, mut widest) = (Vec::new(), Decimal::ZERO);
     for (at_ms, delta) in updates {
         for (side, levels) in [(0, delta.bids()), (1, delta.asks())] {
             for level in levels {
-                let before = book
+                let before = reported
                     .get(&(side, level.price()))
                     .copied()
                     .unwrap_or_default();
                 let after = level.quantity();
+                let larger = before.max(after);
+                let moved = (before - after).abs();
+                if moved * Decimal::TEN <= larger {
+                    if !larger.is_zero() {
+                        widest = widest.max(moved / larger);
+                    }
+                    continue;
+                }
                 if after < before {
                     falls.push((*at_ms, side, level.price(), before, after));
                 }
                 if after.is_zero() {
-                    book.remove(&(side, level.price()));
+                    reported.remove(&(side, level.price()));
                 } else {
-                    book.insert((side, level.price()), after);
+                    reported.insert((side, level.price()), after);
                 }
             }
         }
     }
     falls.sort();
-    falls
+    (falls, widest)
 }
 
 /// A reduction as (instant, side, bucket, before, after).
@@ -633,7 +665,7 @@ fn reduction_facts(events: &[LiquidityEvent]) -> Vec<Fact> {
 }
 
 #[test]
-fn every_reduction_of_the_full_depth_fixture_is_the_exact_book() {
+fn every_fall_past_the_band_of_the_full_depth_fixture_is_read() {
     let (snapshot, updates) = btc_depth_updates(2_000);
     let mut history = LiquidityHistory::new(config());
     history
@@ -642,23 +674,21 @@ fn every_reduction_of_the_full_depth_fixture_is_the_exact_book() {
     for (at_ms, delta) in &updates {
         history.apply_delta(*at_ms, delta).unwrap();
     }
-    let expected = shadow_reductions(&snapshot, &updates);
+    let (expected, widest) = shadow_reductions(&snapshot, &updates);
     let (events, _) = paged(1_000, 10_000, MAX_FLOW_ITEMS, |w, v| {
         history.reductions(w, 1, v)
     });
     assert_eq!(reduction_facts(&events), expected);
-    let inside_band = expected
-        .iter()
-        .filter(|(.., before, after)| (before - after) * Decimal::TEN <= *before)
-        .count();
+    let precision = history.meta().depth_precision;
+    assert_eq!(precision, dec("0.1"));
     assert!(
-        inside_band > 0,
-        "the fixture must hold falls the 10% display band would have missed"
+        widest > Decimal::ZERO,
+        "the fixture must hold moves the band absorbs"
     );
 }
 
 #[test]
-fn a_capped_exact_log_reports_its_floor_and_stays_exact_after_it() {
+fn a_capped_history_reports_its_reduction_floor_and_reads_all_after_it() {
     let capped = CaptureConfig {
         max_history_runs: 300,
         ..config()
@@ -673,7 +703,7 @@ fn a_capped_exact_log_reports_its_floor_and_stays_exact_after_it() {
     }
     let (events, end) = read(|visit| history.reductions(window(1_000, 10_000, 4096), 1, visit));
     let FlowReadEnd::ClippedByRetention { retained_from_ms } = end else {
-        panic!("the capped log must report its clip, got {end:?}");
+        panic!("the capped history must report its clip, got {end:?}");
     };
     assert!(retained_from_ms > 1_001, "the cap evicted early depth");
     let meta = history.meta();
@@ -684,9 +714,10 @@ fn a_capped_exact_log_reports_its_floor_and_stays_exact_after_it() {
     );
     assert!(
         meta.reductions_from_ms > meta.retained_from_ms,
-        "the exact log's cap sits above the history's floor"
+        "a reduction at the floor lost the depth before it"
     );
-    let expected: Vec<_> = shadow_reductions(&snapshot, &updates)
+    let (expected, _) = shadow_reductions(&snapshot, &updates);
+    let expected: Vec<_> = expected
         .into_iter()
         .filter(|(at_ms, ..)| *at_ms >= retained_from_ms)
         .collect();
