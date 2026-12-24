@@ -464,7 +464,7 @@ impl BrokerCore {
         changed
     }
 
-    fn apply_positions(&mut self, lines: &[PositionLine]) {
+    pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
         let mut own = None;
         for line in lines {
             let (Some(side), Some(quantity), Some(avg_price)) = (
@@ -523,7 +523,7 @@ impl BrokerCore {
         self.recon.held.insert(line.ticket, avg_price);
     }
 
-    fn apply_orders(&mut self, lines: &[OrderLine]) {
+    pub(super) fn apply_orders(&mut self, lines: &[OrderLine]) {
         for line in lines {
             let (Some(quantity), Some(price)) =
                 (wire::decimal(&line.volume), wire::decimal(&line.price))
@@ -614,7 +614,11 @@ impl BrokerCore {
         gone.map(ended).collect()
     }
 
-    fn apply_closed_orders(&mut self, lines: &[ClosedOrderLine], events: &mut Vec<VenueEvent>) {
+    pub(super) fn apply_closed_orders(
+        &mut self,
+        lines: &[ClosedOrderLine],
+        events: &mut Vec<VenueEvent>,
+    ) {
         for line in lines {
             match line.state.as_str() {
                 "started" | "placed" => continue,
