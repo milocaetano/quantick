@@ -395,8 +395,13 @@ impl BrokerCore {
     /// and shows a position they do not explain. For [`STALE_AFTER_MS`] at
     /// most, however many such states follow each other.
     pub(super) fn note_torn(&mut self, new_deals: bool) {
-        if self.account.is_none() || self.position_unknown() {
+        if self.account.is_none() {
             self.torn = false;
+            return;
+        }
+        if self.position_unknown() {
+            // Nothing shown to be half of a fill.
+            (self.torn, self.torn_since) = (false, None);
             return;
         }
         let unbooked = self.shown_net() - self.recon.booked;

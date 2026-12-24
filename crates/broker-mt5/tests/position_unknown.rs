@@ -168,7 +168,7 @@ fn a_flatten_goes_out_once_by_the_ticket_for_all_of_it() {
     assert_eq!(close["position"], 77);
     let volume: Decimal = close["volume"].as_str().unwrap().parse().unwrap();
     assert!(volume > dec(1_000_000_000_000), "{volume}");
-    assert!(venue.closes_in_flight() > 0);
+    assert!(venue.core().closes_in_flight() > 0);
 
     assert_eq!(
         notices(&venue.flatten()),
@@ -191,6 +191,46 @@ fn a_flatten_goes_out_once_by_the_ticket_for_all_of_it() {
     assert!(closes(&bridge).is_empty(), "nothing is left to close");
     assert!(venue.is_idle());
     assert_eq!(venue.entry_block(), None);
+}
+
+/// The bridge names how an order ended only on the connection it was sent on.
+#[test]
+fn a_filled_flatten_is_done_without_the_word_on_its_order() {
+    let (mut venue, bridge, _) = read(&long());
+    push(&mut venue, &bridge, &unknown());
+    venue.flatten();
+    accept(&bridge, &only(&bridge.take_sent(), "close"), 900);
+    let gone = Snapshot::new().deal(deal(50, 900, 77, "sell", "out", "expert", 2, 125_100));
+    push(&mut venue, &bridge, &gone);
+    assert!(venue.is_idle());
+}
+
+/// Never read, its entry price is not known: the close is said, its result is
+/// not made up. An order that fills meanwhile still leaves the list.
+#[test]
+fn deals_are_read_while_the_first_position_is_unknown() {
+    let resting = order(500, "buy", "limit", 1, 124_000, MAGIC);
+    let (mut venue, bridge, _) = read(&unknown().order(resting));
+    assert_eq!(venue.working_orders().len(), 1);
+    let filled = unknown()
+        .deal(deal(50, 500, 77, "buy", "in", "expert", 1, 124_000))
+        .closed(500, "filled");
+    push(&mut venue, &bridge, &filled);
+    assert!(venue.working_orders().is_empty(), "no order is left behind");
+    assert!(venue.position_unknown());
+
+    let stopped = Snapshot::new().deal(deal(51, 501, 77, "sell", "out", "sl", 3, 123_000));
+    let events = push(&mut venue, &bridge, &stopped);
+    let unknown_result = notices(&events).into_iter().any(|notice| {
+        matches!(notice, VenueNotice::UnattributedClose { volume, pnl_points: None, .. }
+            if volume == dec(2))
+    });
+    assert!(unknown_result, "{events:?}");
+    for _ in 0..3 {
+        push(&mut venue, &bridge, &Snapshot::new());
+        assert!(venue.is_idle());
+    }
+    assert_eq!(venue.entry_block(), None, "nothing disagrees");
 }
 
 /// The line reads again while that close is on its way: nothing more is sized

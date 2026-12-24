@@ -12,7 +12,7 @@ use rust_decimal::Decimal;
 use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
     OwnElsewhere, Pending, accepted,
-    exit::{Closing, unsure},
+    exit::{Closing, is_whole, unsure},
     signed,
 };
 use crate::account::facts_from_line;
@@ -370,17 +370,23 @@ impl BrokerCore {
             news.retain(|deal| self.deals.seen.insert(deal.ticket));
             self.apply_deals(&news, &mut events);
         } else if baseline {
+            self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
             let mut news: Vec<_> = state.deals.iter().collect();
-            news.retain(|deal| {
-                self.deals.seen.insert(deal.ticket) && self.close_tickets.contains(&deal.order)
-            });
+            news.retain(|deal| self.close_tickets.contains(&deal.order));
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
+        if self.account.is_some() && self.position_ticket.is_none() {
+            // No fill takes a close of all of it to zero: flat after one, it
+            // is done.
+            let filled = &self.recon.filled;
+            (self.closing)
+                .retain(|ticket, close| !(is_whole(close.left) && filled.contains_key(ticket)));
+        }
         self.apply_orders(&state.orders, &state.deals);
         if baseline {
             self.ids.adopted.clear();
@@ -393,10 +399,14 @@ impl BrokerCore {
                 }
             }
         }
+        // The position is read before the deals: new ones may not be in it.
+        let whole = self.account.is_some() && self.deals.seen.len() == seen;
         if baseline && self.position_unknown() {
-            // Nothing to start from: the first state that reads is the baseline.
-            self.deals.baselined = false;
-        } else if baseline {
+            self.deals.unbased = true;
+        } else if baseline || (self.deals.unbased && whole && !self.position_unknown()) {
+            if std::mem::take(&mut self.deals.unbased) {
+                self.recon.booked = self.shown_net();
+            }
             self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
@@ -441,7 +451,7 @@ impl BrokerCore {
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
         let idle = !in_flight && self.entries.is_empty() && self.closing.values().all(|c| c.filled);
-        let read = !self.account_unread() && !self.position_unknown();
+        let read = !self.account_unread() && !self.position_unknown() && !self.deals.unbased;
         self.recon.paused = !(self.has_state && idle && read);
         if self.recon.paused {
             // Two transients either side of a skip are not one that persists.
@@ -775,7 +785,7 @@ impl BrokerCore {
                 // A close the broker accepted and then dropped, in whole or
                 // in part: that much of the position is still open, and the
                 // trader has to know.
-                let unfilled = if exit::is_whole(unfilled) {
+                let unfilled = if is_whole(unfilled) {
                     "some of it".to_owned()
                 } else {
                     unfilled.normalize().to_string()
@@ -936,7 +946,10 @@ impl BrokerCore {
         } else {
             Decimal::ZERO
         };
-        if rest > Decimal::ZERO
+        if rest > Decimal::ZERO && self.deals.unbased {
+            // Of a position never read: closed, at a result nobody knows.
+            events.push(unattributed(deal, side, rest, price, None));
+        } else if rest > Decimal::ZERO
             && let Some(&open) = self.recon.held.get(&deal.position_id)
         {
             let points = signed_points(side.opposite(), open, price, rest);

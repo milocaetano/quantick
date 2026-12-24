@@ -393,6 +393,9 @@ struct DealCursor {
     /// The first logged-in state's deals are history from before this session
     /// and produce no events; after it, every unseen deal is news.
     baselined: bool,
+    /// The first state's own position did not read: what the deals make is
+    /// compared with the broker only from a state that reads on.
+    unbased: bool,
     /// The bridge has pushed a state since it was last told what to watch: a
     /// deal it sent then is not sent again.
     pushed: bool,
