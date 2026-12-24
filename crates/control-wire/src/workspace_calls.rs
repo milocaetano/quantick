@@ -400,7 +400,7 @@ crate::define_capability! {
     spec: TAB_CLOSE = {
         module: TAB_MODULE_ID,
         title: "Close a market tab",
-        description: "Closes one tab. With autosave on an edit on its way is written first and it closes at once; a tab whose copy autosave did not write (marked) asks as held edits do. With autosave off and edits held, a call without save refuses with workspace.unsaved_edits, naming the workspace, the tabs a save also changes and what changed, and closes nothing; save true writes the edits first, save false drops them. The window's last tab refuses with workspace.last_tab before anything is saved or written, and so does a tab whose asset has a position or an order open at the broker, with workspace.broker_holds.",
+        description: "Closes one tab. With autosave on an edit on its way is written first and it closes at once; a tab whose copy autosave did not write (marked) asks as held edits do. With autosave off and edits held, a call without save refuses with workspace.unsaved_edits, naming the workspace, the tabs a save also changes and what changed, and closes nothing; save true writes the edits first, save false drops them. The window's last tab refuses with workspace.last_tab before anything is saved or written, and so does a tab whose asset has a position or an order open at the broker, or one that may be, with workspace.broker_holds.",
         permissions: DESK_PERMISSIONS,
         stale_input_safety: Some(
             "A closed tab is gone, so a repeat names an unknown tab and is refused with workspace.unknown_tab; nothing else closes.",

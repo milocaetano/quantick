@@ -67,6 +67,8 @@ impl BrokerCore {
             return Vec::new();
         }
         self.link = LinkState::Lost;
+        // What has no answer yet is in doubt from here on.
+        self.recon.revision += 1;
         vec![VenueEvent::Notice(VenueNotice::LinkLost)]
     }
 

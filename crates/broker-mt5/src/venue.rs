@@ -295,7 +295,7 @@ impl BrokerVenue for Mt5Venue {
     }
 
     fn doubt_on(&self) -> Option<String> {
-        self.core.doubt_on().map(str::to_owned)
+        self.core.doubt_on()
     }
 
     fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {

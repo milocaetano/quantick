@@ -414,6 +414,8 @@ fn a_doubt_holds_only_its_symbol_and_login() {
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "back on it");
     log_in(&mut venue, &bridge, &on(SYMBOL, LOGIN + 1));
     assert_eq!(venue.entry_block(), None, "another login");
+    let named = format!("{SYMBOL} on login {LOGIN}");
+    assert_eq!(venue.core().doubt_on(), Some(named));
     log_in(&mut venue, &bridge, &on(SYMBOL, LOGIN));
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "logged in again");
 }
@@ -610,9 +612,17 @@ fn an_order_not_answered_or_in_doubt_is_known_from_any_symbol() {
     assert_eq!(venue.core().doubt_on(), None);
     venue.submit(limit());
     bridge.take_sent();
-    assert_eq!(venue.core().doubt_on(), Some(SYMBOL), "not answered yet");
+    assert_eq!(
+        venue.core().doubt_on().as_deref(),
+        Some(SYMBOL),
+        "not answered yet"
+    );
     let _ = Mt5Venue::set_symbol(&mut venue, "WDOF27");
-    assert_eq!(venue.core().doubt_on(), Some(SYMBOL), "from another symbol");
+    assert_eq!(
+        venue.core().doubt_on().as_deref(),
+        Some(SYMBOL),
+        "from another symbol"
+    );
 
     let (mut venue, bridge) = connected();
     answered(&mut venue, &bridge, limit(), reply("", 10009, "done", 501));
@@ -648,5 +658,43 @@ fn a_flatten_that_could_not_cancel_a_limit_in_doubt_says_so() {
             let times = said.iter().filter(|event| **event == not_cancelled).count();
             assert_eq!(times, usize::from(flatten), "answered {answer}: {said:?}");
         }
+    }
+}
+
+/// The bridge died before it answered and may never be back: the trader can
+/// still acknowledge the order, and a later answer or deal raises it no more.
+#[test]
+fn an_order_the_link_lost_before_its_answer_can_be_acknowledged() {
+    for (back, acknowledged) in [("bridge-1", true), ("bridge-2", true), ("bridge-1", false)] {
+        let (mut venue, bridge) = connected();
+        let shown = venue.core().reconcile_report().revision;
+        venue.submit(limit());
+        let id = only(&bridge.take_sent(), "submit")["id"].clone();
+        assert_eq!(doubts(&venue), 0, "its answer may still come");
+        bridge.disconnect();
+        venue.poll();
+        venue.tick(60_000);
+        assert_eq!(doubts(&venue), 1);
+        assert_eq!(venue.core().doubt_on().as_deref(), Some(SYMBOL));
+        assert!(BrokerVenue::ack_doubts(&mut venue, shown).is_err());
+        if acknowledged {
+            let revision = venue.core().reconcile_report().revision;
+            BrokerVenue::ack_doubts(&mut venue, revision).unwrap();
+            assert_eq!(venue.core().doubt_on(), None, "the tab is free");
+        }
+        bridge.connect(back);
+        venue.poll();
+        let asked = bridge.take_sent();
+        let asked = asked.iter().any(|line| line["type"] == "submit");
+        assert_eq!(asked, !acknowledged, "asked for its answer only");
+        let mut answer = code(10012);
+        (answer["type"], answer["id"]) = (json!("reply"), id);
+        push(&mut venue, &bridge, &answer);
+        for _ in 0..2 {
+            push(&mut venue, &bridge, &Snapshot::new().line());
+        }
+        assert_eq!(doubts(&venue), usize::from(!acknowledged), "{back}");
+        let blocked = (!acknowledged).then_some(ORDER_IN_DOUBT);
+        assert_eq!(venue.entry_block(), blocked, "{back}");
     }
 }

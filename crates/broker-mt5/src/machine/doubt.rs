@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
-use quantick_trading::{Order, OrderId, VenueEvent, VenueNotice, VenueRequest};
+use quantick_trading::{LinkState, Order, OrderId, VenueEvent, VenueNotice, VenueRequest};
 
 use super::{BrokerCore, Pending, accepted, apply::refusal, exit::unsure};
 use crate::account::AccountFacts;
@@ -84,24 +84,40 @@ impl BrokerCore {
         }
     }
 
-    /// The orders in doubt on the symbol and account shown.
+    /// The orders in doubt on the symbol and account shown. With the link down
+    /// that is also one not answered yet: no answer may ever come.
     pub(super) fn in_doubt(&self) -> impl Iterator<Item = &Mismatch> {
-        (self.doubts.open.iter())
-            .filter(|doubt| doubt.is_on(&self.config.symbol, self.known_account.as_ref()))
+        let down = self.link != LinkState::Up;
+        let unanswered = self.unanswered().filter(move |_| down);
+        let any = (self.doubts.open.iter()).chain(unanswered.map(|(_, doubt)| doubt));
+        any.filter(|doubt| doubt.is_on(&self.config.symbol, self.known_account.as_ref()))
             .map(|doubt| &doubt.order)
     }
 
-    /// The symbol of an order only this venue knows may be live: in doubt, or
-    /// not answered yet. One on the symbol shown first, any other after it.
-    #[must_use]
-    pub fn doubt_on(&self) -> Option<&str> {
-        let unanswered = (self.requests.values()).filter_map(|request| match request.pending {
-            Pending::Submit(id) => self.doubts.sent.get(&id),
+    /// The new orders with no answer yet, each with its request.
+    fn unanswered(&self) -> impl Iterator<Item = (u64, &Doubt)> {
+        (self.requests.iter()).filter_map(|(number, request)| match request.pending {
+            Pending::Submit(id) => Some((*number, self.doubts.sent.get(&id)?)),
             _ => None,
-        });
-        let any = (self.doubts.open.iter().chain(unanswered)).map(|doubt| &doubt.order);
-        let order = self.in_doubt().chain(any).next()?;
-        Some(&order.symbol)
+        })
+    }
+
+    /// The symbol of an order only this venue knows may be live, in doubt or
+    /// not answered yet, and its login if that is not the one shown. One the
+    /// trader can acknowledge here comes first.
+    #[must_use]
+    pub fn doubt_on(&self) -> Option<String> {
+        if let Some(order) = self.in_doubt().next() {
+            return Some(order.symbol.clone());
+        }
+        let unanswered = self.unanswered().map(|(_, doubt)| doubt);
+        let doubt = (self.doubts.open.iter().chain(unanswered)).next()?;
+        let symbol = &doubt.order.symbol;
+        Some(if doubt.is_on(symbol, self.known_account.as_ref()) {
+            symbol.clone()
+        } else {
+            format!("{symbol} on login {}", doubt.account.login)
+        })
     }
 
     /// Whether `comment` names an order in doubt, acknowledged or not: its
@@ -116,6 +132,17 @@ impl BrokerCore {
     /// is not what is shown: never for the link, the market or the time.
     pub fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
         (self.reconcile_report().doubt_ack_block(revision)).map_or(Ok(()), Err)?;
+        let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
+        // Nothing more is asked about one whose answer the link lost.
+        let lost: Vec<u64> = (self.unanswered())
+            .filter(|(_, doubt)| self.link != LinkState::Up && doubt.is_on(symbol, account))
+            .map(|(number, _)| number)
+            .collect();
+        for number in lost {
+            if let Some(request) = self.requests.remove(&number) {
+                self.abandon(request.pending, &mut Vec::new());
+            }
+        }
         let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
         let acked = &mut self.doubts.acked;
         (self.doubts.open).retain(|doubt| {

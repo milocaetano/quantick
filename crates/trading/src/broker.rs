@@ -221,7 +221,7 @@ pub trait BrokerVenue: TradingVenue {
         Ok(())
     }
 
-    /// The symbol, watched or not, of an order that may be live and is known
+    /// The symbol, watched or not, and any other login, of an order that may be live and is known
     /// nowhere but here: this venue must not be dropped.
     fn doubt_on(&self) -> Option<String> {
         None
