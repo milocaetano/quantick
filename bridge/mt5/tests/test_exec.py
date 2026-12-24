@@ -653,5 +653,23 @@ def test_an_order_and_a_deal_carry_the_comment_of_the_request_that_placed_them()
     check("the deal's comment", [d["comment"] for d in state["deals"]] == ["q1-6"], state["deals"])
 
 
+def test_a_list_that_failed_is_never_sent_as_an_empty_one():
+    for failed in ("positions_get", "orders_get"):
+        broker = FakeBroker()
+        broker.positions = [position(ticket=77)]
+        broker.deals = [
+            ns(ticket=901, order=501, position_id=77, symbol=SYMBOL, type=0, entry=0, reason=3, volume=2.0, price=125000.0, magic=MAGIC, time_msc=5_000)
+        ]
+        s = session(broker)
+        setattr(broker, failed, lambda **_: None)
+        state = s.build_state()
+        check(f"{failed}: no account, so not read as flat", state["account"] is None and state["own_elsewhere_unknown"], state)
+        check(f"{failed}: nothing listed", (state["positions"], state["orders"], state["deals"], state["closed_orders"]) == ([], [], [], []), state)
+        delattr(broker, failed)
+        state = s.build_state()
+        check(f"{failed}: read again, all of it", [p["ticket"] for p in state["positions"]] == [77] and state["account"] is not None, state)
+        check(f"{failed}: its deal was not lost", [d["ticket"] for d in state["deals"]] == [901], state["deals"])
+
+
 if __name__ == "__main__":
     sys.exit(run_tests(dict(globals())))

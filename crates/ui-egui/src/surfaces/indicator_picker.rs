@@ -14,25 +14,14 @@ pub(crate) type IndicatorPickerSurface = super::Adapter<Model, View>;
 
 #[derive(Default)]
 pub(crate) struct View {
-    keyboard: Option<(Vec<egui::Event>, std::collections::HashSet<egui::Key>)>,
+    keyboard: Option<crate::widgets::HeldKeys>,
 }
 
 impl super::View<Model> for View {
     /// Hold keyboard input away from the chrome until the modal paints it.
     fn capture_keyboard(&mut self, state: &State, ctx: &egui::Context) {
         if state.picker.target.is_some() {
-            self.keyboard = Some(ctx.input_mut(|input| {
-                let mut keyboard = Vec::new();
-                input.events.retain(|event| {
-                    if crate::widgets::keyboard_event(event) {
-                        keyboard.push(event.clone());
-                        false
-                    } else {
-                        true
-                    }
-                });
-                (keyboard, std::mem::take(&mut input.keys_down))
-            }));
+            self.keyboard = Some(crate::widgets::hold_keys(ctx));
         }
     }
 
@@ -60,11 +49,8 @@ impl super::View<Model> for View {
         if session.state().picker.target.is_none() {
             return;
         }
-        if let Some((events, keys)) = self.keyboard.take() {
-            ctx.input_mut(|input| {
-                input.events.extend(events);
-                input.keys_down = keys;
-            });
+        if let Some(held) = self.keyboard.take() {
+            crate::widgets::release_keys(ctx, held);
         }
         let id = egui::Id::unique(self.id());
         let layer = egui::LayerId::new(egui::Order::Foreground, id);
@@ -175,12 +161,7 @@ impl super::View<Model> for View {
             intents.push(Intent::Close);
         }
         // The chart paints after surfaces; it must never see this modal's keys.
-        ctx.input_mut(|input| {
-            input
-                .events
-                .retain(|event| !crate::widgets::keyboard_event(event));
-            input.keys_down.clear();
-        });
+        drop(crate::widgets::hold_keys(ctx));
         for intent in intents {
             session.update(intent);
         }
@@ -281,33 +262,6 @@ pub(crate) fn effects(effects: Vec<Effect>) -> SurfaceResponse {
         !effects.is_empty(),
         super::HostEffect::IndicatorPicker(effects),
     )
-}
-
-/// The pre-draw refresh; rows only while open or a launch hook may open it in this draw.
-pub(crate) fn refresh(
-    registry: &mut super::Surfaces,
-    target: (u64, u64),
-    views: &[quantick_chart::indicator_views::IndicatorView],
-    scripts: &[quantick_stores::script_library::ScriptEntry],
-) {
-    let picker = &registry.indicator_picker.model_state.picker;
-    let open = registry.hooks_pending() || picker.target.is_some();
-    let views = if open { views } else { &[] };
-    let refresh = Intent::Refresh {
-        target,
-        scripts: scripts.to_vec(),
-        active: views
-            .iter()
-            .map(|view| ActiveEntry {
-                slot: view.slot.0,
-                label: view.label().to_owned(),
-                hidden: view.hidden,
-                errored: view.error.is_some(),
-                stale: view.stale.is_some(),
-            })
-            .collect(),
-    };
-    registry.update(super::HostIntent::IndicatorPicker(Box::new(refresh)));
 }
 
 #[cfg(test)]
