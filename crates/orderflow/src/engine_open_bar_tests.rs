@@ -2,7 +2,8 @@
 //! (`projection::heat_blocks::growing`): what it draws equals one read of
 //! the whole bar, whatever happened between builds, and a build costs what
 //! arrived, not what the bar holds.
-use super::settled_blocks_tests::{settled_against, settled_against_cold};
+use super::settled_blocks_tests::settled_against;
+use super::settled_tiles_tests::rounded;
 use super::*;
 use crate::projection::{HISTORY_EVICTED, HeatBlockStats, HeatBlocks};
 use crate::{DisplayGrouping, SettledProjection};
@@ -92,16 +93,18 @@ impl Book {
                 .map(|(price, quantity)| level(price, quantity))
                 .collect()
         };
+        self.update(0, levels(bids), levels(asks));
+    }
+
+    /// `after_ms` on, these levels change.
+    fn update(&mut self, after_ms: i64, bids: Vec<BookLevel>, asks: Vec<BookLevel>) {
+        self.session.latest_ms += after_ms;
+        let id = self.session.update_id;
         self.session.engine.handle_depth_event(DepthEvent::Update {
             symbol: "WINZ26".to_owned(),
             generation: self.generation,
             event_time_ms: self.session.latest_ms,
-            delta: BookDelta::new(
-                self.session.update_id,
-                self.session.update_id,
-                levels(bids),
-                levels(asks),
-            ),
+            delta: BookDelta::new(id, id, bids, asks),
         });
         self.session.update_id += 1;
     }
@@ -173,15 +176,48 @@ impl Book {
     }
 }
 
-/// The last bar's bands but for their colour: side, row, size and place.
-fn last_bar(settled: &SettledProjection) -> impl PartialEq + std::fmt::Debug + use<> {
-    let left = (settled.cells.iter())
-        .map(|cell| cell.x0)
-        .fold(0.0, f64::max);
-    (settled.cells.iter())
-        .filter(|cell| cell.x0 == left)
-        .map(|cell| (cell.side, cell.price_bucket, cell.quantity, cell.y0))
-        .collect::<Vec<_>>()
+/// The bands in the last of `bars` slots but for their colour: side, row,
+/// size and place.
+fn last_bar(settled: &SettledProjection, bars: usize) -> impl PartialEq + std::fmt::Debug + use<> {
+    let left = (bars - 1) as f64 / bars as f64;
+    let nano = |x: f64| (x * 1e9).round() as i64;
+    let mut bands: Vec<_> = (settled.bands().into_iter())
+        .map(|cell| (nano(cell.x0.max(left)), nano(cell.x1), cell))
+        .filter(|(x0, x1, _)| x1 > x0)
+        .map(|(x0, x1, cell)| (cell.price_bucket, x0, x1, cell.quantity, cell.side))
+        .collect();
+    bands.sort();
+    bands
+}
+
+/// Levels of one row trade sizes: its total and its largest size stand, and
+/// it is dated anew, the same wherever a read of it began.
+#[test]
+fn levels_trading_sizes_date_a_row_alike_in_every_read() {
+    for (tape, cells) in [(false, None), (false, Some(10)), (true, None)] {
+        let mut visual = config(false, 15_000);
+        visual.display_grouping = DisplayGrouping::Multiple(5);
+        visual.max_visible_cells = cells.unwrap_or(visual.max_visible_cells);
+        let mut book = Book::new(40_000, 47, visual);
+        let mut steps = Lcg(48);
+        let mut turned = [false; 11];
+        for step in 0..250 {
+            let row = steps.below(11);
+            let turn = &mut turned[usize::try_from(row).expect("a row")];
+            *turn = !*turn;
+            let (near, far) = if *turn { (500, 300) } else { (300, 500) };
+            // The second and third levels above a row's edge.
+            let price = MID + (row * 5 + 1) * TICK;
+            let asks = vec![level(price, near), level(price + TICK, far)];
+            book.update(1 + steps.below(900), Vec::new(), asks);
+            book.print();
+            let mut ask = book.newest();
+            ask.lane = tape;
+            let whole = &mut HeatBlocks::whole_open_bar();
+            let (added, whole) = settled_against(&mut book.session, &ask, whole);
+            assert_eq!(rounded(&added), rounded(&whole), "tape {tape}, step {step}");
+        }
+    }
 }
 
 /// Whether the settled half marks evicted book.
@@ -193,8 +229,25 @@ fn marks_eviction(settled: &SettledProjection) -> bool {
 fn an_open_bar_added_up_equals_one_read_of_it() {
     // The last seed opens a bar into a gap beside sealed ones.
     for seed in (1..=8_u64).chain([27]) {
+        added_up_equals_one_read(seed, true, None);
+    }
+}
+
+/// Without a tape a bar draws its runs: every one of them, and the strongest
+/// of more than the window may draw.
+#[test]
+fn an_open_bar_without_a_tape_equals_one_read_of_it() {
+    for seed in 1..=8 {
+        added_up_equals_one_read(seed, false, None);
+        added_up_equals_one_read(seed, false, Some(40));
+    }
+}
+
+fn added_up_equals_one_read(seed: u64, tape: bool, max_visible_cells: Option<usize>) {
+    {
         let mut config = config(false, 15_000);
-        config.show_depth = seed % 2 == 0;
+        config.max_visible_cells = max_visible_cells.unwrap_or(config.max_visible_cells);
+        config.show_depth = seed.is_multiple_of(2);
         if seed % 4 < 2 {
             config.display_grouping = DisplayGrouping::Native;
         }
@@ -261,11 +314,18 @@ fn an_open_bar_added_up_equals_one_read_of_it() {
                 }
             };
             let to = book.session.bars.len() - back;
-            let ask = book.ask((to.saturating_sub(3), to), centre, half_span);
+            let mut ask = book.ask((to.saturating_sub(3), to), centre, half_span);
+            ask.lane = tape;
             let before = book.stats();
             let (added, whole) =
                 settled_against(&mut book.session, &ask, &mut HeatBlocks::whole_open_bar());
-            assert_eq!(added, whole, "seed {seed}, step {step}: {name}");
+            if tape || back == 0 {
+                assert_eq!(added, whole, "seed {seed}, step {step}: {name}");
+            } else if max_visible_cells.is_none() {
+                // A slice's last bar is a tile here, and there swept anew.
+                let (added, whole) = (rounded(&added), rounded(&whole));
+                assert_eq!(added, whole, "seed {seed}, step {step}: {name}");
+            }
             // A bar that opened into a gap draws nothing beside sealed ones.
             assert!(
                 !added.cells.is_empty() || !added.tiles.is_empty(),
@@ -309,17 +369,19 @@ fn an_open_run_ends_at_the_newest_book_of_each_build() {
 
 /// The runs a build reads for one more second of book, the open bar 10, 60
 /// and 240 minutes old, and the runs stored in the end.
-fn costs_by_age(blocks: HeatBlocks) -> (Vec<u64>, u64) {
+fn costs_by_age(blocks: HeatBlocks, tape: bool) -> (Vec<u64>, u64) {
     let mut book = Book::new(24 * HOUR_MS, 3, config(false, 15_000));
     book.session.engine.settled_cache.blocks = blocks;
     let mut costs = Vec::new();
     for minutes in [10, 60, 240] {
         let age_ms = book.session.latest_ms - START_MS;
         book.advance(minutes * 60_000 - age_ms, 1_000);
-        let ask = book.newest();
+        let mut ask = book.newest();
+        ask.lane = tape;
         book.build(&ask);
         book.advance(1_000, 100);
-        let ask = book.newest();
+        let mut ask = book.newest();
+        ask.lane = tape;
         let work = book.work(&ask);
         assert_eq!(work.open_bar_reads, 0, "{minutes} min: {work:?}");
         costs.push(work.runs_swept);
@@ -330,16 +392,18 @@ fn costs_by_age(blocks: HeatBlocks) -> (Vec<u64>, u64) {
 
 #[test]
 fn a_build_costs_the_same_however_old_the_open_bar_is() {
-    let (costs, stored) = costs_by_age(HeatBlocks::default());
-    assert!(
-        costs[0] > 0 && costs[2] <= costs[0] * 2 && costs[2] * 10 < stored,
-        "runs read at 10, 60 and 240 minutes: {costs:?} of {stored}"
-    );
-    let (whole, stored) = costs_by_age(HeatBlocks::whole_open_bar());
-    assert!(
-        whole[2] * 2 > stored && whole[2] > costs[2] * 10,
-        "a bar read whole each time reads what it holds: {whole:?} of {stored}"
-    );
+    for tape in [true, false] {
+        let (costs, stored) = costs_by_age(HeatBlocks::default(), tape);
+        assert!(
+            costs[0] > 0 && costs[2] <= costs[0] * 2 && costs[2] * 10 < stored,
+            "tape {tape}, runs read at 10, 60 and 240 minutes: {costs:?} of {stored}"
+        );
+        let (whole, stored) = costs_by_age(HeatBlocks::whole_open_bar(), tape);
+        assert!(
+            whole[2] * 2 > stored && whole[2] > costs[2] * 10,
+            "a bar read whole each time reads what it holds: {whole:?} of {stored}"
+        );
+    }
 }
 
 #[test]
@@ -381,6 +445,9 @@ fn what_cannot_be_added_up_is_read_whole_and_named() {
     book.session.engine.apply_visual_config(visual);
     let ask = book.newest();
     assert_eq!(book.work(&ask).open_bar_cause, Some("reductions"));
+    let mut ask = book.newest();
+    ask.lane = false;
+    assert_eq!(book.work(&ask).open_bar_cause, Some("tape"));
 }
 
 /// Prints stop and the book goes on: the sums follow the book, not the tape.
@@ -456,35 +523,44 @@ fn retained_from_ms(book: &Book) -> i64 {
 /// holds what is left and marks the rest as evicted.
 #[test]
 fn an_eviction_inside_the_open_bar_keeps_its_heat() {
-    let (mut capped, mut free) = capped_and_free(10 * 60_000, 11, 400);
-    let mut evicted = 0;
-    for step in 0..110 {
-        for book in [&mut free, &mut capped] {
-            book.advance(5_000, 500);
+    for tape in [true, false] {
+        let (mut capped, mut free) = capped_and_free(10 * 60_000, 11, 400);
+        let mut evicted = 0;
+        for step in 0..110 {
+            for book in [&mut free, &mut capped] {
+                book.advance(5_000, 500);
+            }
+            let mut ask = capped.ask((0, 1), MID, 100);
+            ask.lane = tape;
+            let (whole, kept) = (free.build(&ask), capped.build(&ask));
+            assert_eq!(last_bar(&kept, 1), last_bar(&whole, 1), "step {step}");
+            assert!(!marks_eviction(&kept), "step {step}: the bar is whole");
+            let open_ms = capped.session.bars[0].open_time;
+            evicted += usize::from(retained_from_ms(&capped) > open_ms);
         }
-        let ask = capped.ask((0, 1), MID, 100);
-        let (whole, kept) = (free.build(&ask), capped.build(&ask));
-        assert_eq!(last_bar(&kept), last_bar(&whole), "step {step}");
-        assert!(!marks_eviction(&kept), "step {step}: the bar is whole");
-        let open_ms = capped.session.bars[0].open_time;
-        evicted += usize::from(retained_from_ms(&capped) > open_ms);
-    }
-    assert!(evicted > 20, "the cap evicted inside the bar: {evicted}");
+        assert!(evicted > 20, "the cap evicted inside the bar: {evicted}");
 
-    let far = capped.ask((0, 1), MID + 100_000, 100);
-    capped.build(&far);
-    let ask = capped.ask((0, 1), MID, 100);
-    let kept = capped.build(&ask);
-    assert_eq!(capped.stats().open_bar_cause, Some("prices"));
-    assert_ne!(last_bar(&kept), last_bar(&free.build(&ask)), "read again");
-    assert!(marks_eviction(&kept), "the bar says its start is gone");
+        let mut far = capped.ask((0, 1), MID + 100_000, 100);
+        far.lane = tape;
+        capped.build(&far);
+        let mut ask = capped.ask((0, 1), MID, 100);
+        ask.lane = tape;
+        let kept = capped.build(&ask);
+        assert_eq!(capped.stats().open_bar_cause, Some("prices"));
+        assert_ne!(
+            last_bar(&kept, 1),
+            last_bar(&free.build(&ask), 1),
+            "read again"
+        );
+        assert!(marks_eviction(&kept), "the bar says its start is gone");
+    }
 }
 
 /// A reduction leaves with its evicted book: the prints it was matched to are
 /// gone, so one kept would turn unattributed.
 #[test]
 fn an_eviction_inside_the_open_bar_takes_its_reductions() {
-    for native_tape in [false, true] {
+    for (tape, native_tape) in [(true, false), (true, true), (false, false)] {
         let mut visual = config(false, 15_000);
         visual.live_lane.native_tape = native_tape;
         visual.max_history_runs = 300;
@@ -498,12 +574,14 @@ fn an_eviction_inside_the_open_bar_takes_its_reductions() {
                 let row = book.random.below(20);
                 book.print_at(MID + TICK + row * TICK, 0);
             }
-            let ask = book.newest();
+            let mut ask = book.newest();
+            ask.lane = tape;
             let (added, whole) =
                 settled_against(&mut book.session, &ask, &mut HeatBlocks::whole_open_bar());
             assert_eq!(
-                added.liquidity_events, whole.liquidity_events,
-                "native tape {native_tape}, step {step}"
+                (&added.liquidity_events, &added.live_events),
+                (&whole.liquidity_events, &whole.live_events),
+                "tape {tape}, native {native_tape}, step {step}"
             );
             drawn += whole.liquidity_events.len();
             let first_ms = ask.closed.first().map_or(i64::MAX, |bar| bar.open_time);
@@ -541,65 +619,63 @@ fn book_evicted_between_builds_is_marked() {
 /// the view left it and came back.
 #[test]
 fn a_retention_inside_the_open_bar_keeps_its_heat() {
-    let retained = HeatmapConfig {
-        retention_ms: 60_000,
-        ..config(false, 15_000)
-    };
-    let mut kept = Book::new(5 * 60_000, 37, retained);
-    let mut free = Book::new(5 * 60_000, 37, config(false, 15_000));
-    for step in 0..130 {
-        for book in [&mut free, &mut kept] {
-            book.advance(5_000, 500);
+    for tape in [true, false] {
+        let retained = HeatmapConfig {
+            retention_ms: 60_000,
+            ..config(false, 15_000)
+        };
+        let mut kept = Book::new(5 * 60_000, 37, retained);
+        let mut free = Book::new(5 * 60_000, 37, config(false, 15_000));
+        for step in 0..130 {
+            for book in [&mut free, &mut kept] {
+                book.advance(5_000, 500);
+            }
+            let bars = kept.session.bars.len();
+            if bars > 1 && step % 10 == 0 {
+                let mut away = kept.ask((0, 1), MID, 100);
+                away.lane = tape;
+                kept.build(&away);
+            }
+            let mut ask = kept.ask((bars - 1, bars), MID, 100);
+            ask.lane = tape;
+            let (whole, drawn) = (free.build(&ask), kept.build(&ask));
+            assert_eq!(last_bar(&drawn, 1), last_bar(&whole, 1), "step {step}");
         }
-        let bars = kept.session.bars.len();
-        if bars > 1 && step % 10 == 0 {
-            let away = kept.ask((0, 1), MID, 100);
-            kept.build(&away);
-        }
-        let ask = kept.ask((bars - 1, bars), MID, 100);
-        let (whole, drawn) = (free.build(&ask), kept.build(&ask));
-        assert_eq!(last_bar(&drawn), last_bar(&whole), "step {step}");
+        assert!(kept.session.bars.len() > 2, "through bar closes");
     }
-    assert!(kept.session.bars.len() > 2, "through bar closes");
 }
 
 #[test]
 fn a_bar_that_lost_its_first_book_closes_with_what_it_drew() {
-    let (mut capped, mut free) = capped_and_free(60_000, 13, 60);
-    let bands = |settled: &SettledProjection| -> Vec<_> {
-        (settled.tiles[0].cells.iter())
-            .map(|cell| (cell.side, cell.price_bucket, cell.quantity))
-            .collect()
-    };
-    let mut closed = 0;
-    for step in 0..80 {
-        for book in [&mut free, &mut capped] {
-            book.advance(1_000, 250);
-        }
-        let ask = capped.newest();
-        let (whole, kept) = (free.build(&ask), capped.build(&ask));
-        assert_eq!(last_bar(&kept), last_bar(&whole), "step {step}: open bar");
-        let floor = retained_from_ms(&capped);
-        let [first, second] = &capped.session.bars[..] else {
-            continue;
+    for tape in [true, false] {
+        let (mut capped, mut free) = capped_and_free(60_000, 13, 60);
+        let bands = |settled: &SettledProjection| -> Vec<_> {
+            (settled.tiles[0].cells.iter())
+                .map(|cell| (cell.side, cell.price_bucket, cell.quantity))
+                .collect()
         };
-        if floor > first.open_time && floor < second.open_time && !kept.tiles.is_empty() {
-            closed += 1;
-            assert_eq!(bands(&kept), bands(&whole), "step {step}: closed bar");
+        let mut closed = 0;
+        for step in 0..80 {
+            for book in [&mut free, &mut capped] {
+                book.advance(1_000, 250);
+            }
+            let mut ask = capped.newest();
+            ask.lane = tape;
+            let (whole, kept) = (free.build(&ask), capped.build(&ask));
+            assert_eq!(
+                last_bar(&kept, capped.session.bars.len().min(3)),
+                last_bar(&whole, capped.session.bars.len().min(3)),
+                "step {step}: open bar"
+            );
+            let floor = retained_from_ms(&capped);
+            let [first, second] = &capped.session.bars[..] else {
+                continue;
+            };
+            if floor > first.open_time && floor < second.open_time && !kept.tiles.is_empty() {
+                closed += 1;
+                assert_eq!(bands(&kept), bands(&whole), "step {step}: closed bar");
+            }
         }
+        assert!(closed > 0, "a closed bar outlived its first book");
     }
-    assert!(closed > 0, "a closed bar outlived its first book");
-}
-
-/// Without a tape a bar draws its runs one by one: read whole, and counted.
-#[test]
-fn a_chart_without_the_tape_reads_the_open_bar_whole() {
-    let mut book = Book::new(HOUR_MS, 17, config(false, 15_000));
-    book.advance(30_000, 200);
-    let mut ask = book.newest();
-    ask.lane = false;
-    let work = book.work(&ask);
-    assert_eq!(work.open_bar_cause, Some("no_tape"));
-    let (kept, cold) = settled_against_cold(&mut book.session, &ask);
-    assert_eq!(kept, cold);
 }
