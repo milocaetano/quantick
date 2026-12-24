@@ -1,6 +1,8 @@
 //! A reference execution plugin: it keeps every rule of the execution section
 //! and trades with a `FakeBroker`, so nothing it does leaves this machine.
 //!
+//! It is not an example to copy: a fault breaks one rule at nearly every branch.
+//!
 //! Launched as the protocol says. The `--config` file is one JSON object; an
 //! unknown key is refused. All keys but `broker` are optional:
 //!
@@ -958,8 +960,6 @@ impl Plugin {
         self.drop_queued(|_| true);
         let status = if self.fault("drop_is_a_rejection") {
             OrderStatus::Rejected
-        } else if self.fault("drop_is_a_guess") {
-            OrderStatus::Working
         } else {
             OrderStatus::Unknown
         };

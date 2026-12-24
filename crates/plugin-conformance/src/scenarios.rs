@@ -1000,7 +1000,7 @@ fn flatten_waits_two_seconds_for_its_cancels(
         return Ok(());
     }
     // Pressed again until one closes. A wait that began again with each press would
-    // never end, so a healthy plugin has `wait` three times over to spare. A press
+    // never end, so a healthy plugin has `wait` twice over to spare. A press
     // the plugin handled before `wait` had passed replaced every one before it; on
     // a machine too slow for that, a plugin that replaces nothing is not caught.
     // Nor is, on any machine, a close less than one pause too early.
@@ -1010,7 +1010,7 @@ fn flatten_waits_two_seconds_for_its_cancels(
         if stage.broker.requests_received().iter().any(is_flatten) {
             break;
         }
-        if begun.elapsed() >= wait * 4 {
+        if begun.elapsed() >= wait * 3 {
             stage.closes(1)?;
             return ensure(
                 false,

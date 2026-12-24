@@ -8,6 +8,8 @@
 //!
 //! [`FakeBroker`] and the `fake-exec-plugin` binary are the reference pair: they
 //! pass every scenario, and stand in for a real plugin in the core's own tests.
+//! [`FakeCore`] is this contract's reading of a core, not Quantick's core: the
+//! real venue has to run the same scenarios once it exists.
 //! [`Book`] is that broker without its socket, for tests in memory. A scenario
 //! marked `core` is a sequence a correct core can produce, so it may also drive a
 //! core and a plugin together.
