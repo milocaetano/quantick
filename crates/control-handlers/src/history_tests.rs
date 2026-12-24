@@ -243,3 +243,11 @@ fn older_candles_are_asked_of_the_named_tab_and_the_answer_names_the_state() {
     let gone = call::<OlderCandlesInput>(&mut window, json!({ "tab_id": "9" }));
     assert!(gone.is_err(), "no such tab");
 }
+
+/// The toolbar's row asks by hand: only an agent's request joins a replay's trace.
+#[test]
+fn older_candles_by_hand_stay_off_a_replays_trace() {
+    use quantick_control_host::actions::ReplayTrace;
+    let spec = <OlderCandlesInput as Call<FakeWindow>>::SPEC;
+    assert_eq!(spec.replay, ReplayTrace::AgentsOnly);
+}

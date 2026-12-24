@@ -191,37 +191,3 @@ fn acts_that_toast_a_refusal_say_its_words() {
     });
     assert_eq!(toast.as_deref(), words, "the bell");
 }
-
-/// Ctrl+0 and the older candles row leave a replay's control trace as it was;
-/// the same calls from an agent are recorded.
-#[test]
-fn the_context_toggle_and_older_candles_by_hand_stay_off_a_replays_trace() {
-    use quantick_control_wire::{history::load_older_candles, workspace::fold_context};
-    use quantick_feed::replay::test_support::detached_link;
-    let dir = crate::scratch::ScratchDir::new("hand-fold-trace");
-    let session = recording_at(&dir);
-    let sidecar = quantick_control_host::trace::ReplayTraceFile::path_for(&session.path);
-    let (mut app, _commands) = app_with_history(12);
-    pick(app.active_tab_mut(), &LAYOUT_PRESETS[3]);
-    crate::shell::play_detached(app.active_tab_mut(), detached_link(session));
-    let ctx = egui::Context::default();
-    let traced = || std::fs::read_to_string(&sidecar).unwrap_or_default();
-
-    for folded in [true, false] {
-        apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleContextCharts);
-        assert_eq!(app.active_tab().canvas.folds().0, folded);
-    }
-    app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
-    assert_eq!(traced(), "", "the hand's clicks");
-
-    let calls = [
-        fold_context(true),
-        fold_context(false),
-        load_older_candles(),
-    ];
-    for call in calls {
-        let id = call.id;
-        _ = app.run_hook_action(call, ActionOrigin::Remote);
-        assert!(traced().contains(id), "an agent's {id} is recorded");
-    }
-}

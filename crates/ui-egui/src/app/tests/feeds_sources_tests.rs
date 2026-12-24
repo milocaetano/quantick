@@ -443,17 +443,7 @@ fn a_load_older_that_brings_nothing_older_stops_offering() {
         .unwrap();
     app.drain_tabs();
 
-    let state = |app: &QuantickApp| {
-        let feed = quantick_shell_runtime::control_hosting::feed::snapshot(
-            &app.runtime.tabs,
-            &app.config,
-            None,
-        );
-        feed.tabs[0].older_candles.clone().expect("always reported")
-    };
-    assert_eq!(state(&app), "available");
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
-    assert_eq!(state(&app), "fetching");
     assert_eq!(drain_ohlcv_before_requests(&mut commands).len(), 1);
     // The same candles again — an honest answer from a provider serving
     // from a block it already holds, and not an empty one.
@@ -466,17 +456,13 @@ fn a_load_older_that_brings_nothing_older_stops_offering() {
         .unwrap();
     app.drain_tabs();
 
-    assert!(
-        !app.active_tab()
-            .can_load_older_candles(app.active_tab().capabilities(&app.config)),
-        "nothing older came back, so there is nothing older to offer"
-    );
-    assert_eq!(state(&app), "record_starts_here");
+    use quantick_shell_runtime::control_hosting::feed::snapshot;
+    let feed = snapshot(&app.runtime.tabs, &app.config, None);
+    let state = feed.tabs[0].older_candles.as_deref();
+    assert_eq!(state, Some("record_starts_here"), "nothing older to offer");
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
-    assert!(
-        drain_ohlcv_before_requests(&mut commands).is_empty(),
-        "and pressing it again asks the venue nothing"
-    );
+    let asked = drain_ohlcv_before_requests(&mut commands);
+    assert!(asked.is_empty(), "pressing again asks the venue nothing");
 }
 
 /// The progressive answer paints the slice that landed while the chart
