@@ -403,7 +403,7 @@ fn a_command_by_hand_reaches_the_owner_unchanged() {
     register(&mut registry).unwrap();
     let actor = crate::test_support::FakeWindow::trader();
     let slot = 1;
-    let dropped = CanvasRect::new(-1920.333_4, 0.1, 640.7, 1.0 / 3.0);
+    let dropped = CanvasRect::new(-1_920.333_4, 0.1, 640.7, 1.0 / 3.0);
     let beside = |side| DockTarget::Beside { slot: 0, side };
     let commands = (calls().into_iter())
         .filter_map(|(_, _, command)| command)
