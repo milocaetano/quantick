@@ -41,6 +41,24 @@ fn frame_with_entries(
     );
     (output, response)
 }
+const SIZE: egui::Vec2 = egui::vec2(1000.0, 700.0);
+/// A picker already open on the first pane.
+fn opened() -> (egui::Context, IndicatorPickerSurface) {
+    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
+    surface.model_state.picker.open((0, 0));
+    (egui::Context::default(), surface)
+}
+/// The output once egui has had the passes it takes to settle its layout.
+fn settle(
+    s: &mut IndicatorPickerSurface,
+    ctx: &egui::Context,
+    size: egui::Vec2,
+) -> egui::FullOutput {
+    for _ in 0..3 {
+        frame(s, ctx, vec![], size);
+    }
+    frame(s, ctx, vec![], size).0
+}
 fn text_rect(output: &egui::FullOutput, needle: &str) -> Option<egui::Rect> {
     output.shapes.iter().find_map(|shape| match &shape.shape {
         egui::epaint::Shape::Text(text) if text.galley.text() == needle => {
@@ -103,13 +121,9 @@ fn registered_hook_opens_before_paint_and_captures_the_next_frame() {
 }
 #[test]
 fn picker_focuses_search_filters_and_escape_dismisses_at_compact_size() {
-    let ctx = egui::Context::default();
-    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-    surface.model_state.picker.open((0, 0));
+    let (ctx, mut surface) = opened();
     let size = egui::vec2(600.0, 400.0);
-    for _ in 0..3 {
-        frame(&mut surface, &ctx, vec![], size);
-    }
+    settle(&mut surface, &ctx, size);
     frame(
         &mut surface,
         &ctx,
@@ -129,13 +143,9 @@ fn picker_focuses_search_filters_and_escape_dismisses_at_compact_size() {
 /// key's own repeated press), neither closes the picker nor takes its search.
 #[test]
 fn picker_stays_open_and_searchable_under_held_shift_and_ctrl() {
-    let ctx = egui::Context::default();
-    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-    surface.model_state.picker.open((0, 0));
+    let (ctx, mut surface) = opened();
     let size = egui::vec2(600.0, 400.0);
-    for _ in 0..3 {
-        frame(&mut surface, &ctx, vec![], size);
-    }
+    settle(&mut surface, &ctx, size);
     let held = [
         (egui::Key::ShiftLeft, egui::Modifiers::SHIFT),
         (egui::Key::ControlLeft, egui::Modifiers::CTRL),
@@ -180,27 +190,15 @@ fn picker_stays_open_and_searchable_under_held_shift_and_ctrl() {
 }
 #[test]
 fn filtered_native_click_returns_original_toolbar_action() {
-    let ctx = egui::Context::default();
-    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-    surface.model_state.picker.open((0, 0));
+    let (ctx, mut surface) = opened();
     surface.model_state.picker.query = "cVd".into();
-    let size = egui::vec2(1000.0, 700.0);
-    let mut output = frame(&mut surface, &ctx, vec![], size).0;
-    for _ in 0..3 {
-        output = frame(&mut surface, &ctx, vec![], size).0;
-    }
+    let output = settle(&mut surface, &ctx, SIZE);
     assert!(text_rect(&output, "EMA(9) on close").is_none());
     let at = text_rect(&output, "CVD pane")
         .expect("filtered row visible")
         .center();
-    let pointer = |pressed| pointer_button(at, pressed);
-    frame(
-        &mut surface,
-        &ctx,
-        vec![egui::Event::PointerMoved(at), pointer(true)],
-        size,
-    );
-    let (_, response) = frame(&mut surface, &ctx, vec![pointer(false)], size);
+    frame(&mut surface, &ctx, click(at, true), SIZE);
+    let (_, response) = frame(&mut surface, &ctx, click(at, false), SIZE);
     assert_eq!(
         response.late().indicator_actions,
         vec![ToolbarAction::AddNative("native.cvd")]
@@ -209,14 +207,8 @@ fn filtered_native_click_returns_original_toolbar_action() {
 }
 #[test]
 fn picker_custom_close_dismisses_and_header_and_results_align_left() {
-    let ctx = egui::Context::default();
-    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-    surface.model_state.picker.open((0, 0));
-    let size = egui::vec2(1000.0, 700.0);
-    let mut output = frame(&mut surface, &ctx, vec![], size).0;
-    for _ in 0..3 {
-        output = frame(&mut surface, &ctx, vec![], size).0;
-    }
+    let (ctx, mut surface) = opened();
+    let output = settle(&mut surface, &ctx, SIZE);
     let title = text_rect(&output, "Indicators").unwrap();
     let category = text_rect(&output, "All indicators").unwrap();
     let ema = text_rect(&output, "EMA(9) on close").unwrap();
@@ -225,7 +217,7 @@ fn picker_custom_close_dismisses_and_header_and_results_align_left() {
     assert!((ema.left() - cvd.left()).abs() < 1.0);
     let at = text_rect(&output, icons::X).unwrap().center();
     for pressed in [true, false] {
-        frame(&mut surface, &ctx, click(at, pressed), size);
+        frame(&mut surface, &ctx, click(at, pressed), SIZE);
     }
     assert!(surface.model_state.picker.target.is_none());
 }
@@ -233,14 +225,9 @@ fn picker_custom_close_dismisses_and_header_and_results_align_left() {
 const OUTSIDE: egui::Pos2 = egui::pos2(20.0, 20.0);
 #[test]
 fn pressing_outside_the_picker_dismisses_it_without_an_action() {
-    let ctx = egui::Context::default();
-    let mut surface = IndicatorPickerSurface::new(View::default(), effects);
-    surface.model_state.picker.open((0, 0));
-    let size = egui::vec2(1000.0, 700.0);
-    for _ in 0..3 {
-        frame(&mut surface, &ctx, vec![], size);
-    }
-    let (_, response) = frame(&mut surface, &ctx, click(OUTSIDE, true), size);
+    let (ctx, mut surface) = opened();
+    settle(&mut surface, &ctx, SIZE);
+    let (_, response) = frame(&mut surface, &ctx, click(OUTSIDE, true), SIZE);
     assert!(surface.model_state.picker.target.is_none(), "on the press");
     assert!(response.late().indicator_actions.is_empty());
 }
@@ -274,17 +261,16 @@ fn picker_active_controls_preserve_slot_actions_and_error_stale_status() {
                 stale: true,
             },
         ];
-        let size = egui::vec2(1000.0, 700.0);
-        let mut output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries, &[]).0;
+        let mut output = frame_with_entries(&mut surface, &ctx, vec![], SIZE, &entries, &[]).0;
         for _ in 0..3 {
-            output = frame_with_entries(&mut surface, &ctx, vec![], size, &entries, &[]).0;
+            output = frame_with_entries(&mut surface, &ctx, vec![], SIZE, &entries, &[]).0;
         }
         assert!(text_rect(&output, icons::WARNING_CIRCLE).is_some());
         assert!(text_rect(&output, icons::WARNING).is_some());
         let at = text_rect(&output, icon).unwrap().center();
-        frame_with_entries(&mut surface, &ctx, click(at, true), size, &entries, &[]);
+        frame_with_entries(&mut surface, &ctx, click(at, true), SIZE, &entries, &[]);
         let (_, response) =
-            frame_with_entries(&mut surface, &ctx, click(at, false), size, &entries, &[]);
+            frame_with_entries(&mut surface, &ctx, click(at, false), SIZE, &entries, &[]);
         assert_eq!(response.late().indicator_actions, vec![expected]);
     }
 }
@@ -296,25 +282,27 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
         name: "zz-probe.js".into(),
         origin: ScriptOrigin::Embedded("plot(close)"),
     }];
-    let size = egui::vec2(1000.0, 700.0);
     let open = |surface: &mut IndicatorPickerSurface, ctx: &egui::Context| {
         surface.model_state.picker.open((0, 0));
         surface.model_state.picker.query = "zz-probe".into();
         let mut output = None;
         for _ in 0..4 {
-            output = Some(frame_with_entries(surface, ctx, vec![], size, &[], &scripts).0);
+            output = Some(frame_with_entries(surface, ctx, vec![], SIZE, &[], &scripts).0);
         }
         output.unwrap()
     };
     let ctx = egui::Context::default();
+    ctx.enable_accesskit();
     let mut surface = IndicatorPickerSurface::new(View::default(), effects);
     let output = open(&mut surface, &ctx);
+    let tree = output.platform_output.accesskit_update.as_ref().unwrap();
+    assert!((tree.nodes.iter()).any(|(_, node)| node.label() == Some("Open source")));
     let at = text_rect(&output, icons::BRACKETS_CURLY)
         .expect("selected row shows the icon")
         .center();
-    frame_with_entries(&mut surface, &ctx, click(at, true), size, &[], &scripts);
+    frame_with_entries(&mut surface, &ctx, click(at, true), SIZE, &[], &scripts);
     let (_, response) =
-        frame_with_entries(&mut surface, &ctx, click(at, false), size, &[], &scripts);
+        frame_with_entries(&mut surface, &ctx, click(at, false), SIZE, &[], &scripts);
     let late = response.late();
     assert!(late.indicator_actions.is_empty(), "the icon adds nothing");
     let id = "zz-probe.js".into();
@@ -334,7 +322,7 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
         open(&mut surface, &ctx);
         let enter = key_press_with(egui::Key::Enter, modifiers);
         let (_, response) =
-            frame_with_entries(&mut surface, &ctx, vec![enter], size, &[], &scripts);
+            frame_with_entries(&mut surface, &ctx, vec![enter], SIZE, &[], &scripts);
         let late = response.late();
         assert_eq!(
             late.indicator_actions == vec![ToolbarAction::AddScriptIndicator(0)],
@@ -342,5 +330,14 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
             "{modifiers:?}"
         );
         assert_eq!(late.hand.is_empty(), adds, "{modifiers:?}");
+    }
+}
+#[test]
+fn arrow_presses_arriving_in_one_frame_each_move_a_row() {
+    let (ctx, mut surface) = opened();
+    for (key, presses, row) in [(egui::Key::ArrowDown, 3, 3), (egui::Key::ArrowUp, 2, 1)] {
+        let events = (0..presses).map(|_| key_press(key)).collect();
+        frame(&mut surface, &ctx, events, SIZE);
+        assert_eq!(surface.model_state.selected, row, "{key:?}");
     }
 }
