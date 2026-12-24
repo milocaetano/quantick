@@ -21,10 +21,9 @@ impl BubbleLook {
         if self.asset_mode().is_none() {
             return Vec::new();
         }
-        self.presets()
-            .looks()
-            .filter(|preset| preset.tick_bubbles.is_some())
-            .map(|preset| preset.name.clone())
+        let names = self.presets().looks().map(|preset| preset.name.clone());
+        names
+            .filter(|name| self.presets().tick_spheres(name).is_some())
             .collect()
     }
 
@@ -44,10 +43,7 @@ impl BubbleLook {
                 "Unknown tick sphere preset: {name}"
             )));
         }
-        Ok(self
-            .presets()
-            .get(name)
-            .and_then(|preset| preset.tick_bubbles))
+        Ok(self.presets().tick_spheres(name))
     }
 
     /// The spheres `preset` names with `tuning` applied; a field `tuning`

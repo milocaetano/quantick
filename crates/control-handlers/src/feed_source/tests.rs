@@ -1,7 +1,6 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 #![allow(clippy::unreachable)]
 use super::*;
-use crate::TabDirectory;
 use crate::contract_roll::AutoRoll;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
@@ -87,17 +86,7 @@ impl Window {
         }
     }
 }
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, id: u64) -> Option<usize> {
-        (id == 7).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        7
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [7]);
 impl crate::OpenTabs for Window {
     type Tab = Market;
     type Workspace = Self;

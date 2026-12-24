@@ -71,13 +71,13 @@ impl PaperArbitration<'_> {
         // drop an anchor must not also cancel the order under it.
         let pressed = (chrome.paper.desk.gesture.entry_press).map(|press| [press.at.x, press.at.y]);
         let hand = super::gesture_input::hand(ui, pressed);
+        // A press on chrome stays the chrome's, though the hand left within the frame.
+        let places = [pointer_position, hand.pressed_at.map(egui::Pos2::from)];
+        let on = |hit: &dyn Fn(egui::Pos2) -> bool| places.into_iter().flatten().any(hit);
         let press = PanePointer {
-            over_floating: over_chrome,
-            on_pane_chrome: pointer_position
-                .is_some_and(|position| pane_chrome_hit(areas, position)),
-            on_lane_handle: pointer_position
-                .zip(self.lane_handle)
-                .is_some_and(|(position, rect)| rect.x_range().contains(position.x)),
+            over_floating: on(&|at| super::gesture_input::over_chrome(ui, at)),
+            on_pane_chrome: on(&|at| pane_chrome_hit(areas, at)),
+            on_lane_handle: on(&|at| self.lane_handle.is_some_and(|r| r.x_range().contains(at.x))),
             pointer_tool: chrome.toolrail.tool() == Tool::Pointer,
             shift: hand.keys.shift,
             command: hand.keys.command,
