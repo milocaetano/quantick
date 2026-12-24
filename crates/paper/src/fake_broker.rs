@@ -45,6 +45,10 @@ pub struct Script {
     /// The terminal is logged out, or gone: its states name no account and
     /// list nothing, over a link that is up.
     pub logged_out: bool,
+    /// The account named has nothing open: another login than the fills'.
+    pub flat: bool,
+    /// The other symbols the account has something open on.
+    pub open_on: Vec<String>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
@@ -123,7 +127,8 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
-        if self.script.borrow().logged_out {
+        let script = self.script.borrow();
+        if script.logged_out || script.flat {
             return &self.nothing;
         }
         self.sim.book()
@@ -195,6 +200,9 @@ impl BrokerVenue for FakeBroker {
     }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads
+    }
+    fn own_open_on(&self, symbol: &str) -> bool {
+        self.script.borrow().open_on.iter().any(|own| own == symbol)
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)

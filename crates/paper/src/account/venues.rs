@@ -5,12 +5,12 @@
 //! while it still holds a position or orders. Everything that reads "the
 //! venue" reads the one orders go to, through `Deref`.
 
+use std::collections::BTreeSet;
 use std::ops::{Deref, DerefMut};
 use std::path::PathBuf;
 
 use quantick_engine::Trade;
 use quantick_sim::history;
-use quantick_trading::reconcile::{Mismatch, MismatchKind};
 use quantick_trading::{
     Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts, Order,
     OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent,
@@ -19,7 +19,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::route::Route;
+use crate::route::{AccountKey, Route};
 use quantick_engine::civil::sanitize_symbol;
 
 /// The folder broker round trips are journaled under, beside the paper one:
@@ -42,8 +42,13 @@ pub(crate) struct Guarded {
     routed: bool,
     /// The route is reconnecting: every write is refused in its words.
     held: bool,
-    /// Something was open there when the account was last read.
-    exposed: bool,
+    /// The logins something was open on when each was last read: only a new
+    /// read of the same login finding nothing takes one off.
+    exposed: BTreeSet<AccountKey>,
+    /// The state count at the last look, and whether a request's outcome was
+    /// lost since: a read then proves nothing yet.
+    reads: u64,
+    doubt: bool,
     /// The trader went back to the simulator with it open: the tab is free.
     let_go: bool,
     /// What the route must hear about the link and the account, from whichever
@@ -70,13 +75,41 @@ impl Guarded {
                 self.for_route.push(notice.clone());
             }
         }
+        self.note_open(&events);
         events
     }
 
-    /// Whether a position or an order is open there: as last read while the
-    /// terminal is logged out, when it lists nothing.
+    /// Remember that something is open, or that `events` lost an answer.
+    fn note_open(&mut self, events: &[VenueEvent]) {
+        let lost = |event: &VenueEvent| {
+            matches!(
+                event,
+                VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+            )
+        };
+        self.doubt |= events.iter().any(lost);
+        if let Some(facts) = self.venue.account().filter(|_| !self.venue.is_idle()) {
+            self.exposed.insert(AccountKey::of(facts));
+        }
+    }
+
+    /// A new read of a login with nothing open there takes it off.
+    fn note_read(&mut self) {
+        let read = self.venue.state_reads();
+        let fresh = std::mem::replace(&mut self.reads, read) != read;
+        let doubt = std::mem::take(&mut self.doubt);
+        if fresh
+            && !doubt
+            && self.venue.is_idle()
+            && let Some(facts) = self.venue.account()
+        {
+            self.exposed.remove(&AccountKey::of(facts));
+        }
+    }
+
+    /// Whether a position or an order is open there, or may be as last read.
     fn exposed(&self) -> bool {
-        !self.venue.is_idle() || (self.exposed && self.venue.account().is_none())
+        !self.venue.is_idle() || !self.exposed.is_empty()
     }
 
     /// Every write refused while the route reconnects.
@@ -317,10 +350,12 @@ impl PaperAccount {
             venue.set_symbol(&self.symbol)
         };
         self.venue.broker = Some(Guarded {
+            reads: venue.state_reads(),
             venue,
             routed: true,
             held: false,
-            exposed: false,
+            exposed: BTreeSet::new(),
+            doubt: false,
             let_go: false,
             for_route: Vec::new(),
         });
@@ -365,8 +400,23 @@ impl PaperAccount {
         self.venue.standby = standby;
     }
 
-    /// Whether the attached broker has a position or an order open, as last
-    /// read while the terminal is logged out.
+    /// The logins the attached broker may have something open on, for the
+    /// next account that takes it ([`Self::expect_open`]). Let go, none.
+    pub(crate) fn broker_open_on(&self) -> BTreeSet<AccountKey> {
+        let broker = self.venue.broker.as_ref().filter(|broker| !broker.let_go);
+        broker.map_or_else(BTreeSet::new, |broker| broker.exposed.clone())
+    }
+
+    /// The venue just attached came from an account with these open: this one
+    /// is not flat until it is read.
+    pub(crate) fn expect_open(&mut self, open: BTreeSet<AccountKey>) {
+        if let Some(broker) = self.venue.broker.as_mut() {
+            broker.exposed = open;
+        }
+    }
+
+    /// Whether the attached broker has a position or an order open, or may
+    /// have as last read.
     #[must_use]
     pub fn broker_exposed(&self) -> bool {
         self.venue.broker.as_ref().is_some_and(Guarded::exposed)
@@ -383,8 +433,7 @@ impl PaperAccount {
         if broker.let_go || !broker.exposed() || symbol == self.symbol {
             return false;
         }
-        let there = |m: &Mismatch| matches!(&m.kind, MismatchKind::ExposureElsewhere(own) if own.symbol == symbol);
-        !broker.venue.reconcile().mismatches.iter().any(there)
+        !broker.venue.own_open_on(symbol)
     }
 
     /// Why the tab may not close or leave its asset now, if it may not: the
@@ -395,15 +444,21 @@ impl PaperAccount {
         if broker.let_go || !broker.exposed() {
             return None;
         }
-        let open = match (broker.venue.position(), broker.venue.account()) {
-            (Some(_), _) => "has an open position",
-            (None, Some(_)) => "has an open order",
-            (None, None) => "may have an open position",
+        let open = if broker.venue.position().is_some() {
+            "has an open position"
+        } else if broker.venue.is_idle() {
+            "may have an open position"
+        } else {
+            "has an open order"
+        };
+        // Disarmed on its own, the route is on Simulated already.
+        let way = if broker.routed {
+            "go back to Simulated"
+        } else {
+            "press Simulated again"
         };
         let symbol = &self.symbol;
-        Some(format!(
-            "{symbol} {open}: close it first or go back to Simulated"
-        ))
+        Some(format!("{symbol} {open}: close it first or {way}"))
     }
 
     /// The trader went back to the simulator by hand: the tab is free,
@@ -599,6 +654,8 @@ impl PaperAccount {
         let mut events = broker.poll();
         events.extend(broker.tick(now_ms));
         notices.extend(notices_of(&events));
+        guarded.note_open(&events);
+        guarded.note_read();
         if route.is_broker() {
             self.handle_events_from(events, route);
         } else {
@@ -617,11 +674,6 @@ impl PaperAccount {
                     self.outbox.journal_changed = true;
                 }
             }
-        }
-        if let Some(broker) = self.venue.broker.as_mut()
-            && broker.venue.account().is_some()
-        {
-            broker.exposed = !broker.venue.is_idle();
         }
         self.watch_lock();
         self.check_lock_close(now_ms);

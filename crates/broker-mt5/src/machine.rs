@@ -268,6 +268,8 @@ struct Reconciling {
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
     elsewhere_unknown: bool,
+    /// The symbols of the last list the bridge could make.
+    listed: BTreeSet<String>,
 }
 
 /// The kill switch as this side holds it.
@@ -341,8 +343,8 @@ impl Tickets {
 #[derive(Debug, Default)]
 struct DealCursor {
     seen: BTreeSet<u64>,
-    /// The first state's deals are history from before this session and
-    /// produce no events; after it, every unseen deal is news.
+    /// The first logged-in state's deals are history from before this session
+    /// and produce no events; after it, every unseen deal is news.
     baselined: bool,
 }
 
@@ -776,7 +778,8 @@ impl BrokerCore {
         self.close_tickets.clear();
         self.deals = DealCursor::default();
         self.has_state = false;
-        // `booked` restarts at the next first state; `elsewhere` is account-wide.
+        // `booked` restarts at the next first state, or comes back with a kept
+        // view; `elsewhere` is account-wide.
         self.recon.persisting = Persisting::default();
         self.recon.unreconciled.clear();
         self.recon.acked.clear();

@@ -360,6 +360,34 @@ def test_deals_are_pushed_once_per_connection():
     check("a new connection starts over", [d["ticket"] for d in session(broker).build_state()["deals"]] == [901], "reconnect")
 
 
+def test_a_log_in_carries_the_whole_window_again_and_a_log_out_lists_nothing():
+    broker = FakeBroker()
+    broker.positions = [position()]
+    broker.deals = [
+        ns(ticket=901, order=501, position_id=77, symbol=SYMBOL, type=0, entry=0, reason=3, volume=2.0, price=125000.0, magic=MAGIC, time_msc=5_000),
+    ]
+    s = session(broker)
+    tickets = lambda state: [d["ticket"] for d in state["deals"]]  # noqa: E731
+    check("the first state", tickets(s.build_state()) == [901], "first")
+    check("not again", tickets(s.build_state()) == [], "repeat")
+
+    first, broker.account = broker.account, None
+    out = s.build_state()
+    check("logged out lists nothing", (out["account"], out["positions"], out["deals"]) == (None, [], []), out)
+    broker.account = first
+    check("the same login again", tickets(s.build_state()) == [901], "back")
+
+    broker.account = ns(**{**vars(first), "login": 7654321})
+    check("another login", tickets(s.build_state()) == [901], "other")
+
+    # The login changes between the account read and the lists.
+    answers = [broker.account, first]
+    broker.account_info = lambda: answers.pop(0) if len(answers) > 1 else answers[0]
+    torn = s.build_state()
+    check("a state read across two logins names neither", (torn["account"], torn["positions"], torn["deals"]) == (None, [], []), torn)
+    check("its deals come with the next", tickets(s.build_state()) == [901], "next")
+
+
 def test_a_vanished_order_is_reported_with_how_it_ended():
     broker = FakeBroker()
     broker.orders = [ns(ticket=601, symbol=SYMBOL, type=2, volume_current=1.0, price_open=124900.0, sl=0.0, tp=0.0, magic=MAGIC, time_setup_msc=1, type_time=1)]

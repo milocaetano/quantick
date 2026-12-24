@@ -526,6 +526,7 @@ impl BrokerDesk {
                 }
                 return;
             }
+            let open = (self.home_account(port)).map(PaperAccount::broker_open_on);
             let venue = match self.loose.take() {
                 Some(venue) => Some(venue),
                 None => self
@@ -536,6 +537,7 @@ impl BrokerDesk {
             match (venue, port.account_mut(active)) {
                 (Some(venue), Some(account)) => {
                     account.attach_broker(venue);
+                    account.expect_open(open.unwrap_or_default());
                     self.home = Some(active);
                 }
                 (venue, _) => {

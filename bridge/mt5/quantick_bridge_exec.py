@@ -214,6 +214,8 @@ class ExecSession(TransportMixin):
         # sweeps of the whole window, history is read from just before it.
         self.newest_deal_s: int | None = None
         self.deals_swept_at: float | None = None
+        # The login the cursors above were read on.
+        self.login: tuple[int, str] | None = None
         self.last_state_body: str | None = None
         self.last_state_at = 0.0
         self.digits_by_symbol: dict[str, int] = {}
@@ -305,12 +307,8 @@ class ExecSession(TransportMixin):
                 raise RequestError("watch needs a symbol")
             if symbol != self.symbol:
                 self.symbol = symbol
-                self.sent_deals.clear()
-                self.known_orders.clear()
-                self.sent_orders.clear()
-                self.unresolved.clear()
-                self.newest_deal_s = None
-                self.deals_swept_at = None
+                self.forget_deals()
+                self.forget_orders()
                 self.last_state_body = None
                 if not self.terminal.symbol_select(symbol, True):
                     log("EXEC_SYMBOL_SELECT_FAILED", symbol=symbol, mt5_error=str(self.terminal.last_error()))
@@ -545,14 +543,22 @@ class ExecSession(TransportMixin):
 
         One line rather than four so quantick applies it as one fact: deals
         before positions, never a position from one moment beside the deals of
-        another.
+        another. Logged out, or into another login while it was read, it lists
+        nothing; the login's next state carries the whole deal window again.
         """
-        state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.kill.latched}
+        account = self.account()
+        login = login_of(account)
+        if login is None or login != self.login:
+            self.forget_deals()
+        if login is not None and login != self.login:
+            self.forget_orders()
+            self.login = login
+        state = {"type": "state", "symbol": self.symbol, "account": account, "halted": self.kill.latched}
         elsewhere = self.kill.own_elsewhere(self.terminal, self.symbol)
         state["own_elsewhere"] = elsewhere or []
         if elsewhere is None:
             state["own_elsewhere_unknown"] = True
-        if not self.symbol:
+        if not self.symbol or login is None:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
         state["positions"] = [self.position_line(p) for p in self.terminal.positions_get(symbol=self.symbol) or ()]
@@ -560,7 +566,22 @@ class ExecSession(TransportMixin):
         state["orders"] = [self.order_line(o) for o in orders]
         state["deals"] = self.new_deals()
         state["closed_orders"] = self.closed_orders({int(o.ticket) for o in orders})
+        if login_of(self.account()) != login:
+            self.forget_deals()
+            state.update(account=None, positions=[], orders=[], deals=[], closed_orders=[])
+            state.update(own_elsewhere=[], own_elsewhere_unknown=True)
         return state
+
+    def forget_deals(self) -> None:
+        """Push the whole deal window again with the next state."""
+        self.sent_deals.clear()
+        self.newest_deal_s = None
+        self.deals_swept_at = None
+
+    def forget_orders(self) -> None:
+        self.known_orders.clear()
+        self.sent_orders.clear()
+        self.unresolved.clear()
 
     def account(self) -> dict | None:
         info = self.terminal.account_info()
@@ -682,6 +703,10 @@ class ExecSession(TransportMixin):
 
 
 # -- request fields -----------------------------------------------------------
+
+
+def login_of(account: dict | None) -> tuple[int, str] | None:
+    return None if account is None else (account["login"], account["server"])
 
 
 def now_ms() -> int:

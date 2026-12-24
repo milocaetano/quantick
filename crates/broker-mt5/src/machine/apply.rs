@@ -275,7 +275,7 @@ impl BrokerCore {
         let back = self.recall_view();
         // Logged out, a state lists nothing: no baseline for the log-in.
         let baseline = !self.deals.baselined && self.account.is_some();
-        if self.deals.baselined {
+        if self.deals.baselined && self.account.is_some() {
             for deal in &state.deals {
                 if self.deals.seen.insert(deal.ticket) {
                     self.apply_deal(deal, &mut events);
@@ -310,6 +310,10 @@ impl BrokerCore {
                 orders: line.orders,
             })
             .collect();
+        if self.account.is_some() && !self.recon.elsewhere_unknown {
+            let symbols = state.own_elsewhere.iter().map(|line| line.symbol.clone());
+            self.recon.listed = symbols.collect();
+        }
         let unread = self
             .recon
             .elsewhere
@@ -408,6 +412,7 @@ impl BrokerCore {
         if changed {
             self.forget_symbol_view();
             self.deals.baselined = false;
+            self.recon.listed.clear();
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
         }
         let was_refused = self
@@ -630,16 +635,7 @@ impl BrokerCore {
             // does not.
             if let Some(&open) = self.recon.held.get(&deal.position_id) {
                 self.recon.booked += signed(side, quantity);
-                let plain_close = matches!(deal.entry.as_str(), "out" | "out_by");
-                let close = VenueNotice::UnattributedClose {
-                    side,
-                    volume: quantity,
-                    price,
-                    reason: deal.reason.replace(char::is_control, " "),
-                    pnl_points: plain_close
-                        .then(|| signed_points(side.opposite(), open, price, quantity)),
-                };
-                events.push(VenueEvent::Notice(close));
+                events.push(unattributed(deal, side, quantity, price, open));
             }
             return;
         }
@@ -673,6 +669,20 @@ impl BrokerCore {
         self.recon.booked += signed(side, quantity);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
+        }
+        if deal.entry == "in" {
+            // Its exit may come before any snapshot lists the position.
+            self.recon.held.entry(deal.position_id).or_insert(price);
+            self.position_ticket.get_or_insert(deal.position_id);
+        }
+        // A snapshot already dropped the position this deal closes: there is
+        // no round trip to book, but its points count.
+        if self.book.position().is_none()
+            && is_plain_close(deal)
+            && let Some(&open) = self.recon.held.get(&deal.position_id)
+        {
+            events.push(unattributed(deal, side, quantity, price, open));
+            return;
         }
         // The snapshot that follows replaces the position; booking each deal
         // keeps the round trips of several deals in one state honest.
@@ -709,6 +719,28 @@ impl BrokerCore {
             self.remove_own(id);
         }
     }
+}
+
+fn is_plain_close(deal: &DealLine) -> bool {
+    matches!(deal.entry.as_str(), "out" | "out_by")
+}
+
+/// The close of an own position the book no longer holds, opened at `open`.
+fn unattributed(
+    deal: &DealLine,
+    side: Side,
+    volume: Decimal,
+    price: Decimal,
+    open: Decimal,
+) -> VenueEvent {
+    VenueEvent::Notice(VenueNotice::UnattributedClose {
+        side,
+        volume,
+        price,
+        reason: deal.reason.replace(char::is_control, " "),
+        pnl_points: is_plain_close(deal)
+            .then(|| signed_points(side.opposite(), open, price, volume)),
+    })
 }
 
 fn signed(side: Side, quantity: Decimal) -> Decimal {

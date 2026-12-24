@@ -252,6 +252,10 @@ impl BrokerVenue for Mt5Venue {
         self.core.state_reads()
     }
 
+    fn own_open_on(&self, symbol: &str) -> bool {
+        self.core.own_open_on(symbol)
+    }
+
     fn position_ref(&self) -> Option<u64> {
         self.core.position_ticket()
     }

@@ -6,8 +6,8 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_trading::{TradingVenue, VenueEvent};
-use serde_json::Value;
+use quantick_trading::{BrokerVenue, TradingVenue, VenueEvent, VenueNotice};
+use serde_json::{Value, json};
 use support::{LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, position, venue};
 
 const OTHER: &str = "WDOZ26";
@@ -111,4 +111,85 @@ fn deals_from_before_the_first_log_in_are_history() {
     assert!(closed(&mut venue, &bridge, &out).is_empty());
     let first = on(SYMBOL).deal(entry()).deal(stop());
     assert!(closed(&mut venue, &bridge, &first).is_empty());
+}
+
+/// The points of every close no round trip was booked for.
+fn unattributed(events: Vec<VenueEvent>) -> Vec<String> {
+    let points = |event: VenueEvent| match event {
+        VenueEvent::Notice(VenueNotice::UnattributedClose { pnl_points, .. }) => pnl_points,
+        _ => None,
+    };
+    let found = events.into_iter().filter_map(points);
+    found.map(|points| points.to_string()).collect()
+}
+
+/// The terminal may list the position gone before it lists the deal.
+#[test]
+fn a_stop_whose_deal_comes_a_state_late_still_counts_its_points_once() {
+    let (mut venue, bridge) = long();
+    let _ = venue.set_symbol(OTHER);
+    closed(&mut venue, &bridge, &on(OTHER));
+    let _ = venue.set_symbol(SYMBOL);
+    assert!(closed(&mut venue, &bridge, &on(SYMBOL).deal(entry())).is_empty());
+    for expected in [vec!["-600"], vec![]] {
+        bridge.push(&on(SYMBOL).deal(stop()).line());
+        assert_eq!(unattributed(venue.poll()), expected);
+    }
+    assert!(venue.position().is_none());
+    assert!(venue.core().unreconciled().is_empty());
+}
+
+/// Filled and stopped out while another asset was read, the stop carrying no
+/// magic: no snapshot ever listed the position.
+#[test]
+fn a_position_opened_and_closed_meanwhile_is_booked() {
+    let (mut venue, bridge) = connected();
+    let _ = venue.set_symbol(OTHER);
+    closed(&mut venue, &bridge, &on(OTHER));
+    let _ = venue.set_symbol(SYMBOL);
+    let mut plain = stop();
+    plain["magic"] = json!(0);
+    let back = on(SYMBOL).deal(entry()).deal(plain);
+    assert_eq!(closed(&mut venue, &bridge, &back), ["-600"]);
+    for _ in 0..3 {
+        assert!(closed(&mut venue, &bridge, &on(SYMBOL)).is_empty());
+    }
+    assert!(venue.core().unreconciled().is_empty());
+    assert_eq!(venue.entry_block(), None);
+}
+
+#[test]
+fn a_deal_beside_no_account_is_not_taken_as_read() {
+    let (mut venue, bridge) = long();
+    let out = on(SYMBOL).account(Value::Null).deal(stop());
+    assert!(closed(&mut venue, &bridge, &out).is_empty());
+    let back = on(SYMBOL).deal(stop());
+    assert_eq!(closed(&mut venue, &bridge, &back), ["-600"]);
+}
+
+/// Known at once, not after the states a mismatch needs to be believed; and
+/// a state that could not list the account forgets nothing.
+#[test]
+fn an_asset_left_open_is_known_until_the_account_is_listed_without_it() {
+    let (mut venue, bridge) = long();
+    assert!(!venue.own_open_on(OTHER));
+    let elsewhere = |unknown: bool, own: Value| {
+        let mut line = on(SYMBOL).line();
+        line["own_elsewhere"] = own;
+        line["own_elsewhere_unknown"] = json!(unknown);
+        line
+    };
+    let own = json!([{"symbol": OTHER, "net_volume": "1", "positions": 1, "orders": 0}]);
+    for (line, open) in [
+        (elsewhere(false, own), true),
+        (elsewhere(true, json!([])), true),
+        (elsewhere(false, json!([])), false),
+    ] {
+        bridge.push(&line);
+        venue.poll();
+        assert_eq!(venue.own_open_on(OTHER), open);
+    }
+    let (mut venue, _bridge) = long();
+    let _ = venue.set_symbol(OTHER);
+    assert!(venue.own_open_on(SYMBOL), "left with a position");
 }

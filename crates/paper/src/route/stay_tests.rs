@@ -2,7 +2,6 @@
 //! charts do meanwhile, what the tab may not do, and what always frees it.
 
 use super::*;
-use quantick_trading::reconcile::{Mismatch, MismatchKind, SymbolSummary};
 
 /// REAL armed on WIN in tab 1; tab 2 shows WDO.
 fn win_and_wdo() -> (BrokerDesk, Tabs, Rc<RefCell<Script>>) {
@@ -60,16 +59,7 @@ fn the_venue_moves_where_the_chart_can_close_something() {
         let (mut desk, mut tabs, script) = win_and_wdo();
         let _ = tabs.accounts.get_mut(&2).expect("tab 2").set_symbol(symbol);
         go_long(tabs.active());
-        script.borrow_mut().reconcile.mismatches = Vec::from_iter(elsewhere.map(|own| Mismatch {
-            symbol: "WINZ26".to_owned(),
-            ticket: None,
-            kind: MismatchKind::ExposureElsewhere(SymbolSummary {
-                symbol: own.to_owned(),
-                net: Decimal::ONE,
-                positions: 1,
-                orders: 0,
-            }),
-        }));
+        script.borrow_mut().open_on = elsewhere.into_iter().map(str::to_owned).collect();
         show(&mut desk, &mut tabs, 2, 2_000);
         let moved = tabs.accounts[&2].broker_routed();
         assert_eq!(moved, moves, "{symbol} with own exposure on {elsewhere:?}");
@@ -89,11 +79,69 @@ fn a_tab_with_something_open_says_why_it_stays() {
     desk.frame(&mut tabs, LIVE, 3_000);
     desk.frame(&mut tabs, LIVE, 3_000 + RECONNECT_GRACE_MS);
     assert_eq!(desk.route().route(), Route::Sim, "disarmed on its own");
-    let unread = "WINZ26 may have an open position: close it first or go back to Simulated";
+    let unread = "WINZ26 may have an open position: close it first or press Simulated again";
     assert_eq!(tabs.active().leave_block().as_deref(), Some(unread));
     script.borrow_mut().logged_out = false;
     desk.frame(&mut tabs, LIVE, 40_000);
+    let open = "WINZ26 has an open position: close it first or press Simulated again";
     assert_eq!(tabs.active().leave_block().as_deref(), Some(open));
+}
+
+/// Another login says nothing about the first one's position: the venue waits
+/// on its tab, and the stop filled meanwhile is journaled at the return.
+#[test]
+fn another_login_keeps_the_tab_and_the_close_is_booked_at_the_return() {
+    let (mut desk, mut tabs, script) = win_and_wdo();
+    go_long(tabs.active());
+    desk.frame(&mut tabs, LIVE, 2_000);
+    script.borrow_mut().login = Some(7);
+    script.borrow_mut().flat = true;
+    desk.frame(&mut tabs, LIVE, 3_000);
+    desk.frame(&mut tabs, LIVE, 4_000);
+    assert_eq!(desk.route().route(), Route::Sim, "disarmed: another login");
+    assert!(tabs.active().leave_block().is_some());
+
+    script.borrow_mut().login = Some(51_234_567);
+    script.borrow_mut().flat = false;
+    desk.frame(&mut tabs, LIVE, 5_000);
+    let _ = tabs.active().flatten();
+    script.borrow_mut().poll_print = Some(print(9, 95));
+    desk.frame(&mut tabs, LIVE, 6_000);
+    assert_eq!(tabs.active().session_broker_journal_paths().len(), 1);
+    desk.frame(&mut tabs, LIVE, 7_000);
+    assert_eq!(tabs.active().leave_block(), None, "read flat");
+    assert!(tabs.active().broker().is_none(), "and handed back");
+}
+
+/// What may be open goes with the venue to the next tab.
+#[test]
+fn the_next_tab_is_not_flat_until_it_is_read() {
+    let (mut desk, mut tabs, script) = win_and_wdo();
+    go_long(tabs.active());
+    desk.frame(&mut tabs, LIVE, 2_000);
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().open_on = vec!["WDOZ26".to_owned()];
+    show(&mut desk, &mut tabs, 2, 3_000);
+    assert!(tabs.accounts[&2].broker_routed(), "it can close there");
+    assert!(tabs.accounts[&2].leave_block().is_some());
+    show(&mut desk, &mut tabs, 2, 4_000);
+    assert!(tabs.accounts[&2].leave_block().is_some(), "still not read");
+}
+
+/// An entry whose answer was lost may have filled: only a later read tells.
+#[test]
+fn an_entry_of_unknown_outcome_keeps_the_tab_until_the_next_read() {
+    let (mut desk, mut tabs, script) = win_and_wdo();
+    go_long(tabs.active());
+    desk.frame(&mut tabs, LIVE, 2_000);
+    script.borrow_mut().flat = true;
+    let lost = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
+    script.borrow_mut().said = vec![lost];
+    show(&mut desk, &mut tabs, 2, 3_000);
+    assert!(tabs.accounts[&1].broker_routed(), "stays on WIN");
+    assert!(tabs.accounts[&1].leave_block().is_some());
+    desk.frame(&mut tabs, LIVE, 4_000);
+    assert!(tabs.accounts[&2].broker_routed(), "read flat: free");
 }
 
 #[test]

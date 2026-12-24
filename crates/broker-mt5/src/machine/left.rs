@@ -20,6 +20,8 @@ pub(super) struct LeftView {
     ticket: Option<u64>,
     booked: Decimal,
     held: BTreeMap<u64, Decimal>,
+    /// A position or an order was open there.
+    open: bool,
 }
 
 impl BrokerCore {
@@ -42,8 +44,21 @@ impl BrokerCore {
             ticket: self.position_ticket,
             booked: self.recon.booked,
             held: self.recon.held.clone(),
+            open: self.book.position().is_some()
+                || !(self.working.is_empty() && self.entries.is_empty() && self.closing.is_empty()),
         };
         self.left.insert(key, view);
+    }
+
+    /// Whether something of its own is open on `symbol`: as the account was
+    /// last listed, or as the symbol was left.
+    #[must_use]
+    pub fn own_open_on(&self, symbol: &str) -> bool {
+        let left = self.known_account.as_ref().and_then(|account| {
+            let key = (account.login, account.server.clone(), symbol.to_owned());
+            self.left.get(&key)
+        });
+        self.recon.listed.contains(symbol) || left.is_some_and(|view| view.open)
     }
 
     /// Take the kept view back, once the account is known again. Answers

@@ -91,7 +91,7 @@ impl Route {
 
 /// Which account a terminal is logged into: its login and a fingerprint of
 /// its server. Two REAL accounts share a route word; they never share this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct AccountKey {
     pub login: u64,
     server: u64,

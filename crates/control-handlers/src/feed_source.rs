@@ -654,7 +654,7 @@ impl SourceSwitchRefusal {
     pub(crate) fn of(outcome: SourceOutcome) -> Option<Self> {
         Some(match outcome {
             SourceOutcome::Applied => return None,
-            // [`set_source`] refuses that one first, with its reason.
+            // [`set_source`] and a contract roll refuse that one first.
             SourceOutcome::SnappedBack | SourceOutcome::Refused(SourceRefusal::BrokerHolds) => {
                 Self::SnappedBack
             }
