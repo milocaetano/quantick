@@ -384,7 +384,11 @@ fn no_command_is_silent_before_the_broker_is_read() {
     let refused = VenueEvent::Rejected(RejectReason::Blocked(UNREAD_BLOCK));
     for command in commands {
         let outcome = paper.execute(command.clone());
-        assert_eq!(outcome.events, [refused.clone()], "{command:?}");
+        assert_eq!(
+            outcome.events,
+            std::slice::from_ref(&refused),
+            "{command:?}"
+        );
         assert!(paper.take_toast().is_some(), "{command:?}");
     }
 }

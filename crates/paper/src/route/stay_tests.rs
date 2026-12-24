@@ -375,7 +375,7 @@ fn anything_pressed_before_the_asset_is_read_is_refused_aloud() {
         let (_desk, mut tabs, script) = armed(TradeMode::Real);
         script.borrow_mut().unread = true;
         let refused = VenueEvent::Rejected(RejectReason::Blocked(UNREAD_BLOCK));
-        assert_eq!(press(tabs.active()), [refused.clone()]);
+        assert_eq!(press(tabs.active()), std::slice::from_ref(&refused));
         assert!(tabs.active().take_toast().is_some(), "on the chart too");
         script.borrow_mut().unread = false;
         assert!(!press(tabs.active()).contains(&refused), "read: it goes on");
