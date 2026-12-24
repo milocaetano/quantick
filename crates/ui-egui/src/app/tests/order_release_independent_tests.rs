@@ -9,6 +9,9 @@ use quantick_engine::Side;
 use quantick_paper::desk::{ArmedPlacement, CmdEntryKind};
 use quantick_trading::EntryKind;
 
+#[path = "stray_press_independent_tests.rs"]
+mod stray_press;
+
 const NONE: egui::Modifiers = egui::Modifiers::NONE;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
