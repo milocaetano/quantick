@@ -317,5 +317,63 @@ def test_state_reports_own_exposure_on_other_symbols():
     )
 
 
+def another(broker, login=7654321, server="Broker-REAL"):
+    """The terminal logged in to another account."""
+    broker.account = ns(**{**vars(broker.account), "login": login, "server": server})
+
+
+def test_a_halt_sends_nothing_on_another_account_and_says_whose_it_is():
+    for name, login, server in (
+        ("another login", 7654321, "Broker-DEMO"),
+        ("the same login on another server", 1234567, "Broker-REAL"),
+    ):
+        for how in ("the same bridge", "a new bridge", "the app asks again"):
+            folder = a_folder()
+            try:
+                case = f"{name}, {how}"
+                broker = FakeBroker()
+                s = latched_session(broker, folder)
+                s.answer({"type": "halt", "id": "h-1"})
+                first = broker.account
+                another(broker, login, server)
+                broker.positions, broker.orders = [held(77), held(78, OTHER)], [order(601)]
+                if how == "a new bridge":
+                    s = latched_session(broker, folder)
+                if how == "the app asks again":  # as it does whenever its link returns
+                    s.answer({"type": "halt", "id": "h-2"})
+                s.pump()
+                broker.orders = []
+                again(s)
+                check(f"nothing sent: {case}", broker.sent == [], broker.sent)
+                state = s.lines[-1]
+                check(f"still halted: {case}", state["halted"] is True, state)
+                whose = {"login": 1234567, "server": "Broker-DEMO"}
+                check(f"it names the account: {case}", state.get("halted_on") == [whose], state)
+                broker.account = first
+                again(s)
+                closed = [t.get("position") for t in broker.sent]
+                check(f"back on the first account it closes: {case}", closed[-2:] == [77, 78], closed)
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_halt_closes_on_its_own_account_after_a_log_out_and_a_restart():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        s = latched_session(broker, folder)
+        s.answer({"type": "halt", "id": "h-1"})
+        account, broker.account = broker.account, None
+        s.pump()
+        broker.account, broker.positions = account, [held(77)]
+        again(s)
+        check("closed after the log-in", [t["position"] for t in broker.sent] == [77], broker.sent)
+        restarted = latched_session(broker, folder)
+        restarted.pump()
+        check("and by a new bridge", [t["position"] for t in broker.sent] == [77, 77], broker.sent)
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
 if __name__ == "__main__":
     sys.exit(run_tests(dict(globals())))
