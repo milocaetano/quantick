@@ -8,7 +8,7 @@ mod support;
 use quantick_broker_mt5::machine::CLOSE_PENDING;
 use quantick_engine::Side;
 use quantick_trading::{
-    CloseAmount, FillRole, OrderIntent, RejectReason, TradingVenue, VenueEvent,
+    CloseAmount, FillRole, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::Value;
 use support::{MAGIC, Snapshot, connected, dec, order, position, reply};

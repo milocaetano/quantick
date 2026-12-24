@@ -673,3 +673,31 @@ fn an_unanswered_limit_and_a_timed_out_order_are_in_flight() {
     }
     assert_eq!(desk.venue.in_flight(), 0);
 }
+
+/// A limit fills just before its cancel, and the first state after that shows
+/// neither the order nor its deal nor the new position: the exit still waits.
+#[test]
+fn a_limit_that_left_the_list_before_its_deal_is_waited_for() {
+    for start in [0, 1] {
+        let mut desk = Desk::new(start);
+        let limit = OrderIntent::limit(Side::Buy, Decimal::ONE, Decimal::from(10_000));
+        desk.said.extend(desk.venue.submit(limit));
+        desk.accept();
+        desk.exit(Exit::Flatten);
+        let before = (desk.exchange.net, desk.exchange.position);
+        desk.exchange.fill();
+        // The cancel comes too late and is refused.
+        desk.exchange.accept();
+        let after = (desk.exchange.net, desk.exchange.position);
+        let deals = std::mem::take(&mut desk.exchange.deals);
+        (desk.exchange.net, desk.exchange.position) = before;
+        desk.exchange.state();
+        desk.poll();
+        assert!(desk.venue.exit_waits(), "from {start}");
+        (desk.exchange.net, desk.exchange.position) = after;
+        desk.exchange.deals = deals;
+        desk.settle();
+        assert_eq!(desk.net(), 0, "from {start}: {}", desk.log());
+        assert!(desk.venue.is_idle());
+    }
+}

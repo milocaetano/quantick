@@ -70,7 +70,8 @@ pub(super) struct Loose {
     unclaimed: Vec<Unsettled>,
     /// Answered without saying whether they went out, and until when they may.
     doubted: Vec<(Unsettled, i64)>,
-    /// Accepted tickets the last state did not list, and since when.
+    /// Accepted and resting tickets the last state did not list, and since
+    /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
 }
 
@@ -82,10 +83,17 @@ impl BrokerCore {
     }
 
     /// Everything that may still change the position. A resting order counts
-    /// until it has a ticket, and again from its cancel to the answer.
+    /// until it has a ticket, from its cancel to the answer, and while the
+    /// broker neither lists it nor says how it ended.
     pub(super) fn unsettled(&self) -> impl Iterator<Item = Unsettled> + '_ {
-        let resting = (self.working.iter())
-            .filter(|order| self.ids.ticket(order.id).is_none() || self.cancel_sent(order.id));
+        let resting = (self.working.iter()).filter(|order| {
+            let Some(ticket) = self.ids.ticket(order.id) else {
+                return true;
+            };
+            let absent = self.loose.absent.get(&ticket);
+            let vanished = absent.is_some_and(|at| at.is_none() || !self.is_overdue(*at));
+            vanished || self.cancel_sent(order.id)
+        });
         let orders = (self.entries.iter())
             .chain(resting)
             .map(|order| Unsettled::order(order.side, order.quantity));
@@ -200,6 +208,7 @@ impl BrokerCore {
             // The bridge's sweep closes it; if the latch is cleared first,
             // the exit is still here.
             exit.quiet_at = None;
+            exit.doubt = true;
             return Vec::new();
         }
         self.exit = None;
@@ -287,7 +296,9 @@ impl BrokerCore {
         let mut gone = Vec::new();
         self.loose.absent.retain(|ticket, since| {
             let since = *since.get_or_insert(now_ms);
-            let over = now_ms.saturating_sub(since) >= STALE_AFTER_MS;
+            // A resting order stays shown, for the reconciliation to report.
+            let resting = (self.working.iter()).any(|o| self.ids.ticket(o.id) == Some(*ticket));
+            let over = !resting && now_ms.saturating_sub(since) >= STALE_AFTER_MS;
             if over {
                 gone.push(*ticket);
             }
@@ -312,7 +323,8 @@ impl BrokerCore {
         if self.account.is_none() {
             return self.count_absent_anew();
         }
-        let entries = (self.entries.iter()).filter_map(|order| self.ids.ticket(order.id));
+        let entries = (self.entries.iter().chain(&self.working))
+            .filter_map(|order| self.ids.ticket(order.id));
         let closes = (self.closing.iter())
             .filter(|(_, close)| !close.filled)
             .map(|(ticket, _)| *ticket);
@@ -339,6 +351,7 @@ impl BrokerCore {
     pub(super) fn forget_unsettled(&mut self) {
         self.loose = Loose::default();
         self.torn = false;
+        self.unbooked = Decimal::ZERO;
         for request in self.requests.values_mut() {
             if let Pending::Close { volume, .. } = &mut request.pending {
                 *volume = Decimal::ZERO;

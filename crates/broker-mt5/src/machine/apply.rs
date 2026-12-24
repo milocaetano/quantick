@@ -324,8 +324,14 @@ impl BrokerCore {
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
-        self.torn =
-            !baseline && self.recon.booked != booked && self.shown_net() != self.recon.booked;
+        let unbooked = self.shown_net() - self.recon.booked;
+        self.torn = !baseline
+            && self.recon.booked != booked
+            && !unbooked.is_zero()
+            && unbooked != self.unbooked;
+        if !self.torn {
+            self.unbooked = unbooked;
+        }
         if baseline {
             self.ids.adopted.clear();
             let (net, orders) = (self.recon.booked, self.working.len());
