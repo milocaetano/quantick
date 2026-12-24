@@ -7,6 +7,10 @@
 //!
 //! Lines and columns are 1-based; columns count characters, not bytes.
 
+mod colours;
+
+pub use colours::{Class, Colours, Span as ColourSpan};
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::OnceLock;
 
@@ -231,6 +235,11 @@ fn on_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Unread> 
 
 /// `source` as the host runs it, parsed; offsets are [`STRICT`] longer.
 fn parse<'a>(allocator: &'a Allocator, source: &str) -> ParserReturn<'a> {
+    parser(allocator, source).parse()
+}
+
+/// The parser over `source` as the host runs it.
+fn parser<'a>(allocator: &'a Allocator, source: &str) -> Parser<'a> {
     let text = allocator.alloc_str(&format!("{STRICT}{source}"));
     let options = ParseOptions {
         // The host runs the script as a function's body.
@@ -238,9 +247,7 @@ fn parse<'a>(allocator: &'a Allocator, source: &str) -> ParserReturn<'a> {
         parse_regular_expression: true,
         ..ParseOptions::default()
     };
-    Parser::new(allocator, text, SourceType::script())
-        .with_options(options)
-        .parse()
+    Parser::new(allocator, text, SourceType::script()).with_options(options)
 }
 
 /// Where a tree asks for a promise.
