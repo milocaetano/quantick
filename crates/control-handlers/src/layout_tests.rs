@@ -347,3 +347,15 @@ fn opening_the_layout_strip_answers_its_layouts_or_says_why_not() {
         refused.message
     );
 }
+
+/// The menu's row and Ctrl+0 fold by hand: only an agent's fold joins a replay's trace.
+#[test]
+fn a_context_fold_by_hand_stays_off_a_replays_trace() {
+    use quantick_control_host::actions::ReplayTrace;
+    for spec in [
+        <Fold<false, false> as Call<FakeLayout>>::SPEC,
+        <Fold<false, true> as Call<FakeLayout>>::SPEC,
+    ] {
+        assert_eq!(spec.replay, ReplayTrace::AgentsOnly, "{}", spec.spec.id);
+    }
+}
