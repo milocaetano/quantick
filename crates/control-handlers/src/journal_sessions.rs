@@ -570,7 +570,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Filter the trades ledger by source, dates, #tags or session name",
         keys: &[(
             Source::Authored,
-            "the Trades tab source pills, date picker and search box",
+            "source pills, a date picker and a search box are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
@@ -579,26 +579,35 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Delete a saved trading session behind an inline confirm",
         keys: &[(
             Source::Authored,
-            "the Trades tab session menu and Del over the ledger",
+            "a session menu and the Del key read directly, not registry entries",
         )],
         mapping: Mapping::Capabilities(&[JOURNAL_DELETE_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.session.fold",
         title: "Fold a trading session shut inside its day, or open it",
-        keys: &[(Source::Authored, "the Trades tab session row caret")],
+        keys: &[(
+            Source::Authored,
+            "a session row caret is a widget, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.expand",
         title: "Open a trade with several exits to one line per exit, or close it",
-        keys: &[(Source::Authored, "the Trades tab grouped trade row click")],
+        keys: &[(
+            Source::Authored,
+            "a grouped trade row click, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&[JOURNAL_EXPAND_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.sources",
         title: "Toggle which execution origins the Trades ledger lists",
-        keys: &[(Source::Authored, "the Trades tab source pills")],
+        keys: &[(
+            Source::Authored,
+            "source pills are widgets, not registry entries",
+        )],
         mapping: Mapping::Capabilities(&[JOURNAL_SOURCES_CAPABILITY_ID]),
     },
     UiBehaviour {
@@ -606,14 +615,14 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Name a trading session",
         keys: &[(
             Source::Authored,
-            "the Trades tab session menu and F2 over the ledger",
+            "a session menu and the F2 key read directly, not registry entries",
         )],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "trade.journal.trade.pick",
         title: "Pick a trade in the ledger: the chart marks it and centres on it",
-        keys: &[(Source::Authored, "the Trades tab trade row click")],
+        keys: &[(Source::Authored, "a trade row click, not a registry entry")],
         mapping: Mapping::Capabilities(&[JOURNAL_PICK_CAPABILITY_ID]),
     },
     UiBehaviour {
@@ -621,7 +630,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Tag a closed trade",
         keys: &[(
             Source::Authored,
-            "the Trades tab tag strip and # over the ledger",
+            "a tag strip and the # key read directly, not registry entries",
         )],
         mapping: Mapping::Capabilities(&[JOURNAL_SESSIONS_CAPABILITY_ID]),
     },

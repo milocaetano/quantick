@@ -36,10 +36,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.window.state.set",
         title: "Set native window presentation",
-        keys: &[(
-            Source::Authored,
-            "native title-strip minimize/maximize buttons and free-space double-click",
-        )],
+        keys: &[(Source::Authored, "native window buttons and double-click")],
         mapping: Mapping::Capabilities(&["layout.window.state.set"]),
     },
     UiBehaviour {

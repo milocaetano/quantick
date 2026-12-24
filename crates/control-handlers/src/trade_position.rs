@@ -265,7 +265,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.position.breakeven",
         title: "Move the position's stop to its entry while in profit",
-        keys: &[(Source::Authored, "the position card Breakeven button")],
+        keys: &[(
+            Source::Authored,
+            "the Breakeven button is a widget, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&["trade.position.protect"]),
     },
     UiBehaviour {
@@ -273,7 +276,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Set or remove the open position's stop and target",
         keys: &[(
             Source::Authored,
-            "the position card SL and TP rows, their Set and clear buttons",
+            "SL and TP Set and clear buttons are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["trade.position.protect"]),
     },
@@ -286,7 +289,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.position.close_half",
         title: "Close half the open position at the next print",
-        keys: &[(Source::Authored, "the position card Close 50% button")],
+        keys: &[(
+            Source::Authored,
+            "the Close 50% button is a widget, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&["trade.position.close"]),
     },
 ];

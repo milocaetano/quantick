@@ -702,10 +702,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "window.move",
         title: "Move or resize the native window",
-        keys: &[(
-            Source::Authored,
-            "native title-strip drag and window-edge resize gestures",
-        )],
+        keys: &[(Source::Authored, "native window drag and resize gestures")],
         mapping: Mapping::Capabilities(&["layout.window.placement.set"]),
     },
     UiBehaviour {
