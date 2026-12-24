@@ -188,10 +188,10 @@ pub(super) fn canvas_point_clear_of_inspector(h: &mut AppHarness, y: f32) -> egu
 /// A chrome section that says nothing except where the popup was parked —
 /// every other field at what a fresh cockpit has, so a test that restores
 /// one is testing the position and not the dock.
-pub(super) fn chrome_with_popup_at(position: Option<[f32; 2]>) -> ui_state::SavedChrome {
-    ui_state::SavedChrome {
+pub(super) fn chrome_with_popup_at(position: Option<[f32; 2]>) -> SavedChrome {
+    SavedChrome {
         inspector_position: position,
-        ..ui_state::SavedChrome::new(0, true, true, ui_state::SavedRailDock::Left, false)
+        ..SavedChrome::new(0, true, true, SavedRailDock::Left, false)
     }
 }
 

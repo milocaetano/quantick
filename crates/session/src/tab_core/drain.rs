@@ -146,7 +146,9 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
                     live |= ingest_resumed(owners, &trades);
                     continue;
                 }
-                owners.parts().core.history_trades += trades.len();
+                let DrainParts { core, quote, .. } = owners.parts();
+                core.history_trades += trades.len();
+                observe_prints(quote, &trades);
                 // History only seeds the simulator's mark — filling
                 // against the past would be look-ahead.
                 if let Some(last) = trades.last() {
@@ -254,12 +256,20 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
                 interval_ms,
                 bars,
                 slice,
-            } => owners.act(Act::CandleReply {
-                tab_id,
-                interval_ms,
-                bars,
-                slice,
-            }),
+            } => {
+                let quote = owners.parts().quote;
+                for bar in &bars {
+                    for price in [bar.open, bar.high, bar.low, bar.close] {
+                        quote.observe_price(price);
+                    }
+                }
+                owners.act(Act::CandleReply {
+                    tab_id,
+                    interval_ms,
+                    bars,
+                    slice,
+                });
+            }
         }
     }
     if printless
@@ -320,9 +330,18 @@ fn defer_history<O: DrainOwners>(owners: &mut O, count: usize) -> bool {
     })
 }
 
+/// Count the decimals of prints that arrived as history; a live print's are
+/// counted where the feed state books it.
+fn observe_prints(quote: &mut VenueQuote, trades: &[Trade]) {
+    for trade in trades {
+        quote.observe_price(trade.price);
+    }
+}
+
 /// Hand older `trades` to every pane; refold the venue prefix at once unless
 /// a pane holds them for a rebuild.
 fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bool) {
+    observe_prints(owners.parts().quote, &trades);
     let trades = Arc::new(trades);
     let mut pending = false;
     // Each pane cuts the older trades into its own bars, so each shifts its
@@ -369,9 +388,11 @@ fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategie
     let DrainParts {
         core,
         latest_trade_ms,
+        quote,
         stack,
         ..
     } = owners.parts();
+    observe_prints(quote, trades);
     core.history_trades += trades.len();
     *latest_trade_ms = Some(last.timestamp_ms);
     let strategies = &mut core.market.strategies;

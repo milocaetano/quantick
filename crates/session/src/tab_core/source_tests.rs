@@ -134,6 +134,7 @@ const LIVE: SourceFacts = SourceFacts {
     recording_attached: false,
     transport: true,
     latest_trade_ms: Some(5_000),
+    broker_holds: false,
 };
 
 /// A recording plays: no transport behind it.
@@ -141,7 +142,27 @@ const RECORDING: SourceFacts = SourceFacts {
     recording_attached: true,
     transport: false,
     latest_trade_ms: Some(5_000),
+    broker_holds: false,
 };
+
+/// What the broker holds keeps the tab on its asset, not on its feed: the
+/// selection goes back to it, and the same asset may come from another feed.
+#[test]
+fn the_broker_holds_the_asset_and_not_the_feed() {
+    let held = SourceFacts {
+        broker_holds: true,
+        ..LIVE
+    };
+    let refused = SourceOutcome::Refused(SourceRefusal::BrokerHolds);
+    for (symbol, outcome) in [("CCC", refused), ("AAA", SourceOutcome::Applied)] {
+        let mut owners = Owners::new();
+        owners.core.select("beta", symbol);
+        assert_eq!(owners.run(SourceCommand::Switch, held), outcome, "{symbol}");
+        assert_eq!(owners.calls.is_empty(), !outcome.applied(), "{symbol}");
+        assert_eq!(owners.core.symbol, "AAA");
+        assert_eq!(owners.core.active.0 == "beta", outcome.applied());
+    }
+}
 
 #[test]
 fn every_refusal_spawns_nothing_and_resets_nothing() {
@@ -149,11 +170,22 @@ fn every_refusal_spawns_nothing_and_resets_nothing() {
     let diverged: Setup = |owners| owners.core.select("beta", "CCC");
     let unknown: Setup = |owners| owners.core.feed_id = "gone".to_owned();
     let none: Setup = |_| {};
+    let held = SourceFacts {
+        broker_holds: true,
+        ..LIVE
+    };
     let no_transport = SourceFacts {
         transport: false,
         ..LIVE
     };
-    let rows: [(&str, SourceCommand<&str>, SourceFacts, Setup, SourceRefusal); 8] = [
+    let rows: [(&str, SourceCommand<&str>, SourceFacts, Setup, SourceRefusal); 9] = [
+        (
+            "play a recording over what the broker holds",
+            SourceCommand::OpenRecording("AAA"),
+            held,
+            none,
+            SourceRefusal::BrokerHolds,
+        ),
         (
             "switch to what streams",
             SourceCommand::Switch,

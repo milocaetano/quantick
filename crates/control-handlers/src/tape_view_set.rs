@@ -80,7 +80,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Choose how much market time the tape shows",
         keys: &[(
             Source::Authored,
-            "a selector in the tape's header the canvas handles directly; no key names it. A pick files the window as the asset's, which is `chart.tape_view.set` with `file`; without `file` the call navigates as the wheel does",
+            "a selector the canvas handles directly; no key names it. A pick files the window as the asset's, which is `chart.tape_view.set` with `file`; without `file` the call navigates as the wheel does",
         )],
         mapping: Mapping::Capabilities(&["chart.tape_view.set"]),
     },

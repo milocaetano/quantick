@@ -1060,7 +1060,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Change what one bar is — kind and size",
         keys: &[(
             Source::Authored,
-            "the bar-kind and size controls are pane header widgets, not entries in an action enum",
+            "the bar-kind and size controls are widgets, not entries in an action enum",
         )],
         mapping: Mapping::Capabilities(&["layout.pane.set_bar_spec", "layout.pane.set_interval"]),
     },
@@ -1073,7 +1073,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.flow.collapse",
         title: "Put the flow chart away, or bring it back",
-        keys: &[(Source::Authored, "the right-side canvas rail and divider")],
+        keys: &[(
+            Source::Authored,
+            "painted marks read directly, not entries in an action enum",
+        )],
         mapping: Mapping::Capabilities(&["layout.flow.collapse", "layout.flow.expand"]),
     },
     UiBehaviour {

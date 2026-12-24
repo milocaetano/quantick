@@ -214,26 +214,26 @@ fn parking_the_popup_never_recreates_a_workspace_that_was_reset() {
 fn a_restored_workspace_puts_the_window_back() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = bare_app_with_history(50);
-    app.restore_workspace(ui_state::Workspace::new(
+    app.restore_workspace(Workspace::new(
         true,
         None,
         0,
-        vec![ui_state::SavedTab {
+        vec![SavedTab {
             split_fraction: Some(0.4),
-            focus: Some(ui_state::SavedFocus::Flow),
+            focus: Some(SavedFocus::Flow),
             time_bars: Some("time:5m".to_owned()),
-            ..ui_state::SavedTab::new(
+            ..SavedTab::new(
                 "binance",
                 "TESTUSDT",
                 quantick_stores::config::DeclaredLayout::TimeAndFlow,
                 "dollar:250000",
             )
         }],
-        Some(ui_state::SavedChrome {
-            dock_tab: Some(ui_state::SavedDockTab::Trades),
+        Some(SavedChrome {
+            dock_tab: Some(SavedDockTab::Trades),
             progressive_history: false,
             inspector_position: Some([260.0, 480.0]),
-            ..ui_state::SavedChrome::new(330, false, false, ui_state::SavedRailDock::Bottom, false)
+            ..SavedChrome::new(330, false, false, SavedRailDock::Bottom, false)
         }),
     ));
     run_frame(&mut app, &ctx);

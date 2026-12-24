@@ -16,6 +16,8 @@ struct Contract {
     symbol: String,
     replay: bool,
     paper_open: bool,
+    /// Why the tab may not leave its asset.
+    held: Option<String>,
     switches: usize,
     /// What the venue does not list: the feed reports one of these as
     /// unlisted as soon as the tab is on it, and connects on anything else.
@@ -44,6 +46,7 @@ impl Window {
                 symbol: symbol.into(),
                 replay: false,
                 paper_open: false,
+                held: None,
                 switches: 0,
                 delisted: Vec::new(),
                 auto: AutoRoll::default(),
@@ -93,6 +96,9 @@ impl MarketTab for Contract {
     }
     fn paper_open(&self) -> bool {
         self.paper_open
+    }
+    fn leave_block(&self) -> Option<String> {
+        self.held.clone()
     }
     fn unlisted(&self) -> Option<String> {
         (!self.replay && self.delisted.contains(&self.symbol)).then(|| self.symbol.clone())
@@ -248,6 +254,9 @@ fn the_toolbar_asks_the_same_rule_the_capability_answers_with() {
     let mut open = Window::on("AAAZ26");
     open.tab.paper_open = true;
     assert_eq!(target(&open, 0), Some(Err(RollRefusal::PaperNotFlat)));
+    let mut held = Window::on("AAAZ26");
+    held.tab.held = Some("AAAZ26 may have an open position".to_owned());
+    assert_eq!(target(&held, 0), Some(Err(RollRefusal::PaperNotFlat)));
 }
 
 /// A tab on `symbol`, which the venue no longer lists, with `more` unlisted too.

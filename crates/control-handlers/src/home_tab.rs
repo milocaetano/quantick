@@ -123,7 +123,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Leave the Home tab",
         keys: &[(
             Source::Authored,
-            "market chip click and tab cycling while Home shows",
+            "a chip click and tab cycling with no registry entry of their own",
         )],
         mapping: Mapping::Capabilities(&["home.leave"]),
     },

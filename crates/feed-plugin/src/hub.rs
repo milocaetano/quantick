@@ -985,6 +985,7 @@ impl HubActor {
             | PluginToHostMsg::OrderReport(_)
             | PluginToHostMsg::PositionReport(_)
             | PluginToHostMsg::RequestResult { .. }
+            | PluginToHostMsg::FlattenResult { .. }
             | PluginToHostMsg::ExecSnapshot { .. } => {
                 debug!(plugin_id = %self.plugin_id, "execution message on a market-data session ignored");
             }

@@ -13,8 +13,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
                 and on every layout of its market",
     keys: &[(
         Source::Authored,
-        "the context bar's sharing button and the inspector checkboxes are widgets, not \
-             registry entries",
+        "the sharing button and checkboxes are widgets, not registry entries",
     )],
     mapping: Mapping::Capabilities(&["annotate.drawing_scope.set"]),
 }];
