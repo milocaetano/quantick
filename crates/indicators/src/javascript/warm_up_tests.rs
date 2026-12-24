@@ -147,3 +147,25 @@ fn a_dropped_handle_stops_the_job() {
     assert_eq!(slot.done.load(std::sync::atomic::Ordering::Acquire), 0);
     assert!(slot.result.lock().unwrap().is_none());
 }
+
+/// An engine whose detached jobs panic, as a broken host might.
+struct Panicking;
+
+static PANICKING: Panicking = Panicking;
+
+impl ScriptRuntime for Panicking {
+    fn load(&self, _: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        panic!("the host broke")
+    }
+
+    fn detach(&self, job: Box<dyn FnOnce() + Send>) {
+        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+    }
+}
+
+#[test]
+fn a_job_that_ends_without_an_answer_answers_a_host_fault() {
+    let warming = WarmingUp::start(&PANICKING, POC_FLIP.source, many(), flat());
+    let error = warming.take().expect("answered").unwrap_err();
+    assert_eq!(error.code, "JS_HOST");
+}

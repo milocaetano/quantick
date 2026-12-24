@@ -67,12 +67,14 @@ impl WarmingUp {
         let job = Arc::clone(&slot);
         let source = source.to_owned();
         runtime.detach(Box::new(move || {
-            let Some(result) = warm(runtime, &source, &bars, &account, &job) else {
-                return;
+            let mut answer = Answer {
+                slot: &job,
+                answered: false,
             };
-            if let Ok(mut held) = job.result.lock() {
-                *held = Some(result);
+            if let Some(result) = warm(runtime, &source, &bars, &account, &job) {
+                answer.give(result);
             }
+            answer.answered = true;
         }));
         Self { slot, total }
     }
@@ -100,6 +102,34 @@ impl WarmingUp {
 impl Drop for WarmingUp {
     fn drop(&mut self) {
         self.slot.cancelled.store(true, Ordering::Release);
+    }
+}
+
+/// The job's answer: a job that ends without one, such as by a panic,
+/// answers a host fault, so the instance never waits on it forever.
+struct Answer<'a> {
+    slot: &'a Slot,
+    answered: bool,
+}
+
+impl Answer<'_> {
+    fn give(&mut self, result: Result<Warmth, JsError>) {
+        if let Ok(mut held) = self.slot.result.lock() {
+            *held = Some(result);
+        }
+        self.answered = true;
+    }
+}
+
+impl Drop for Answer<'_> {
+    fn drop(&mut self) {
+        if !self.answered && !self.slot.cancelled.load(Ordering::Acquire) {
+            self.give(Err(JsError {
+                code: "JS_HOST",
+                line: None,
+                message: "the warm-up ended without an answer".to_owned(),
+            }));
+        }
     }
 }
 
