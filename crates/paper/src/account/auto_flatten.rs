@@ -328,12 +328,11 @@ impl PaperAccount {
         );
     }
 
-    /// Whether the broker shown would refuse any write now: reconnecting,
-    /// or its link not up.
+    /// Whether the broker shown would refuse any write now: reconnecting, its
+    /// link not up, or its account not read, or not again since it was away.
     pub(super) fn cannot_write(&self) -> bool {
-        let up = |broker: &dyn BrokerVenue| {
-            broker.link_state() == LinkState::Up && broker.account().is_some()
-        };
+        let up =
+            |broker: &dyn BrokerVenue| broker.link_state() == LinkState::Up && broker.is_read();
         self.broker_shown()
             && (self.entry_block() == Some(super::venues::RECONNECTING_BLOCK)
                 || !self.broker().is_some_and(up))

@@ -508,10 +508,13 @@ fn a_lock_that_fires_while_the_account_cannot_be_read_closes_after() {
     assert!(lock.followed_close(Route::Real).is_none());
     assert_eq!(script.borrow().flattens, 0, "nothing can be sent");
     script.borrow_mut().logged_out = false;
-    for tick in 2..5 {
-        let _ = frame(&mut account, tick * 100);
+    for (unread, sent) in [(true, 0), (false, 1)] {
+        script.borrow_mut().unread = unread;
+        for tick in 2..5 {
+            let _ = frame(&mut account, tick * 100);
+        }
+        assert_eq!(script.borrow().flattens, sent, "not read yet: {unread}");
     }
-    assert_eq!(script.borrow().flattens, 1, "once, when it can");
 }
 
 #[test]
