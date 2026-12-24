@@ -60,7 +60,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.time_axis.reset",
         title: "Reset a time axis to where it opened, or the candles or tape to live with the last price centred",
-        reach: "double-click the candles' time strip, or the tape's; double-click open canvas or the tape to centre the live price, triple-click it to zoom in too",
         keys: &[(
             Source::Authored,
             "a time-strip or canvas double- or triple-click the canvas handles directly",
@@ -70,7 +69,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.zoom",
         title: "Zoom the chart's time window in or out",
-        reach: "wheel on the canvas; drag on the time axis",
         keys: &[(
             Source::Authored,
             "a wheel and an axis drag the canvas handles directly; no registry names it",
