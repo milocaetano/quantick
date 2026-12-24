@@ -78,6 +78,7 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 - A pane header's white or dark ground lamp, because its call would add a trace row to a hand press and flip the ground one frame later.
 - Reconnect and Reload in the feed notice. They run before the frame settles paper orders, and a call would run after.
 - Workspace rows, which open prompts and already journal as the hand through the same operations the calls use.
+- Arming a drawn strategy from its popup (`HostEffect::StrategyPopup`). `strategy.script.arm` arms a script, not a preset form on a drawing, and `strategy.desk.arm` and `.duplicate` only act on a strategy that already exists.
 - Adding a script from the indicator picker, opening a recorded file, undoing a drawing, and deleting a layout, which has no call because no policy admits a destructive one yet.
 
 Convert one of these only when the call matches in effect, target, order, toast, refusal and saved state. If it does not, change the call first.
