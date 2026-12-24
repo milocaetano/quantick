@@ -8,7 +8,10 @@ use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_trading::{BrokerVenue, TradingVenue, VenueEvent, VenueNotice};
 use serde_json::{Value, json};
-use support::{LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, position, venue};
+use support::{
+    LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, log_in, order, position, reply,
+    venue,
+};
 
 const OTHER: &str = "WDOZ26";
 
@@ -37,16 +40,21 @@ fn long() -> (Mt5Venue, FakeBridgeHandle) {
     (venue, bridge)
 }
 
-/// The points of every round trip `state` closes.
-fn closed(venue: &mut Mt5Venue, bridge: &FakeBridgeHandle, state: &Snapshot) -> Vec<String> {
-    bridge.push(&state.line());
+/// The points of every round trip in `events`.
+fn trips(events: Vec<VenueEvent>) -> Vec<String> {
     let mut points = Vec::new();
-    for event in venue.poll() {
+    for event in events {
         if let VenueEvent::Closed { trade, .. } = event {
             points.push(trade.pnl_points.to_string());
         }
     }
     points
+}
+
+/// The points of every round trip `state` closes.
+fn closed(venue: &mut Mt5Venue, bridge: &FakeBridgeHandle, state: &Snapshot) -> Vec<String> {
+    bridge.push(&state.line());
+    trips(venue.poll())
 }
 
 #[test]
@@ -86,10 +94,8 @@ fn a_stop_filled_while_logged_out_is_booked_at_the_next_log_in() {
     let out = on(SYMBOL).account(Value::Null);
     assert!(closed(&mut venue, &bridge, &out).is_empty());
     assert!(closed(&mut venue, &bridge, &out).is_empty(), "still out");
-    assert_eq!(
-        closed(&mut venue, &bridge, &on(SYMBOL).deal(stop())),
-        ["-600"]
-    );
+    let back = on(SYMBOL).deal(entry()).deal(stop());
+    assert_eq!(trips(log_in(&mut venue, &bridge, &back)), ["-600"]);
     assert!(closed(&mut venue, &bridge, &on(SYMBOL)).is_empty());
 }
 
@@ -98,9 +104,10 @@ fn another_login_never_books_the_deals_of_the_first() {
     let (mut venue, bridge) = long();
     let other = || on(SYMBOL).account(account(LOGIN + 1, "demo", "exchange"));
     let history = other().deal(stop());
+    assert!(trips(log_in(&mut venue, &bridge, &history)).is_empty());
     assert!(closed(&mut venue, &bridge, &history).is_empty());
     let back = on(SYMBOL).deal(entry()).deal(stop());
-    assert_eq!(closed(&mut venue, &bridge, &back), ["-600"]);
+    assert_eq!(trips(log_in(&mut venue, &bridge, &back)), ["-600"]);
 }
 
 #[test]
@@ -110,7 +117,7 @@ fn deals_from_before_the_first_log_in_are_history() {
     let out = on(SYMBOL).account(Value::Null);
     assert!(closed(&mut venue, &bridge, &out).is_empty());
     let first = on(SYMBOL).deal(entry()).deal(stop());
-    assert!(closed(&mut venue, &bridge, &first).is_empty());
+    assert!(trips(log_in(&mut venue, &bridge, &first)).is_empty());
 }
 
 /// The points of every close no round trip was booked for.
@@ -163,8 +170,37 @@ fn a_deal_beside_no_account_is_not_taken_as_read() {
     let (mut venue, bridge) = long();
     let out = on(SYMBOL).account(Value::Null).deal(stop());
     assert!(closed(&mut venue, &bridge, &out).is_empty());
-    let back = on(SYMBOL).deal(stop());
-    assert_eq!(closed(&mut venue, &bridge, &back), ["-600"]);
+    let back = on(SYMBOL).deal(entry()).deal(stop());
+    assert_eq!(trips(log_in(&mut venue, &bridge, &back)), ["-600"]);
+}
+
+/// The bridge follows no order from before the re-read, so an order or a
+/// close gone meanwhile is taken off, and the next close is whole.
+#[test]
+fn what_ended_while_logged_out_holds_nothing_back() {
+    let (mut venue, bridge) = long();
+    let held = position(501, "buy", 2, 125_000, MAGIC);
+    let resting = order(600, "buy", "limit", 1, 124_000, MAGIC);
+    bridge.push(&on(SYMBOL).position(held.clone()).order(resting).line());
+    venue.poll();
+    bridge.take_sent();
+    venue.flatten();
+    let sent = bridge.take_sent();
+    let close = sent.iter().find(|line| line["type"] == "close");
+    let id = close.and_then(|line| line["id"].as_str()).expect("a close");
+    bridge.push(&reply(id, 10009, "Request executed", 700));
+    venue.poll();
+    assert_eq!(venue.core().closes_in_flight(), 1);
+
+    let out = on(SYMBOL).account(Value::Null);
+    assert!(closed(&mut venue, &bridge, &out).is_empty());
+    let _ = log_in(&mut venue, &bridge, &on(SYMBOL).position(held));
+    assert_eq!(venue.core().closes_in_flight(), 0);
+    assert!(venue.working_orders().is_empty());
+    venue.flatten();
+    let sent = bridge.take_sent();
+    let close = sent.iter().find(|line| line["type"] == "close");
+    assert_eq!(close.expect("a new close")["volume"], json!("2"));
 }
 
 /// Known at once, not after the states a mismatch needs to be believed; and
@@ -189,7 +225,9 @@ fn an_asset_left_open_is_known_until_the_account_is_listed_without_it() {
         venue.poll();
         assert_eq!(venue.own_open_on(OTHER), open);
     }
-    let (mut venue, _bridge) = long();
+    let (mut venue, bridge) = long();
     let _ = venue.set_symbol(OTHER);
     assert!(venue.own_open_on(SYMBOL), "left with a position");
+    closed(&mut venue, &bridge, &on(OTHER));
+    assert!(!venue.own_open_on(SYMBOL), "listed without it");
 }

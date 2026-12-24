@@ -339,6 +339,9 @@ impl Tickets {
     }
 }
 
+/// A name no broker lists; the bridge refuses an empty one.
+const NO_SYMBOL: &str = "-";
+
 /// Which deals have been turned into events already.
 #[derive(Debug, Default)]
 struct DealCursor {
@@ -346,6 +349,13 @@ struct DealCursor {
     /// The first logged-in state's deals are history from before this session
     /// and produce no events; after it, every unseen deal is news.
     baselined: bool,
+    /// The bridge has pushed a state since it was last told what to watch: a
+    /// deal it sent then is not sent again.
+    pushed: bool,
+    /// The watch whose answer ends a re-read ([`BrokerCore::read_again`]).
+    reread: Option<u64>,
+    /// A re-read ended and its first state has not come yet.
+    relisted: bool,
 }
 
 impl BrokerCore {
@@ -862,6 +872,17 @@ impl BrokerCore {
     /// Request lines waiting for the link, oldest first.
     pub fn take_outbox(&mut self) -> Vec<String> {
         std::mem::take(&mut self.outbox)
+    }
+
+    /// Have the bridge send its whole deal window again: it does for a symbol
+    /// it did not watch, so it is told to watch none and then this one. States
+    /// before the answer are not read: their deals may be another login's, or
+    /// lack one that was sent while nobody was logged in.
+    fn read_again(&mut self) {
+        for symbol in [NO_SYMBOL.to_owned(), self.config.symbol.clone()] {
+            self.deals.reread = Some(self.next_request);
+            self.queue(Pending::Watch, &Request::Watch { symbol });
+        }
     }
 
     // --- the market -------------------------------------------------------

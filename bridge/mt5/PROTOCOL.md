@@ -784,8 +784,7 @@ One line holds everything about the watched symbol, so quantick applies it as
 one fact — deals before positions. Pushed when anything in it changes, after
 every reply, and at least every two seconds.
 
-- `account` — `null` when the terminal is logged out, or changed login while
-  the state was read: the state then lists nothing. `trade_mode` is
+- `account` — `null` when the terminal is logged out. `trade_mode` is
   `demo`, `contest` or `real`, read from `account_info().trade_mode`.
   `margin_mode` is `netting`, `exchange` or `hedging`; quantick refuses a
   hedging account (the bridge reports it, it does not refuse it).
@@ -795,10 +794,12 @@ every reply, and at least every two seconds.
   is `market`, `limit`, `stop`, `stop_limit` or `close_by`.
 - `deals` — trade deals on the symbol not yet pushed on this connection
   (`entry` `in`/`out`/`inout`/`out_by`; `reason` `client`, `expert`, `sl`,
-  `tp`, ...). A new connection, a new `watch` and a log-in push the recent
-  history again; quantick dedups by ticket. The first state of a login and
-  symbol is history, not news; read again later in the run, only deals not
-  seen by then are news. A deal the
+  `tp`, ...). A new connection pushes the recent history again; quantick dedups
+  by ticket. So does a `watch` of another symbol: after a log-in quantick
+  watches `-`, a name no broker lists, and then its symbol again, and reads
+  no state before the second answer. The first state of a login and symbol is
+  history, not news; read again later in the run, only deals not seen by then
+  are news. A deal the
   terminal writes late, stamped older than the newest one already pushed, is
   pushed when the bridge next reads the whole history window (every ten
   seconds), once.

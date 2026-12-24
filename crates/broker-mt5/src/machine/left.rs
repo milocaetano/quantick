@@ -20,7 +20,7 @@ pub(super) struct LeftView {
     ticket: Option<u64>,
     booked: Decimal,
     held: BTreeMap<u64, Decimal>,
-    /// A position or an order was open there.
+    /// A position or an order was open there, and no list since lacked it.
     open: bool,
 }
 
@@ -31,10 +31,11 @@ impl BrokerCore {
         Some((account.login, account.server.clone(), symbol))
     }
 
-    /// Keep this asset's view. Logged out there is none to keep: the one from
-    /// before the log-out stands.
+    /// Keep this asset's view. Logged out, or in again and not read yet, there
+    /// is none to keep: the one from before the log-out stands.
     pub(super) fn remember_view(&mut self) {
-        if self.account.is_none() || !self.deals.baselined {
+        let reading = self.deals.reread.is_some() || self.deals.relisted;
+        if self.account.is_none() || !self.deals.baselined || reading {
             return;
         }
         let Some(key) = self.view_key() else { return };
@@ -48,6 +49,18 @@ impl BrokerCore {
                 || !(self.working.is_empty() && self.entries.is_empty() && self.closing.is_empty()),
         };
         self.left.insert(key, view);
+    }
+
+    /// The account was listed: what is open elsewhere is what it says.
+    pub(super) fn listed_open_on(&mut self, symbols: BTreeSet<String>) {
+        if let Some(account) = &self.known_account {
+            for ((login, server, symbol), view) in &mut self.left {
+                if *login == account.login && *server == account.server {
+                    view.open = symbols.contains(symbol);
+                }
+            }
+        }
+        self.recon.listed = symbols;
     }
 
     /// Whether something of its own is open on `symbol`: as the account was

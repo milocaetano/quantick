@@ -360,32 +360,20 @@ def test_deals_are_pushed_once_per_connection():
     check("a new connection starts over", [d["ticket"] for d in session(broker).build_state()["deals"]] == [901], "reconnect")
 
 
-def test_a_log_in_carries_the_whole_window_again_and_a_log_out_lists_nothing():
+def test_watching_no_symbol_and_back_pushes_the_whole_deal_window_again():
+    """How quantick reads an account again after a log-in."""
     broker = FakeBroker()
-    broker.positions = [position()]
     broker.deals = [
         ns(ticket=901, order=501, position_id=77, symbol=SYMBOL, type=0, entry=0, reason=3, volume=2.0, price=125000.0, magic=MAGIC, time_msc=5_000),
     ]
     s = session(broker)
-    tickets = lambda state: [d["ticket"] for d in state["deals"]]  # noqa: E731
-    check("the first state", tickets(s.build_state()) == [901], "first")
-    check("not again", tickets(s.build_state()) == [], "repeat")
-
-    first, broker.account = broker.account, None
-    out = s.build_state()
-    check("logged out lists nothing", (out["account"], out["positions"], out["deals"]) == (None, [], []), out)
-    broker.account = first
-    check("the same login again", tickets(s.build_state()) == [901], "back")
-
-    broker.account = ns(**{**vars(first), "login": 7654321})
-    check("another login", tickets(s.build_state()) == [901], "other")
-
-    # The login changes between the account read and the lists.
-    answers = [broker.account, first]
-    broker.account_info = lambda: answers.pop(0) if len(answers) > 1 else answers[0]
-    torn = s.build_state()
-    check("a state read across two logins names neither", (torn["account"], torn["positions"], torn["deals"]) == (None, [], []), torn)
-    check("its deals come with the next", tickets(s.build_state()) == [901], "next")
+    s.build_state()
+    check("pushed once", s.build_state()["deals"] == [], "repeat")
+    for number, symbol in enumerate(["-", SYMBOL]):
+        reply = s.answer({"type": "watch", "id": f"w-{number}", "symbol": symbol})
+        check("answered", reply["watching"] == symbol, reply)
+    state = s.build_state()
+    check("the window again, for the symbol", (state["symbol"], [d["ticket"] for d in state["deals"]]) == (SYMBOL, [901]), state)
 
 
 def test_a_vanished_order_is_reported_with_how_it_ended():

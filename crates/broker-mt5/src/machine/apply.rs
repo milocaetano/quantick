@@ -34,6 +34,10 @@ impl BrokerCore {
             self.link = LinkState::Up;
             events.push(VenueEvent::Notice(VenueNotice::LinkRestored));
             self.ask_halt_again();
+            if self.deals.reread.is_some() {
+                // Its answer went with the requests given up on.
+                self.read_again();
+            }
         }
         events.extend(match inbound {
             Inbound::ExecHello { schema, instance } => self.on_hello(schema, instance),
@@ -66,6 +70,9 @@ impl BrokerCore {
             return Vec::new();
         }
         self.incompatible = false;
+        // A new connection sends the whole deal window by itself.
+        self.deals.pushed = false;
+        self.deals.reread = None;
         let mut events = Vec::new();
         let same_bridge = self.instance.as_deref() == Some(instance.as_str());
         if same_bridge {
@@ -158,6 +165,10 @@ impl BrokerCore {
         let Some(request) = self.requests.remove(&number) else {
             return Vec::new();
         };
+        if self.deals.reread == Some(number) {
+            self.deals.reread = None;
+            self.deals.relisted = true;
+        }
         if reply.unknown {
             let mut events = Vec::new();
             self.abandon(request.pending, &mut events);
@@ -269,9 +280,21 @@ impl BrokerCore {
         if state.symbol != self.config.symbol {
             return Vec::new();
         }
-        self.state_reads += 1;
         let mut events = Vec::new();
-        self.apply_account(state, &mut events);
+        let (pushed, was_out) = (self.deals.pushed, self.account.is_none());
+        let changed = self.apply_account(state, &mut events);
+        self.deals.pushed = true;
+        if self.account.is_some() {
+            if pushed && (was_out || changed) {
+                self.read_again();
+            }
+            if self.deals.reread.is_some() {
+                self.has_state = false;
+                return events;
+            }
+        }
+        self.state_reads += 1;
+        let relisted = self.account.is_some() && std::mem::take(&mut self.deals.relisted);
         let back = self.recall_view();
         // Logged out, a state lists nothing: no baseline for the log-in.
         let baseline = !self.deals.baselined && self.account.is_some();
@@ -299,7 +322,14 @@ impl BrokerCore {
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
             events.extend((!net.is_zero() || orders > 0).then_some(adopted));
         }
-        self.apply_closed_orders(&state.closed_orders, &mut events);
+        if self.account.is_some() {
+            self.apply_closed_orders(&state.closed_orders, &mut events);
+        }
+        if relisted {
+            // The bridge follows no order from before the re-read.
+            let gone = self.unlisted(&state.orders);
+            self.apply_closed_orders(&gone, &mut events);
+        }
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
         let before = std::mem::take(&mut self.recon.elsewhere);
         self.recon.elsewhere = (state.own_elsewhere.iter())
@@ -312,7 +342,7 @@ impl BrokerCore {
             .collect();
         if self.account.is_some() && !self.recon.elsewhere_unknown {
             let symbols = state.own_elsewhere.iter().map(|line| line.symbol.clone());
-            self.recon.listed = symbols.collect();
+            self.listed_open_on(symbols.collect());
         }
         let unread = self
             .recon
@@ -396,13 +426,14 @@ impl BrokerCore {
         }
     }
 
-    fn apply_account(&mut self, state: &State, events: &mut Vec<VenueEvent>) {
+    /// Answers whether another account than the last known one is logged in.
+    fn apply_account(&mut self, state: &State, events: &mut Vec<VenueEvent>) -> bool {
         let Some(line) = &state.account else {
             self.remember_view();
             // Logged out: nothing can be traded, but who it was is kept so a
             // log-in to someone else is still seen as a change.
             self.account = None;
-            return;
+            return false;
         };
         let facts = facts_from_line(line);
         let changed = self
@@ -424,6 +455,7 @@ impl BrokerCore {
         }
         self.known_account = Some(facts.clone());
         self.account = Some(facts);
+        changed
     }
 
     fn apply_positions(&mut self, lines: &[PositionLine]) {
@@ -561,6 +593,19 @@ impl BrokerCore {
         self.ids.bind(id, ticket);
         self.ids.adopted.insert(ticket);
         id
+    }
+
+    /// Own orders and closes the broker holds no more, how they ended unknown.
+    fn unlisted(&self, listed: &[OrderLine]) -> Vec<ClosedOrderLine> {
+        let own = self.working.iter().chain(&self.entries);
+        let own = own.filter_map(|order| self.ids.ticket(order.id));
+        let own = own.chain(self.closing.keys().copied());
+        let gone = own.filter(|&ticket| listed.iter().all(|line| line.ticket != ticket));
+        let ended = |ticket| ClosedOrderLine {
+            ticket,
+            state: "unknown".to_owned(),
+        };
+        gone.map(ended).collect()
     }
 
     fn apply_closed_orders(&mut self, lines: &[ClosedOrderLine], events: &mut Vec<VenueEvent>) {
