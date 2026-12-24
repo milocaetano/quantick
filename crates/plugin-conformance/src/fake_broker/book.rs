@@ -119,7 +119,7 @@ impl Book {
         self.say_entry_gate();
     }
 
-    /// Turn a [`Hold`] on or off; off does what waited.
+    /// Turn a [`Hold`] on or off; off does what waited, but a resting close stays.
     pub fn hold(&mut self, what: Hold, held: bool) {
         self.holds.retain(|hold| *hold != what);
         if held {

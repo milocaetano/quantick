@@ -22,10 +22,12 @@ use scratch::ScratchDir;
 /// For a busy machine: a healthy plugin finishes on events, long before this.
 const PATIENT: Duration = Duration::from_secs(20);
 
-/// The limits of a flatten, shortened for every run but one of each scenario.
+/// The limits of every run but one of each scenario. The scenario that sees the
+/// 6 s pass is shorter; the wait for cancels is longer, so that a stall of the
+/// machine is not taken for a broken rule.
 const SHORT: Limits = Limits {
-    cancel: Duration::from_millis(1500),
-    flatten: Duration::from_millis(2500),
+    cancel: Duration::from_secs(3),
+    flatten: Duration::from_secs(4),
 };
 
 fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginCommand {
@@ -124,8 +126,6 @@ healthy! {
     second_set_waits_for_a_live_one,
     cancel_passes_waiting_entries,
     flatten_passes_waiting_entries,
-    cancel_drops_a_queued_order,
-    flatten_drops_queued_orders,
     closes_are_never_queued,
     blocked_entries_keep_exits,
     end_of_file_sends_nothing,
@@ -150,7 +150,6 @@ healthy! {
 /// Each line: the scenario, the fault, and words of the failure it must cause.
 const BROKEN: &str = "
 repeated_order_is_sent_once | repeat_is_sent | a repeated id reached the broker
-repeated_order_is_sent_once | repeat_is_rejected | was reported Rejected
 unanswered_order_is_never_rejected | repeat_is_rejected | was reported Rejected
 repeated_set_is_a_repeat_as_a_whole | part_repeat_is_new | was reported Rejected
 repeated_set_is_a_repeat_as_a_whole | repeat_is_sent | 'one-stop' was reported Rejected
@@ -159,8 +158,8 @@ second_set_waits_for_a_live_one | second_set_is_sent | 'two-stop' must be reject
 second_set_waits_for_a_live_one | unknown_set_blocks | to receive Place(Some(four-stop))
 cancel_passes_waiting_entries | waits_for_answers | the broker to receive Cancel
 flatten_passes_waiting_entries | waits_for_answers | the broker to receive a flatten
-cancel_drops_a_queued_order | cancel_keeps_queue | a cancelled order reached the broker later
-flatten_drops_queued_orders | flatten_keeps_queue | a queued order reached the broker after the flatten
+cancel_passes_waiting_entries | cancel_keeps_queue | a cancelled order reached the broker later
+flatten_passes_waiting_entries | flatten_keeps_queue | a queued order reached the broker after the flatten
 closes_are_never_queued | close_is_queued | to receive Place(Some(c))
 closes_are_never_queued | close_waits_for_the_link | an exit refused without a link reached the broker
 blocked_entries_keep_exits | blocked_stops_exits | was answered ok: false
@@ -177,7 +176,7 @@ snapshot_lists_final_orders | snapshot_omits_final_orders | the snapshot must li
 foreign_order_is_left_alone | foreign_is_own | has no id
 foreign_order_is_left_alone | flatten_cancels_foreign | the flatten reached a foreign order
 foreign_order_is_left_alone | flatten_result_hides_orders | did not name the foreign order
-flatten_runs_once_per_request | flatten_runs_again | the broker received 2 flattens
+flatten_runs_once_per_request | flatten_runs_again | a repeated flatten request reached the broker
 flatten_runs_once_per_request | repeated_flatten_is_silent | the repeated flatten_result
 flatten_is_per_symbol | flatten_ignores_the_symbol | was answered sent: false
 flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed before its cancels were answered

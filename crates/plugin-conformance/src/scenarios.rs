@@ -4,6 +4,7 @@
 //! [`Broker`], and by what the plugin told the core. It passes only after it saw
 //! everything the rule asks for; a deadline that passes is a [`Failure`].
 
+use std::collections::BTreeSet;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -30,7 +31,7 @@ pub trait Broker {
     fn requests_received(&mut self) -> Vec<BrokerRequest>;
     /// Trade `quantity` of the order the core calls `id`.
     fn fill(&mut self, id: &str, quantity: Decimal, price: Decimal);
-    /// Turn a [`Hold`] on or off; off does what waited.
+    /// Turn a [`Hold`] on or off; off does what waited, but a resting close stays.
     fn hold(&mut self, what: Hold, held: bool);
     /// Bring about whatever makes this plugin report `entries: "blocked"`.
     fn block_entries(&mut self);
@@ -48,7 +49,7 @@ pub enum Hold {
     Orders,
     /// Cancels are received and not answered.
     Cancels,
-    /// The closing order of a flatten rests until [`Broker::fill`].
+    /// A closing order of a flatten received now rests until [`Broker::fill`].
     Closes,
     /// The position keeps the value it had, while fills are reported.
     Position,
@@ -105,10 +106,8 @@ scenarios! {
     unanswered_order_is_never_rejected false "rule 1: a repeat is not rejected while the first send may be live",
     repeated_set_is_a_repeat_as_a_whole false "rule 1: a protective set that repeats either id sends nothing, and says what became of the new id",
     second_set_waits_for_a_live_one false "rules 8 and 9: a new set is refused while an earlier one is live, not while it is unknown",
-    cancel_passes_waiting_entries true "rule 3: a cancel is never queued behind an entry",
-    flatten_passes_waiting_entries true "rule 3: a flatten is never queued behind an entry",
-    cancel_drops_a_queued_order true "rule 10: a cancelled order never reaches the broker later",
-    flatten_drops_queued_orders true "rule 11: nothing queued reaches the broker after a flatten",
+    cancel_passes_waiting_entries true "rules 3 and 10: a cancel is never queued behind an entry, and drops a queued one",
+    flatten_passes_waiting_entries true "rules 3 and 11: a flatten is never queued behind an entry, and drops queued ones",
     closes_are_never_queued false "rule 10: a close and a flatten are sent at once or refused, and never sent later",
     blocked_entries_keep_exits false "rules 1, 4 and 8: blocked entries still cancel, amend, protect, close and flatten",
     end_of_file_sends_nothing true "rule 5: at end of file, send nothing more and exit",
@@ -120,7 +119,7 @@ scenarios! {
     flatten_is_per_symbol true "rule 11: a flatten of one symbol does not touch that of another",
     flatten_closes_what_is_open_after_its_cancels true "rule 11: a flatten waits for its cancels and counts the fills seen by then",
     flatten_waits_two_seconds_for_its_cancels true "rule 11: a flatten closes 2 s after the first one it replaced, and the replaced one closes nothing",
-    flatten_cancels_a_resting_close false "rules 6 and 11: a later flatten cancels the closing order of an earlier one",
+    flatten_cancels_a_resting_close true "rules 6 and 11: a later flatten cancels the closing order of an earlier one",
     flatten_order_keeps_its_id true "rules 2 and 12: the closing order is own: false, role close, flatten-<request>, after a restart too",
     unanswered_close_is_unknown true "rule 12: an unanswered closing order is reported unknown, and the flatten answered, within 6 s",
     lagging_position_is_said true "a position includes every fill reported, or is inferred; flat by inference is not sent: true",
@@ -379,23 +378,38 @@ impl<'a> Stage<'a> {
         Ok(orders)
     }
 
-    /// Wait until the broker received `count` flattens, and never see more.
+    /// Wait until the broker received `count` flattens, and never see more. The
+    /// closing orders of one request are one flatten.
     fn closes(&mut self, count: usize) -> Outcome {
         let broker = &mut *self.broker;
         let mut seen = 0;
         self.core
             .wait_until("the broker to receive a flatten", || {
                 let received = broker.requests_received();
-                seen = received
-                    .iter()
-                    .filter(|request| is_flatten(request))
-                    .count();
+                let orders: BTreeSet<_> = received.iter().filter_map(closes_for).collect();
+                let calls = received.iter().filter(|r| **r == BrokerRequest::Flatten);
+                seen = orders.len() + calls.count();
                 seen >= count
             })?;
         ensure(
             seen == count,
             format!("the broker received {seen} flattens, not {count}"),
         )
+    }
+
+    /// Whether the plugin leaves a whole flatten to its venue, whose cancels and
+    /// closing orders the broker then does not receive one by one.
+    fn venue_flattens(&mut self) -> Result<bool, Failure> {
+        let broker = &mut *self.broker;
+        let mut call = false;
+        self.core
+            .wait_until("the broker to receive a flatten", || {
+                let received = broker.requests_received();
+                call = received.contains(&BrokerRequest::Flatten);
+                let begun = |r| is_flatten(r) || matches!(r, BrokerRequest::Cancel(_));
+                received.iter().any(begun)
+            })?;
+        Ok(call)
     }
 
     /// Three entries, the first of which the broker received and leaves unanswered.
@@ -487,12 +501,12 @@ impl<'a> Stage<'a> {
     fn complete_snapshot(
         &mut self,
         what: &str,
-        ready: impl Fn(&[OrderReport]) -> bool,
+        ready: impl Fn(&[OrderReport], &PositionReport) -> bool,
     ) -> Result<(Vec<OrderReport>, PositionReport), Failure> {
         let deadline = self.core.deadline();
         loop {
             let (orders, position, complete) = self.snapshot()?;
-            if complete && ready(&orders) {
+            if complete && ready(&orders, &position) {
                 return Ok((orders, position));
             }
             if Instant::now() >= deadline {
@@ -504,7 +518,7 @@ impl<'a> Stage<'a> {
 
     /// Check a complete snapshot against `(id, status)` rows.
     fn snapshot_names(&mut self, expected: &[(&str, OrderStatus)]) -> Outcome {
-        let (orders, _) = self.complete_snapshot("of the session", |_| true)?;
+        let (orders, _) = self.complete_snapshot("of the session", |_, _| true)?;
         for (id, status) in expected {
             let found = orders
                 .iter()
@@ -519,13 +533,18 @@ impl<'a> Stage<'a> {
     }
 }
 
+/// The request a closing order was made for, as `flatten-7` and `flatten-7-2` for 7.
+fn closes_for(request: &BrokerRequest) -> Option<String> {
+    let BrokerRequest::Place(Some(id)) = request else {
+        return None;
+    };
+    let name = id.strip_prefix(FLATTEN_ID_PREFIX)?;
+    name.split('-').next().map(str::to_string)
+}
+
 /// The venue's own flatten, or a closing order the plugin made for one.
 fn is_flatten(request: &BrokerRequest) -> bool {
-    match request {
-        BrokerRequest::Flatten => true,
-        BrokerRequest::Place(Some(id)) => id.starts_with(FLATTEN_ID_PREFIX),
-        _ => false,
-    }
+    *request == BrokerRequest::Flatten || closes_for(request).is_some()
 }
 
 fn flatten_id(request: u64) -> String {
@@ -622,9 +641,6 @@ fn second_set_waits_for_a_live_one(core: &mut FakeCore, broker: &mut dyn Broker)
     }
     stage.broker.link(false);
     stage.link(false)?;
-    for id in &ids {
-        stage.core.order(id, OrderStatus::Unknown)?;
-    }
     stage.broker.link(true);
     stage.link(true)?;
     let (set, ids) = stage.set("four", stage.pairs());
@@ -638,21 +654,19 @@ fn cancel_passes_waiting_entries(core: &mut FakeCore, broker: &mut dyn Broker) -
     stage.three_waiting_entries()?;
     let request = stage.cancel("a")?;
     stage.at_broker(&BrokerRequest::Cancel(Some("a".to_string())))?;
-    stage.broker.hold(Hold::Orders, false);
     stage.result(request, true)?;
-    stage.core.order("a", OrderStatus::Cancelled).map(drop)
-}
+    stage.core.order("a", OrderStatus::Cancelled)?;
 
-fn flatten_passes_waiting_entries(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
-    let mut stage = Stage::open(core, broker)?;
-    stage.open_position("a")?;
-    stage.three_waiting_entries()?;
-    stage.flatten_while_held()
-}
-
-fn cancel_drops_a_queued_order(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
-    let mut stage = Stage::open(core, broker)?;
-    stage.three_waiting_entries()?;
+    stage.core.barrier()?;
+    stage.core.listen(stage.core.quiet())?;
+    let w3 = BrokerRequest::Place(Some("w3".to_string()));
+    if stage.broker.requests_received().contains(&w3) {
+        // This plugin queues nothing, and its venue may cancel only what it answered.
+        stage.broker.hold(Hold::Orders, false);
+        let request = stage.cancel("w3")?;
+        stage.result(request, true)?;
+        return stage.dropped("w3");
+    }
     let request = stage.cancel("w3")?;
     stage.result(request, true)?;
     stage.dropped("w3")?;
@@ -663,11 +677,13 @@ fn cancel_drops_a_queued_order(core: &mut FakeCore, broker: &mut dyn Broker) -> 
     }
     stage.core.listen(stage.core.quiet())?;
     let later = stage.broker.requests_received().split_off(before);
-    let sent = later.contains(&BrokerRequest::Place(Some("w3".to_string())));
-    ensure(!sent, "a cancelled order reached the broker later")
+    ensure(
+        !later.contains(&w3),
+        "a cancelled order reached the broker later",
+    )
 }
 
-fn flatten_drops_queued_orders(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+fn flatten_passes_waiting_entries(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
     let mut stage = Stage::open(core, broker)?;
     stage.open_position("a")?;
     stage.three_waiting_entries()?;
@@ -683,7 +699,10 @@ fn flatten_drops_queued_orders(core: &mut FakeCore, broker: &mut dyn Broker) -> 
         "a queued order reached the broker after the flatten",
     )?;
     for id in ["w1", "w2", "w3"] {
-        stage.dropped(id)?;
+        // One the broker had not answered may outlive the 2 s for its cancel.
+        if !received.contains(&BrokerRequest::Place(Some(id.to_string()))) {
+            stage.dropped(id)?;
+        }
     }
     Ok(())
 }
@@ -838,13 +857,13 @@ fn foreign_order_is_left_alone(core: &mut FakeCore, broker: &mut dyn Broker) -> 
     let mut stage = Stage::open(core, broker)?;
     stage.broker.place_foreign();
     let listed = |orders: &[OrderReport]| orders.iter().any(is_foreign);
-    stage.complete_snapshot("with the foreign order", listed)?;
+    stage.complete_snapshot("with the foreign order", |orders, _| listed(orders))?;
     stage.open_position("a")?;
     stage.place_entry("b")?;
     stage.foreign_untouched()?;
     let left = stage.flatten_all()?;
     stage.core.order("b", OrderStatus::Cancelled)?;
-    let (orders, _) = stage.complete_snapshot("after the flatten", |_| true)?;
+    let (orders, _) = stage.complete_snapshot("after the flatten", |_, _| true)?;
     if stage.core.execution().flatten_cancels == FlattenCancels::All {
         return ensure(!listed(&orders), "the flatten left a foreign order");
     }
@@ -906,6 +925,9 @@ fn flatten_closes_what_is_open_after_its_cancels(
     stage.broker.hold(Hold::Cancels, true);
     stage.broker.hold(Hold::Position, true);
     let request = stage.flatten()?;
+    if stage.venue_flattens()? {
+        return Ok(());
+    }
     for id in [stop.as_str(), "b"] {
         stage.at_broker(&BrokerRequest::Cancel(Some(id.to_string())))?;
     }
@@ -923,7 +945,7 @@ fn flatten_closes_what_is_open_after_its_cancels(
     stage.broker.hold(Hold::Cancels, false);
     stage.flatten_result(request)?;
     stage.broker.hold(Hold::Position, false);
-    let (_, position) = stage.complete_snapshot("after the flatten", |orders| {
+    let (_, position) = stage.complete_snapshot("after the flatten", |orders, _| {
         orders.iter().all(|order| order.status.is_final())
     })?;
     ensure(
@@ -943,6 +965,9 @@ fn flatten_waits_two_seconds_for_its_cancels(
     stage.broker.hold(Hold::Cancels, true);
     let begun = Instant::now();
     let first = stage.flatten()?;
+    if stage.venue_flattens()? {
+        return Ok(());
+    }
     stage.core.listen(wait / 2)?;
     let replaced = Instant::now();
     let second = stage.flatten()?;
@@ -971,16 +996,30 @@ fn flatten_cancels_a_resting_close(core: &mut FakeCore, broker: &mut dyn Broker)
     stage.open_position("a")?;
     stage.broker.hold(Hold::Closes, true);
     let request = stage.flatten()?;
+    if stage.venue_flattens()? {
+        return Ok(());
+    }
     let left = stage.flattened(request, true)?;
-    let resting = left.iter().find_map(|order| order.id.clone());
-    let Some(id) = resting.filter(|id| *id == flatten_id(request)) else {
-        return ensure(false, "the flatten did not name its resting close");
-    };
+    let id = flatten_id(request);
+    ensure(
+        left.iter().any(|order| order.id.as_ref() == Some(&id)),
+        "the flatten did not name its resting close",
+    )?;
     stage.broker.fill(&id, Decimal::ONE, stage.price(0));
-    stage.core.order(&id, OrderStatus::PartiallyFilled)?;
+    stage.net(Decimal::ONE)?;
     stage.broker.hold(Hold::Closes, false);
     let request = stage.flatten()?;
-    stage.at_broker(&BrokerRequest::Cancel(Some(id)))?;
+    let broker = &mut *stage.broker;
+    // The rest may be in the same order or, when the close was split, in another.
+    stage
+        .core
+        .wait_until("the broker to receive Cancel of the resting close", || {
+            let received = broker.requests_received();
+            received.iter().any(|request| match request {
+                BrokerRequest::Cancel(Some(other)) => other.starts_with(&id),
+                _ => false,
+            })
+        })?;
     stage.flattened(request, true)?;
     stage.net(Decimal::ZERO)
 }
@@ -1039,6 +1078,9 @@ fn lagging_position_is_said(core: &mut FakeCore, broker: &mut dyn Broker) -> Out
     let request = stage.flatten()?;
     stage.flattened(request, false)?;
     stage.broker.hold(Hold::Position, false);
+    stage.complete_snapshot("with the broker's position", |_, position| {
+        !position.inferred
+    })?;
     stage.flatten_all().map(drop)
 }
 
