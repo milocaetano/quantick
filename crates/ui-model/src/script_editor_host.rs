@@ -171,7 +171,8 @@ pub fn validation(
         Err((NOT_JAVASCRIPT.to_owned(), None))
     };
     let mut found = Found::default();
-    if is_javascript(&document.id) {
+    // The lint reads no more than it may; a longer script is the engine's alone.
+    if is_javascript(&document.id) && document.source.len() <= quantick_script_lint::MAX_BYTES {
         found.lint = quantick_script_lint::check(&document.source.replace("\r\n", "\n"));
     }
     let (declared, error) = match validated {

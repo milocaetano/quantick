@@ -275,3 +275,20 @@ fn a_saved_file_is_seen_by_every_slot_watching_it() {
         .collect();
     assert_eq!(seen, [modified, modified]);
 }
+
+#[test]
+fn a_script_longer_than_the_lint_reads_is_not_linted() {
+    let source = format!(
+        "{}\n// {}",
+        closes("V", 9),
+        "x".repeat(quantick_script_lint::MAX_BYTES)
+    );
+    let long = ScriptDocument {
+        id: "v.js".into(),
+        title: "v".into(),
+        source,
+        read_only: false,
+    };
+    let (_, _, _, _, found) = validation(5, long, &FAKE_RUNTIME);
+    assert!(found.lint.is_empty());
+}
