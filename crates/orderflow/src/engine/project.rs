@@ -41,7 +41,12 @@ pub(super) struct Reading {
     /// The pieces since nothing older was on screen and the first bar was
     /// drawn as far as it was read.
     since_so_far: Option<u32>,
+    /// The next build draws what is read, so none reads a piece and draws it.
+    draws: bool,
 }
+
+/// The most bars drawn for the first time in one build.
+const NEW_BARS: usize = 4;
 
 /// How many pieces a first bar gains between two pictures of it.
 const SO_FAR_PIECES: u32 = 4;
@@ -228,8 +233,16 @@ impl BookEngine {
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
         let resumed = self.settled_cache.reading.take();
+        // A build that draws reads little: what the feed added meanwhile.
+        let few = self.piece_runs / 4;
+        let draws = resumed.is_some_and(|reading| reading.draws);
         let read = BookRead::Piece {
-            runs: self.piece_runs,
+            whole: if resumed.is_some() {
+                few
+            } else {
+                self.piece_runs
+            },
+            runs: if draws { few } else { self.piece_runs },
             from_newest: request.on_newest_bar,
         };
         let frame = self.project_frame(request, age, (read, resumed), clock);
@@ -322,15 +335,16 @@ impl BookEngine {
                     Ok(settled) => Arc::new(settled),
                     Err(ready) => {
                         let mut reading = resumed.unwrap_or_default();
-                        // Every bar drawn anew costs a build, so half as many
-                        // more at a time.
-                        let few = ready.len() <= reading.bars + reading.bars / 2;
-                        let grown = reading.since_so_far.map(|pieces| pieces + 1);
-                        let grew = ready.is_empty() && grown == Some(SO_FAR_PIECES);
-                        reading.since_so_far = grown;
+                        let drawing = std::mem::take(&mut reading.draws);
+                        if !drawing {
+                            reading.since_so_far = reading.since_so_far.map(|pieces| pieces + 1);
+                        }
+                        let more = (reading.bars / 2).min(NEW_BARS);
+                        let grew = ready.len() > reading.bars + more
+                            || ready.is_empty() && reading.since_so_far == Some(SO_FAR_PIECES);
+                        reading.draws = grew && !drawing;
                         self.settled_cache.reading = Some(reading);
-                        if few
-                            && !grew
+                        if !(grew && drawing)
                             && let Some(frame) = self.project_standing(request, clock)
                         {
                             return Some(frame);
@@ -339,6 +353,7 @@ impl BookEngine {
                         self.settled_cache.reading = Some(Reading {
                             bars: ready.len(),
                             since_so_far: so_far.then_some(0),
+                            draws: false,
                         });
                         let (bars, read) = if so_far {
                             (ready.start..ready.start + 1, BookRead::SoFar)

@@ -664,7 +664,8 @@ fn a_heat_profile_taken_again_colours_the_past_anew() {
 }
 
 /// Without a print to match, the live half reads only the reductions drawn
-/// without one, and draws what reading every one of them does.
+/// without one, and draws what reading every one of them does. Where a print
+/// can never match, it is handed no other.
 #[test]
 fn a_live_half_without_prints_reads_only_what_it_draws() {
     for native_tape in [true, false] {
@@ -686,7 +687,15 @@ fn a_live_half_without_prints_reads_only_what_it_draws() {
             );
             hidden = settled.live_events.iter().count() - settled.live_unmatched.iter().count();
         }
-        assert!(hidden > 100, "native {native_tape}: {hidden} left out");
+        let name = format!("native {native_tape}: {hidden} left out");
+        assert!(
+            if native_tape {
+                hidden == 0
+            } else {
+                hidden > 100
+            },
+            "{name}"
+        );
     }
 }
 

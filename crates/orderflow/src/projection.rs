@@ -261,6 +261,7 @@ pub(crate) fn project_settled_piece(
         grouping: effective_grouping,
         coverage: &coverage,
         events: config.liquidity_events_enabled(),
+        unmatched_only: dots.is_some_and(|dots| dots.native_tape),
         start_ms: retained_start,
         end_ms: time_end,
         open_run_end_ms,
@@ -327,7 +328,7 @@ pub(crate) fn project_settled_piece(
     // In time order (`HeatBlocks::assemble`), so one cut ends them. The live
     // half's come from the log, which sweeps only the book that arrived
     // since the last build.
-    let handed = match live_from_ms {
+    let mut handed = match live_from_ms {
         Some(from) if reductions => {
             let live = events.split_off(events.partition_point(|event| event.timestamp_ms < from));
             if read == BookRead::SoFar {
@@ -342,6 +343,10 @@ pub(crate) fn project_settled_piece(
         }
         _ => Handed::default(),
     };
+    // No print of the live half matches one either without a tape.
+    if heat_ask.unmatched_only && timeline.lane_start_ms().is_none() {
+        handed.all = handed.unmatched.clone();
+    }
     // Bubbles and reductions read the history before the window too, so its
     // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
     // With no bubble and no reduction drawn, no print is settled.

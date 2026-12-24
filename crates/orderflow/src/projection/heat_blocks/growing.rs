@@ -24,13 +24,10 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
-use std::ops::Range;
 
 use rust_decimal::Decimal;
 
-use super::{
-    BarKey, Fresh, HeatAsk, HeatBlock, HeatBlockStats, SlotHeat, Strongest, slot_summary, sweep,
-};
+use super::{Fresh, HeatAsk, HeatBlock, HeatBlockStats, SlotHeat, Strongest, sweep};
 use crate::grouping::EffectiveGrouping;
 use crate::history::RestingSide;
 use crate::interaction::LiquidityEvent;
@@ -65,19 +62,10 @@ pub(super) struct Growing {
 }
 
 impl Growing {
-    /// The reductions before `before_ms` on the rows `ask` draws.
-    pub(super) fn events_before(&self, ask: &HeatAsk<'_>, before_ms: i64) -> Vec<LiquidityEvent> {
+    /// The reductions before `before_ms`, on every row it holds.
+    pub(super) fn events_before(&self, before_ms: i64) -> &[LiquidityEvent] {
         let to = (self.events).partition_point(|event| event.timestamp_ms < before_ms);
-        self.on_rows(ask, 0..to)
-    }
-
-    /// The reductions among `events` on the rows `ask` draws.
-    fn on_rows(&self, ask: &HeatAsk<'_>, events: Range<usize>) -> Vec<LiquidityEvent> {
-        let drawn = |event: &&LiquidityEvent| {
-            event.price_bucket + ask.grouping.bucket_width > ask.prices.low
-                && event.price_bucket < ask.prices.high
-        };
-        self.events[events].iter().filter(drawn).cloned().collect()
+        &self.events[..to]
     }
 
     /// The stretch its runs were read over.
@@ -160,7 +148,8 @@ impl GrowingBars {
             return None;
         }
         let from = (bar.events).partition_point(|event| event.timestamp_ms <= after_ms);
-        Some((bar.on_rows(ask, from..bar.events.len()), through_ms))
+        let drawn = (bar.events[from..].iter()).filter(|event| ask.draws(event));
+        Some((drawn.cloned().collect(), through_ms))
     }
 
     /// The bars of `slots` adding up, in slot order.
@@ -168,6 +157,25 @@ impl GrowingBars {
         (slots.iter())
             .filter_map(|slot| Some((*slot, self.bars.get(&slot.start_ms)?)))
             .collect()
+    }
+
+    /// The block of the bar in `slot`, read to its end: it adds up no more.
+    pub(super) fn close(
+        &mut self,
+        ask: &HeatAsk<'_>,
+        slot: &SlotSpan,
+        summary: Vec<DraftCell>,
+        held_from_ms: Option<i64>,
+    ) -> Option<HeatBlock> {
+        let mut bar = self.bars.remove(&slot.start_ms)?;
+        bar.events.retain(|event| ask.draws(event));
+        Some(HeatBlock {
+            end_ms: slot.end_ms,
+            summary,
+            runs: bar.runs.closed(ask.history.config().max_visible_cells),
+            events: bar.events,
+            held_from_ms,
+        })
     }
 
     /// Read what arrived of the newest of `slots` and of those already
@@ -360,33 +368,4 @@ pub(super) fn without(gaps: Vec<(i64, i64)>, cuts: &[(i64, i64)]) -> Vec<(i64, i
         }
     }
     left
-}
-
-/// The blocks of the bars of `grown` that `closed` passes and are read to
-/// their end, and where the heat of the first bar `stored` refuses begins:
-/// one whose first book is evicted.
-pub(super) fn closed_blocks(
-    ask: &HeatAsk<'_>,
-    grown: &[Grown<'_>],
-    summary: &[(usize, DraftCell)],
-    closed: impl Fn(&SlotSpan) -> bool,
-    stored: impl Fn(&SlotSpan) -> bool,
-) -> (Vec<(BarKey, HeatBlock)>, Option<i64>) {
-    let mut held_from_ms: Option<i64> = None;
-    let mut blocks = Vec::new();
-    for (slot, bar) in grown {
-        let held = (!stored(slot)).then_some(bar.from_ms);
-        held_from_ms = held_from_ms.or(held);
-        if closed(slot) && bar.cut_ms == slot.end_ms {
-            let block = HeatBlock {
-                end_ms: slot.end_ms,
-                summary: slot_summary(summary, slot.index),
-                runs: (bar.runs.clone()).closed(ask.history.config().max_visible_cells),
-                events: bar.events_before(ask, i64::MAX),
-                held_from_ms: held,
-            };
-            blocks.push(((slot.start_ms, slot.end_ms), block));
-        }
-    }
-    (blocks, held_from_ms)
 }

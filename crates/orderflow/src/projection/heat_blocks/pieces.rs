@@ -25,8 +25,10 @@ pub(crate) type ReadyBars = Range<usize>;
 pub(crate) enum BookRead {
     /// All of it.
     Whole,
-    /// At most this many runs: past them one piece, and nothing is drawn.
+    /// All of it when at most `whole` runs are left, else one piece of about
+    /// `runs`, and nothing is drawn.
     Piece {
+        whole: usize,
         runs: usize,
         /// The window's last bar is the newest of the series.
         from_newest: bool,
@@ -48,8 +50,8 @@ fn reading_order(count: usize, from_newest: bool) -> Vec<usize> {
 
 impl HeatBlocks {
     /// Read one piece of what `slots` lack, `unread` naming those no block
-    /// draws, when that is more than one; the bars that can be drawn while
-    /// some is still missing.
+    /// draws, when more than [`BookRead::Piece::whole`] is left; the bars that
+    /// can be drawn then.
     pub(super) fn read_piece(
         &mut self,
         ask: &HeatAsk<'_>,
@@ -58,6 +60,7 @@ impl HeatBlocks {
         restarted: i64,
     ) -> Option<ReadyBars> {
         let BookRead::Piece {
+            whole,
             runs: most,
             from_newest,
         } = ask.read
@@ -84,7 +87,7 @@ impl HeatBlocks {
                 (slot.end_ms, slot.end_ms)
             });
         }
-        if left.iter().map(|&(from, to)| runs(from, to)).sum::<usize>() <= most {
+        if left.iter().map(|&(from, to)| runs(from, to)).sum::<usize>() <= whole {
             return None;
         }
         self.stats.pieces_read = self.stats.pieces_read.saturating_add(1);
@@ -120,6 +123,6 @@ impl HeatBlocks {
         }
         let first = drawn.iter().copied().min()?;
         let count = drawn.len();
-        (count < slots.len()).then_some(first..first + count)
+        Some(first..first + count)
     }
 }

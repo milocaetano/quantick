@@ -25,6 +25,7 @@ use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
+use super::ReductionFloor;
 use super::constants;
 use super::heat_cells::{DraftCell, HeatKey, PriceRows};
 use super::heat_tiles::HeatTile;
@@ -111,6 +112,9 @@ pub(super) struct HeatAsk<'a> {
     pub(super) coverage: &'a [CoverageSegment],
     /// Whether reductions are wanted at all.
     pub(super) events: bool,
+    /// Whether no settled print can match one: only those drawn without a
+    /// match are then handed on.
+    pub(super) unmatched_only: bool,
     /// `[start_ms, end_ms)`: the window one sweep would cover.
     pub(super) start_ms: i64,
     pub(super) end_ms: i64,
@@ -123,6 +127,14 @@ pub(super) struct HeatAsk<'a> {
     /// ([`settled_settings`]): what every block, tile and mark keys on.
     pub(super) epoch: CacheEpoch,
     pub(super) read: BookRead,
+}
+
+impl HeatAsk<'_> {
+    /// Whether `event` is on the price rows it draws.
+    fn draws(&self, event: &LiquidityEvent) -> bool {
+        event.price_bucket + self.grouping.bucket_width > self.prices.low
+            && event.price_bucket < self.prices.high
+    }
 }
 
 /// The settled half's heat before colour and cap.
@@ -584,16 +596,37 @@ impl HeatBlocks {
         let drawn_before_ms = (ask.timeline.live_boundary_ms())
             .filter(|_| !heat.holds_last_bar)
             .unwrap_or(i64::MAX);
-        let grown_events: Vec<(i64, Vec<LiquidityEvent>)> = (grown.iter())
-            .map(|(slot, bar)| (slot.start_ms, bar.events_before(ask, drawn_before_ms)))
+        // Heat outlives its evicted book here; a reduction does not: the
+        // prints it is matched to are gone, and it would read as unattributed.
+        let events_from_ms = ask.start_ms.max(floor.unwrap_or(i64::MIN));
+        let grown_events = (grown.iter())
+            .map(|(slot, bar)| (slot.start_ms, bar.events_before(drawn_before_ms)))
             .collect();
-        let (grown_blocks, held_from_ms) =
-            growing::closed_blocks(ask, &grown, &fresh_summary, closed, stored);
-        for (key, block) in grown_blocks {
+        heat.events = joined_events(ask, events_from_ms, &fresh, grown_events, &served);
+        // A block cut at a closed slice's last print holds reductions past it.
+        if served
+            .last()
+            .is_some_and(|(slot, block)| block.end_ms > slot.end_ms)
+        {
+            heat.events.retain(|event| event.timestamp_ms < ask.end_ms);
+        }
+        let held = |(slot, bar): &growing::Grown<'_>| (!stored(slot)).then_some(bar.from_ms);
+        let held_from_ms = grown.iter().find_map(held);
+        let ended: Vec<(SlotSpan, Option<i64>)> = (grown.iter())
+            .filter(|(slot, bar)| closed(slot) && bar.cut_ms == slot.end_ms)
+            .map(|bar| (bar.0, held(bar)))
+            .collect();
+        for (slot, held_from_ms) in ended {
+            let summary = slot_summary(&fresh_summary, slot.index);
+            let Some(block) = self.growing.close(ask, &slot, summary, held_from_ms) else {
+                continue;
+            };
+            let key = (slot.start_ms, slot.end_ms);
             self.tiles.forget(key);
             self.blocks.insert(key, Arc::new(block));
             self.stats.blocks_built = self.stats.blocks_built.saturating_add(1);
         }
+        let grown = self.growing.within(if grows { &slots } else { &[] });
 
         // Every bar a block now fits is drawn from its tile, built once.
         let tiled: Vec<(SlotSpan, Arc<HeatBlock>)> = slots
@@ -666,17 +699,6 @@ impl HeatBlocks {
             }
         }
 
-        // Heat outlives its evicted book here; a reduction does not: the
-        // prints it is matched to are gone, and it would read as unattributed.
-        let events_from_ms = ask.start_ms.max(floor.unwrap_or(i64::MIN));
-        heat.events = joined_events(events_from_ms, &fresh, &grown_events, &served);
-        // A block cut at a closed slice's last print holds reductions past it.
-        if served
-            .last()
-            .is_some_and(|(slot, block)| block.end_ms > slot.end_ms)
-        {
-            heat.events.retain(|event| event.timestamp_ms < ask.end_ms);
-        }
         Ok(heat)
     }
 }
@@ -718,21 +740,25 @@ fn drop_foreign<V>(blocks: &mut BTreeMap<BarKey, V>, slots: &[SlotSpan]) -> bool
 /// the sweep's order.
 /// A reduction at the window's very start is a clip, never an observation.
 fn joined_events(
+    ask: &HeatAsk<'_>,
     start_ms: i64,
     fresh: &[Fresh],
-    grown: &[(i64, Vec<LiquidityEvent>)],
+    grown: Vec<(i64, &[LiquidityEvent])>,
     served: &[(SlotSpan, Arc<HeatBlock>)],
 ) -> Vec<LiquidityEvent> {
     let mut stretches: Vec<(i64, &[LiquidityEvent])> = (fresh.iter())
         .map(|part| (part.from_ms, part.events.as_slice()))
-        .chain((grown.iter()).map(|(open_ms, events)| (*open_ms, events.as_slice())))
+        .chain(grown)
         .chain((served.iter()).map(|(slot, block)| (slot.start_ms, block.events.as_slice())))
         .collect();
     stretches.sort_by_key(|(from_ms, _)| *from_ms);
-    let mut events = Vec::with_capacity(stretches.iter().map(|(_, part)| part.len()).sum());
+    let mut floor = ReductionFloor::new(ask.history);
+    let mut shown =
+        |event: &&LiquidityEvent| (!ask.unmatched_only || floor.shows(event)) && ask.draws(event);
+    let mut events = Vec::new();
     for (_, stretch) in stretches {
         let from = stretch.partition_point(|event| event.timestamp_ms <= start_ms);
-        events.extend_from_slice(&stretch[from..]);
+        events.extend(stretch[from..].iter().filter(&mut shown).cloned());
     }
     events
 }
