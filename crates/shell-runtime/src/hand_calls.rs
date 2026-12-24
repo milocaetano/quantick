@@ -1,4 +1,4 @@
-//! Window, canvas, layer, mark and replay acts as the trader's hand: the call
+//! Window, layer, mark and replay acts as the trader's hand: the call
 //! that is made for an act when there is one, the owner when there is not.
 //!
 //! Contract: an act by hand that has an exact call reaches the window through
@@ -9,7 +9,6 @@
 
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::canvas::{self, Canvas};
 use quantick_control_handlers::desk::{self, Desk};
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
@@ -26,7 +25,6 @@ use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
 use quantick_session::workspace_menu::WorkspaceCommand;
 use quantick_ui_model::error::ModelError;
-use quantick_workspace::canvas::CanvasCommand;
 use quantick_workspace::market_list::PaletteIntent;
 
 /// What a call answers.
@@ -122,20 +120,6 @@ pub fn window_act<H: Hand + Lend<Surfaces> + ?Sized>(
             host.lend().act(act);
             Ok(())
         }
-    }
-}
-
-/// One canvas command: its call when one is made, else the canvas's owner.
-///
-/// # Errors
-/// The call's or the canvas's own refusal.
-pub fn canvas_command<H: Hand + Lend<Canvas> + ?Sized>(
-    host: &mut H,
-    command: CanvasCommand,
-) -> Result<(), ControlError> {
-    match canvas::by_hand(command) {
-        Ok(call) => host.invoke(call).map(drop),
-        Err(command) => canvas::act_on_canvas(host, command).map(drop),
     }
 }
 
