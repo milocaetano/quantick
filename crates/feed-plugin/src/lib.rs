@@ -2,7 +2,7 @@
 //!
 //! **Owner & contract:** This crate owns the loopback NDJSON transport,
 //! child-process supervision ([`supervisor`]), multiplexed session routing
-//! ([`hub`]), and wire-to-domain translation for `ProviderKind::Plugin` feeds
+//! ([`hub`]), the execution session ([`exec_session`]), and wire-to-domain translation for `ProviderKind::Plugin` feeds
 //! (`docs/plugins/PROTOCOL.md`). It is consumed only by `quantick-feed`, and
 //! depends strictly downward on `quantick-engine`, `quantick-orderbook`, and
 //! `quantick-sources`.
@@ -12,12 +12,14 @@
 
 mod deal_tally;
 mod error;
+pub mod exec_session;
 pub mod hub;
 pub mod supervisor;
 mod tape_cache;
 mod tape_out;
 
 pub use error::PluginError;
+pub use exec_session::{ExecEvent, ExecSession, SendRefused, exec_session};
 pub use hub::{
     BOOK_EVENT_CHANNEL_CAPACITY, PluginNotice, PluginSessionHub, PluginSubscription,
     SubscriberCommand,
@@ -29,8 +31,8 @@ pub use quantick_sources::plugin::{
     validate_plugin_id,
 };
 pub use supervisor::{
-    HANDSHAKE_TIMEOUT, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT, SessionReader,
-    SessionTransport, SessionWriter, SupervisedProcess, connect_accepted_stream,
+    HANDSHAKE_TIMEOUT, LaunchOptions, MAX_LINE_BYTES, PluginHello, SHUTDOWN_GRACE_TIMEOUT,
+    SessionReader, SessionTransport, SessionWriter, SupervisedProcess, connect_accepted_stream,
     generate_secret_hex,
 };
 
