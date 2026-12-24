@@ -212,8 +212,8 @@ fn swept(session: &Session, ask: &ProjectionRequest) -> SettledProjection {
 }
 
 /// `settled`'s bands ([`SettledProjection::bands`]), each span rounded to a
-/// billionth of the window, in one order.
-fn rounded(settled: &SettledProjection) -> Vec<(String, i64, i64)> {
+/// billionth of the window and none of no width, in one order.
+pub(super) fn rounded(settled: &SettledProjection) -> Vec<(String, i64, i64)> {
     let nano = |x: f64| (x * 1e9).round() as i64;
     let mut bands: Vec<_> = settled
         .bands()
@@ -227,6 +227,7 @@ fn rounded(settled: &SettledProjection) -> Vec<(String, i64, i64)> {
             };
             (format!("{cell:?}"), x0, x1)
         })
+        .filter(|(_, x0, x1)| x1 > x0)
         .collect();
     bands.sort();
     bands

@@ -85,17 +85,18 @@ impl Growing {
         }
     }
 
-    /// Add the book of `[cut_ms, to_ms)`, at most `runs` of it one by one.
+    /// Add the book of `[cut_ms, to_ms)`: its sums, or under `runs` its runs,
+    /// dated from the first on, and the most of them kept.
     fn read_to(
         &mut self,
         ask: &HeatAsk<'_>,
         to_ms: i64,
-        runs: Option<usize>,
+        runs: Option<(i64, usize)>,
         stats: &mut HeatBlockStats,
     ) {
         let part = sweep(ask, self.prices, self.cut_ms, to_ms);
-        if let Some(runs) = runs {
-            self.runs.add(part.pieces, (self.cut_ms, to_ms), runs);
+        if let Some((restarted, cells)) = runs {
+            (self.runs).add(part.pieces, (self.cut_ms, to_ms), restarted, cells);
         } else {
             for piece in &part.pieces {
                 (self.levels)
@@ -141,10 +142,6 @@ impl GrowingBars {
             .collect()
     }
 
-    pub(super) fn remove(&mut self, open_ms: i64) {
-        self.bars.remove(&open_ms);
-    }
-
     /// Read what arrived of the newest of `slots` and of those already
     /// adding up, but for the bars a block serves; a closed bar the seal has
     /// passed is read to its end, so its block is built in this same build.
@@ -153,6 +150,7 @@ impl GrowingBars {
         ask: &HeatAsk<'_>,
         slots: &[SlotSpan],
         (sealed, floor): (Option<i64>, Option<i64>),
+        restarted: i64,
         served: impl Fn(&SlotSpan) -> bool,
         stats: &mut HeatBlockStats,
     ) {
@@ -250,7 +248,7 @@ impl GrowingBars {
                 }
             };
             if to_ms > bar.cut_ms {
-                bar.read_to(ask, to_ms, key.runs, stats);
+                bar.read_to(ask, to_ms, key.runs.map(|cells| (restarted, cells)), stats);
             }
         }
     }

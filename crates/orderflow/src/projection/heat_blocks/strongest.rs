@@ -38,8 +38,14 @@ impl Strongest {
     }
 
     /// Add the runs of the stretch that begins at `cut_ms`, where the ones
-    /// before stopped, and ends at `to_ms`.
-    pub(super) fn add(&mut self, stretch: Vec<Piece>, (cut_ms, to_ms): (i64, i64), cells: usize) {
+    /// before stopped, and ends at `to_ms`; runs date from `restarted` on.
+    pub(super) fn add(
+        &mut self,
+        stretch: Vec<Piece>,
+        (cut_ms, to_ms): (i64, i64),
+        restarted: i64,
+        cells: usize,
+    ) {
         let mut standing: BTreeMap<_, usize> = (self.pieces.iter().enumerate())
             .filter(|(_, piece)| piece.run.end_ms == cut_ms)
             .map(|(at, piece)| (level(piece), at))
@@ -51,8 +57,9 @@ impl Strongest {
                 .flatten()
                 .map(|at| &mut self.pieces[at].run)
                 .filter(|before| {
-                    (before.quantity, before.peak, before.since_ms)
-                        == (run.quantity, run.peak, run.since_ms)
+                    let dated = |since_ms: i64| since_ms.max(restarted);
+                    (before.quantity, before.peak, dated(before.since_ms))
+                        == (run.quantity, run.peak, dated(run.since_ms))
                 });
             match before {
                 Some(before) => before.end_ms = run.end_ms,
