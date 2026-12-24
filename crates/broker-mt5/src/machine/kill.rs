@@ -106,8 +106,7 @@ impl BrokerCore {
         let Some(here) = self.account.as_ref().map(name_of) else {
             return;
         };
-        let open = self.book.position().is_some()
-            || self.recon.elsewhere.iter().any(|line| line.positions > 0);
+        let open = self.may_be_open() || self.recon.elsewhere.iter().any(|line| line.positions > 0);
         let left = open && self.kill.bridge && self.sweeps_here();
         let counted = self.kill.open_since.take().filter(|(of, _)| *of == here);
         let since = counted.map_or(now_ms, |(_, since)| since);

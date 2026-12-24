@@ -363,7 +363,11 @@ fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
         line
     };
     let here = |line: Value| line;
-    let shapes: [&dyn Fn(Value) -> Value; 2] = [&here, &elsewhere];
+    let unreadable = |mut line: Value| {
+        line["positions"][0]["volume"] = json!("?");
+        line
+    };
+    let shapes: [&dyn Fn(Value) -> Value; 3] = [&here, &elsewhere, &unreadable];
     for shape in shapes {
         for (on, late) in [(LOGIN, true), (OTHER, false)] {
             let (mut venue, bridge) = read_on(LOGIN, true);
