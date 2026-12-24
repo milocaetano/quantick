@@ -179,11 +179,21 @@ impl Desk {
         ))
     }
 
+    /// An outcome was called unknown, or a close was said to have no clear
+    /// answer or never to have been sent.
     pub fn said_unknown(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
                 event,
-                VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+                VenueEvent::Notice(
+                    VenueNotice::OutcomeUnknown { .. }
+                        | VenueNotice::NotSent {
+                            request: VenueRequest::Close
+                        }
+                ) | VenueEvent::Rejected(RejectReason::Unclear {
+                    request: VenueRequest::Close,
+                    ..
+                })
             )
         })
     }
