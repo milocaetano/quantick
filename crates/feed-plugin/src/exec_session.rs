@@ -65,7 +65,8 @@ pub enum ExecEvent {
     Message(PluginToHostMsg),
     /// A line was refused and dropped, and a fill may have been in it.
     Refused { why: String },
-    /// The session ended or never started, and its process has ended. The last
+    /// The session ended or never started. Its process is gone, unless the
+    /// caller dropped the future, which kills without waiting. The last
     /// event, reported once. Every order [`ExecSession::send`] took and no
     /// report settled is now unknown, never "not sent": it may be live.
     Disconnected { session: u64, reason: String },
@@ -150,8 +151,8 @@ impl ExecSession {
 /// dropping it instead kills the process without a `shutdown`, and so does
 /// dropping the [`ExecSession`] before the plugin connected: neither waits for
 /// the process to be gone. A caller that starts the plugin again waits for
-/// [`ExecEvent::Disconnected`] first, so that two processes never run side by
-/// side.
+/// [`ExecEvent::Disconnected`] of a future that ran to its end, so that two
+/// processes never run side by side.
 pub fn exec_session(
     manifest: PluginManifest,
     install_dir: PathBuf,
@@ -212,19 +213,23 @@ async fn run(
     // The first event of an empty channel fits.
     let _ = events.try_send(ExecEvent::Connected { session, execution });
 
+    let mut heard_all = false;
     let ended = tokio::select! {
         biased;
         reason = stopped(&mut stop) => Some(reason.to_owned()),
         ended = write(&mut writer, &mut to_send) => ended,
-        reason = read(&manifest.id, session, &mut reader, events) => Some(reason),
+        reason = read(&manifest.id, session, &mut reader, events) => {
+            heard_all = true;
+            Some(reason)
+        }
     };
     // From here `send` refuses, and what was still queued is gone with it.
     drop(to_send);
     let reason = ended.unwrap_or_else(|| stop.try_recv().unwrap_or(CALLER_ENDED).to_owned());
-    // A plugin may still say what became of an order. After a full channel
-    // dropped a line, a later one would hide the hole.
+    // A plugin may still say what became of an order. When reading itself ended
+    // the session, a line may be lost, and a later one would hide the hole.
     let last_words = async {
-        if reason != EVENTS_FULL {
+        if !heard_all {
             let last = read(&manifest.id, session, &mut reader, events);
             let _ = timeout(LAST_WORDS_TIMEOUT, last).await;
         }
