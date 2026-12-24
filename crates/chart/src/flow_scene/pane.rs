@@ -459,10 +459,9 @@ pub fn bubble_layers(
                 layers.extend(part);
             }
         }
-        let edge = context.tape_time.map(|(edge, _)| edge);
         layers.extend(past_tape_edge(
             context.heat_frame(),
-            edge,
+            pass.tape_edge,
             held.then_some(past),
         ));
         if !held {
