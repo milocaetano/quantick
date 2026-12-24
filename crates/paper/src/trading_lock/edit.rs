@@ -51,6 +51,24 @@ const STRICT_DAY_LIMIT_POINTS: i64 = 600;
 /// The Strict pause, in minutes.
 const STRICT_PAUSE_MINUTES: u32 = 30;
 
+/// The rules with a switch of their own that judge entries.
+const SWITCHED: [LockRule; 5] = [
+    LockRule::MaxSize,
+    LockRule::DailyLoss,
+    LockRule::Pause,
+    LockRule::Stop,
+    LockRule::Cutoff,
+];
+
+/// How much a basis counts: gross at least what peak does, both what net does.
+const fn weight(basis: LossBasis) -> u8 {
+    match basis {
+        LossBasis::Net => 0,
+        LossBasis::Peak => 1,
+        LossBasis::Gross => 2,
+    }
+}
+
 impl Preset {
     /// Every preset, in the order the window offers them.
     pub const ALL: [Self; 4] = [Self::Off, Self::Light, Self::Standard, Self::Strict];
@@ -158,23 +176,15 @@ impl LockRules {
             || named().any(|asset| (self.for_asset(asset)).loosens_alone(today.for_asset(asset)))
     }
 
+    fn flattens(&self) -> bool {
+        self.daily_loss.enabled && self.auto_flatten.enabled
+    }
+
     pub(super) fn loosens_alone(&self, today: &Self) -> bool {
-        let flatten = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
-        // Gross counts at least what peak does, and both what net does.
-        let counts_less = match (today.daily_loss.basis, self.daily_loss.basis) {
-            (was, now) if was == now => false,
-            (LossBasis::Net, _) | (LossBasis::Peak, LossBasis::Gross) => false,
-            _ => true,
-        };
-        let switched_off = [
-            LockRule::MaxSize,
-            LockRule::DailyLoss,
-            LockRule::Pause,
-            LockRule::Stop,
-            LockRule::Cutoff,
-        ]
-        .into_iter()
-        .any(|rule| today.is_on(rule) && !self.is_on(rule));
+        let counts_less = weight(self.daily_loss.basis) < weight(today.daily_loss.basis);
+        let switched_off = SWITCHED
+            .into_iter()
+            .any(|rule| today.is_on(rule) && !self.is_on(rule));
         let (cut, was) = (&self.cutoff, &today.cutoff);
         let cutoff_drops = was.enabled
             && ((was.when_day_negative && !cut.when_day_negative)
@@ -183,21 +193,14 @@ impl LockRules {
             || switched_off
             || cutoff_drops
             || (today.daily_loss.enabled && counts_less)
-            || (flatten(today) && !flatten(self))
+            || (today.flattens() && !self.flattens())
             || self.loosens_a_number(today)
     }
 
     /// These rules, assets aside, with every rule `other` holds at least as
     /// strict as it holds it: nothing on `other` is loosened by the result.
     pub(super) fn tighten(&mut self, other: &Self) {
-        let flattens = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
-        let flatten = flattens(self) || flattens(other);
-        // The bases by how much they count, the least first.
-        let weight = |basis| match basis {
-            LossBasis::Net => 0,
-            LossBasis::Peak => 1,
-            LossBasis::Gross => 2,
-        };
+        let flatten = self.flattens() || other.flattens();
         let (own, theirs) = (&self.daily_loss, &other.daily_loss);
         if theirs.enabled && (!own.enabled || weight(theirs.basis) > weight(own.basis)) {
             self.daily_loss.basis = theirs.basis;
@@ -210,13 +213,7 @@ impl LockRules {
                 cut.when_last_trade_lost || (was && own.when_last_trade_lost);
         }
         self.tighten_numbers(other);
-        for rule in [
-            LockRule::MaxSize,
-            LockRule::DailyLoss,
-            LockRule::Pause,
-            LockRule::Stop,
-            LockRule::Cutoff,
-        ] {
+        for rule in SWITCHED {
             *self.switch_mut(rule) |= other.is_on(rule);
         }
         if self.daily_loss.enabled {
