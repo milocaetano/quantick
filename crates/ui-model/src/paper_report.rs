@@ -526,9 +526,6 @@ impl State {
     pub fn report_custom_text(&self) -> &str {
         &self.filter.custom_text
     }
-    pub fn report_symbols(&self) -> &[String] {
-        &self.report_symbols
-    }
     pub fn report(&self) -> &Option<LoadedHistory> {
         &self.report
     }
