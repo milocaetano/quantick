@@ -189,7 +189,7 @@ impl OrderPlace {
         if given != expected {
             return Err(self.refusal("carries prices that do not fit its kind"));
         }
-        validate_prices(&self.id, [self.price, self.stop_price, self.stop_limit])
+        validate_prices(&self.id, &[self.price, self.stop_price, self.stop_limit])
     }
 
     fn refusal(&self, rule: &str) -> ProtocolError {
@@ -254,11 +254,13 @@ impl ProtectPlace {
         } else if stop && target && !execution.linked_exits {
             "links two orders at a plugin without linked_exits"
         } else {
-            let id = self.stop_id.as_ref().or(self.target_id.as_ref());
-            return validate_prices(
-                id.map_or("", String::as_str),
-                [self.stop_price, self.stop_limit, self.target_price],
-            );
+            if let Some(id) = &self.stop_id {
+                validate_prices(id, &[self.stop_price, self.stop_limit])?;
+            }
+            if let Some(id) = &self.target_id {
+                validate_prices(id, &[self.target_price])?;
+            }
+            return Ok(());
         };
         Err(ProtocolError::new(format!(
             "protect_place on '{}' {broken}",
@@ -274,12 +276,15 @@ pub(crate) fn validate_symbol(symbol: &str) -> Result<(), ProtocolError> {
     Ok(())
 }
 
-pub(crate) fn validate_prices(id: &str, prices: [Option<Decimal>; 3]) -> Result<(), ProtocolError> {
-    if prices
-        .into_iter()
-        .flatten()
-        .any(|price| price <= Decimal::ZERO)
-    {
+pub(crate) fn validate_id(id: &str) -> Result<(), ProtocolError> {
+    if id.trim().is_empty() {
+        return Err(ProtocolError::new("an order id must not be empty"));
+    }
+    Ok(())
+}
+
+pub(crate) fn validate_prices(id: &str, prices: &[Option<Decimal>]) -> Result<(), ProtocolError> {
+    if prices.iter().flatten().any(|price| *price <= Decimal::ZERO) {
         return Err(ProtocolError::new(format!(
             "order '{id}' has a price that is not above zero"
         )));
@@ -288,9 +293,7 @@ pub(crate) fn validate_prices(id: &str, prices: [Option<Decimal>; 3]) -> Result<
 }
 
 fn validate_order(id: &str, quantity: Decimal) -> Result<(), ProtocolError> {
-    if id.trim().is_empty() {
-        return Err(ProtocolError::new("an order id must not be empty"));
-    }
+    validate_id(id)?;
     if quantity <= Decimal::ZERO {
         return Err(ProtocolError::new(format!(
             "order '{id}' has a quantity that is not above zero"
@@ -351,9 +354,9 @@ impl OrderReport {
     ///
     /// # Errors
     ///
-    /// Returns an error for `own: true` without an `id`.
+    /// Returns an error for `own: true` without an `id`, or with a blank one.
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.own && self.id.is_none() {
+        if self.own && self.id.as_deref().is_none_or(|id| id.trim().is_empty()) {
             return Err(ProtocolError::new(format!(
                 "order_report on '{}' says own: true without an id",
                 self.symbol

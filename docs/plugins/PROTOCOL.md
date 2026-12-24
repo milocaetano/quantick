@@ -152,7 +152,8 @@ The protocol version stays `1`. In this section, the core is the Quantick host.
   accepts both; an execution plugin sends strings, and an execution session holds
   its `last` to this rule. A market-data session still accepts a number and rounds
   a longer string.
-- Every price and quantity the core sends is above zero, and its `symbol` is not blank.
+- Every price and quantity the core sends is above zero, and its `symbol`
+  and ids are not blank.
 
 An execution session is started by the core's connector with the usual arguments
 and secret. A session is one connection. `request` numbers are unique and
@@ -178,10 +179,10 @@ increasing within it, and a new session may start again at 1. The plugin sends
 | `exec_account` | `login: u64`, `server: String`, `company: String`, `trade_mode: TradeMode`, `margin_mode: MarginMode`, `balance?: Decimal`, `currency: String` | The broker account. |
 | `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
 | `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
-| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The order a flatten creates to close the position is reported `own: false`, `role: "close"`. |
-| `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. |
+| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id` that is not blank. The order a flatten creates to close the position is reported `own: false`, `role: "close"`. |
+| `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. Without a link to the broker it is `inferred: true`. |
 | `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the message that carried `request`. |
-| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core. After a plugin restart, an order it never sent to the broker may be missing. |
+| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core. After a plugin restart, an order it never sent to the broker may be missing. The `position` of a complete snapshot includes every fill reported before it; a plugin that cannot assure that marks it `inferred: true`. |
 | `quote_reference` | as above | The existing message, carrying the watched symbol's last price. |
 
 ### Execution Enumerations
@@ -226,7 +227,9 @@ increasing within it, and a new session may start again at 1. The plugin sends
     it, which is answered `ok: true`, and by a `flatten` of its symbol, before the
     flatten does anything else. A dropped order is reported `"cancelled"` with
     `filled: "0"` and never reaches the broker: a queued entry or close sent after
-    a flatten would open a position again.
+    a flatten would open a position again. The flatten then sends its cancels and
+    closes without waiting for their confirmations, because an exit never waits. One
+    venue call that does all of this is fine.
 11. A `flatten` that repeats a `request` of the session does nothing at the broker.
     The plugin repeats the `request_result` it gave, or gives none while the first
     is still running.
@@ -234,8 +237,8 @@ increasing within it, and a new session may start again at 1. The plugin sends
 ### What the Core Does
 
 - It sends each `id` once and never again, and treats an unanswered `id` as unknown.
-- An `id` absent from a complete snapshot stays unknown until the trader
-  acknowledges it: absence does not prove that it never reached the broker.
+- An unknown outcome is settled only by a report or snapshot that shows that order,
+  or by the trader's acknowledgement. Absence never settles it, at any venue.
 - It never trusts `exec_status` to block an exit.
 - It never sends a stop and a target as two sets.
 - While a flatten is pending, it reads a move of the position towards zero as the

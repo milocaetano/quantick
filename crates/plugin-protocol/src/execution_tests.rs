@@ -217,6 +217,7 @@ fn the_smaller_rules_are_checked_by_type() {
     for (own, id, accepted) in [
         (true, Some("a"), true),
         (true, None, false),
+        (true, Some(" "), false),
         (false, None, true),
     ] {
         let report = OrderReport::deserialize(json!({
@@ -276,7 +277,7 @@ fn an_execution_the_core_cannot_read_refuses_the_whole_hello() {
 
 /// Each row changes one field of a message that passes.
 #[test]
-fn a_price_that_is_not_above_zero_and_a_blank_symbol_are_refused() {
+fn a_price_that_is_not_above_zero_and_a_blank_symbol_or_id_are_refused() {
     let stop = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
         "kind": "stop", "role": "entry", "quantity": "1", "stop_price": "2", "stop_limit": "3"});
     let limit = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
@@ -286,6 +287,7 @@ fn a_price_that_is_not_above_zero_and_a_blank_symbol_are_refused() {
         "target_price": "3"});
     let amend = json!({"type": "order_amend", "request": 1, "id": "a", "price": "1",
         "stop_price": "2", "stop_limit": "3"});
+    let cancel = json!({"type": "order_cancel", "request": 1, "id": "a"});
     let watch = json!({"type": "exec_watch", "symbol": "X"});
     let flatten = json!({"type": "flatten", "request": 1, "symbol": "X"});
     let snapshot = json!({"type": "exec_snapshot_request", "request": 1, "symbol": "X"});
@@ -295,28 +297,51 @@ fn a_price_that_is_not_above_zero_and_a_blank_symbol_are_refused() {
             .expect("a core message")
             .validate(&declared(StopStyle::Limit, true))
     };
-    let (symbol, no_prices): (&[&str], &[&str]) = (&["symbol"], &[]);
-    let (none, all): (&[&str], &[&str]) = (&[], &["price", "stop_price", "stop_limit"]);
+    let (symbol, id): (&[&str], &[&str]) = (&["symbol"], &["id"]);
+    let place: &[&str] = &["symbol", "id"];
+    let (no_prices, all): (&[&str], &[&str]) = (&[], &["price", "stop_price", "stop_limit"]);
     let set_prices: &[&str] = &["stop_price", "stop_limit", "target_price"];
-    for (message, prices, symbols) in [
-        (stop, &all[1..], symbol),
-        (limit, &all[..1], symbol),
-        (set, set_prices, symbol),
-        (amend, all, none),
+    for (message, prices, names) in [
+        (stop, &all[1..], place),
+        (limit, &all[..1], place),
+        (set, set_prices, &["symbol", "stop_id", "target_id"]),
+        (amend, all, id),
+        (cancel, no_prices, id),
         (watch, no_prices, symbol),
         (flatten, no_prices, symbol),
         (snapshot, no_prices, symbol),
     ] {
         assert_eq!(verdict(&message), Ok(()), "{message}");
         let prices = prices.iter().map(|field| (field, ["0", "0.00", "-1"]));
-        let symbols = symbols.iter().map(|field| (field, ["", " ", "\t"]));
-        for (field, values) in prices.chain(symbols) {
+        let names = names.iter().map(|field| (field, ["", " ", "\t"]));
+        for (field, values) in prices.chain(names) {
             for value in values {
                 let mut broken = message.clone();
                 broken[*field] = json!(value);
                 assert!(verdict(&broken).is_err(), "{field} '{value}' in {message}");
             }
         }
+    }
+}
+
+#[test]
+fn a_bad_price_in_a_set_is_reported_under_its_own_id() {
+    for (field, id) in [
+        ("stop_price", "s"),
+        ("stop_limit", "s"),
+        ("target_price", "t"),
+    ] {
+        let mut set = json!({"stop_id": "s", "target_id": "t", "symbol": "X", "side": "sell",
+            "quantity": "1", "stop_price": "2", "stop_limit": "1", "target_price": "3"});
+        set[field] = json!("0");
+        let error = ProtectPlace::deserialize(set)
+            .expect("a set")
+            .validate(&declared(StopStyle::Limit, true))
+            .expect_err(field);
+        assert!(
+            error.to_string().contains(&format!("'{id}'")),
+            "{field}: {error}"
+        );
     }
 }
 

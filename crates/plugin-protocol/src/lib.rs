@@ -410,7 +410,11 @@ impl HostToPluginMsg {
                 stop_price,
                 stop_limit,
                 ..
-            } => execution::validate_prices(id, [*price, *stop_price, *stop_limit]),
+            } => {
+                execution::validate_id(id)?;
+                execution::validate_prices(id, &[*price, *stop_price, *stop_limit])
+            }
+            Self::OrderCancel { id, .. } => execution::validate_id(id),
             Self::ExecWatch { symbol }
             | Self::Flatten { symbol, .. }
             | Self::ExecSnapshotRequest { symbol, .. } => execution::validate_symbol(symbol),
