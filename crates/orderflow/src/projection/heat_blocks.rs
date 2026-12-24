@@ -138,9 +138,8 @@ pub(super) struct SettledHeat {
     /// Where the heat of the bar the eviction floor is inside begins, when
     /// its sums kept what was evicted.
     pub(super) held_from_ms: Option<i64>,
-    /// Whether `events` holds the last bar's too: without a tape, those of a
-    /// bar still adding up are in the log instead
-    /// ([`HeatBlocks::hand_reductions`]).
+    /// Whether `events` holds the live half's too; else they come from the
+    /// log ([`HeatBlocks::hand_reductions`]).
     pub(super) holds_last_bar: bool,
 }
 
@@ -576,8 +575,15 @@ impl HeatBlocks {
             }
         }
 
-        // The live half is handed the forming bar's reductions from the log.
-        let drawn_before_ms = (ask.timeline.live_boundary_ms()).unwrap_or(i64::MAX);
+        // The live half is handed the forming bar's reductions from the log,
+        // and a native tape's; any other view has just read them all.
+        heat.holds_last_bar = !(lane_form && config.native_tape())
+            && (grown.last()).is_none_or(|(slot, bar)| {
+                Some(slot.index) != last_slot || bar.cut_ms >= slot.end_ms
+            });
+        let drawn_before_ms = (ask.timeline.live_boundary_ms())
+            .filter(|_| !heat.holds_last_bar)
+            .unwrap_or(i64::MAX);
         let grown_events: Vec<(i64, Vec<LiquidityEvent>)> = (grown.iter())
             .map(|(slot, bar)| (slot.start_ms, bar.events_before(ask, drawn_before_ms)))
             .collect();
@@ -664,8 +670,6 @@ impl HeatBlocks {
         // prints it is matched to are gone, and it would read as unattributed.
         let events_from_ms = ask.start_ms.max(floor.unwrap_or(i64::MIN));
         heat.events = joined_events(events_from_ms, &fresh, &grown_events, &served);
-        heat.holds_last_bar =
-            !lane_form && (grown.last()).is_none_or(|(slot, _)| Some(slot.index) != last_slot);
         // A block cut at a closed slice's last print holds reductions past it.
         if served
             .last()

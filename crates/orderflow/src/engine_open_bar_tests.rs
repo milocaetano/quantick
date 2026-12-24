@@ -588,6 +588,43 @@ fn a_view_back_in_the_past_sweeps_no_book_again() {
     }
 }
 
+/// A first jump far back reads the bars it shows, and no book between them
+/// and the newest.
+#[test]
+fn a_jump_to_bars_never_seen_reads_only_those() {
+    for (tape, native) in [(false, true), (true, false), (true, true)] {
+        let mut visual = config(false, 15_000);
+        visual.live_lane.native_tape = native;
+        let mut book = Book::new(20_000, 83, visual);
+        book.advance(1_210_000, 100);
+        let ask = |book: &Book, to: usize| ProjectionRequest {
+            lane: tape,
+            ..book.ask((to - 3, to), MID, 100)
+        };
+        let newest = ask(&book, book.session.bars.len());
+        book.build(&newest);
+        let far = ask(&book, 6);
+        let swept = book.work(&far).runs_swept;
+        let (settled, cold) = settled_against_cold(&mut book.session, &far);
+        let name = format!("tape {tape}, native {native}");
+        assert_eq!(settled.live_events, cold.live_events, "{name}");
+        // Beside older bars, a tape that is not native reads up to now, once.
+        let history = &book.session.engine.history;
+        let bars = &book.session.bars;
+        let shown = history.runs_intersecting(bars[3].open_time, bars[6].open_time);
+        let once = match (tape, native) {
+            (true, false) => history
+                .runs_intersecting(bars[3].open_time, i64::MAX)
+                .count(),
+            _ => shown.count(),
+        };
+        assert!(
+            swept < once as u64 * 7 / 4,
+            "{name}: {swept} runs for {once}"
+        );
+    }
+}
+
 /// The open bar left on far rows hands an older slice beside the tape none
 /// of its reductions: it never read theirs.
 #[test]
