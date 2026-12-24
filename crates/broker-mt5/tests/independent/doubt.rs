@@ -56,7 +56,7 @@ fn repeated_unclear_answers_never_hold_a_press_longer_than_the_wait() {
             }
             let (mut last, mut longest, mut sent) = (desk.now, 0, 0);
             for tick in 0..600 {
-                if desk.exchange.answers.is_empty() {
+                while desk.exchange.answers.len() < 3 {
                     desk.exchange.answers.push_back(Answer::Code(code, None));
                 }
                 if tick % 5 == 0 {

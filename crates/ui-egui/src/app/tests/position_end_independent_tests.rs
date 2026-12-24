@@ -527,6 +527,12 @@ fn a_trader_in_doubt_can_always_exit_and_is_not_kept_out() {
         for _ in 0..20 {
             chart.pump();
         }
+        let sent_so_far = chart.exchange.log.len();
+        let reverse = chart.account.try_reverse_position(Bracket::none());
+        chart.pump();
+        if chart.exchange.log.len() != sent_so_far {
+            wrong.push(format!("{case}: a Reverse went out in doubt: {reverse:?}"));
+        }
         let block = chart.account.entry_block();
         let revision = (chart.account.broker()).map(|venue| venue.reconcile().revision);
         let port = &mut OneTab(&mut chart.account);

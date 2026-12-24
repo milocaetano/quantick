@@ -344,7 +344,7 @@ impl BrokerCore {
         let relisted = self.account.is_some() && std::mem::take(&mut self.deals.relisted);
         let back = self.recall_view();
         self.closing.retain(|_, close| !close.filled);
-        let booked = self.recon.booked;
+        let seen = self.deals.seen.len();
         // Logged out, a state lists nothing: no baseline for the log-in.
         let baseline = !self.deals.baselined && self.account.is_some();
         if self.deals.baselined && self.account.is_some() {
@@ -365,7 +365,7 @@ impl BrokerCore {
         self.apply_orders(&state.orders);
         let unbooked = self.shown_net() - self.recon.booked;
         self.torn = !baseline
-            && self.recon.booked != booked
+            && self.deals.seen.len() != seen
             && !unbooked.is_zero()
             && unbooked != self.unbooked;
         if !self.torn {
