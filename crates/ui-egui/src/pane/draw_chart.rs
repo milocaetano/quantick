@@ -685,8 +685,7 @@ impl ChartPane {
         }
     }
 
-    /// The prices a closed axis no longer holds, under every tag and over the rest of the
-    /// plot, while the pointer or the keyboard focus is on this pane.
+    /// A closed axis's prices, under every tag, while the pointer or the focus is on this pane.
     fn paint_strip_numbers(
         &self,
         frame: &DrawFrame<'_>,
@@ -707,7 +706,8 @@ impl ChartPane {
         };
         let palette = theme::axes(ctx);
         let (heights, measure) = (claims.heights(), FontMeasure(ctx, &palette));
-        let prims = strip_numbers(&axis, &palette.resolved, heights, &measure);
+        let ground = crate::scene_painter::premultiplied(frame.canvas_background);
+        let prims = strip_numbers(&axis, ground, &palette.resolved, heights, &measure);
         crate::scene_painter::paint(frame.painter, egui::Pos2::ZERO, &prims, &palette);
     }
 
