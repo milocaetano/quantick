@@ -1,7 +1,8 @@
 use crate::indicator_session::IndicatorSource;
 use quantick_engine::Trade;
 use quantick_indicators::{
-    EvalError, FootprintBar, IndicatorDescriptor, InputSpec, InputValue, PreviewFrame, Rgba8,
+    EvalError, FootprintBar, IndicatorDescriptor, InputSpec, InputValue, ObjectSnapshot,
+    PreviewFrame, Rgba8,
 };
 
 /// One rung of the lane ladder as the UI receives it: the instant on the
@@ -144,6 +145,12 @@ pub enum IndicatorEvent {
     },
     /// The slot's indicator failed and is disabled until rebuilt/replaced.
     Error { slot: SlotId, error: EvalError },
+    /// The full retained draw-object set of one slot (bounded by the
+    /// 500-per-kind caps; published only when its revision moved).
+    Objects {
+        slot: SlotId,
+        objects: ObjectSnapshot,
+    },
     /// A hot reload failed to compile or run; the previous version keeps running
     /// ("stale — edit has errors").
     ReloadFailed { slot: SlotId, message: String },

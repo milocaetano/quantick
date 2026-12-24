@@ -539,7 +539,8 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
     }
 
     /// Overlay indicator plots ride the candles' own clip, scale and
-    /// x-mapping — after candles, before aggression bubbles.
+    /// x-mapping — after candles, before aggression bubbles (the same
+    /// paint-order slot draw objects take).
     pub(super) fn overlay(&self, indicators: &IndicatorViews) {
         self.renderers.overlay(&mut OverlayPass {
             frame: self.frame,

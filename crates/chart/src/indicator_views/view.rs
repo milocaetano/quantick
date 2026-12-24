@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use quantick_indicators::{
-    EvalError, IndicatorDescriptor, InputValue, PlotSpec, PreviewFrame, Rgba8,
+    EvalError, IndicatorDescriptor, InputValue, ObjectSnapshot, PlotSpec, PreviewFrame, Rgba8,
 };
 
 use crate::indicator_session::{LaneSample, SlotId};
@@ -56,6 +56,8 @@ pub struct IndicatorView {
     /// Mirror the price chart's hovered x coordinate into this non-overlay
     /// pane as a subtle vertical guide. Render-only and persisted by layout.
     pub mouse_vertical_line: bool,
+    /// Committed draw objects; a preview's transient set replaces them at render time.
+    pub objects: ObjectSnapshot,
     /// The values bound to the declared inputs (what the settings dialog opens with).
     pub input_values: Vec<InputValue>,
     /// A failed hot reload's errors: the running version is stale against its file.
@@ -95,6 +97,15 @@ impl IndicatorView {
             return None;
         }
         self.preview.as_ref().and_then(|frame| frame.paint)
+    }
+
+    /// The draw objects to render now: the preview's transient set while one is live,
+    /// else the committed set.
+    pub fn render_objects(&self) -> &ObjectSnapshot {
+        self.preview
+            .as_ref()
+            .and_then(|frame| frame.objects.as_ref())
+            .unwrap_or(&self.objects)
     }
 
     /// The style plot `index` draws with now: the declaration under its surface's ink
@@ -184,6 +195,7 @@ impl IndicatorView {
             bar_paints: Vec::new(),
             preview: preview.map(PreviewFrame::new),
             lane: Vec::new(),
+            objects: quantick_indicators::ObjectSnapshot::default(),
             input_values: Vec::new(),
             stale: None,
             error: None,

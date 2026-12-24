@@ -153,6 +153,11 @@ pub trait Indicator {
     /// Drop all state, ready for a full replay (spec switch, replay seek).
     fn reset(&mut self);
 
+    /// The retained draw objects, for indicators that draw any (default `None`).
+    fn objects(&self) -> Option<&crate::objects::ObjectStore> {
+        None
+    }
+
     /// The values this *instance* is running with, in
     /// [`IndicatorDescriptor::inputs`] order. The default returns the declared
     /// defaults; override it when they can differ (`Ema::new(3, …)` still

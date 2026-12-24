@@ -303,6 +303,9 @@ impl PlotBuffer {
 pub struct PreviewFrame {
     /// One value per declared plot, in [`PlotId`] order; NaN = nothing to draw.
     pub values: Vec<f64>,
+    /// The forming bar's full transient draw-object set, if the indicator
+    /// draws any; replaces the committed set while the bar forms.
+    pub objects: Option<crate::objects::ObjectSnapshot>,
     /// The candle paint the forming bar asks for, `None` = none. Transient
     /// like the rest of the frame: never committed, so it may change colour
     /// from one print to the next.
@@ -314,6 +317,7 @@ impl PreviewFrame {
     pub fn new(values: Vec<f64>) -> Self {
         Self {
             values,
+            objects: None,
             paint: None,
         }
     }

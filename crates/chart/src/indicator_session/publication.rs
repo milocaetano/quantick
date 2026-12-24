@@ -93,5 +93,15 @@ pub(crate) fn publish_deltas(
             slot,
             samples: lane.remove(&slot).unwrap_or_default(),
         });
+
+        if let Some(revision) = host.objects_revision(host_id)
+            && revision != mirror.objects_revision
+        {
+            effects.event(IndicatorEvent::Objects {
+                slot,
+                objects: host.objects_snapshot(host_id).unwrap_or_default(),
+            });
+            mirror.objects_revision = revision;
+        }
     }
 }

@@ -35,6 +35,7 @@ mod footprint_bar;
 mod host;
 mod indicator;
 mod input;
+mod objects;
 mod output;
 
 pub use bar::IndicatorBar;
@@ -43,6 +44,10 @@ pub use host::{IndicatorHost, InstanceId, PreviewsAt};
 pub use indicator::{Ctx, EvalError, FiredAlert, Indicator, IndicatorDescriptor, ScriptAlarm};
 pub use input::{
     BoundInputs, InputSpec, InputValue, SourceId, bind_by_name, bind_by_position, carry_by_name,
+};
+pub use objects::{
+    BoxObj, LabelObj, LabelStyle, LineObj, MAX_OBJECTS_PER_KIND, OFF_CHART_BAR, ObjectId,
+    ObjectSnapshot, ObjectStore,
 };
 pub use output::{
     FillSpec, MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle,

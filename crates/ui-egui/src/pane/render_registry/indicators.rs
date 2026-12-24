@@ -65,8 +65,9 @@ fn overlays(pass: &mut OverlayPass<'_, '_>) {
     };
     let clip = pass.painter.clip_rect();
     let palette = theme::get(pass.painter.ctx());
+    let measure = FontMeasure(pass.painter.ctx(), &palette);
     let overlays = pass.indicators.visible_overlays();
-    let prims = scene::overlays_scene(
+    let mut prims = scene::overlays_scene(
         overlays,
         pass.plot_x,
         &scale,
@@ -74,6 +75,19 @@ fn overlays(pass: &mut OverlayPass<'_, '_>) {
         (clip.top(), clip.bottom()),
         &bar_extents,
     );
+    // Draw objects (lines/boxes/labels) share the overlays' paint slot:
+    // after candles, before aggression bubbles.
+    for view in pass.indicators.visible_overlays() {
+        let objects = view.render_objects();
+        let y_of = |v| scale.y(v);
+        prims.extend(scene::objects_scene(
+            objects,
+            pass.plot_x,
+            y_of,
+            (start, end),
+            &measure,
+        ));
+    }
     scene_painter::paint(pass.painter, egui::Pos2::ZERO, &prims, &palette);
 }
 fn pane(pass: &mut IndicatorPanePass<'_, '_>) {
