@@ -155,12 +155,12 @@ fn a_replay_only_line_is_the_line_plus_the_flag() {
 
 #[test]
 fn the_protocol_examples_decode() {
-    let hello = r#"{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c"}"#;
+    let hello = r#"{"type":"exec_hello","schema":3,"bridge":"quantick-mt5-exec-py","bridge_version":"0.1.0","instance":"9f1c","halts_by_account":true}"#;
     assert_eq!(
         decode(hello),
         Some(Inbound::ExecHello {
             schema: 3,
-            instance: "9f1c".into()
+            instance: "9f1c".into(),
             halts_by_account: true,
         })
     );

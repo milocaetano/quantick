@@ -54,7 +54,7 @@ class KillSwitch:
         if (self.latched and not self.unread) or not self.path or not os.path.exists(self.path):
             return
         try:
-            with open(self.path, encoding="ascii") as file:
+            with open(self.path, encoding="utf-8-sig") as file:
                 text = file.read()
             self.unread = False
             self.accounts += [a for a in accounts_in(json.loads(text.partition("\n")[2])) if a not in self.accounts]

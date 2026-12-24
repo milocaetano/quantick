@@ -523,6 +523,10 @@ def test_an_older_app_on_another_account_gets_no_sweep_and_waits_for_none_until_
         s.pump()
         check("nothing sent", broker.sent == [], broker.sent)
         check("not told: its exits would wait for a sweep", s.lines[-1]["halted"] is False, s.lines[-1])
+        there, broker.account = broker.account, None
+        s.pump()
+        check("nor while logged out", s.lines[-1]["halted"] is False, s.lines[-1])
+        broker.account = there
         refused = s.answer(submit("market"))
         check("an entry is refused in words, without the code that latches it", "kill switch" in refused["error"] and "code" not in refused, refused)
         broker.account = first
