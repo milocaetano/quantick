@@ -245,6 +245,8 @@ function alert(message, options) {
 
 function __length(name, source, length, most) {
   if (!Array.isArray(source)) __fail("ta." + name + "(source, length): the source must be a series such as close");
+  // A read past the source's end would be `undefined`, not `NaN`.
+  most = Math.min(most, source.length - (__WINDOW - most));
   if (!Number.isInteger(length) || length < 1 || length > most) {
     __fail("ta." + name + ": the length must be a whole number from 1 to " + most);
   }
@@ -362,7 +364,7 @@ const ta = Object.freeze({
     __length("highest", source, length, __WINDOW);
     let best = -Infinity;
     for (let back = 0; back < length; back++) {
-      if (Number.isNaN(source[back])) return NaN;
+      if (source[back] === undefined || Number.isNaN(source[back])) return NaN;
       if (source[back] > best) best = source[back];
     }
     return best;
@@ -371,7 +373,7 @@ const ta = Object.freeze({
     __length("lowest", source, length, __WINDOW);
     let best = Infinity;
     for (let back = 0; back < length; back++) {
-      if (Number.isNaN(source[back])) return NaN;
+      if (source[back] === undefined || Number.isNaN(source[back])) return NaN;
       if (source[back] < best) best = source[back];
     }
     return best;

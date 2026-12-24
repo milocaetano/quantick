@@ -160,19 +160,19 @@ impl TapeHorizontalGeometry {
     /// Pixels from the lane's left edge a book cell of a frame with `regions`
     /// slots is painted over, where the linear lane mapping would cut it
     /// short: lead depth ([`HeatmapCell::lead_span`]), or a current row carried
-    /// to the right edge while the current book is live. `None` leaves the
-    /// cell where `x0..x1` puts it.
+    /// to the right edge when the painter asks for it `to_edge`. `None`
+    /// leaves the cell where `x0..x1` puts it.
     #[must_use]
     pub fn book_span_px(
         self,
         cell: &HeatmapCell,
         regions: usize,
-        current_book_live: bool,
+        to_edge: bool,
     ) -> Option<(f32, f32)> {
         if cell.lead_span.is_some() {
             return self.lead_px(cell.lead_span);
         }
-        (cell.current_book && current_book_live).then(|| {
+        (cell.current_book && to_edge).then(|| {
             let regions = regions.max(1) as f64;
             let from = (finite_unit_f64(cell.x0) * regions - (regions - 1.0)).max(0.0);
             (self.x(from), self.x(1.0) + self.inset_px)
@@ -183,41 +183,6 @@ impl TapeHorizontalGeometry {
 /// How much longer than its inset the lead reads, so a resize between the
 /// view's frame and the painter's leaves no sliver at the edge.
 pub const LEAD_READ_MARGIN: f64 = 1.25;
-
-/// A [`BOOK_NOT_CURRENT`](crate::projection::BOOK_NOT_CURRENT) gap from NOW
-/// to the pane's right edge for a live frame whose current book went stale
-/// ([`TapeHorizontalGeometry::book_span_px`]). `None` while the book is live
-/// or when the frame read none.
-#[must_use]
-pub fn stale_book_gap(
-    projection: &crate::projection::HeatmapProjection,
-    current_book_live: bool,
-) -> Option<crate::projection::GapPrimitive> {
-    (!current_book_live && projection.current_book.is_some()).then(|| {
-        crate::projection::GapPrimitive {
-            from_generation: None,
-            to_generation: None,
-            x0: 1.0,
-            x1: 1.0,
-            reason: crate::projection::BOOK_NOT_CURRENT.to_owned(),
-            lead_span: Some((1.0, f64::INFINITY)),
-        }
-    })
-}
-
-/// The gaps a frame paints: its own, and [`stale_book_gap`] past NOW while
-/// its current book is no longer current.
-pub fn drawn_gaps(
-    projection: &crate::projection::HeatmapProjection,
-    current_book_live: bool,
-) -> impl Iterator<Item = std::borrow::Cow<'_, crate::projection::GapPrimitive>> {
-    let stale = stale_book_gap(projection, current_book_live);
-    projection
-        .gaps
-        .iter()
-        .map(std::borrow::Cow::Borrowed)
-        .chain(stale.map(std::borrow::Cow::Owned))
-}
 
 /// `share` of `window_ms`, rounded up; zero for a share that is not a
 /// positive finite number.

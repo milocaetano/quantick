@@ -62,7 +62,7 @@ pub struct AlertRuntime {
     pub store: AlertStore,
     pub events: quantick_alerts::BoundedEvents,
     pub error: Option<AlertError>,
-    /// Alarms indicator scripts raised this session; never persisted.
+    /// Alarms armed scripts rang this session; never persisted.
     pub script_alarms: crate::script_alarms::ScriptAlarmLog,
     checkpoint: Option<AlertDocument>,
 }
