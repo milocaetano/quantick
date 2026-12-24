@@ -4,6 +4,7 @@
 use quantick_broker_mt5::fake::FakeBridge;
 use quantick_broker_mt5::{BrokerConfig, Mt5Venue};
 use quantick_engine::Side;
+use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
     VenueRequest,
@@ -105,7 +106,7 @@ impl Desk {
 
     /// With nothing on its way, a crossed close has no excuse any more.
     pub fn before_press(&mut self) {
-        if self.venue.in_flight() == 0 && self.exchange.quiet() {
+        if self.venue.in_flight() == 0 && self.exchange.quiet() && !self.exchange.unread_limit {
             self.exchange.excused = false;
         }
     }
@@ -142,6 +143,23 @@ impl Desk {
         self.said.extend(events);
     }
 
+    /// The trader acknowledges what the panel shows.
+    pub fn ack(&mut self) -> Result<(), &'static str> {
+        let report = self.venue.reconcile();
+        if report.unacked().any(Mismatch::is_doubt) {
+            BrokerVenue::ack_doubts(&mut self.venue, report.revision)?;
+        }
+        let report = self.venue.reconcile();
+        if report.unacked().next().is_some() {
+            BrokerVenue::ack_reconcile(&mut self.venue, report.revision)?;
+        }
+        Ok(())
+    }
+
+    pub fn doubts(&self) -> usize {
+        self.venue.reconcile().unacked().count()
+    }
+
     pub fn part(&mut self, quantity: i64) {
         self.before_press();
         let events = self
@@ -159,6 +177,13 @@ impl Desk {
                 -quantity
             }
         })
+    }
+
+    /// Limits resting at the broker beyond those the app lists.
+    pub fn forgotten_orders(&self) -> usize {
+        let queue = self.exchange.queue.iter();
+        let resting = queue.filter(|order| order.kind == "limit").count();
+        resting.saturating_sub(self.venue.working_orders().len())
     }
 
     pub fn log(&self) -> String {
@@ -179,11 +204,15 @@ impl Desk {
         ))
     }
 
+    /// An outcome was called unknown, or a close was said to have no clear
+    /// answer or never to have been sent.
     pub fn said_unknown(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
                 event,
-                VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+                VenueEvent::Notice(
+                    VenueNotice::OutcomeUnknown { .. } | VenueNotice::NotSent { .. }
+                )
             )
         })
     }
@@ -208,6 +237,7 @@ impl Desk {
         self.close_refused() || self.said_changing() || self.said.iter().any(of_exit)
     }
 
+    /// The broker refused a close.
     pub fn close_refused(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
@@ -231,9 +261,9 @@ impl Desk {
     pub fn restart(&mut self) {
         let (link, bridge) = FakeBridge::new();
         self.venue = Mt5Venue::new(venue_config("s2"), Box::new(link));
-        bridge.connect("bridge-1");
         self.exchange.bridge = bridge;
-        let _name = self.exchange.new_session(false);
+        let name = self.exchange.new_session(false);
+        self.exchange.bridge.connect(&name);
         self.poll();
         for _ in 0..3 {
             self.pump(100);
