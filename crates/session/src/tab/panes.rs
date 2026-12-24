@@ -10,6 +10,7 @@ use std::borrow::{Borrow as _, BorrowMut};
 
 use super::{CanvasCollapseRestore, LegendFold, Tab};
 use crate::pane_core::PaneCore;
+use crate::pane_layers::FlowLayers;
 use crate::pane_stack::{PaneStack, PaneStackMut, TabPane};
 use crate::tab_core::TabCore;
 use crate::tab_core::deals::{self, DealOutcome, DealRecut, TabDeals};
@@ -650,7 +651,10 @@ impl<S: TabShell> Tab<S> {
     /// Tell every pane's price axes the symbol they show, the decimals the
     /// tab's quote is written in and the room its paper prices need, both
     /// sides of a split pane: one tab shows one symbol.
-    fn sync_price_axes(&mut self, config: &AppConfig) {
+    fn sync_price_axes(&mut self, config: &AppConfig)
+    where
+        S::Flow: FlowLayers,
+    {
         let feed = config.feed(&self.core.feed_id);
         let decimals = market_decimals(feed, &self.core.symbol, &self.link.quote);
         let symbol = self.core.symbol.clone();
@@ -681,7 +685,9 @@ impl<S: TabShell> Tab<S> {
         config: &AppConfig,
         style: &ChartStyle,
         ids: &mut PaneIdAllocator,
-    ) {
+    ) where
+        S::Flow: FlowLayers,
+    {
         // A chart a removal freed and a new slot sat on is built again, so it
         // never shows the removed chart's look; else the next free slot.
         let built = self.time_panes.len();
