@@ -75,6 +75,7 @@ impl BrokerCore {
         if same_bridge {
             for request in self.requests.values_mut() {
                 request.sent = self.silence.clock;
+                request.asked_again = true;
             }
             // The bridge still remembers every reply it gave, so a request
             // whose reply was lost is asked about again, same id, for that
@@ -580,13 +581,15 @@ impl BrokerCore {
     }
 
     /// The oldest in-flight entry on `side` the broker answered without a
-    /// ticket, now known by the deal's order ticket. A reply that carried no
+    /// ticket, or whose answer was lost with the link, now known by the
+    /// deal's order ticket. One sent and not answered yet has no deal: the
+    /// bridge answers before it reads, so that deal is an older order's. A reply that carried no
     /// ticket must not leave its entry in flight forever.
     fn claim_unticketed_entry(&mut self, side: Side, ticket: u64) -> Option<OrderId> {
         let loose = self.may_be_loose(side);
         let id = (self.entries.iter())
             .filter(|order| order.side == side && self.ids.ticket(order.id).is_none())
-            .find(|order| !loose || self.accepted_unticketed(order.id))?
+            .find(|order| self.may_be_answered_by_deal(order.id, loose))?
             .id;
         self.forget_submit(id);
         self.ids.bind(id, ticket);

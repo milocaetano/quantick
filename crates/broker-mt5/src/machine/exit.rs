@@ -370,10 +370,13 @@ impl BrokerCore {
         (doubted.chain(&self.loose.unclaimed)).any(|sent| sent.side == side)
     }
 
-    /// Whether the terminal accepted `id` without saying its ticket.
-    pub(super) fn accepted_unticketed(&self, id: OrderId) -> bool {
+    /// Whether a deal of an unknown order may be the unticketed entry `id`'s:
+    /// it was accepted without a ticket, or was asked about again and nothing
+    /// `loose` is on its side.
+    pub(super) fn may_be_answered_by_deal(&self, id: OrderId, loose: bool) -> bool {
         (self.requests.values()).any(|request| {
-            request.line.is_empty() && matches!(request.pending, Pending::Submit(of) if of == id)
+            matches!(request.pending, Pending::Submit(of) if of == id)
+                && (request.line.is_empty() || (request.asked_again && !loose))
         })
     }
 

@@ -701,3 +701,37 @@ fn a_limit_that_left_the_list_before_its_deal_is_waited_for() {
         assert!(desk.venue.is_idle());
     }
 }
+
+/// A close executed as the bridge restarted, its answer lost, fills after a
+/// new order on the same side was sent: its deal is not the new order's.
+#[test]
+fn a_lost_closes_deal_is_not_taken_for_a_new_order() {
+    for seconds in [1, 7] {
+        let mut desk = Desk::new(1);
+        desk.exit(Exit::Close);
+        assert_eq!(desk.exchange.bridge.take_sent().len(), 1);
+        desk.exchange.bridge.disconnect();
+        desk.poll();
+        desk.exchange.bridge.connect("bridge-2");
+        desk.poll();
+        for _ in 0..seconds {
+            desk.now += 1_000;
+            desk.accept();
+        }
+        desk.order(-1);
+        desk.exchange.queue.push((950, -1));
+        desk.exchange.fill();
+        desk.exchange.state();
+        desk.poll();
+        let mut entries = Vec::new();
+        desk.venue.in_flight_entries(&mut entries);
+        assert_eq!(entries.len(), 1, "after {seconds} s it is still on its way");
+        desk.exit(Exit::Flatten);
+        for _ in 0..7 {
+            desk.now += 1_000;
+            desk.settle();
+        }
+        assert_eq!(desk.net(), 0, "after {seconds} s: {}", desk.log());
+        assert!(desk.venue.is_idle());
+    }
+}

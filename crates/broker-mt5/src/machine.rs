@@ -204,6 +204,8 @@ struct Unanswered {
     line: String,
     /// The told time it was sent, or asked about again.
     sent: Option<i64>,
+    /// Asked about again on a new connection: a state may answer it first.
+    asked_again: bool,
 }
 
 /// The broker venue's state machine. See the module doc.
@@ -872,6 +874,7 @@ impl BrokerCore {
             pending,
             line,
             sent,
+            asked_again: false,
         };
         self.requests.insert(number, request);
     }
