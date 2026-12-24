@@ -5,6 +5,7 @@
 
 use eframe::egui::{self, Align2, Color32, Rect, Sense, vec2};
 use egui_phosphor::regular as icons;
+use quantick_chart::geometry::PixelRect;
 use quantick_ui_model::canvas_capabilities::item_capability;
 use quantick_workspace::canvas::{CanvasState, Edge, PANE_MENU_BUTTON_PX, PaneMenuItem as Item};
 use quantick_workspace::canvas::{PaneSlot, pane_menu};
@@ -171,38 +172,39 @@ pub(crate) fn button(
     }
 }
 
-/// Paints the corner button [`pane_menu_scene::corner_button`] offers in `area`.
+/// Paints the corner button [`pane_menu_scene::corner_button`] offers in `area`, for the chart
+/// `pane` with its `time` row there. It may lie on the plot, so it has a layer of its own, as the
+/// layout label has: no press on it reaches the chart.
 pub(crate) fn corner_button(
     ui: &egui::Ui,
-    area: Rect,
+    (area, pane, time): (Rect, u64, PixelRect),
     (slot, state): (PaneSlot, &CanvasState),
     menus: &mut PaneMenus,
     ink: Color32,
     session: &mut UpdateSession<'_, Model>,
 ) {
-    let palette = theme::get(ui.ctx());
-    let (axes, over) = (
-        palette.resolved.axis_metrics(),
-        ui.rect_contains_pointer(area),
-    );
-    let offer = pane_menu_scene::corner_button(boxed(area), axes, over, slot, state);
-    let Some(([from, to], item, name)) = offer else {
-        return;
-    };
-    let cell = Rect::from_min_max(from.into(), to.into());
-    let id = ui.scope_id().with(("pane_corner", slot));
-    // Senses drags too, so one begun here never falls to the axis beside it.
-    let response = ui.interact(cell, id, Sense::click_and_drag());
-    if response.clicked() {
-        session.update(Intent::Pick(slot, item));
-    }
-    let ink = premultiplied(ink).into();
-    let prims = pane_menu_scene::menu_button(boxed(cell), response.hovered(), glyph(item), ink);
-    scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-    menus.publish(name, item.label(), cell, Some(item_capability(item)));
-    response
-        .on_hover_cursor(egui::CursorIcon::PointingHand)
-        .on_hover_text(item.label());
+    let (ctx, palette) = (ui.ctx(), theme::get(ui.ctx()));
+    let id = egui::Id::unique(("pane_corner", pane));
+    let at = ctx.pointer_hover_pos().filter(|at| area.contains(*at));
+    let over = at.and_then(|at| ctx.layer_id_at(at));
+    let over = over.is_some_and(|layer| layer == ui.layer_id() || layer.id == id);
+    let offer = pane_menu_scene::corner_button(boxed(area), time, over, slot, state);
+    let Some(button) = offer else { return };
+    let ([left, top, right, bottom], item) = (button.cell, button.item);
+    let cell = Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom));
+    let layer = (egui::Area::new(id).order(egui::Order::Background)).fixed_pos(cell.min);
+    layer.constrain(false).fade_in(false).show(ctx, |ui| {
+        // Senses drags too, so one begun here never falls to the axis beside it.
+        let response = ui.allocate_rect(cell, Sense::click_and_drag());
+        if response.clicked() {
+            session.update(Intent::Pick(slot, item));
+        }
+        let prims = button.prims(response.hovered(), glyph(item), premultiplied(ink).into());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
+        let response = response.on_hover_cursor(egui::CursorIcon::PointingHand);
+        response.on_hover_text(item.label());
+    });
+    menus.publish(button.id, item.label(), cell, Some(item_capability(item)));
 }
 
 /// The menu under the ⋯ at `door`, its right edge on the door's.

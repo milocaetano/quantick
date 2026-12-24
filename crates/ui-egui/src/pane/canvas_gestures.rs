@@ -10,10 +10,9 @@ use quantick_chart_interaction::pane::{CanvasRepeat, Intent, WindowClick};
 use quantick_orderflow::LaneSide;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_session::pane_core::PaneHand;
-use quantick_ui_model::pane_menu_scene::in_corner_cell;
 
 use super::ChartPane;
-use crate::scene_painter::{boxed, flow_rect};
+use crate::scene_painter::flow_rect;
 
 /// What the canvas gestures read from this frame's input pass.
 pub(super) struct CanvasInput<'r> {
@@ -34,17 +33,13 @@ impl ChartPane {
         let mark = |layer: egui::Id| layer.with("chart");
         let here = ui.layer_id().id;
         ctx.data_mut(|data| data.insert_temp(mark(here), true));
-        let strip = egui::Id::unique(("layout_foot", self.id));
+        let chrome = [("layout_foot", self.id), ("pane_corner", self.id)].map(egui::Id::unique);
         let elsewhere = |id: egui::Id| {
             let chart = ctx.data(|data| data.get_temp::<bool>(mark(id)).is_some());
-            id != here && (chart || id == strip || crate::widget_surfaces::is_window(id))
+            id != here && (chart || chrome.contains(&id) || crate::widget_surfaces::is_window(id))
         };
-        // Only a chart standing on the canvas draws the corner button.
-        let (pane, axes, docked) = (boxed(area), self.frame.axis_metrics, self.frame.docked);
         let on_pane = |at: Option<egui::Pos2>| {
-            let at = at.filter(|&at| {
-                area.contains(at) && !(docked && in_corner_cell(pane, axes, at.into()))
-            })?;
+            let at = at.filter(|at| area.contains(*at))?;
             let layer = ctx.layer_id_at(at)?.id;
             (!elsewhere(layer)).then_some(layer)
         };

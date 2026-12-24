@@ -127,53 +127,66 @@ fn the_list_hangs_into_the_canvas_from_every_edge() {
     }
 }
 
-/// The corner button stands in the pane's own bottom-right cell, only under
-/// the pointer, and presses the row that changes the chart's size.
+/// The corner button is offered only under the pointer, presses the row that
+/// changes the chart's size, and stands in the corner its axes leave free. Where
+/// the time row runs to the pane's edge, beside a closed price axis, it stands on
+/// the plot above that row, on a plate. It never covers the row.
 #[test]
-fn the_corner_button_is_offered_under_the_pointer_in_the_panes_last_cell() {
+fn the_corner_button_never_covers_the_time_row() {
     let preset = quantick_workspace::canvas::preset("time+flow").expect("a shipped preset");
     let mut state = CanvasState::from_preset(preset);
     let slot = state.panes()[0].0;
-    let (roomy, small) = ([10.0, 20.0, 810.0, 620.0], [10.0, 20.0, 50.0, 30.0]);
-    let axes = AxisMetrics {
-        gutter: 64.0,
-        strip: 22.0,
-        ..AxisMetrics::default()
+    let row = |right: f32, top: f32| PixelRect {
+        left: 10.0,
+        top,
+        right,
+        bottom: top + 22.0,
     };
-    let offered = |pane, over, state: &CanvasState| {
-        let corner = corner_button(pane, axes, over, slot, state);
-        corner.map(|(cell, item, _)| (cell, item))
-    };
-    let cell = [[746.0, 598.0], [810.0, 620.0]];
-    let clamped = [[10.0, 20.0], [50.0, 30.0]];
-    let maximize = PaneMenuItem::Maximize;
-    for (name, pane, over, want) in [
-        ("pointer elsewhere", roomy, false, None),
-        ("roomy", roomy, true, Some((cell, maximize))),
-        ("too small", small, true, Some((clamped, maximize))),
+    let roomy = [10.0, 20.0, 810.0, 620.0];
+    let above = [783.0, 576.0, 805.0, 598.0];
+    for (name, pane, time, cell, on_plot) in [
+        (
+            "open",
+            roomy,
+            row(746.0, 598.0),
+            [746.0, 598.0, 810.0, 620.0],
+            false,
+        ),
+        (
+            "narrow",
+            roomy,
+            row(775.0, 598.0),
+            [775.0, 598.0, 810.0, 620.0],
+            false,
+        ),
+        ("closed", roomy, row(805.0, 598.0), above, true),
+        (
+            "no gutter",
+            roomy,
+            row(810.0, 598.0),
+            [788.0, 576.0, 810.0, 598.0],
+            true,
+        ),
+        (
+            "tiny",
+            [10.0, 20.0, 25.0, 50.0],
+            row(20.0, 28.0),
+            [10.0, 20.0, 20.0, 28.0],
+            true,
+        ),
     ] {
-        assert_eq!(offered(pane, over, &state), want, "{name}");
+        let offer = |over| corner_button(pane, time, over, slot, &state);
+        assert_eq!(offer(false), None, "{name}: the pointer is elsewhere");
+        let button = offer(true).expect(name);
+        assert_eq!((button.cell, button.on_plot), (cell, on_plot), "{name}");
+        assert_eq!(button.item, PaneMenuItem::Maximize, "{name}");
+        let [left, top, right, bottom] = button.cell;
+        let beside = left >= time.right || right <= time.left;
+        assert!(beside || bottom <= time.top || top >= time.bottom, "{name}");
+        let plates = button.prims(false, "x", Token::TextMuted.into()).len() - 1;
+        assert_eq!(plates, usize::from(on_plot), "{name}: a plate on the plot");
     }
-    state
-        .maximize(slot)
-        .expect("a docked chart fills the canvas");
-    let restore = Some((cell, PaneMenuItem::Restore));
-    assert_eq!(offered(roomy, true, &state), restore, "maximized");
-}
-
-#[test]
-fn a_point_is_in_the_corner_cell_only_past_both_axes() {
-    let axes = AxisMetrics {
-        gutter: 64.0,
-        strip: 22.0,
-        ..AxisMetrics::default()
-    };
-    let pane = [10.0, 20.0, 810.0, 620.0];
-    for (name, at, inside) in [
-        ("cell", [800.0, 610.0], true),
-        ("price gutter", [800.0, 597.0], false),
-        ("time strip", [745.0, 610.0], false),
-    ] {
-        assert_eq!(in_corner_cell(pane, axes, at), inside, "{name}");
-    }
+    (state.maximize(slot)).expect("a docked chart fills the canvas");
+    let restore = corner_button(roomy, row(746.0, 598.0), true, slot, &state);
+    assert_eq!(restore.expect("maximized").item, PaneMenuItem::Restore);
 }

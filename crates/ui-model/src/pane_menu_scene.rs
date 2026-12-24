@@ -3,7 +3,8 @@
 //! points; and where and when its corner button stands. Icon glyph strings come
 //! from the caller's icon font.
 use quantick_appearance::scene::{Align, FixedFont, FixedRun, Ink, ScenePrim, Stroke, TextMeasure};
-use quantick_appearance::{AxisMetrics, FontFamily, FontRole, Token};
+use quantick_appearance::{FontFamily, FontRole, Token};
+use quantick_chart::geometry::PixelRect;
 use quantick_workspace::canvas::{CanvasState, PaneMenuItem, PaneSlot, pane_menu};
 
 /// Hover patch corner radius shared by the ⋯ door, menu rows and strip restore.
@@ -61,45 +62,70 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
     prims
 }
 
-/// The bottom-right cell of `pane` (`[left, top, right, bottom]`) as two
-/// corners, a price gutter wide and a time strip tall by `axes`: cut from the
-/// pane itself, so it stays one however many gutters the pane holds.
-#[must_use]
-pub fn corner_cell([left, top, right, bottom]: [f32; 4], axes: AxisMetrics) -> [[f32; 2]; 2] {
-    let from = [
-        (right - axes.gutter).max(left),
-        (bottom - axes.strip).max(top),
-    ];
-    [from, [right, bottom]]
+/// The narrowest room beside the time row the corner button still stands in.
+const CORNER_MIN_PX: f32 = 20.0;
+
+/// The button at a chart's bottom-right corner, as [`corner_button`] offers it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CornerButton {
+    /// `[left, top, right, bottom]`, never over the time row.
+    pub cell: [f32; 4],
+    /// The button lies on the plot, and so on a plate.
+    pub on_plot: bool,
+    /// The menu row it presses.
+    pub item: PaneMenuItem,
+    /// Its control id.
+    pub id: String,
 }
 
-/// Whether `[x, y]` lies in `pane`'s [`corner_cell`]: the corner button's
-/// pixels, where a press is no hand on the chart.
-#[must_use]
-pub fn in_corner_cell(pane: [f32; 4], axes: AxisMetrics, [x, y]: [f32; 2]) -> bool {
-    let [[left, top], [right, bottom]] = corner_cell(pane, axes);
-    (left..=right).contains(&x) && (top..=bottom).contains(&y)
+impl CornerButton {
+    #[must_use]
+    pub fn prims(&self, hovered: bool, glyph: &str, ink: Ink) -> Vec<ScenePrim> {
+        let plate = Token::Chrome.into();
+        let plate = ScenePrim::Rect(self.cell, HOVER_ROUNDING_PX, plate);
+        let mut prims = Vec::from_iter(self.on_plot.then_some(plate));
+        prims.extend(menu_button(self.cell, hovered, glyph, ink));
+        prims
+    }
 }
 
-/// The corner button of the chart drawn in `pane`: its [`corner_cell`], the
-/// menu row it presses and its control id, only while the pointer is over the
-/// chart. A chart whose menu offers neither Maximize nor Restore has none.
+/// Where the corner button of `pane` (`[left, top, right, bottom]`) stands: the
+/// corner its price gutter and its `time` row leave free, or where that row runs
+/// to the pane's edge, a closed price axis, the plot's own corner above the row.
+/// With it, whether that is the plot.
+fn corner_cell([left, top, right, bottom]: [f32; 4], time: PixelRect) -> ([f32; 4], bool) {
+    if right - time.right >= CORNER_MIN_PX {
+        return ([time.right, time.top, right, bottom], false);
+    }
+    let side = time.bottom - time.top;
+    let from = [(time.right - side).max(left), (time.top - side).max(top)];
+    ([from[0], from[1], time.right, time.top], true)
+}
+
+/// The corner button of the chart drawn in `pane` over its `time` row, only
+/// while the pointer is over the chart. A chart whose menu offers neither
+/// Maximize nor Restore has none.
 #[must_use]
 pub fn corner_button(
     pane: [f32; 4],
-    axes: AxisMetrics,
+    time: PixelRect,
     pointer_over: bool,
     slot: PaneSlot,
     state: &CanvasState,
-) -> Option<([[f32; 2]; 2], PaneMenuItem, String)> {
+) -> Option<CornerButton> {
     if !pointer_over {
         return None;
     }
     let item = pane_menu(state, slot)
         .into_iter()
         .find(|item| matches!(item, PaneMenuItem::Maximize | PaneMenuItem::Restore))?;
-    let cell = corner_cell(pane, axes);
-    Some((cell, item, format!("pane_corner.{slot}")))
+    let (cell, on_plot) = corner_cell(pane, time);
+    Some(CornerButton {
+        cell,
+        on_plot,
+        item,
+        id: format!("pane_corner.{slot}"),
+    })
 }
 
 /// The thin horizontal rule above the destructive Remove row.
