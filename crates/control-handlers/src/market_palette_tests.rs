@@ -3,6 +3,7 @@
 use super::*;
 use crate::contract_roll::AutoRoll;
 use crate::feed_source::SourceSwitchRefusal;
+use crate::home_tab::{Home, HomeTab};
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome};
@@ -22,6 +23,7 @@ use quantick_stores::market_list::{
     OpenMarket, SwitchChoice, Venue, VenueKind, roll_toast, switch_toast,
 };
 use quantick_stores::workspaces::WorkspaceBook;
+use quantick_workspace::arrangement::strip::{MarketShown, StripSurface};
 use quantick_workspace::write_refusal::refuse_test_writes;
 use serde_json::Value;
 
@@ -52,6 +54,10 @@ struct Host {
     lends_workspaces: bool,
     /// The select call refuses.
     refuses_select: bool,
+    /// The tab window 3 shows; 8 is one the palette does not list.
+    selected: u64,
+    /// The palette's own window, then window 3, which holds every open tab.
+    homes: [StripSurface; 2],
 }
 
 impl Host {
@@ -122,6 +128,8 @@ impl Host {
             default: crate::test_support::FAKE_DEFAULT_REACH,
             lends_workspaces: true,
             refuses_select: false,
+            selected: 8,
+            homes: Default::default(),
         }
     }
 }
@@ -289,7 +297,21 @@ impl MarketTabHost for Host {
     }
 }
 
-/// Window 3 holds every open tab; a select on it is a focus.
+impl Lend<Home> for Host {
+    fn lend(&mut self) -> Option<HomeTab<'_>> {
+        Some(HomeTab::new(&mut self.homes[0], shown(5)))
+    }
+}
+
+fn shown(tab_id: u64) -> MarketShown<'static> {
+    MarketShown {
+        tab_id,
+        label: "BTCUSDT",
+        replaying: false,
+    }
+}
+
+/// Window 3 holds every open tab; a select on it is a focus, off its Home.
 impl NativeWindowHost for Host {
     fn market_windows(&self) -> WindowsSnapshot {
         let open = self.snapshot.open.iter();
@@ -297,7 +319,7 @@ impl NativeWindowHost for Host {
             windows: vec![MarketWindowSnapshot {
                 window_id: WireU64::new(3),
                 ordered_tab_ids: open.map(|tab| WireU64::new(tab.tab_id)).collect(),
-                selected_tab_id: WireU64::new(5),
+                selected_tab_id: WireU64::new(self.selected),
                 omitted_tabs: WireU64::new(0),
                 observed: None,
             }],
@@ -317,6 +339,8 @@ impl NativeWindowHost for Host {
         assert_eq!(asked.window_id.get(), 3, "the window that holds the tab");
         let mut open = self.snapshot.open.iter();
         (self.focused).extend(open.position(|tab| tab.tab_id == asked.tab_id.get()));
+        self.selected = asked.tab_id.get();
+        self.homes[1].show_market();
         Ok(TabOperationResult {
             changed: true,
             tab_id: Some(asked.tab_id),
@@ -342,6 +366,7 @@ fn registry() -> ActionRegistry<Host, FakeAccess> {
     register(&mut actions).unwrap();
     crate::feed_source::register(&mut actions).unwrap();
     crate::market_windows::register(&mut actions).unwrap();
+    crate::home_tab::register(&mut actions).unwrap();
     actions
 }
 
@@ -611,11 +636,40 @@ fn a_focus_brings_the_tab_forward_and_opens_nothing() {
     assert_eq!(host.focused, [0]);
     let closed = settle(&mut host, focus(77)).unwrap_err().to_string();
     assert_eq!(closed, "The tab showing BTCUSDT has closed");
-    host.refuses_select = true;
+    (host.refuses_select, host.selected) = (true, 8);
     let refused = settle(&mut host, focus(5)).unwrap_err().to_string();
     assert_eq!(refused, "market_window.missing_tab");
     assert_eq!(host.focused, [0], "neither refusal moved a tab");
     assert!(host.opened.is_empty());
+}
+
+/// With both windows on Home, a focus takes the palette's own window off it.
+/// The other window, which holds the tab, leaves Home only for a tab it was
+/// not showing.
+#[test]
+fn a_focus_takes_the_palettes_window_off_home_and_not_the_one_already_on_the_tab() {
+    let rows: [(u64, &[&str], bool); 2] = [
+        (8, &["home.leave", "layout.market_tab.select"], false),
+        (5, &["home.leave"], true),
+    ];
+    for (selected, calls, holder_on_home) in rows {
+        let mut host = Host::new();
+        host.selected = selected;
+        host.homes[0].show_home(shown(1));
+        host.homes[1].show_home(shown(selected));
+        let symbol = "BTCUSDT".to_owned();
+        let focus = PaletteIntent::Focus { tab_id: 5, symbol };
+        let (settled, ran, _) = settle_noting(&mut host, focus);
+        let toast = "Focused BTCUSDT \u{b7} tab 1".to_owned();
+        assert_eq!(settled, Ok(Some(toast)), "showing {selected}");
+        assert_eq!(ran, calls, "showing {selected}");
+        assert_eq!(host.selected, 5, "showing {selected}");
+        assert_eq!(
+            host.homes.map(|window| window.is_home()),
+            [false, holder_on_home],
+            "showing {selected}"
+        );
+    }
 }
 
 /// A market with no bar of its own opens naming none, so the window's rule
@@ -1371,7 +1425,7 @@ fn each_palette_act_runs_its_calls_and_only_a_switch_journals() {
             &["catalog.add", "tab.market.set"],
             1,
         ),
-        (focus, &["layout.market_tab.select"], 0),
+        (focus, &["home.leave", "layout.market_tab.select"], 0),
         (roll, &[], 0),
     ];
     for (intent, calls, journaled) in rows {
