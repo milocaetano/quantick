@@ -73,23 +73,28 @@ fn lane_at(
 }
 
 #[test]
-fn strongest_wall_cap_omits_confirmed_near_spread_depth_without_a_feed_gap() {
-    let history = fixture();
+fn a_lane_past_its_cap_keeps_confirmed_near_spread_depth() {
+    let mut history = fixture();
+    // A band a row for each of the lane's chunks.
+    let mut config = history.config().clone();
+    config.max_visible_cells = 12;
+    history.update_config(config).unwrap();
     assert!(history.is_synchronized());
     assert_eq!(history.latest_book_ms(), Some(1_900));
     assert_eq!(history.coverage_gaps().count(), 0);
     let (cells, dropped) = projection(&history);
     assert!(dropped > 0);
-    assert!(
-        cells
-            .iter()
-            .all(|cell| cell.price_bucket == Decimal::from(95))
-    );
-    assert!(
-        history
-            .runs_intersecting(1_500, 1_900)
-            .any(|run| run.price_bucket == Decimal::from(99) && run.quantity == Decimal::ONE)
-    );
+    let of = |price: i64| {
+        let row = cells.iter().filter(move |cell| {
+            cell.price_bucket == Decimal::from(price) && !cell.current_book && !cell.carried
+        });
+        row.map(|cell| cell.quantity).collect::<Vec<_>>()
+    };
+    for near in [99, 101] {
+        assert_eq!(of(near), [Decimal::ONE], "{near}: the thin row stays");
+    }
+    // The step from 120 to 130 is under a tenth, so the history keeps one run.
+    assert_eq!(of(95), [Decimal::from(120)], "the wall at its strongest");
 }
 
 fn bar() -> quantick_engine::Bar {
@@ -212,12 +217,12 @@ fn current_book_ignores_rle_churn_tolerance_and_survives_exact_confirmation() {
                 .any(|cell| cell.price_bucket == Decimal::from(101))
         );
     }
-    assert!(
-        projection_at(&history, 2_451)
-            .0
-            .iter()
-            .all(|cell| !cell.current_book)
-    );
+    for quiet_ms in [2_451, 3_601_950] {
+        assert!(
+            (projection_at(&history, quiet_ms).0.iter()).any(|cell| cell.current_book),
+            "{quiet_ms}: a book nobody changed is still the current book"
+        );
+    }
     history.mark_gap(2_000, "sequence_gap").unwrap();
     assert!(
         projection_at(&history, 2_050)
@@ -355,10 +360,11 @@ fn a_live_book_holds_one_alpha_between_publications() {
 }
 
 /// A lane that neither averages its depth nor asks for the forward preview
-/// reads no current book: the strip between the last candle and the tape
+/// draws no current row: the strip between the last candle and the tape
 /// stays empty, as the approved WIN tape has it, and the lane keeps its runs.
+/// The frame still names the book it was drawn from, for its age.
 #[test]
-fn a_lane_without_the_forward_preview_reads_no_current_book() {
+fn a_lane_without_the_forward_preview_draws_no_current_row() {
     let mut history = fixture();
     let mut config = history.config().clone();
     config.max_visible_cells = 32;
@@ -368,7 +374,7 @@ fn a_lane_without_the_forward_preview_reads_no_current_book() {
         .unwrap();
     for now_ms in [1_950, 2_000, 2_449] {
         let (cells, _, source) = lane_at(&history, now_ms);
-        assert_eq!(source, None, "{now_ms}: a current book source");
+        assert_eq!(source.map(|book| book.event_ms), Some(1_950), "{now_ms}");
         assert!(
             cells.iter().all(|cell| !cell.current_book),
             "{now_ms}: a current row"

@@ -191,6 +191,9 @@ pub struct RebuildRecord {
     /// Chunks of the recorded book sealed into tiles, for the live lane and a
     /// held tape alike: a tick or a drag over time already read adds none.
     pub tape_tiles_built: u64,
+    /// What the book of the tape on screen, live or held, was merged in
+    /// ([`HeatmapProjection::heat_column_ms`](crate::projection::HeatmapProjection::heat_column_ms)).
+    pub tape_heat_column_ms: Option<i64>,
     /// What the newest read of a held tape's book cost, as
     /// [`Self::held_tape_fold_us`].
     pub held_book_read_us: u64,
