@@ -11,7 +11,7 @@ use quantick_ui_model::UpdateSession;
 use quantick_ui_model::code_edit::{EditKey, Selection, press_all, take_keys};
 use quantick_ui_model::script_editor::{Effect, Intent, Model, State, owns_keys};
 use quantick_ui_model::script_editor_host::CompileResult;
-use quantick_ui_model::script_problems::Problems;
+use quantick_ui_model::script_problems::{Problems, Step};
 use quantick_ui_model::source_colours::SourceColours;
 use std::sync::mpsc::Receiver;
 use std::time::Instant;
@@ -95,6 +95,15 @@ impl View {
         let mut intents = Vec::new();
         let run_key = owns
             && ctx.input_mut(|input| input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter));
+        if owns
+            && ctx.memory(|memory| memory.has_focus(source_id))
+            && let Some(step) = problem_step(ctx)
+        {
+            let field = egui::TextEdit::load_state(ctx, source_id).unwrap_or_default();
+            let range = field.cursor.char_range().unwrap_or_default();
+            let at = range.primary.index.0.min(range.secondary.index.0);
+            self.goto = state.problems().jump(&self.source, at, step);
+        }
         let id = egui::Id::unique((ctx.viewport_id(), "script_panel"));
         // Each width mode keeps its own stored width.
         let frame = egui::Frame::NONE.fill(palette.chrome());
@@ -274,6 +283,17 @@ impl View {
         }
         edited || response.changed()
     }
+}
+
+/// The jump F8 or Shift+F8 asks for, its key taken.
+fn problem_step(ctx: &egui::Context) -> Option<Step> {
+    ctx.input_mut(|input| {
+        if input.consume_key(egui::Modifiers::SHIFT, egui::Key::F8) {
+            Some(Step::Previous)
+        } else {
+            (input.consume_key(egui::Modifiers::NONE, egui::Key::F8)).then_some(Step::Next)
+        }
+    })
 }
 
 /// The key the source answers itself; any other is its text field's.

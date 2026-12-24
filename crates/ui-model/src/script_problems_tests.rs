@@ -186,6 +186,60 @@ fn a_load_error_the_lint_already_lists_is_listed_once() {
     );
 }
 
+/// Two findings, listed last first, and a load error that names no line.
+fn two_findings(text: &str) -> Problems {
+    let found = Found {
+        lint: vec![
+            finding((2, 3), (2, 5), Severity::Error, "second"),
+            finding((1, 2), (1, 3), Severity::Warning, "first"),
+        ],
+        error_line: None,
+    };
+    Problems::new(text, found, Some("worker stopped"))
+}
+
+#[test]
+fn next_goes_to_the_finding_after_the_caret_and_wraps_to_the_first() {
+    let text = "abcd\nefgh";
+    let problems = two_findings(text);
+    let next = |at| problems.jump(text, at, Step::Next);
+    assert_eq!(next(0), Some(1..2));
+    assert_eq!(next(1), Some(7..9), "a caret on a finding goes past it");
+    assert_eq!(next(7), Some(1..2), "past the last it wraps");
+    assert_eq!(next(9), Some(1..2));
+}
+
+#[test]
+fn previous_goes_to_the_finding_before_the_caret_and_wraps_to_the_last() {
+    let text = "abcd\nefgh";
+    let problems = two_findings(text);
+    let previous = |at| problems.jump(text, at, Step::Previous);
+    assert_eq!(previous(9), Some(7..9));
+    assert_eq!(
+        previous(7),
+        Some(1..2),
+        "a caret on a finding goes before it"
+    );
+    assert_eq!(previous(1), Some(7..9), "before the first it wraps");
+    assert_eq!(previous(0), Some(7..9));
+}
+
+#[test]
+fn a_jump_stays_inside_a_shorter_text() {
+    let problems = two_findings("abcd\nefgh");
+    assert_eq!(problems.jump("ab", 0, Step::Next), Some(1..2));
+    assert_eq!(problems.jump("ab", 1, Step::Next), Some(2..2));
+}
+
+#[test]
+fn with_no_finding_to_go_to_there_is_no_jump() {
+    for step in [Step::Next, Step::Previous] {
+        assert_eq!(Problems::default().jump("plot(b)", 3, step), None);
+        let lineless = Problems::new("plot(b)", Found::default(), Some("worker stopped"));
+        assert_eq!(lineless.jump("plot(b)", 3, step), None);
+    }
+}
+
 #[test]
 fn hover_says_nothing_past_a_line_end() {
     let text = "plot(b)\n";

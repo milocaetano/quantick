@@ -3,9 +3,10 @@
 //!
 //! Contract: the editor keeps the [`Problems`] of its last current check. The
 //! shell lists [`Problems::rows`], selects [`Problems::caret`] when a row is
-//! clicked, underlines [`Problems::marks`] and shows [`Problems::hover`] under
-//! the pointer. Spans index the text that was checked, so a newer text has no
-//! marks, while the rows stay until the next check ends.
+//! clicked and [`Problems::jump`] on F8 or Shift+F8, underlines
+//! [`Problems::marks`] and shows [`Problems::hover`] under the pointer. Spans
+//! index the text that was checked, so a newer text has no marks, while the
+//! rows stay until the next check ends.
 
 use std::ops::Range;
 
@@ -30,6 +31,13 @@ pub struct Row {
     pub text: String,
     /// The characters a click selects.
     chars: Option<Range<usize>>,
+}
+
+/// Which way [`Problems::jump`] goes: F8 and Shift+F8 in the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Step {
+    Next,
+    Previous,
 }
 
 /// The problems of one checked text.
@@ -90,6 +98,26 @@ impl Problems {
         let chars = self.rows.get(row)?.chars.clone()?;
         let last = text.chars().count();
         Some(chars.start.min(last)..chars.end.min(last))
+    }
+
+    /// The characters of `text` the next or previous finding after the caret
+    /// at character `at` selects, wrapping past the last or the first; none
+    /// with no finding to go to.
+    #[must_use]
+    pub fn jump(&self, text: &str, at: usize, step: Step) -> Option<Range<usize>> {
+        let mut spans: Vec<_> = (0..self.rows.len())
+            .filter_map(|row| self.caret(row, text))
+            .collect();
+        spans.sort_by_key(|span| (span.start, span.end));
+        let found = match step {
+            Step::Next => spans.iter().find(|span| span.start > at),
+            Step::Previous => spans.iter().rev().find(|span| span.start < at),
+        };
+        let wrapped = match step {
+            Step::Next => spans.first(),
+            Step::Previous => spans.last(),
+        };
+        found.or(wrapped).cloned()
     }
 
     /// The spans to underline in `text`: none unless it is the text checked.
