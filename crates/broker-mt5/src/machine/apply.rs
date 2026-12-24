@@ -382,8 +382,8 @@ impl BrokerCore {
             // Beside no account, a list says nothing: what was read last stays.
             self.foreign = ForeignExposure::default();
             self.apply_positions(&state.positions);
+            self.apply_orders(&state.orders, &state.deals);
         }
-        self.apply_orders(&state.orders, &state.deals);
         if baseline {
             self.ids.adopted.clear();
         } else if back {

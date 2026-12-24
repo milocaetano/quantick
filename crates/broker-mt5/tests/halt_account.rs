@@ -387,3 +387,65 @@ fn the_wait_of_a_position_left_open_belongs_to_its_account() {
         assert_eq!(said, second >= 24, "at {second} s");
     }
 }
+
+/// Pressed after the bridge cleared the halt and before a state says so.
+#[test]
+fn a_press_right_after_a_clear_is_not_for_the_account_cleared() {
+    let (mut venue, bridge) = read_on(OTHER, true);
+    bridge.push(&state(OTHER, Some(&[LOGIN])));
+    venue.poll();
+    venue.resume();
+    let resume = only(&bridge.take_sent(), "resume");
+    bridge.push(&json!({"type": "reply", "id": resume["id"], "retcode": null, "halted": false}));
+    venue.poll();
+    venue.halt();
+    let halt = only(&bridge.take_sent(), "halt");
+    assert_eq!(halt["accounts"], named(&[OTHER]));
+    // Sent before the bridge read the press: it does not undo it.
+    bridge.push(&state(OTHER, None));
+    venue.poll();
+    assert!(venue.halted(), "the press is not lost");
+    assert_eq!(venue.kill_bridge().accounts.len(), 1);
+}
+
+/// Restarted beside a halt that stands, nobody logged in, and pressed.
+#[test]
+fn a_press_before_a_log_in_still_names_the_account_already_halted() {
+    let (mut venue, bridge) = venue();
+    bridge.connect("b");
+    venue.poll();
+    hello(&bridge, true);
+    let mut out = state(0, Some(&[LOGIN]));
+    out["positions"] = json!([]);
+    bridge.push(&out);
+    venue.poll();
+    venue.tick(0);
+    venue.halt();
+    let said = note(&venue);
+    for part in ["the first account that logs in", "1234567 at Broker-DEMO"] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+    bridge.push(&state(OTHER, Some(&[LOGIN])));
+    venue.poll();
+    let halted: Vec<_> = (venue.kill_bridge().accounts.iter())
+        .map(|account| account.login)
+        .collect();
+    assert_eq!(halted, [LOGIN, OTHER], "taken for the next one read");
+}
+
+/// Beside no account the lists say nothing, however often they come.
+#[test]
+fn another_programs_order_is_not_counted_again_while_nobody_is_logged_in() {
+    let (mut venue, bridge) = read_on(LOGIN, true);
+    let mut line = state(LOGIN, None);
+    line["orders"] = json!([order(650, "buy", "limit", 1, 124_000, 0)]);
+    bridge.push(&line);
+    venue.poll();
+    assert_eq!(venue.foreign_counts(), (0, 1));
+    line["account"] = Value::Null;
+    for _ in 0..3 {
+        bridge.push(&line);
+        venue.poll();
+        assert_eq!(venue.foreign_counts(), (0, 1));
+    }
+}
