@@ -18,8 +18,13 @@ fn level(price: i64) -> BookLevel {
     BookLevel::new(Decimal::from(price), Decimal::from(5)).unwrap()
 }
 
+/// When print `n` says it traded.
+fn stamp(n: i64, late: &std::ops::Range<i64>, back_ms: i64) -> i64 {
+    T0 + n * 400 - if late.contains(&n) { back_ms } else { 0 }
+}
+
 /// Two hundred prints, 400 ms apart, those of `late` stamped back by
-/// `back_ms`, cut into bars of two.
+/// `back_ms`, or ahead when it is negative, cut into bars of two.
 fn session(native_tape: bool, late: std::ops::Range<i64>, back_ms: i64) -> (BookEngine, Vec<Bar>) {
     let mut engine = BookEngine::new("X".to_owned());
     engine.apply_visual_config(HeatmapConfig {
@@ -56,7 +61,7 @@ fn session(native_tape: bool, late: std::ops::Range<i64>, back_ms: i64) -> (Book
     for n in 0..PRINTS {
         let trade = Trade {
             agg_id: u64::try_from(n).unwrap() + 1,
-            timestamp_ms: T0 + n * 400 - if late.contains(&n) { back_ms } else { 0 },
+            timestamp_ms: stamp(n, &late, back_ms),
             price: Decimal::from(95 + n % 10),
             quantity: Decimal::ONE,
             side: Side::Buy,
@@ -130,15 +135,19 @@ fn drawn_once(
     (ids, widths)
 }
 
+/// The view moves over the bars on one engine, as a pan does. Two rows of the
+/// table are what was seen before the slots kept time order: one print 1 s
+/// late, two bars, native tape and lane on, ended the worker; a run of late
+/// prints without a lane left the book blank.
 #[test]
 fn late_prints_never_stop_the_frame_or_draw_anything_twice() {
     for native_tape in [false, true] {
-        for late in [160..161, 160..170, 190..200] {
-            for back_ms in [1, 1_000, 60_000] {
-                let (mut engine, bars) = session(native_tape, late.clone(), back_ms);
-                for lane in [false, true] {
-                    for shown in 1..=3 {
-                        for first in (77..86).chain(92..=bars.len() - shown) {
+        for lane in [false, true] {
+            for late in [160..161, 160..170, 190..200] {
+                for back_ms in [1, 1_000, 10_000, 60_000] {
+                    for shown in [1, 2, 3, 10] {
+                        let (mut engine, bars) = session(native_tape, late.clone(), back_ms);
+                        for first in 70..=bars.len() - shown {
                             let window = &bars[first..first + shown];
                             let case = format!(
                                 "native {native_tape} late {late:?} back {back_ms} \
@@ -153,16 +162,37 @@ fn late_prints_never_stop_the_frame_or_draw_anything_twice() {
     }
 }
 
+/// Over all the bars, every print stamped within them is drawn. One stamped
+/// before the first bar opened, or ahead of the last bar's close, belongs to no
+/// bar and is not drawn.
 #[test]
-fn every_print_and_the_whole_book_stay_on_screen_with_late_bars() {
-    for late in [160..161, 160..170, 190..200] {
-        for back_ms in [0, 1, 1_000, 60_000] {
+fn every_print_within_the_bars_and_the_whole_book_are_drawn() {
+    for late in [10..11, 160..161, 160..170, 190..200] {
+        for back_ms in [0, 1, 1_000, 60_000, -1_000, -60_000] {
+            // Several bars in a row stamped ahead are a clock that then goes
+            // back and stays back: the bars after them get thin slots.
+            if back_ms < 0 && late.end - late.start > 1 {
+                continue;
+            }
             let (mut engine, bars) = session(false, late.clone(), back_ms);
             let case = format!("late {late:?} back {back_ms}");
             let (ids, widths) = drawn_once(&mut engine, (&bars, 0), false, &case);
-            assert_eq!(ids, (1..=200).collect::<Vec<u64>>(), "{case}");
+            // Late or not, a print is never past the last bar's slot; one
+            // stamped ahead can be.
+            let last_ms = if back_ms < 0 {
+                bars[bars.len() - 1].close_time
+            } else {
+                i64::MAX
+            };
+            let within = bars[0].open_time..=last_ms;
+            let expected: Vec<u64> = (0..PRINTS)
+                .filter(|n| within.contains(&stamp(*n, &late, back_ms)))
+                .map(|n| u64::try_from(n).unwrap() + 1)
+                .collect();
+            assert_eq!(ids, expected, "{case}");
+            let slot = 1.0 / bars.len() as f64;
             assert!(
-                widths.0 > 0.9 && widths.1 <= 1.0 + 1e-9,
+                widths.0 > 1.0 - 1.5 * slot && widths.1 <= 1.0 + 1e-9,
                 "{case}: {widths:?}"
             );
         }
