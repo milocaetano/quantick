@@ -88,6 +88,36 @@ fn only_a_tape_drawing_averaged_levels_says_so() {
     }
 }
 
+/// A live tape past its cell cap says how coarse its book is drawn, while it
+/// draws it.
+#[test]
+fn a_tape_whose_book_was_merged_says_its_column() {
+    let viewport = Viewport::new();
+    for (depth, column_ms, says) in [
+        (true, Some(3_750), Some("L2 largest per 3.8 s")),
+        (true, None, None),
+        (false, Some(3_750), None),
+    ] {
+        let mut projection = projection();
+        projection.heat_column_ms = column_ms;
+        let style = OrderflowRenderStyle {
+            lane_depth_layer: depth,
+            ..OrderflowRenderStyle::default()
+        };
+        let said = averaged_book_label(FlowFrame {
+            projection: &projection,
+            layout: ProjectedLayout::new(chart(1000.0, 100.0), &viewport, 4, 0, 4, 5.0),
+            style: &style,
+            now_ms: None,
+        });
+        let text = said.and_then(|layer| match layer.prims.into_iter().next() {
+            Some(ScenePrim::Text(run)) => Some(run.text),
+            _ => None,
+        });
+        assert_eq!(text.as_deref(), says);
+    }
+}
+
 /// Layout owns the boundary; only the time marker needs a live edge.
 #[test]
 fn the_lane_marks_need_a_lane_and_permission_but_keep_the_offline_boundary() {

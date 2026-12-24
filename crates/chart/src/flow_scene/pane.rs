@@ -469,11 +469,11 @@ pub fn bubble_layers(
             }
         }
         let edge = context.tape_time.map(|(edge, _)| edge);
-        let retained = held.then(|| past.and_then(|past| past.retained_from_ms));
-        layers.extend(past_tape_edge(context.heat_frame(), edge, retained));
-        if !held {
-            layers.extend(averaged_book_label(context.heat_frame()));
-        }
+        layers.extend(if held {
+            past_tape_edge(context.heat_frame(), edge, past)
+        } else {
+            averaged_book_label(context.heat_frame())
+        });
         layers.extend(feed_gap_marks(context));
         layers
     })

@@ -54,6 +54,8 @@ pub struct PastHeat {
     /// The heat profile the bands were ranked in
     /// ([`HeatmapProjection::heat_profile`]).
     pub heat_profile: Option<HeatProfile>,
+    /// What its runs were merged in ([`HeatmapProjection::heat_column_ms`]).
+    pub column_ms: Option<i64>,
     /// Resting runs; `x` in `[0, 1]` over `[from_ms, until_ms]`.
     pub cells: Vec<HeatmapCell>,
     /// Where no book was recorded; `x` likewise.
@@ -81,6 +83,7 @@ impl PastHeat {
             prices,
             effective_grouping,
             heat_profile: None,
+            column_ms: None,
             cells: Vec::new(),
             gaps: Vec::new(),
             bbo_lines: Vec::new(),
@@ -91,6 +94,7 @@ impl PastHeat {
     fn blank(&self) -> HeatmapProjection {
         HeatmapProjection {
             heat_profile: self.heat_profile,
+            heat_column_ms: self.column_ms,
             ..HeatmapProjection::empty(true, self.effective_grouping)
         }
     }
@@ -111,6 +115,7 @@ impl PastHeat {
         let in_lane = |x0: f64, x1: f64| x1 > lane_x0 && x1 > x0;
         let mut heat = Self::empty(from_ms, until_ms, prices, projection.effective_grouping);
         heat.heat_profile = projection.heat_profile;
+        heat.column_ms = projection.heat_column_ms;
         heat.cells = (projection.cells.iter())
             .filter(|cell| !cell.current_book && cell.lead_span.is_none())
             .filter(|cell| in_lane(cell.x0, cell.x1))
@@ -353,6 +358,7 @@ impl PastHeat {
             prices: self.prices,
             effective_grouping: self.effective_grouping,
             heat_profile: self.heat_profile,
+            column_ms: self.column_ms.max(older.column_ms),
             cells,
             gaps,
             bbo_lines: self.bbo_lines.iter().cloned().chain(older_lines).collect(),
