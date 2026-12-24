@@ -133,9 +133,9 @@ pub struct LiquidityTransition {
     pub price_bucket: Decimal,
     /// Exchange timestamp at which the new total became observable.
     pub timestamp_ms: i64,
-    /// Summed quantity of the runs held before the observation. Swept from
-    /// display runs it is their opening quantity, which can lag the live total
-    /// by the 10% churn band; swept from the exact level log it is the true total.
+    /// Summed quantity of the runs held before the observation: their opening
+    /// quantities, each within [`DEPTH_PRECISION`](crate::history::DEPTH_PRECISION)
+    /// of the live total.
     pub before: Decimal,
     /// Summed displayed quantity after the observation.
     pub after: Decimal,

@@ -5,6 +5,7 @@
 //! that is not a workspace, and starred tools that leave in a bundle and come
 //! back from it.
 
+use std::borrow::BorrowMut as _;
 use std::path::PathBuf;
 
 use quantick_drawings::DrawingTool;
@@ -217,4 +218,26 @@ fn an_exported_cockpit_stars_its_tools_again_when_it_is_opened() {
         Some(&["measure".to_owned()][..]),
         "the starred tool came back"
     );
+}
+
+/// Opening a workspace file closes every tab, so it waits for what the broker
+/// holds on one.
+#[test]
+fn opening_a_workspace_is_refused_while_the_broker_holds_something() {
+    use quantick_paper::fake_broker::{TradeMode, broker};
+    let mut cockpit = Cockpit::new();
+    let file = ScratchFile::new("bundle-held", "workspace.qws.toml");
+    cockpit.adapter().export_workspace_to(&file);
+    let tab = cockpit.desk.tabs.runtime_mut(0);
+    let account: &mut quantick_paper::PaperAccount = tab.paper.account_mut().borrow_mut();
+    account.attach_broker(broker(TradeMode::Demo).0);
+    account.seed(&quantick_session::tab::test_support::trade(1));
+    let entry = quantick_trading::OrderIntent::market(quantick_engine::Side::Buy, 1.into());
+    let sent = account.venue_mut().submit(entry);
+    account.handle_events(sent);
+    let why = account.leave_block().expect("an order is on its way");
+    let id = cockpit.desk.tabs.id_at(0);
+    cockpit.adapter().import_workspace_from(&file);
+    assert_eq!(cockpit.desk.chrome.notes.last(), Some(&why));
+    assert_eq!(cockpit.desk.tabs.id_at(0), id, "the tab stands");
 }

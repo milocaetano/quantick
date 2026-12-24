@@ -48,7 +48,12 @@ use quantick_session::pane_stack::TabPane;
 use quantick_shell_runtime::metrics;
 use quantick_sources::feed_event::{FeedConnectionState, FeedEvent, FeedNotice};
 use quantick_stores::config::{AppConfig, FeedCapabilities, FeedConfig, ProviderKind};
+use quantick_stores::ui_state;
 use quantick_ui_model::drawing_chrome::scenario::DrawingsDemo;
+use quantick_workspace::arrangement_document::{
+    SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
+};
+use quantick_workspace::workspace_document::Workspace;
 
 fn demos(app: &QuantickApp) -> &quantick_ui_model::drawing_chrome::scenario::State {
     &app.surfaces.drawing_chrome.model_state.scenario
@@ -174,6 +179,7 @@ mod time_strip_cursor_tests;
 mod title_bar_tests;
 mod toolrail_tests;
 mod unlisted_roll_tests;
+mod venue_stays_independent_tests;
 mod widget_surface_tests;
 mod window_capture_tests;
 mod worker_progress_tests;

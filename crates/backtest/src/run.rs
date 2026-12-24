@@ -158,6 +158,7 @@ pub fn reject_code(reason: &RejectReason) -> &'static str {
         RejectReason::NoPosition => "no_position",
         RejectReason::UnknownOrder(_) => "unknown_order",
         RejectReason::Venue { .. } => "venue_refused",
+        RejectReason::Unclear { .. } => "venue_unclear",
         RejectReason::Blocked(_) => "venue_blocked",
         RejectReason::KillHalted => "kill_halted",
     }

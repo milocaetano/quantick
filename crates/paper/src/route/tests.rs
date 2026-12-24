@@ -425,3 +425,5 @@ fn go_long(account: &mut PaperAccount) {
 mod desk_tests;
 #[path = "session_tests.rs"]
 mod session_tests;
+#[path = "stay_tests.rs"]
+mod stay_tests;

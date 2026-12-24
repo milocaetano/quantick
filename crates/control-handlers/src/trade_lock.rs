@@ -474,7 +474,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "See the day against the trading lock: loss used, size allowed, pause, why locked",
         keys: &[(
             Source::Authored,
-            "the toolbar day signal and its card, painted from the read",
+            "a day signal and card painted from the read, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["trade.lock.read"]),
     },
@@ -492,7 +492,10 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Lock the chart's route and asset for the rest of the day",
         keys: &[
             (Source::ToolbarAction, "LockNow"),
-            (Source::Authored, "the Discipline window's Lock now"),
+            (
+                Source::Authored,
+                "a second Lock now button, not a registry entry",
+            ),
         ],
         mapping: Mapping::Capabilities(&["trade.lock.lock_now"]),
     },
@@ -501,7 +504,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Put back the trading lock's last rules while its rules file does not read",
         keys: &[(
             Source::Authored,
-            "the unreadable rules banner's Restore last rules",
+            "the Restore last rules button is a widget, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&["trade.lock.restore_last_good"]),
     },

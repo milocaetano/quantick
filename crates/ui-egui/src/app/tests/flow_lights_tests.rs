@@ -92,19 +92,13 @@ fn the_lights_survive_a_save_and_a_restart() {
     let (tabs, chrome) = app.workspace_state().capture_arrangement();
     assert!(tabs[0].orderflow_panel.lights_on());
     let written = toml::to_string(&tabs[0]).unwrap();
-    let read: ui_state::SavedTab = toml::from_str(&written).unwrap();
+    let read: SavedTab = toml::from_str(&written).unwrap();
 
     let (mut fresh, _fresh_ends) = in_theme(quantick_appearance::LIGHT);
     assert!(!lit(fresh.state()));
     fresh
         .state_mut()
-        .restore_workspace(ui_state::Workspace::new(
-            true,
-            None,
-            0,
-            vec![read],
-            Some(chrome),
-        ));
+        .restore_workspace(Workspace::new(true, None, 0, vec![read], Some(chrome)));
     assert!(lit(fresh.state()));
 }
 

@@ -8,7 +8,7 @@ pub mod owner;
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
-use quantick_control::wire::canonical_f32;
+use quantick_control::wire::{canonical_decimal, canonical_f32};
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::Spec;
@@ -75,17 +75,19 @@ pub fn act_on_canvas<H: Lend<Canvas> + ?Sized>(
     owner::answer(&mut *owner::lend(host)?, command)
 }
 
-/// The call that runs `command` as the trader's hand, or the command back
-/// when no call is made for it: placing a chart (float, dock, park, pop out)
-/// or sizing one goes to the owner. Those calls are traced, so sending them
-/// would add rows to a replay's trace that the hand does not leave. A dragged
-/// chart sends one act, when the drag ends.
-///
-/// # Errors
-/// The command itself, for the caller to hand to the owner.
-pub fn by_hand(command: CanvasCommand) -> Result<Invoke, CanvasCommand> {
+/// The call that runs `command` as the trader's hand. Placing a chart (float,
+/// dock, park, pop out) and sizing one leave no row in a replay's trace when
+/// the hand makes the call. A dragged chart sends one act, when the drag ends.
+#[must_use]
+pub fn by_hand(command: CanvasCommand) -> Invoke {
     let on_slot = |spec: Spec, slot| Invoke::new(CommandId::new(spec.id), &PaneInput { slot });
-    Ok(match command {
+    let rect_dto = |CanvasRect { x, y, w, h }| CanvasRectDto { x, y, w, h };
+    // The model holds both finite; a value that is not moves nothing.
+    let decimal = |value| {
+        canonical_f32(value, SHARE_DECIMAL_PLACES)
+            .unwrap_or_else(|| canonical_decimal(Decimal::ZERO))
+    };
+    match command {
         CanvasCommand::PickLayout { preset_id } => Invoke::new(
             CommandId::new(PICK_LAYOUT.id),
             &PickLayoutInput { preset_id },
@@ -101,12 +103,74 @@ pub fn by_hand(command: CanvasCommand) -> Result<Invoke, CanvasCommand> {
         CanvasCommand::AddWidget { widget_id } => {
             Invoke::new(CommandId::new(ADD_WIDGET.id), &AddWidgetInput { widget_id })
         }
-        other => return Err(other),
-    })
+        CanvasCommand::Float { slot, rect } => {
+            let rect = rect.map(rect_dto);
+            Invoke::new(CommandId::new(FLOAT.id), &FloatPaneInput { slot, rect })
+        }
+        CanvasCommand::Dock { slot, target } => {
+            let mut input = DockPaneInput {
+                slot,
+                edge: None,
+                beside: None,
+                side: None,
+                swap_with: None,
+            };
+            match target {
+                DockTarget::Canvas(edge) => input.edge = Some(edge_dto(edge)),
+                DockTarget::Beside { slot, side } => {
+                    (input.beside, input.side) = (Some(slot), Some(edge_dto(side)));
+                }
+                DockTarget::Swap(slot) => input.swap_with = Some(slot),
+            }
+            Invoke::new(CommandId::new(DOCK.id), &input)
+        }
+        CanvasCommand::Park { slot, corner } => {
+            let corner = match corner {
+                Corner::TopLeft => CanvasCorner::TopLeft,
+                Corner::TopRight => CanvasCorner::TopRight,
+                Corner::BottomLeft => CanvasCorner::BottomLeft,
+                Corner::BottomRight => CanvasCorner::BottomRight,
+            };
+            Invoke::new(CommandId::new(PARK.id), &ParkPaneInput { slot, corner })
+        }
+        CanvasCommand::PopOut {
+            slot,
+            monitor,
+            rect,
+        } => {
+            let input = PopOutInput {
+                slot,
+                monitor,
+                rect: rect.map(rect_dto),
+            };
+            Invoke::new(CommandId::new(POP_OUT.id), &input)
+        }
+        CanvasCommand::Resize { slot, axis, share } => {
+            let input = ResizePaneInput {
+                slot,
+                dimension: dimension_of(axis),
+                share: decimal(share),
+            };
+            Invoke::new(CommandId::new(RESIZE.id), &input)
+        }
+        CanvasCommand::SeamDrag {
+            path,
+            index,
+            travel,
+        } => {
+            let input = SeamDragInput {
+                path,
+                index,
+                travel: decimal(travel),
+            };
+            Invoke::new(CommandId::new(SEAM_DRAG.id), &input)
+        }
+    }
 }
 
 /// Dock every canvas capability. The window menu is presentation and never
-/// enters a replay's trace; the canvas edits are traced like layout edits.
+/// enters a replay's trace; the canvas edits are traced like layout edits, save
+/// that the hand's placing and sizing of a chart is not.
 pub fn register<H: Lend<Canvas> + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
 ) -> Result<(), RegistryError> {
@@ -232,7 +296,7 @@ impl<H: Lend<Canvas> + ?Sized> Call<H> for AddWidgetInput {
 impl<H: Lend<Canvas> + ?Sized> Call<H> for FloatPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = CallSpec::traced(FLOAT);
+    const SPEC: CallSpec = CallSpec::traced(FLOAT).untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -248,7 +312,7 @@ impl<H: Lend<Canvas> + ?Sized> Call<H> for FloatPaneInput {
 impl<H: Lend<Canvas> + ?Sized> Call<H> for DockPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = CallSpec::traced(DOCK);
+    const SPEC: CallSpec = CallSpec::traced(DOCK).untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -286,10 +350,19 @@ const fn edge_of(edge: CanvasEdge) -> Edge {
     }
 }
 
+const fn edge_dto(edge: Edge) -> CanvasEdge {
+    match edge {
+        Edge::Left => CanvasEdge::Left,
+        Edge::Right => CanvasEdge::Right,
+        Edge::Top => CanvasEdge::Top,
+        Edge::Bottom => CanvasEdge::Bottom,
+    }
+}
+
 impl<H: Lend<Canvas> + ?Sized> Call<H> for ParkPaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = CallSpec::traced(PARK);
+    const SPEC: CallSpec = CallSpec::traced(PARK).untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -305,7 +378,7 @@ impl<H: Lend<Canvas> + ?Sized> Call<H> for ParkPaneInput {
 impl<H: Lend<Canvas> + ?Sized> Call<H> for PopOutInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = CallSpec::traced(POP_OUT);
+    const SPEC: CallSpec = CallSpec::traced(POP_OUT).untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -338,7 +411,7 @@ impl<H: Lend<Canvas> + ?Sized> Call<H> for PopOutInput {
 impl<H: Lend<Canvas> + ?Sized> Call<H> for ResizePaneInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = CallSpec::traced(RESIZE);
+    const SPEC: CallSpec = CallSpec::traced(RESIZE).untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -359,7 +432,7 @@ impl<H: Lend<Canvas> + ?Sized> Call<H> for ResizePaneInput {
 impl<H: Lend<Canvas> + ?Sized> Call<H> for SeamDragInput {
     type Input = Self;
     type Answer = CanvasResult;
-    const SPEC: CallSpec = CallSpec::traced(SEAM_DRAG);
+    const SPEC: CallSpec = CallSpec::traced(SEAM_DRAG).untraced_by_hand();
 
     fn run<A: JournalAccess>(
         input: Self,
@@ -451,6 +524,13 @@ const fn axis_of(dimension: CanvasDimension) -> SplitAxis {
     }
 }
 
+const fn dimension_of(axis: SplitAxis) -> CanvasDimension {
+    match axis {
+        SplitAxis::Row => CanvasDimension::Width,
+        SplitAxis::Column => CanvasDimension::Height,
+    }
+}
+
 /// The answer to a canvas act: whether it changed, the slot, and the canvas
 /// after, with whether its workspace now differs from the save.
 #[must_use]
@@ -514,10 +594,7 @@ pub fn view(state: &CanvasState, drawn: Drawn) -> CanvasView {
     let seams = seams.map(|seam| CanvasSeamDto {
         path: seam.address.path.iter().map(|at| *at as u32).collect(),
         index: seam.address.index as u32,
-        dimension: match seam.axis {
-            SplitAxis::Row => CanvasDimension::Width,
-            SplitAxis::Column => CanvasDimension::Height,
-        },
+        dimension: dimension_of(seam.axis),
         resizable: seam.resizable,
         rail_slot: seam.rail,
     });
@@ -606,7 +683,7 @@ pub fn hook_acts(value: &str) -> Vec<CanvasCommand> {
 }
 
 /// What a drag on a floating chart's grip is keyed by.
-const GRIP: &str = "the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides";
+const GRIP: &str = "a drag whose drop the canvas model's `drop_target` decides";
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
@@ -619,37 +696,25 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.minimize",
         title: "Fold a chart to a strip at its edge",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.minimize"]),
     },
     UiBehaviour {
         id: "canvas.pane.maximize",
         title: "Fill the canvas with one chart",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.maximize"]),
     },
     UiBehaviour {
         id: "canvas.pane.restore",
         title: "Bring a folded or maximized chart back to its place",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.restore"]),
     },
     UiBehaviour {
         id: "canvas.pane.remove",
         title: "Remove a chart from the canvas, asking first when the save holds it",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.remove"]),
     },
     UiBehaviour {
@@ -679,19 +744,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.pop_out",
         title: "Open a chart in its own OS window",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.pop_out"]),
     },
     UiBehaviour {
         id: "canvas.pane.return",
         title: "Bring a chart from its own window back over the canvas",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.return"]),
     },
     UiBehaviour {
