@@ -64,7 +64,7 @@ pub(crate) fn read_book(
     bands.sort_unstable_by_key(|(order, _)| *order);
     heat.cells = bands.into_iter().map(|(_, cell)| cell).collect();
     if config.show_gaps {
-        heat.gaps = book_gaps(history, from_ms, until_ms, |time_ms| {
+        heat.gaps = book_gaps(history, from_ms, until_ms, None, |time_ms| {
             Some(fraction(time_ms))
         });
         if let Some(retained) = history

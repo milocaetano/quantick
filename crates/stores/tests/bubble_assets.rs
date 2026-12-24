@@ -747,22 +747,22 @@ fn the_heats_look_is_the_assets_and_no_bubble_look_moves_it() {
     let opened = config.heat_model();
     assert_eq!(opened, HeatModel::Smoothed);
     assert_eq!(look.factory_heat_model(), opened);
-    config.heat_colours = Some(HeatColours::Colourful);
+    config.heat_colours = Some(HeatColours::Classic);
     config.set_heat_model(HeatModel::Detailed);
 
     assert!(look.apply_preset(NATIVE_PRESET, &mut config));
     look.restore_factory(&mut config);
-    assert_eq!(config.heat_colours, Some(HeatColours::Colourful));
+    assert_eq!(config.heat_colours, Some(HeatColours::Classic));
     assert_eq!(config.heat_model(), HeatModel::Detailed);
 
     let mut file = AssetBubblesFile::default();
     let settings = look.settings(&config, false, false);
     assert!(file.record("BTCUSDT", &settings, &declared));
     let text = bubble_assets::render(&file).expect("the store renders");
-    assert!(text.contains("heat_colours = \"colourful\""), "{text}");
+    assert!(text.contains("heat_colours = \"classic\""), "{text}");
     let reread = bubble_assets::parse(&text).expect("the store reads");
     let (_, worn) = btc_screen(reread.get("BTCUSDT").expect("filed"));
-    assert_eq!(worn.heat_colours, Some(HeatColours::Colourful));
+    assert_eq!(worn.heat_colours, Some(HeatColours::Classic));
     assert_eq!(worn.heat_model(), HeatModel::Detailed);
 }
 
@@ -774,15 +774,16 @@ fn a_file_without_known_heat_colours_loads_whole() {
     assert_eq!(old.heat_colours, None);
     let (_, declared) = bind(&memory(), "BTCUSDT");
     let mut file = AssetBubblesFile::default();
-    let colourful = AssetBubbles {
+    let classic = AssetBubbles {
         bubbles: false,
-        heat_colours: Some(HeatColours::Colourful),
+        heat_colours: Some(HeatColours::Classic),
         ..declared.clone()
     };
-    assert!(file.record("BTCUSDT", &colourful, &declared));
+    assert!(file.record("BTCUSDT", &classic, &declared));
     let text = bubble_assets::render(&file).expect("the store renders");
-    for unknown in ["\"infrared\"", "7"] {
-        let newer = text.replace("\"colourful\"", unknown);
+    // The second is a look this build removed.
+    for unknown in ["\"infrared\"", "\"colourful\"", "7"] {
+        let newer = text.replace("\"classic\"", unknown);
         assert_ne!(newer, text);
         let read = bubble_assets::parse(&newer).expect("a newer store reads");
         let entry = read.get("BTCUSDT").expect("its entry");

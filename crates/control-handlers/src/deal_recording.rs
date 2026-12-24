@@ -93,7 +93,7 @@ fn set<H: Lend<Desk> + TabDirectory + ?Sized>(
         (tab.act_on_recorder(action, requested_at_unix_ms)).map_err(recording_error)?;
     }
     if let Some(on) = input.record_by_default {
-        desk.settle(SettingsAct::RecordDeals(on))?;
+        desk.settle(SettingsAct::RecordDeals(on));
     }
     let tab = desk.deal_recorder(index).ok_or_else(tab_closed)?;
     Ok(DealRecordingResult {
@@ -202,7 +202,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "feed.deal_recording.set",
     title: "Record the venue's deal counter, stop, load a recorded day, or show the pane as \
                 trades bars",
-    // The call's `record_by_default` is the same choice as the Settings row.
+    // The Settings row sends `settings.set`; `record_by_default` is the same choice.
     keys: &[
         (Source::ToolbarAction, "DealRecording"),
         (Source::MenuEntry, "Record deals by default"),
@@ -211,7 +211,11 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     // same recut `layout.pane.set_bar_spec` drives; `OpenFolder` reveals
     // the recording directory in the OS file browser, a hand-only
     // convenience whose path `feed.status` reports as `file`.
-    mapping: Mapping::Capabilities(&["feed.deal_recording.set", "layout.pane.set_bar_spec"]),
+    mapping: Mapping::Capabilities(&[
+        "feed.deal_recording.set",
+        "layout.pane.set_bar_spec",
+        "settings.set",
+    ]),
 }];
 
 #[cfg(test)]

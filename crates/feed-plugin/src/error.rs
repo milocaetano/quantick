@@ -73,6 +73,29 @@ pub enum PluginError {
         plugin_id: String,
         source: std::io::Error,
     },
+    /// The executable is not the one the caller expects, so it was not started.
+    #[error("the program of plugin '{plugin_id}' does not have the expected SHA-256")]
+    ProgramHash { plugin_id: String },
+    /// What would start may be another file than the one that can be read.
+    #[error(
+        "the program of plugin '{plugin_id}' is not a program in its folder, so it cannot be checked"
+    )]
+    ProgramUncheckable { plugin_id: String },
+    /// The executable to check could not be read.
+    #[error("could not read the program of plugin '{plugin_id}': {source}")]
+    ProgramUnreadable {
+        plugin_id: String,
+        source: std::io::Error,
+    },
+    /// The plugin declares no execution; `place` is `manifest` or `hello`.
+    #[error("plugin '{plugin_id}' declares no execution in its {place}")]
+    NoExecution {
+        plugin_id: String,
+        place: &'static str,
+    },
+    /// The `execution` of the `hello` breaks a rule; carries the rule's wording.
+    #[error("plugin '{plugin_id}': {rule}")]
+    Execution { plugin_id: String, rule: String },
     /// The child process could not be launched.
     #[error("could not launch plugin '{plugin_id}' ({}): {source}", .program.display())]
     Launch {

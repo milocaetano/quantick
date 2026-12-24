@@ -1,4 +1,5 @@
 use super::*;
+use quantick_workspace::arrangement_document::SavedFocus;
 
 /// A workspace written before the canvas could stack context charts.
 ///
