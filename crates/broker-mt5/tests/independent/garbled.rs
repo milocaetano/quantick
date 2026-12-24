@@ -1,7 +1,7 @@
 //! The own position line stops reading, from the first state on or later:
 //! what may be sent meanwhile, and what is left when it reads again.
 
-use quantick_trading::{BrokerVenue, RejectReason, TradingVenue, VenueEvent};
+use quantick_trading::{RejectReason, TradingVenue, VenueEvent};
 use serde_json::{Value, json};
 
 use super::desk::{Desk, Exit};
