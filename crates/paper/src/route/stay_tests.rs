@@ -1,6 +1,8 @@
 //! The venue stays with the asset it has something open on: what the other
 //! charts do meanwhile, what the tab may not do, and what always frees it.
 
+use quantick_trading::reconcile::{Mismatch, MismatchKind, ORDER_IN_DOUBT};
+
 use super::*;
 
 /// REAL armed on WIN in tab 1; tab 2 shows WDO.
@@ -402,15 +404,9 @@ fn a_line_let_go_before_the_asset_is_read_is_refused_aloud() {
     assert!(toast.contains(UNREAD_BLOCK), "{toast}");
 }
 
-/// Simulated alone does not free a tab that also has a position: closed, it
-/// would take the order in doubt with it. The acknowledgement does.
-#[test]
-fn an_order_in_doubt_keeps_a_tab_with_a_position_after_simulated_too() {
-    use quantick_trading::reconcile::{Mismatch, MismatchKind};
-    let (mut desk, mut tabs, script) = win_and_wdo();
-    go_long(tabs.active());
-    desk.frame(&mut tabs, LIVE, 2_000);
-    script.borrow_mut().reconcile.mismatches = vec![Mismatch {
+/// A buy on WIN with no clear answer.
+fn win_in_doubt() -> Mismatch {
+    Mismatch {
         symbol: "WINZ26".to_owned(),
         ticket: None,
         kind: MismatchKind::OrderInDoubt {
@@ -419,7 +415,83 @@ fn an_order_in_doubt_keeps_a_tab_with_a_position_after_simulated_too() {
             volume: Decimal::ONE,
             price: None,
         },
-    }];
+    }
+}
+
+/// Whether an entry from the tab on screen reaches the broker.
+fn enters(tabs: &mut Tabs, script: &RefCell<Script>) -> bool {
+    let before = script.borrow().submits;
+    tabs.active().seed(&print(2, 100));
+    let _ = (tabs.active()).place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    script.borrow().submits > before
+}
+
+/// Tab 1 holds the broker, flat, with an order in doubt; tab 2 shows WIN too.
+fn in_doubt() -> (BrokerDesk, Tabs, Rc<RefCell<Script>>) {
+    let (mut desk, mut tabs, script) = armed(TradeMode::Real);
+    script.borrow_mut().reconcile.mismatches = vec![win_in_doubt()];
+    desk.frame(&mut tabs, LIVE, 2_000);
+    (desk, tabs, script)
+}
+
+#[test]
+fn a_tab_with_an_order_in_doubt_stays_until_the_trader_acknowledges_it() {
+    let (mut desk, mut tabs, script) = in_doubt();
+    let why = tabs.active().leave_block().expect("it does not close");
+    assert!(why.starts_with("WINZ26 has an order that may be live"));
+    assert!(why.ends_with("or go back to Simulated"), "{why}");
+    assert!(!enters(&mut tabs, &script));
+
+    show(&mut desk, &mut tabs, 2, 3_000);
+    assert!(
+        tabs.accounts[&2].broker_routed(),
+        "nothing open: it follows"
+    );
+    assert!(!enters(&mut tabs, &script), "from another tab");
+    assert!(tabs.active().leave_block().is_some(), "this one stays now");
+    assert!(desk.ack(&mut tabs, Actor::Agent, 0, 4_000).is_err());
+    assert!(!enters(&mut tabs, &script), "not an agent's to clear");
+    assert_eq!(desk.ack(&mut tabs, Actor::Trader, 0, 4_000), Ok(()));
+    assert_eq!(tabs.active().leave_block(), None);
+    assert!(enters(&mut tabs, &script));
+}
+
+/// Simulated frees the tab; the desk keeps the venue, and with it the doubt.
+#[test]
+fn an_order_in_doubt_outlives_its_tab_after_simulated() {
+    let (mut desk, mut tabs, script) = in_doubt();
+    to_simulated(&mut desk, &mut tabs, Actor::Trader, None);
+    desk.frame(&mut tabs, LIVE, 3_000);
+    assert_eq!(tabs.active().leave_block(), None, "free");
+    assert!(tabs.active().broker().is_none(), "the desk has the venue");
+    tabs.active = 2;
+    tabs.accounts.remove(&1);
+
+    desk.frame(&mut tabs, LIVE, 4_000);
+    desk.hold_start(&tabs, LIVE, 5_000).expect("REAL is there");
+    desk.hold_still(&mut tabs, LIVE, 5_000 + HOLD_TO_ARM_MS);
+    desk.frame(&mut tabs, LIVE, 10_000);
+    assert!(tabs.accounts[&2].broker_routed());
+    assert_eq!(tabs.active().entry_block(), Some(ORDER_IN_DOUBT));
+    assert!(!enters(&mut tabs, &script), "from the next tab");
+    let _ = tabs.active().set_symbol("WDOZ26");
+    desk.frame(&mut tabs, LIVE, 11_000);
+    assert_eq!(tabs.active().entry_block(), None, "another asset");
+    let _ = tabs.active().set_symbol("WINZ26");
+    desk.frame(&mut tabs, LIVE, 12_000);
+    assert!(!enters(&mut tabs, &script), "and back");
+    assert_eq!(desk.ack(&mut tabs, Actor::Trader, 0, 13_000), Ok(()));
+    assert!(enters(&mut tabs, &script));
+}
+
+/// Simulated alone does not free a tab that also has a position: closed, it
+/// would take the order in doubt with it. The acknowledgement does.
+#[test]
+fn an_order_in_doubt_keeps_a_tab_with_a_position_after_simulated_too() {
+    let (mut desk, mut tabs, script) = win_and_wdo();
+    go_long(tabs.active());
+    desk.frame(&mut tabs, LIVE, 2_000);
+    script.borrow_mut().reconcile.mismatches = vec![win_in_doubt()];
     let leave = Some(Leave::LeaveAtBroker);
     to_simulated(&mut desk, &mut tabs, Actor::Trader, leave);
     desk.frame(&mut tabs, LIVE, 3_000);
