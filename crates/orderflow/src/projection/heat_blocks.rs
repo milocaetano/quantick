@@ -1000,15 +1000,15 @@ fn sweep_order(a: &VisualLiquidityRun, b: &VisualLiquidityRun) -> std::cmp::Orde
 /// The swept stretches' runs, joined across the edges where one stretch cut
 /// them, in the sweep's order.
 fn stitch(ask: &HeatAsk<'_>, fresh: &[Fresh], restarted: i64) -> Vec<VisualLiquidityRun> {
-    let mut stretches: Vec<(i64, &[Piece])> = fresh
+    let mut stretches: Vec<((i64, i64), &[Piece])> = fresh
         .iter()
-        .map(|part| (part.from_ms, part.pieces.as_slice()))
+        .map(|part| ((part.from_ms, part.to_ms), part.pieces.as_slice()))
         .collect();
-    stretches.sort_by_key(|(from_ms, _)| *from_ms);
+    stretches.sort_by_key(|(span, _)| *span);
     let mut runs: Vec<VisualLiquidityRun> = Vec::new();
     // The runs ending where the next stretch begins, by level.
     let mut ending: BTreeMap<(u64, RestingSide, Decimal), usize> = BTreeMap::new();
-    for (from_ms, pieces) in stretches {
+    for ((from_ms, to_ms), pieces) in stretches {
         let mut next = BTreeMap::new();
         for Piece { run, continues } in pieces {
             let run = &VisualLiquidityRun {
@@ -1036,7 +1036,9 @@ fn stitch(ask: &HeatAsk<'_>, fresh: &[Fresh], restarted: i64) -> Vec<VisualLiqui
                     runs.len() - 1
                 }
             };
-            next.insert(key, index);
+            if run.end_ms >= to_ms {
+                next.insert(key, index);
+            }
         }
         ending = next;
     }
