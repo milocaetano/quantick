@@ -120,6 +120,38 @@ fn selection_stays_on_the_list_and_restarts_with_a_new_search() {
     assert!(Model::update(&mut state, Intent::AddSelected).is_empty());
     assert!(state.picker.target.is_some());
 }
+/// A refresh that only moves an on-chart status, or relists the library,
+/// leaves Enter on the row the trader arrowed to.
+#[test]
+fn selection_survives_a_refresh_under_an_open_picker() {
+    let script = |name: &str| ScriptEntry {
+        name: name.into(),
+        origin: ScriptOrigin::Embedded(""),
+    };
+    let mut state = fixture();
+    Model::update(&mut state, Intent::MoveSelection(isize::MAX));
+    let last = state.selected;
+    for (case, scripts, errored, row) in [
+        ("chart status", vec![script("ema.js")], false, last),
+        (
+            "script listed above",
+            vec![script("aaa.js"), script("ema.js")],
+            false,
+            last + 1,
+        ),
+        ("selected script gone", vec![script("aaa.js")], false, 0),
+    ] {
+        let mut active = state.indicators.clone();
+        active[0].errored = errored;
+        let refresh = Intent::Refresh {
+            target: (9, 3),
+            scripts,
+            active,
+        };
+        Model::update(&mut state, refresh);
+        assert_eq!(state.selected, row, "{case}");
+    }
+}
 #[test]
 fn control_search_uses_the_same_picker_and_filename_identity() {
     let mut state = fixture();
