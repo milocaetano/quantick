@@ -24,11 +24,12 @@ use quantick_orderflow::{DotRungMemory, LiveEdge};
 use super::bbo_lines::{BboFade, bbo_lines};
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
 use super::context::{RenderContext, TapeProjector};
-use super::heatmap::{arriving_veil, fading_bands, gap_layer, heatmap_background};
+use super::heatmap::{FlowFrame, arriving_veil, fading_bands, gap_layer, heatmap_background};
 use super::kept_bars::{marks_band, marks_layout};
 use super::lane::{averaged_book_label, feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
 use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events, tape_pt_per_s};
+use super::strip_glide::StripGlide;
 use super::uncovered::{KeptHeat, replaced_heat, uncovered_depth, uncovered_slots};
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -75,6 +76,9 @@ pub struct KeptFlow<'a> {
     /// The market's clock, never held with the tape's window: what the
     /// book's age is read against. `None` says nothing of its age.
     pub now_ms: Option<i64>,
+    /// The colours the current book's strip had last frame; `None` paints
+    /// each frame's colours as they are.
+    pub strip: Option<&'a StripGlide>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -101,9 +105,12 @@ pub(super) fn named_depth_layers(
         layout.on_frame(pass.frame, Some(pass.price_range)),
         pass.style,
     )
-    .with_current_book_live(pass.frame.current_book_live)
     .with_clock(pass.kept.now_ms.filter(|_| pass.tape_live))
     .heat_frame();
+    let book = FlowFrame {
+        strip: pass.kept.strip,
+        ..book
+    };
     let bbo = (pass.kept.bbo_fade)
         .unwrap_or(&BboFade::default())
         .step(layout.lane_width_px, pass.frame.live_edge)
@@ -462,11 +469,11 @@ pub fn bubble_layers(
             }
         }
         let edge = context.tape_time.map(|(edge, _)| edge);
-        let retained = held.then(|| past.and_then(|past| past.retained_from_ms));
-        layers.extend(past_tape_edge(context.heat_frame(), edge, retained));
-        if !held {
-            layers.extend(averaged_book_label(context.heat_frame()));
-        }
+        layers.extend(if held {
+            past_tape_edge(context.heat_frame(), edge, past)
+        } else {
+            averaged_book_label(context.heat_frame())
+        });
         layers.extend(feed_gap_marks(context));
         layers
     })

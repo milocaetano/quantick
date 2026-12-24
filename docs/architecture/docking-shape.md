@@ -37,7 +37,7 @@ The caller decides what becomes of the answer, and the code shows which it chose
 The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
-- `window_act`, `canvas_command`, `desk_act`, `settings_row`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it.
+- `window_act`, `desk_act`, `settings_row`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it.
 - An agent's request and a replayed trace are not the hand; nor is a launch hook, except `QUANTICK_CONTROL_MARK`, which marks as the human through `Hand::invoke`. Other hooks go through `run_hook_action` to `control_action` as an agent; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
@@ -56,7 +56,7 @@ Some acts stay on an owner, for one of two reasons. Either no exact call exists:
 
 Every family. The guard needs no list of families or handler files, so a new file is held to the same rules with no row to add. Three of the older ways are finished: a `lent_host!` host trait, a `UiCommand` variant and a handler registered by hand. The guard refuses them everywhere, and no raise lifts that. It also refuses the names in `RETIRED` in every Rust file under `crates/`, tests included, and each token in `SCOPED` in one folder's production code, outside the few files that ban excepts.
 
-The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. An agent's are recorded.
+The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOnly`): a rerun must not place his practice again. Nor does placing or sizing a chart by hand, which never left one. An agent's are recorded.
 
 ## What stays, and why
 

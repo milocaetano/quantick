@@ -94,7 +94,7 @@ impl BookEngine {
 /// cannot continue advertising an exact current-book preview.
 pub(super) fn forget_current_book(frame: Option<&mut Arc<VisibleOrderflow>>) {
     if let Some(frame) = frame
-        && frame.projection.cells.iter().any(|cell| cell.current_book)
+        && frame.projection.current_book.is_some()
     {
         let frame = Arc::make_mut(frame);
         let projection = Arc::make_mut(&mut frame.projection);
@@ -121,6 +121,20 @@ pub(super) fn journal_tape_fold(symbol: &str, tape: &str, fold: TapeFold) {
         cause = cause.map(tracing::field::display),
         action = "observe",
         "order-flow native tape fold changed"
+    );
+}
+
+/// Journal the tape's book being merged in columns of another length, or
+/// drawn as it was again (`column_ms` absent), as the cell cap has it.
+pub(super) fn journal_tape_heat_column(symbol: &str, column_ms: Option<i64>) {
+    tracing::info!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "HEATMAP_TAPE_MERGED",
+        symbol,
+        column_ms,
+        action = "observe",
+        "tape heat merged in time, largest size per column"
     );
 }
 

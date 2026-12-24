@@ -997,31 +997,30 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.bars.set_spec",
         title: "Change what one bar is — kind and size",
-        reach: "each pane header's bars control, typing a number over the chart",
         keys: &[(
             Source::Authored,
-            "the bar-kind and size controls are pane header widgets, not entries in an action enum",
+            "the bar-kind and size controls are widgets, not entries in an action enum",
         )],
         mapping: Mapping::Capabilities(&["layout.pane.set_bar_spec", "layout.pane.set_interval"]),
     },
     UiBehaviour {
         id: "layout.context.collapse",
         title: "Put the context charts away, or bring them back",
-        reach: "window menu, Ctrl+0",
         keys: &[(Source::Hotkey, "COLLAPSE_CONTEXT_SHORTCUT")],
         mapping: Mapping::Capabilities(&["layout.pane.collapse", "layout.pane.expand"]),
     },
     UiBehaviour {
         id: "layout.flow.collapse",
         title: "Put the flow chart away, or bring it back",
-        reach: "drag the vertical canvas divider toward the right edge or drag its rail left",
-        keys: &[(Source::Authored, "the right-side canvas rail and divider")],
+        keys: &[(
+            Source::Authored,
+            "painted marks read directly, not entries in an action enum",
+        )],
         mapping: Mapping::Capabilities(&["layout.flow.collapse", "layout.flow.expand"]),
     },
     UiBehaviour {
         id: "layout.pane.focus",
         title: "Make another chart the focused one",
-        reach: "click anywhere on a chart",
         keys: &[(
             Source::Authored,
             "a click anywhere on a pane; the focus follows it without a named control",
@@ -1031,21 +1030,18 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.pane.move",
         title: "Move a context chart up or down the column",
-        reach: "window menu, Workspace, Move chart, and the drag the menu entry exists to replace",
         keys: &[(Source::MenuEntry, "Move chart")],
         mapping: Mapping::Capabilities(&["layout.pane.move"]),
     },
     UiBehaviour {
         id: "layout.pane.resize",
         title: "Resize columns or adjacent context charts",
-        reach: "drag the horizontal or vertical divider between two charts",
         keys: &[(Source::Authored, "a drag on the divider between two panes")],
         mapping: Mapping::Capabilities(&["layout.pane.resize", "layout.pane.resize_pair"]),
     },
     UiBehaviour {
         id: "layout.preset.apply",
         title: "Switch the canvas to another arrangement",
-        reach: "the capsule's layout popover (arrows, Enter, Ctrl+Z back), window menu, Workspace, Layout, Ctrl+Shift+1 … Ctrl+Shift+9",
         keys: &[
             (Source::ToolbarAction, "SetLayout"),
             (Source::ToolbarAction, "ToggleLayoutPopover"),
@@ -1077,7 +1073,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.tab.create",
         title: "Add a layout tab",
-        reach: "layout strip +, window menu, Workspace, Layouts",
         keys: &[
             (Source::StripAction, "Create"),
             (Source::MenuEntry, "New layout"),
@@ -1087,7 +1082,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.tab.delete",
         title: "Delete a layout tab",
-        reach: "layout strip context menu, window menu, Workspace, Layouts",
         keys: &[
             (Source::StripAction, "Delete"),
             (Source::MenuEntry, "Delete layout"),
@@ -1103,7 +1097,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.tab.rename",
         title: "Rename a layout tab",
-        reach: "layout strip double-click, window menu, Workspace, Layouts",
         keys: &[
             (Source::StripAction, "BeginRename"),
             (Source::StripAction, "CommitRename"),
@@ -1114,7 +1107,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.tab.rename.cancel",
         title: "Abandon a rename in progress",
-        reach: "Escape, or clicking away from the strip's rename box",
         keys: &[(Source::StripAction, "CancelRename")],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::UiOnlyByDecision,
@@ -1126,7 +1118,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.tab.switch",
         title: "Show another layout on the focused chart",
-        reach: "layout strip, window menu, Workspace, Layouts, Alt+1 … Alt+9",
         keys: &[(Source::StripAction, "Switch")],
         mapping: Mapping::Capabilities(&["layout.tab.switch"]),
     },

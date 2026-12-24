@@ -243,21 +243,18 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "indicator.legend.collapse",
         title: "Fold the focused chart's indicator legend to its count",
-        reach: "the legend's own chevron, window menu, Ctrl+L",
         keys: &[(Source::Hotkey, "LEGEND_SHORTCUT")],
         mapping: Mapping::Capabilities(&["indicator.legend.collapse"]),
     },
     UiBehaviour {
         id: "indicator.settings.open",
         title: "Open an indicator's settings",
-        reach: "the legend row's gear, and the indicator picker",
         keys: &[(Source::ToolbarAction, "OpenIndicatorSettings")],
         mapping: Mapping::Capabilities(&["indicator.settings.open"]),
     },
     UiBehaviour {
         id: "window.menu.open",
         title: "Open the window menu",
-        reach: "the kebab button on the title strip, F10",
         keys: &[(Source::Hotkey, "WINDOW_MENU_SHORTCUT")],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::UiOnlyByDecision,
@@ -268,7 +265,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "window.help.open",
         title: "Read a help page: keyboard shortcuts, workspaces, the version",
-        reach: "window menu, Help",
         keys: &[
             (Source::MenuEntry, "Keyboard shortcuts…"),
             (Source::MenuEntry, "About workspaces…"),
@@ -279,7 +275,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "window.command_palette.open",
         title: "Open the command palette",
-        reach: "window menu, disabled until the market palette ships",
         keys: &[(Source::MenuEntry, "Command palette…")],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::UiOnlyByDecision,
@@ -289,7 +284,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "toolrail.dock.set",
         title: "Park the drawing rail on the left, top or bottom edge",
-        reach: "window menu, Panels, and dragging the rail grip",
         keys: &[
             (Source::ToolboxDock, "Left"),
             (Source::ToolboxDock, "Top"),
@@ -303,14 +297,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "toolrail.visible.toggle",
         title: "Show or hide the drawing rail",
-        reach: "window menu",
         keys: &[(Source::MenuEntry, "Hidden")],
         mapping: Mapping::Capabilities(&["toolrail.visible.toggle"]),
     },
     UiBehaviour {
         id: "dock.tab.open",
         title: "Open a panel — session, trading, trades or strategies",
-        reach: "window menu, Panels, the dock's own strip",
         keys: &[
             (Source::DockTab, "session"),
             (Source::DockTab, "trading"),
@@ -328,7 +320,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "dock.toggle",
         title: "Show or hide the panels dock",
-        reach: "toolbar sidebar button, window menu, Ctrl+Shift+B",
         keys: &[
             (Source::ToolbarAction, "ToggleDock"),
             (Source::Hotkey, "DOCK_SHORTCUT"),
@@ -339,7 +330,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "replay.browser.open",
         title: "Open the market replay browser",
-        reach: "window menu, Ctrl+R",
         keys: &[
             (Source::Hotkey, "REPLAY_SHORTCUT"),
             (Source::MenuEntry, "Market Replay…"),
@@ -349,14 +339,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "replay.close",
         title: "Leave replay and go back to the live tape",
-        reach: "window menu, while a tab is replaying",
         keys: &[(Source::MenuEntry, "Close Replay")],
         mapping: Mapping::Capabilities(&["replay.close"]),
     },
     UiBehaviour {
         id: "replay.format_help.open",
         title: "Read what a replay file has to look like",
-        reach: "window menu, Help",
         keys: &[(Source::MenuEntry, "Replay file format…")],
         mapping: Mapping::Capabilities(&["replay.format_help.open"]),
     },
