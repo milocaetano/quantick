@@ -268,13 +268,12 @@ fn sealing_a_chunk_changes_nothing_drawn() {
 }
 
 fn seals_change_nothing(case: &str, retention_ms: i64) {
-    let mut history = snapshot_kept(800, retention_ms);
+    let mut history = snapshot_kept(1_600, retention_ms);
     let timeline = timeline_over(120_000, 120_000);
     let mut fold = LaneFold::default();
     let x = |time_ms: i64| timeline.locate_in_lane_clamped(time_ms).unwrap().normalized;
     let mut before: Option<(i64, Vec<HeatmapCell>)> = None;
     let mut seals = 0;
-    let mut compared = 0;
     for now_ms in (250..=110_000).step_by(250) {
         feed(&mut history, now_ms, now_ms);
         let (cells, dropped, _) =
@@ -287,6 +286,7 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
             && then_ms.div_euclid(CHUNK_MS) != now_ms.div_euclid(CHUNK_MS)
         {
             seals += 1;
+            let mut compared = 0;
             let sealed_ms = now_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
             // Bands of the chunk now sealed, up to its last column, where
             // the book stood.
@@ -303,11 +303,11 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
                     "{case} {now_ms}: {cell:?} left at the seal"
                 );
             }
+            assert!(compared > 0, "{case} {now_ms}: no closed column");
         }
         before = Some((now_ms, cells));
     }
     assert_eq!(seals, 3, "{case}");
-    assert!(compared > 0, "{case}");
 }
 
 /// The same window reads byte-equal bands, colours included, whether the
