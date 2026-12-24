@@ -173,8 +173,8 @@ pub(crate) fn button(
 }
 
 /// Paints the corner button [`pane_menu_scene::corner_button`] offers in `area`, for the chart
-/// `pane` with its `time` row there. It may lie on the plot, so it has a layer of its own, as the
-/// layout label has: no press on it reaches the chart.
+/// `pane` with its `time` row there, unless a price tag drawn in this layer hangs into it. It has
+/// a layer of its own, as the layout label has: no press on it reaches the chart.
 pub(crate) fn corner_button(
     ui: &egui::Ui,
     (area, pane, time): (Rect, u64, PixelRect),
@@ -190,6 +190,18 @@ pub(crate) fn corner_button(
     let over = over.is_some_and(|layer| layer == ui.layer_id() || layer.id == id);
     let offer = pane_menu_scene::corner_button(boxed(area), time, over, slot, state);
     let Some(button) = offer else { return };
+    let tag = |drawn: &egui::epaint::ClippedShape| {
+        matches!(drawn.shape, egui::Shape::Rect(_) | egui::Shape::Text(_))
+            && button.gives_way(boxed(
+                (drawn.shape.visual_bounding_rect()).intersect(drawn.clip_rect),
+            ))
+    };
+    let chart = |layers: &egui::layers::GraphicLayers| {
+        (layers.get(ui.layer_id())).is_some_and(|list| list.all_entries().any(tag))
+    };
+    if ctx.graphics(chart) {
+        return;
+    }
     let ([left, top, right, bottom], item) = (button.cell, button.item);
     let cell = Rect::from_min_max(egui::pos2(left, top), egui::pos2(right, bottom));
     let layer = (egui::Area::new(id).order(egui::Order::Background)).fixed_pos(cell.min);

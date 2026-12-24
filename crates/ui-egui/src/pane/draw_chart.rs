@@ -980,7 +980,7 @@ impl ChartPane {
             chip,
             style: chrome.style,
             tz: chrome.tz,
-            candles_right: self.frame.candles_right,
+            candles_right: (self.frame.candles_right).unwrap_or(frame.chart_rect.right()),
             viewport: &frame.view,
             series: self.series_read(),
         }

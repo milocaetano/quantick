@@ -62,16 +62,18 @@ pub fn menu_button(rect: [f32; 4], highlighted: bool, glyph: &str, ink: Ink) -> 
     prims
 }
 
-/// The narrowest room beside the time row the corner button still stands in.
-const CORNER_MIN_PX: f32 = 20.0;
+/// The room a chart's time row leaves at its pane's bottom-right corner, where
+/// nothing of the chart is laid out, whatever the width of its price axis.
+pub const CORNER_PX: f32 = 22.0;
+/// The tallest a price tag of two lines stands; what is taller is a background.
+const TAG_MAX_PX: f32 = 64.0;
 
 /// The button at a chart's bottom-right corner, as [`corner_button`] offers it.
 #[derive(Debug, Clone, PartialEq)]
 pub struct CornerButton {
-    /// `[left, top, right, bottom]`, never over the time row.
+    /// `[left, top, right, bottom]`: beside the time row and under the plot, so
+    /// never over a time label, an order's tag or its cancel mark.
     pub cell: [f32; 4],
-    /// The button lies on the plot, and so on a plate.
-    pub on_plot: bool,
     /// The menu row it presses.
     pub item: PaneMenuItem,
     /// Its control id.
@@ -81,30 +83,21 @@ pub struct CornerButton {
 impl CornerButton {
     #[must_use]
     pub fn prims(&self, hovered: bool, glyph: &str, ink: Ink) -> Vec<ScenePrim> {
-        let plate = Token::Chrome.into();
-        let plate = ScenePrim::Rect(self.cell, HOVER_ROUNDING_PX, plate);
-        let mut prims = Vec::from_iter(self.on_plot.then_some(plate));
-        prims.extend(menu_button(self.cell, hovered, glyph, ink));
-        prims
+        menu_button(self.cell, hovered, glyph, ink)
     }
-}
 
-/// Where the corner button of `pane` (`[left, top, right, bottom]`) stands: the
-/// corner its price gutter and its `time` row leave free, or where that row runs
-/// to the pane's edge, a closed price axis, the plot's own corner above the row.
-/// With it, whether that is the plot.
-fn corner_cell([left, top, right, bottom]: [f32; 4], time: PixelRect) -> ([f32; 4], bool) {
-    if right - time.right >= CORNER_MIN_PX {
-        return ([time.right, time.top, right, bottom], false);
+    /// Whether the button gives way to what is `drawn` there: a price tag on the
+    /// plot's last rows, which hangs into the corner.
+    #[must_use]
+    pub fn gives_way(&self, drawn: [f32; 4]) -> bool {
+        let ([left, top, right, _], [l, t, r, b]) = (self.cell, drawn);
+        l < right && r > left && t < top && b > top && b - t <= TAG_MAX_PX
     }
-    let side = time.bottom - time.top;
-    let from = [(time.right - side).max(left), (time.top - side).max(top)];
-    ([from[0], from[1], time.right, time.top], true)
 }
 
 /// The corner button of the chart drawn in `pane` over its `time` row, only
 /// while the pointer is over the chart. A chart whose menu offers neither
-/// Maximize nor Restore has none.
+/// Maximize nor Restore has none, nor one too narrow to leave it the corner.
 #[must_use]
 pub fn corner_button(
     pane: [f32; 4],
@@ -113,16 +106,15 @@ pub fn corner_button(
     slot: PaneSlot,
     state: &CanvasState,
 ) -> Option<CornerButton> {
-    if !pointer_over {
+    let cell = [time.right, time.top, pane[2], pane[3]];
+    if !pointer_over || cell[2] - cell[0] < CORNER_PX - 0.5 {
         return None;
     }
     let item = pane_menu(state, slot)
         .into_iter()
         .find(|item| matches!(item, PaneMenuItem::Maximize | PaneMenuItem::Restore))?;
-    let (cell, on_plot) = corner_cell(pane, time);
     Some(CornerButton {
         cell,
-        on_plot,
         item,
         id: format!("pane_corner.{slot}"),
     })

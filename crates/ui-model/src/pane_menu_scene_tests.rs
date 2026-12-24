@@ -128,65 +128,58 @@ fn the_list_hangs_into_the_canvas_from_every_edge() {
 }
 
 /// The corner button is offered only under the pointer, presses the row that
-/// changes the chart's size, and stands in the corner its axes leave free. Where
-/// the time row runs to the pane's edge, beside a closed price axis, it stands on
-/// the plot above that row, on a plate. It never covers the row.
+/// changes the chart's size, and stands in the corner beside the time row and
+/// under the plot, beside an open price axis or a closed one: never on a time
+/// label, an order's tag or its cancel mark. A price tag that hangs from the
+/// plot's last row into that corner takes the button away.
 #[test]
-fn the_corner_button_never_covers_the_time_row() {
+fn the_corner_button_gives_way_to_every_tag() {
     let preset = quantick_workspace::canvas::preset("time+flow").expect("a shipped preset");
     let mut state = CanvasState::from_preset(preset);
     let slot = state.panes()[0].0;
-    let row = |right: f32, top: f32| PixelRect {
+    let pane = [10.0, 20.0, 810.0, 620.0];
+    let plot_foot = 598.0;
+    let row = |right: f32| PixelRect {
         left: 10.0,
-        top,
+        top: plot_foot,
         right,
-        bottom: top + 22.0,
+        bottom: 620.0,
     };
-    let roomy = [10.0, 20.0, 810.0, 620.0];
-    let above = [783.0, 576.0, 805.0, 598.0];
-    for (name, pane, time, cell, on_plot) in [
-        (
-            "open",
-            roomy,
-            row(746.0, 598.0),
-            [746.0, 598.0, 810.0, 620.0],
-            false,
-        ),
-        (
-            "narrow",
-            roomy,
-            row(775.0, 598.0),
-            [775.0, 598.0, 810.0, 620.0],
-            false,
-        ),
-        ("closed", roomy, row(805.0, 598.0), above, true),
-        (
-            "no gutter",
-            roomy,
-            row(810.0, 598.0),
-            [788.0, 576.0, 810.0, 598.0],
-            true,
-        ),
-        (
-            "tiny",
-            [10.0, 20.0, 25.0, 50.0],
-            row(20.0, 28.0),
-            [10.0, 20.0, 20.0, 28.0],
-            true,
-        ),
+    let crosses =
+        |a: [f32; 4], b: [f32; 4]| a[0] < b[2] && a[2] > b[0] && a[1] < b[3] && a[3] > b[1];
+    // The axis, its time row's end and where its price tags stand.
+    for (axis, time_right, tags) in [
+        ("open", 746.0, [752.0, 798.0]),
+        ("narrow", 775.0, [778.0, 810.0]),
+        ("closed", 788.0, [756.0, 805.0]),
     ] {
+        let time = row(time_right);
         let offer = |over| corner_button(pane, time, over, slot, &state);
-        assert_eq!(offer(false), None, "{name}: the pointer is elsewhere");
-        let button = offer(true).expect(name);
-        assert_eq!((button.cell, button.on_plot), (cell, on_plot), "{name}");
-        assert_eq!(button.item, PaneMenuItem::Maximize, "{name}");
-        let [left, top, right, bottom] = button.cell;
-        let beside = left >= time.right || right <= time.left;
-        assert!(beside || bottom <= time.top || top >= time.bottom, "{name}");
-        let plates = button.prims(false, "x", Token::TextMuted.into()).len() - 1;
-        assert_eq!(plates, usize::from(on_plot), "{name}: a plate on the plot");
+        assert_eq!(offer(false), None, "{axis}: the pointer is elsewhere");
+        let button = offer(true).expect(axis);
+        assert_eq!(button.cell, [time_right, plot_foot, 810.0, 620.0], "{axis}");
+        assert_eq!(button.item, PaneMenuItem::Maximize, "{axis}");
+        let labels = [time.left, time.top, time.right, time.bottom];
+        assert!(!crosses(button.cell, labels), "{axis}: the time labels");
+        // Tags of one and of two lines, down the plot to a price on its last row.
+        for height in [16.0, 29.0] {
+            for y in 0..=30 {
+                let top = plot_foot - y as f32 - 8.0;
+                let tag = [tags[0], top, tags[1], top + height];
+                let covered = crosses(button.cell, tag);
+                assert_eq!(button.gives_way(tag), covered, "{axis}: {tag:?}");
+            }
+        }
+        // An order's tag and its cancel mark stay inside the plot, so the button
+        // stands, and a press on them is never the button's.
+        let order = [600.0, plot_foot - 20.0, 810.0, plot_foot];
+        assert!(!crosses(button.cell, order) && !button.gives_way(order));
+        let background = [time_right, 20.0, 810.0, 620.0];
+        assert!(!button.gives_way(background), "{axis}: the axis's ground");
     }
+    let full = corner_button(pane, row(805.0), true, slot, &state);
+    assert_eq!(full, None, "no corner left free, no button");
     (state.maximize(slot)).expect("a docked chart fills the canvas");
-    let restore = corner_button(roomy, row(746.0, 598.0), true, slot, &state);
+    let restore = corner_button(pane, row(746.0), true, slot, &state);
     assert_eq!(restore.expect("maximized").item, PaneMenuItem::Restore);
 }
