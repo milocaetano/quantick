@@ -7,11 +7,10 @@ use std::time::Duration;
 
 use quantick_plugin_conformance::scenarios::ALL;
 use quantick_plugin_conformance::{
-    BrokerSetup, Failure, FakeBroker, FakeCore, PluginCommand, Scenario,
+    BrokerSetup, Failure, FakeBroker, FakeCore, Limits, PluginCommand, Scenario,
 };
 use quantick_plugin_protocol::{
-    Decimal, FlattenCancels, HostToPluginMsg, OrderKind, OrderPlace, OrderRole, OrderSide,
-    OrderStatus,
+    Decimal, HostToPluginMsg, OrderKind, OrderPlace, OrderRole, OrderSide, OrderStatus,
 };
 use serde_json::{Value, json};
 
@@ -23,6 +22,12 @@ use scratch::ScratchDir;
 /// For a busy machine: a healthy plugin finishes on events, long before this.
 const PATIENT: Duration = Duration::from_secs(20);
 
+/// The limits of a flatten, shortened for every run but one of each scenario.
+const SHORT: Limits = Limits {
+    cancel: Duration::from_millis(1500),
+    flatten: Duration::from_millis(2500),
+};
+
 fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginCommand {
     PluginCommand {
         program: PathBuf::from(env!("CARGO_BIN_EXE_fake-exec-plugin")),
@@ -32,6 +37,7 @@ fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginComman
         dir: dir.path().to_path_buf(),
         deadline,
         quiet: Duration::from_millis(250),
+        limits: Limits::default(),
     }
 }
 
@@ -39,16 +45,17 @@ fn command(dir: &ScratchDir, config: &Value, deadline: Duration) -> PluginComman
 fn run(
     scenario: &Scenario,
     mut config: Value,
-    flatten_cancels: FlattenCancels,
+    limits: Limits,
     deadline: Duration,
 ) -> Result<(), Failure> {
     let dir = ScratchDir::new(scenario.name);
-    let mut broker = FakeBroker::start(BrokerSetup {
-        flatten_cancels,
-        ..BrokerSetup::default()
-    })?;
+    let mut broker = FakeBroker::start(BrokerSetup::default())?;
     config["broker"] = json!(broker.port());
-    let mut core = FakeCore::launch(&command(&dir, &config, deadline))?;
+    config["cancel_ms"] = json!(limits.cancel.as_millis() as u64);
+    config["flatten_ms"] = json!(limits.flatten.as_millis() as u64);
+    let mut command = command(&dir, &config, deadline);
+    command.limits = limits;
+    let mut core = FakeCore::launch(&command)?;
     (scenario.run)(&mut core, &mut broker)
 }
 
@@ -79,14 +86,13 @@ fn check<T: Sync>(rows: &[T], verdict: impl Fn(&T) -> Result<(), String> + Sync)
 fn passes(name: &str) {
     let scenario = ALL.iter().find(|scenario| scenario.name == name);
     let scenario = scenario.expect("a scenario of this name");
-    let (own, all) = (FlattenCancels::Own, FlattenCancels::All);
     let other = json!({"stops": "market", "linked_exits": false, "flatten_cancels": "all"});
-    for (config, flatten_cancels) in [
-        (json!({}), own),
-        (json!({"one_at_a_time": true}), own),
-        (other, all),
+    for (config, limits) in [
+        (json!({}), Limits::default()),
+        (json!({"one_at_a_time": true}), SHORT),
+        (other, SHORT),
     ] {
-        if let Err(failure) = run(scenario, config.clone(), flatten_cancels, PATIENT) {
+        if let Err(failure) = run(scenario, config.clone(), limits, PATIENT) {
             panic!("{name} with {config}: {failure}");
         }
     }
@@ -115,228 +121,110 @@ healthy! {
     repeated_order_is_sent_once,
     unanswered_order_is_never_rejected,
     repeated_set_is_a_repeat_as_a_whole,
-    second_set_waits_for_the_first,
+    second_set_waits_for_a_live_one,
     cancel_passes_waiting_entries,
     flatten_passes_waiting_entries,
     cancel_drops_a_queued_order,
     flatten_drops_queued_orders,
+    closes_are_never_queued,
     blocked_entries_keep_exits,
     end_of_file_sends_nothing,
     shutdown_sends_nothing,
     restart_keeps_ids,
-    request_numbers_start_again,
     snapshot_lists_final_orders,
     foreign_order_is_left_alone,
     flatten_runs_once_per_request,
-    flatten_order_is_marked,
+    flatten_is_per_symbol,
+    flatten_closes_what_is_open_after_its_cancels,
+    flatten_waits_two_seconds_for_its_cancels,
+    flatten_cancels_a_resting_close,
+    flatten_order_keeps_its_id,
+    unanswered_close_is_unknown,
+    lagging_position_is_said,
     amend_keeps_omitted_prices,
     linked_exits_match_the_declaration,
     lost_link_is_said,
+    refused_line_is_answered,
 }
 
-/// Each row: the scenario, the fault, and words of the failure it must cause.
-const BROKEN: &[(&str, &str, &str)] = &[
-    (
-        "repeated_order_is_sent_once",
-        "repeat_is_sent",
-        "a repeated id reached the broker",
-    ),
-    (
-        "repeated_order_is_sent_once",
-        "repeat_is_rejected",
-        "was reported Rejected",
-    ),
-    (
-        "unanswered_order_is_never_rejected",
-        "repeat_is_rejected",
-        "was reported Rejected",
-    ),
-    (
-        "repeated_set_is_a_repeat_as_a_whole",
-        "part_repeat_is_new",
-        "was reported Rejected",
-    ),
-    (
-        "second_set_waits_for_the_first",
-        "second_set_is_sent",
-        "a new report on 'two-stop'",
-    ),
-    (
-        "second_set_waits_for_the_first",
-        "second_set_passes_unanswered",
-        "a new report on 'two-stop'",
-    ),
-    (
-        "cancel_passes_waiting_entries",
-        "waits_for_answers",
-        "the broker to receive Cancel",
-    ),
-    (
-        "flatten_passes_waiting_entries",
-        "waits_for_answers",
-        "the broker to receive a flatten",
-    ),
-    (
-        "blocked_entries_keep_exits",
-        "blocked_stops_exits",
-        "was answered ok: false",
-    ),
-    (
-        "blocked_entries_keep_exits",
-        "blocked_takes_entries",
-        "'c' must be rejected",
-    ),
-    (
-        "blocked_entries_keep_exits",
-        "blocked_is_checked_before_repeat",
-        "'b' was reported Rejected",
-    ),
-    (
-        "end_of_file_sends_nothing",
-        "leaves_by_cancelling",
-        "after the core left reached the broker",
-    ),
-    (
-        "end_of_file_sends_nothing",
-        "stays_after_the_core",
-        "to exit after EndOfFile",
-    ),
-    (
-        "shutdown_sends_nothing",
-        "leaves_by_cancelling",
-        "after the core left reached the broker",
-    ),
-    (
-        "shutdown_sends_nothing",
-        "stays_after_the_core",
-        "to exit after Shutdown",
-    ),
-    (
-        "restart_keeps_ids",
-        "restart_forgets_ids",
-        "the snapshot must list 'a'",
-    ),
-    (
-        "restart_keeps_ids",
-        "restored_order_is_new",
-        "repeated after a restart reached the broker",
-    ),
-    (
-        "request_numbers_start_again",
-        "requests_outlive_the_session",
-        "the result of request 1",
-    ),
-    (
-        "snapshot_lists_final_orders",
-        "snapshot_omits_final_orders",
-        "the snapshot must list 'a'",
-    ),
-    (
-        "foreign_order_is_left_alone",
-        "foreign_is_own",
-        "own: true without an id",
-    ),
-    (
-        "foreign_order_is_left_alone",
-        "broker_flattens_all",
-        "the flatten reached a foreign order",
-    ),
-    (
-        "flatten_runs_once_per_request",
-        "flatten_runs_again",
-        "a repeated flatten request reached",
-    ),
-    (
-        "flatten_order_is_marked",
-        "flatten_order_is_unmarked",
-        "own: false and role close",
-    ),
-    (
-        "amend_keeps_omitted_prices",
-        "amend_drops_omitted_prices",
-        "the amend must leave",
-    ),
-    (
-        "amend_keeps_omitted_prices",
-        "empty_amend_is_sent",
-        "was answered ok: true",
-    ),
-    (
-        "linked_exits_match_the_declaration",
-        "pair_is_not_linked",
-        "'one-stop' to be reported Cancelled",
-    ),
-    (
-        "linked_exits_match_the_declaration",
-        "pair_is_taken_undeclared",
-        "'one-stop' must be rejected",
-    ),
-    (
-        "lost_link_is_said",
-        "offline_snapshot_is_complete",
-        "says complete: true",
-    ),
-    (
-        "lost_link_is_said",
-        "drop_is_a_rejection",
-        "unknown, not Some(Rejected)",
-    ),
-    (
-        "repeated_set_is_a_repeat_as_a_whole",
-        "repeat_is_sent",
-        "'one-stop' was reported Rejected",
-    ),
-    (
-        "repeated_set_is_a_repeat_as_a_whole",
-        "new_id_is_unknown",
-        "'new-target' must be rejected",
-    ),
-    (
-        "restart_keeps_ids",
-        "new_id_is_rejected",
-        "'new-target' must be unknown",
-    ),
-    (
-        "cancel_drops_a_queued_order",
-        "cancel_keeps_queue",
-        "a cancelled order reached the broker later",
-    ),
-    (
-        "flatten_drops_queued_orders",
-        "flatten_keeps_queue",
-        "a queued order reached the broker after the flatten",
-    ),
-    (
-        "flatten_runs_once_per_request",
-        "repeated_flatten_is_silent",
-        "the result of request 1",
-    ),
-    (
-        "lost_link_is_said",
-        "drop_is_a_guess",
-        "unknown, not Some(Working)",
-    ),
-];
+/// Each line: the scenario, the fault, and words of the failure it must cause.
+const BROKEN: &str = "
+repeated_order_is_sent_once | repeat_is_sent | a repeated id reached the broker
+repeated_order_is_sent_once | repeat_is_rejected | was reported Rejected
+unanswered_order_is_never_rejected | repeat_is_rejected | was reported Rejected
+repeated_set_is_a_repeat_as_a_whole | part_repeat_is_new | was reported Rejected
+repeated_set_is_a_repeat_as_a_whole | repeat_is_sent | 'one-stop' was reported Rejected
+repeated_set_is_a_repeat_as_a_whole | new_id_is_unknown | 'new-target' must be rejected
+second_set_waits_for_a_live_one | second_set_is_sent | 'two-stop' must be rejected
+second_set_waits_for_a_live_one | unknown_set_blocks | to receive Place(Some(four-stop))
+cancel_passes_waiting_entries | waits_for_answers | the broker to receive Cancel
+flatten_passes_waiting_entries | waits_for_answers | the broker to receive a flatten
+cancel_drops_a_queued_order | cancel_keeps_queue | a cancelled order reached the broker later
+flatten_drops_queued_orders | flatten_keeps_queue | a queued order reached the broker after the flatten
+closes_are_never_queued | close_is_queued | to receive Place(Some(c))
+closes_are_never_queued | close_waits_for_the_link | an exit refused without a link reached the broker
+blocked_entries_keep_exits | blocked_stops_exits | was answered ok: false
+blocked_entries_keep_exits | blocked_takes_entries | 'c' must be rejected
+blocked_entries_keep_exits | blocked_is_checked_before_repeat | 'b' was reported Rejected
+end_of_file_sends_nothing | leaves_by_cancelling | after the core left reached the broker
+end_of_file_sends_nothing | stays_after_the_core | to exit after EndOfFile
+shutdown_sends_nothing | leaves_by_cancelling | after the core left reached the broker
+shutdown_sends_nothing | stays_after_the_core | to exit after Shutdown
+restart_keeps_ids | restart_forgets_ids | the snapshot must list 'a'
+restart_keeps_ids | restored_order_is_new | repeated after a restart reached the broker
+restart_keeps_ids | new_id_is_rejected | 'new-target' must be unknown
+snapshot_lists_final_orders | snapshot_omits_final_orders | the snapshot must list 'a'
+foreign_order_is_left_alone | foreign_is_own | has no id
+foreign_order_is_left_alone | flatten_cancels_foreign | the flatten reached a foreign order
+foreign_order_is_left_alone | flatten_result_hides_orders | did not name the foreign order
+flatten_runs_once_per_request | flatten_runs_again | the broker received 2 flattens
+flatten_runs_once_per_request | repeated_flatten_is_silent | the repeated flatten_result
+flatten_is_per_symbol | flatten_ignores_the_symbol | was answered sent: false
+flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed before its cancels were answered
+flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_position | left a position of 1
+flatten_waits_two_seconds_for_its_cancels | flatten_waits_for_every_cancel | the broker to receive a flatten
+flatten_waits_two_seconds_for_its_cancels | replaced_flatten_restarts_the_wait | began its wait again
+flatten_waits_two_seconds_for_its_cancels | replaced_flatten_still_closes | the broker received 2 flattens
+flatten_cancels_a_resting_close | flatten_leaves_its_old_close | to receive Cancel
+flatten_order_keeps_its_id | flatten_order_is_unmarked | to be reported Filled
+flatten_order_keeps_its_id | snapshot_omits_flatten_orders | the snapshot must list
+unanswered_close_is_unknown | unanswered_close_is_silent | a flatten_result
+lagging_position_is_said | position_lag_is_hidden | is not inferred
+lagging_position_is_said | inferred_flat_is_sure | was answered sent: true
+amend_keeps_omitted_prices | amend_drops_omitted_prices | the amend must leave
+amend_keeps_omitted_prices | empty_amend_is_sent | was answered ok: true
+linked_exits_match_the_declaration | pair_is_not_linked | 'one-stop' to be reported Cancelled
+linked_exits_match_the_declaration | pair_is_taken_undeclared | 'one-stop' must be rejected
+lost_link_is_said | offline_snapshot_is_complete | says complete: true
+lost_link_is_said | drop_is_a_rejection | unknown, not Some(Rejected)
+lost_link_is_said | drop_is_a_guess | unknown, not Some(Working)
+refused_line_is_answered | refused_line_is_silent | the result of request
+refused_line_is_answered | refused_line_ends_the_session | closed the connection
+";
 
 #[test]
 fn each_scenario_fails_on_a_plugin_that_breaks_its_rule() {
+    let rows: Vec<Vec<&str>> = BROKEN
+        .lines()
+        .filter(|line| !line.is_empty())
+        .map(|line| line.split(" | ").collect())
+        .collect();
     for scenario in ALL {
-        let named = BROKEN.iter().any(|(name, ..)| *name == scenario.name);
+        let named = rows.iter().any(|row| row[0] == scenario.name);
         assert!(named, "{} has no broken plugin", scenario.name);
     }
-    check(BROKEN, |(name, fault, expected)| {
+    check(&rows, |row| {
+        let [name, fault, expected] = row.as_slice() else {
+            return Err(format!("not a row: {row:?}"));
+        };
         let scenario = ALL.iter().find(|scenario| scenario.name == *name);
         let scenario = scenario.ok_or(format!("no scenario {name}"))?;
-        // This one plugin declares "own" while its venue cancels everything.
-        let flatten_cancels = match *fault {
-            "broker_flattens_all" => FlattenCancels::All,
-            _ => FlattenCancels::Own,
-        };
         let linked = *fault != "pair_is_taken_undeclared";
-        let queues = fault.ends_with("_keeps_queue");
+        let queues = fault.ends_with("_keeps_queue") || *fault == "close_is_queued";
         let config = json!({"fault": fault, "linked_exits": linked, "one_at_a_time": queues});
-        match run(scenario, config, flatten_cancels, PATIENT) {
-            Err(failure) if failure.to_string().contains(expected) => Ok(()),
+        match run(scenario, config, SHORT, PATIENT) {
+            // An id is quoted in a failure and not in a row.
+            Err(failure) if failure.to_string().replace('"', "").contains(expected) => Ok(()),
             verdict => Err(format!(
                 "{name} ({}) on {fault}: expected '{expected}', got {verdict:?}",
                 scenario.rule
@@ -360,7 +248,7 @@ fn a_plugin_that_hangs_or_crashes_fails_every_scenario() {
         } else {
             PATIENT
         };
-        let verdict = run(scenario, config.clone(), FlattenCancels::Own, deadline);
+        let verdict = run(scenario, config.clone(), SHORT, deadline);
         match (verdict, hangs) {
             (Err(Failure::Timeout(_)), true) => Ok(()),
             (Err(Failure::Closed | Failure::Io(_)), false) => Ok(()),

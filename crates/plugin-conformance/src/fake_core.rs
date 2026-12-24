@@ -14,7 +14,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use quantick_plugin_protocol::{
     Decimal, ExecutionQuote, HostToPluginMsg, OrderReport, OrderStatus, PLUGIN_PROTOCOL_VERSION_V1,
@@ -60,6 +60,26 @@ impl From<io::Error> for Failure {
     }
 }
 
+/// The limits of a flatten. The default is the protocol's own, which a plugin's
+/// tests must run with; shorter ones only save time, and the plugin has to be told
+/// the same.
+#[derive(Debug, Clone, Copy)]
+pub struct Limits {
+    /// How long a flatten waits for its cancels.
+    pub cancel: Duration,
+    /// The latest answer to a flatten, from its arrival.
+    pub flatten: Duration,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            cancel: Duration::from_secs(2),
+            flatten: Duration::from_secs(6),
+        }
+    }
+}
+
 /// The plugin to launch, and how patient the core is with it.
 #[derive(Debug, Clone)]
 pub struct PluginCommand {
@@ -76,6 +96,7 @@ pub struct PluginCommand {
     /// How long the core listens before it says that nothing more happened. A
     /// plugin that breaks a rule later than this is not caught.
     pub quiet: Duration,
+    pub limits: Limits,
 }
 
 /// How the core ends a session.
@@ -91,7 +112,7 @@ pub struct FakeCore {
     plugin: PluginCommand,
     child: OwnedChild,
     stream: TcpStream,
-    inbox: Receiver<serde_json::Result<PluginToHostMsg>>,
+    inbox: Receiver<Result<PluginToHostMsg, Failure>>,
     log: Vec<PluginToHostMsg>,
     /// The first message in `log` that arrived after the last send.
     mark: usize,
@@ -128,7 +149,7 @@ impl FakeCore {
         let inbox = read_lines(stream.try_clone()?);
         let hello = match inbox.recv_timeout(HANDSHAKE) {
             Ok(Ok(message)) => message,
-            Ok(Err(error)) => return refused(format!("unreadable hello: {error}")),
+            Ok(Err(error)) => return refused(error.to_string()),
             Err(_) => return refused("no hello"),
         };
         let execution = accept_hello(hello, &plugin.plugin_id, &secret)?;
@@ -140,7 +161,7 @@ impl FakeCore {
             log: Vec::new(),
             mark: 0,
             execution,
-            last_request: 0,
+            last_request: now_ms(),
         })
     }
 
@@ -150,10 +171,15 @@ impl FakeCore {
         &self.execution
     }
 
-    /// The next `request` number of this session.
+    /// The next `request` number, above every number of an earlier session.
     pub fn request(&mut self) -> u64 {
         self.last_request += 1;
         self.last_request
+    }
+
+    #[must_use]
+    pub fn limits(&self) -> Limits {
+        self.plugin.limits
     }
 
     /// Send one message. Later waits look at what arrives from here on.
@@ -162,11 +188,18 @@ impl FakeCore {
     ///
     /// Returns an error when the plugin is gone or sent something unreadable.
     pub fn send(&mut self, message: &HostToPluginMsg) -> Result<(), Failure> {
+        self.send_line(&serde_json::to_string(message).map_err(io::Error::from)?)
+    }
+
+    /// Send a line that may be no message.
+    ///
+    /// # Errors
+    ///
+    /// Returns an error when the plugin is gone or sent something unreadable.
+    pub fn send_line(&mut self, line: &str) -> Result<(), Failure> {
         while self.pump(Duration::ZERO)? {}
         self.mark = self.log.len();
-        let mut line = serde_json::to_string(message).map_err(io::Error::from)?;
-        line.push('\n');
-        self.stream.write_all(line.as_bytes())?;
+        self.stream.write_all(format!("{line}\n").as_bytes())?;
         Ok(())
     }
 
@@ -178,10 +211,33 @@ impl FakeCore {
     pub fn wait_for<T>(
         &mut self,
         what: &str,
+        pick: impl FnMut(&PluginToHostMsg) -> Option<T>,
+    ) -> Result<T, Failure> {
+        self.wait_from(self.mark, self.deadline(), what, pick)
+    }
+
+    /// Wait until `deadline` for a message `pick` accepts, looking at the whole
+    /// session: an answer may arrive before a later send.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Failure::Timeout`] naming `what` when the deadline passes.
+    pub fn wait_any<T>(
+        &mut self,
+        deadline: Instant,
+        what: &str,
+        pick: impl FnMut(&PluginToHostMsg) -> Option<T>,
+    ) -> Result<T, Failure> {
+        self.wait_from(0, deadline, what, pick)
+    }
+
+    fn wait_from<T>(
+        &mut self,
+        mut next: usize,
+        deadline: Instant,
+        what: &str,
         mut pick: impl FnMut(&PluginToHostMsg) -> Option<T>,
     ) -> Result<T, Failure> {
-        let deadline = self.deadline();
-        let mut next = self.mark;
         loop {
             while let Some(message) = self.log.get(next) {
                 next += 1;
@@ -316,7 +372,9 @@ impl FakeCore {
     /// Returns what [`FakeCore::leave`] or [`FakeCore::launch`] returns.
     pub fn restart(&mut self) -> Result<(), Failure> {
         self.leave(Goodbye::EndOfFile)?;
+        let last_request = self.last_request;
         *self = Self::launch(&self.plugin)?;
+        self.last_request = self.last_request.max(last_request);
         Ok(())
     }
 
@@ -343,13 +401,14 @@ impl FakeCore {
     fn pump(&mut self, wait: Duration) -> Result<bool, Failure> {
         let message = match self.inbox.recv_timeout(wait) {
             Ok(Ok(message)) => message,
-            Ok(Err(error)) => return Err(Failure::Broken(format!("unreadable message: {error}"))),
+            Ok(Err(error)) => return Err(error),
             Err(RecvTimeoutError::Timeout) => return Ok(false),
             Err(RecvTimeoutError::Disconnected) => return Err(Failure::Closed),
         };
         let reports: &[OrderReport] = match &message {
             PluginToHostMsg::OrderReport(report) => std::slice::from_ref(report),
-            PluginToHostMsg::ExecSnapshot { orders, .. } => orders,
+            PluginToHostMsg::ExecSnapshot { orders, .. }
+            | PluginToHostMsg::FlattenResult { orders, .. } => orders,
             _ => &[],
         };
         for report in reports {
@@ -391,7 +450,7 @@ fn accept(listener: &TcpListener, child: &mut OwnedChild) -> Result<TcpStream, F
 }
 
 /// The reader thread ends with the connection, which ends with the child.
-fn read_lines(stream: TcpStream) -> Receiver<serde_json::Result<PluginToHostMsg>> {
+fn read_lines(stream: TcpStream) -> Receiver<Result<PluginToHostMsg, Failure>> {
     let (sender, inbox) = mpsc::channel();
     thread::spawn(move || {
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
@@ -408,10 +467,13 @@ fn read_lines(stream: TcpStream) -> Receiver<serde_json::Result<PluginToHostMsg>
 
 /// One line as an execution session reads it: the last price of a
 /// `quote_reference` is held to the exact reading too.
-fn read_message(line: &str) -> serde_json::Result<PluginToHostMsg> {
-    let message: PluginToHostMsg = serde_json::from_str(line)?;
+fn read_message(line: &str) -> Result<PluginToHostMsg, Failure> {
+    let unreadable = |error| Failure::Broken(format!("unreadable message: {error}"));
+    let message: PluginToHostMsg = serde_json::from_str(line).map_err(unreadable)?;
     if matches!(message, PluginToHostMsg::QuoteReference { .. }) {
-        serde_json::from_str::<ExecutionQuote>(line)?;
+        let quote: ExecutionQuote = serde_json::from_str(line).map_err(unreadable)?;
+        let checked = quote.validate();
+        checked.map_err(|error| Failure::Broken(error.to_string()))?;
     }
     Ok(message)
 }
@@ -447,6 +509,11 @@ fn accept_hello(
         .validate()
         .map_err(|error| Failure::Refused(error.to_string()))?;
     Ok(execution)
+}
+
+fn now_ms() -> u64 {
+    let since = SystemTime::now().duration_since(UNIX_EPOCH);
+    since.map_or(0, |since| u64::try_from(since.as_millis()).unwrap_or(0))
 }
 
 /// 64 hexadecimal digits from the standard library's randomly seeded hasher:

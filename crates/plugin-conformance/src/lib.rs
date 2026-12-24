@@ -8,6 +8,9 @@
 //!
 //! [`FakeBroker`] and the `fake-exec-plugin` binary are the reference pair: they
 //! pass every scenario, and stand in for a real plugin in the core's own tests.
+//! [`Book`] is that broker without its socket, for tests in memory. A scenario
+//! marked `core` is a sequence a correct core can produce, so it may also drive a
+//! core and a plugin together.
 //! Test code only: it owns threads, sockets and child processes, binds
 //! `127.0.0.1:0` alone, and nothing that ships links it.
 
@@ -15,6 +18,6 @@ pub mod fake_broker;
 pub mod fake_core;
 pub mod scenarios;
 
-pub use fake_broker::{Answer, BrokerSetup, FakeBroker};
-pub use fake_core::{Failure, FakeCore, Goodbye, PluginCommand};
-pub use scenarios::{Broker, BrokerRequest, Market, Scenario};
+pub use fake_broker::{Answer, Book, BrokerSetup, FakeBroker};
+pub use fake_core::{Failure, FakeCore, Goodbye, Limits, PluginCommand};
+pub use scenarios::{Broker, BrokerRequest, Hold, Market, Scenario};

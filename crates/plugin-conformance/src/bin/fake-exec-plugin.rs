@@ -8,28 +8,29 @@
 //!   or `"blocked"`. They set up the broker this process starts for itself.
 //! - `broker`: the port of a [`FakeBroker`] the caller owns, used instead.
 //! - `stops`, `linked_exits`, `flatten_cancels`, `execution_version`: the `hello`.
+//! - `cancel_ms`, `flatten_ms`: shorter limits than the protocol's 2 s and 6 s.
 //! - `one_at_a_time`: queue an order while the broker has not answered the last.
 //! - `crash_after`, `hang_after`: a count of messages from the core.
 //! - `fault`: break one rule on purpose, by the names `tests/conformance.rs` lists.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::error::Error;
 use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::sync::mpsc::{self, Sender};
+use std::sync::mpsc::{self, RecvTimeoutError, Sender};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use quantick_plugin_conformance::fake_broker::{queued, queued_set};
-use quantick_plugin_conformance::{Answer, BrokerSetup, FakeBroker};
+use quantick_plugin_conformance::fake_broker::book::{queued, queued_set, signed_fill};
+use quantick_plugin_conformance::{Answer, BrokerSetup, FakeBroker, Limits};
 use quantick_plugin_protocol::{
-    Decimal, EntryGate, FlattenCancels, HostToPluginMsg, OrderKind, OrderPlace, OrderReport,
-    OrderRole, OrderStatus, PLUGIN_EXECUTION_VERSION_V1, PLUGIN_PROTOCOL_VERSION_V1,
-    PluginCapabilitiesWire, PluginDataMode, PluginExecution, PluginToHostMsg, PositionReport,
-    ProtectPlace, StopStyle,
+    Decimal, EntryGate, FLATTEN_ID_PREFIX, FlattenCancels, HostToPluginMsg, OrderKind, OrderPlace,
+    OrderReport, OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1,
+    PLUGIN_PROTOCOL_VERSION_V1, PluginCapabilitiesWire, PluginDataMode, PluginExecution,
+    PluginToHostMsg, PositionReport, ProtectPlace, StopStyle,
 };
 use serde_json::Value;
 
@@ -37,6 +38,10 @@ type AnyError = Box<dyn Error>;
 
 /// A process nobody ends still ends by itself.
 const LONGEST_HANG: Duration = Duration::from_secs(60);
+/// The pause between two attempts to reach the broker again.
+const RECONNECT: Duration = Duration::from_millis(20);
+/// Request numbers from here on are the plugin's own, never the core's.
+const OWN_REQUESTS: u64 = 1 << 63;
 
 fn main() -> ExitCode {
     match run() {
@@ -66,30 +71,58 @@ fn run() -> Result<ExitCode, AnyError> {
         Some(port) => port,
         None => own_broker.insert(FakeBroker::start(config.setup)?).port(),
     };
-    let broker = TcpStream::connect((Ipv4Addr::LOCALHOST, broker_port))?;
-    let mut from_broker = BufReader::new(broker.try_clone()?);
-    let greeting = read_greeting(&mut from_broker)?;
+    let (link, mut from_broker) = connect(broker_port)?;
 
     let core = TcpStream::connect((host.as_str(), port))?;
     let from_core = BufReader::new(core.try_clone()?);
-    let mut plugin = Plugin::new(config, core, broker, config_file);
-    plugin.greet(secret, greeting);
+    let mut plugin = Plugin::new(config, core, link.stream);
+    plugin.greet(secret, link.greeting);
 
     let (sender, events) = mpsc::channel();
     let broker_sender = sender.clone();
     thread::spawn(move || {
         let parse = |line: &str| serde_json::from_str(line).ok().map(Event::Broker);
-        read_events(from_broker, &broker_sender, parse, Event::BrokerClosed);
+        loop {
+            read_events(from_broker, &broker_sender, parse, Event::BrokerClosed);
+            from_broker = loop {
+                thread::sleep(RECONNECT);
+                if let Ok((link, reader)) = connect(broker_port) {
+                    if broker_sender.send(Event::BrokerBack(link)).is_err() {
+                        return;
+                    }
+                    break reader;
+                }
+            };
+        }
     });
+    let ends = plugin.fault("refused_line_ends_the_session");
     thread::spawn(move || {
-        let parse = |line: &str| serde_json::from_str(line).ok().map(Event::Core);
+        let parse = |line: &str| match serde_json::from_str(line) {
+            Ok(message) => Some(Event::Core(message)),
+            Err(_) if ends => None,
+            Err(_) => Some(Event::Refused(line.to_string())),
+        };
         read_events(from_core, &sender, parse, Event::CoreClosed);
     });
 
     let mut heard = 0;
-    for event in events {
+    loop {
+        let event = match plugin.next_limit() {
+            Some(limit) => events.recv_timeout(limit.saturating_duration_since(Instant::now())),
+            None => events.recv().map_err(|_| RecvTimeoutError::Disconnected),
+        };
+        let event = match event {
+            Ok(event) => event,
+            Err(RecvTimeoutError::Timeout) => {
+                plugin.advance();
+                continue;
+            }
+            Err(RecvTimeoutError::Disconnected) => return Ok(ExitCode::FAILURE),
+        };
         match event {
             Event::Broker(message) => plugin.on_broker(message),
+            Event::BrokerBack(link) => plugin.on_broker_back(link),
+            Event::Refused(line) => plugin.on_refused_line(&line),
             Event::BrokerClosed => plugin.on_broker_closed(),
             Event::CoreClosed | Event::Core(HostToPluginMsg::Shutdown) => {
                 plugin.leave();
@@ -107,15 +140,31 @@ fn run() -> Result<ExitCode, AnyError> {
                 }
             }
         }
+        plugin.advance();
     }
-    Ok(ExitCode::FAILURE)
 }
 
 enum Event {
     Core(HostToPluginMsg),
+    /// A line from the core that is no message.
+    Refused(String),
     CoreClosed,
     Broker(PluginToHostMsg),
     BrokerClosed,
+    BrokerBack(Link),
+}
+
+/// A connection to the broker and the state it began with.
+struct Link {
+    stream: TcpStream,
+    greeting: Vec<PluginToHostMsg>,
+}
+
+fn connect(port: u16) -> Result<(Link, BufReader<TcpStream>), AnyError> {
+    let stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
+    let mut reader = BufReader::new(stream.try_clone()?);
+    let greeting = read_greeting(&mut reader)?;
+    Ok((Link { stream, greeting }, reader))
 }
 
 /// Pass every line on, and `closed` at the end or at a line that is no message.
@@ -159,6 +208,7 @@ struct Config {
     broker: Option<u16>,
     setup: BrokerSetup,
     execution: PluginExecution,
+    limits: Limits,
     one_at_a_time: bool,
     crash_after: Option<u64>,
     hang_after: Option<u64>,
@@ -177,6 +227,7 @@ impl Config {
                 linked_exits: true,
                 flatten_cancels: FlattenCancels::Own,
             },
+            limits: Limits::default(),
             one_at_a_time: false,
             crash_after: None,
             hang_after: None,
@@ -204,9 +255,14 @@ impl Config {
                 "linked_exits" => config.execution.linked_exits = serde_json::from_value(value)?,
                 "flatten_cancels" => {
                     config.execution.flatten_cancels = serde_json::from_value(value)?;
-                    config.setup.flatten_cancels = config.execution.flatten_cancels;
                 }
                 "execution_version" => config.execution.version = serde_json::from_value(value)?,
+                "cancel_ms" => {
+                    config.limits.cancel = Duration::from_millis(serde_json::from_value(value)?);
+                }
+                "flatten_ms" => {
+                    config.limits.flatten = Duration::from_millis(serde_json::from_value(value)?);
+                }
                 "one_at_a_time" => config.one_at_a_time = serde_json::from_value(value)?,
                 "crash_after" => config.crash_after = Some(serde_json::from_value(value)?),
                 "hang_after" => config.hang_after = Some(serde_json::from_value(value)?),
@@ -218,8 +274,23 @@ impl Config {
     }
 }
 
-/// The policy between the core and the broker. It never waits: each event is
-/// handled at once, which is why no exit can stand behind an entry.
+/// A flatten that is not answered yet.
+struct Flatten {
+    request: u64,
+    symbol: String,
+    arrived: Instant,
+    /// When its wait for the cancels began: the arrival of the first flatten it
+    /// replaced, directly or not.
+    since: Instant,
+    /// The cancels not answered yet, by the plugin's own request numbers.
+    cancels: BTreeSet<u64>,
+    /// The id of its closing order, once sent.
+    close: Option<String>,
+}
+
+/// The policy between the core and the broker. It never blocks: each event is
+/// handled at once, and a flatten waits as a [`Flatten`], so no exit can stand
+/// behind an entry.
 struct Plugin {
     config: Config,
     core: TcpStream,
@@ -228,48 +299,39 @@ struct Plugin {
     orders: Vec<OrderReport>,
     /// How many of `orders` came from the broker at the start.
     restored: usize,
-    net: BTreeMap<String, Decimal>,
+    /// The positions as the broker shows them, which may lag behind `orders`.
+    shown: BTreeMap<String, Decimal>,
     linked: bool,
     blocked: bool,
-    /// The flattens of this session, with the result each was given.
-    flattens: BTreeMap<u64, Option<PluginToHostMsg>>,
-    /// Orders not sent yet, under `one_at_a_time`.
+    /// The flattens of this session, with the answer each was given.
+    answered: BTreeMap<u64, Option<PluginToHostMsg>>,
+    running: Vec<Flatten>,
+    own_request: u64,
+    /// Entries not sent yet, under `one_at_a_time`.
     queue: VecDeque<OrderPlace>,
     /// Used by the fault that waits for answers only.
     waiting: VecDeque<HostToPluginMsg>,
-    /// Used by the fault that keeps request numbers across sessions only.
-    request_file: Option<PathBuf>,
+    /// Used by the fault that sends a close when the link returns only.
+    late: Vec<HostToPluginMsg>,
 }
 
 impl Plugin {
-    fn new(
-        config: Config,
-        core: TcpStream,
-        broker: TcpStream,
-        config_file: Option<PathBuf>,
-    ) -> Self {
-        let request_file = config_file
-            .filter(|_| config.fault == "requests_outlive_the_session")
-            .map(|file| file.with_extension("requests"));
-        let flattened = request_file
-            .as_ref()
-            .and_then(|file| fs::read_to_string(file).ok()?.parse::<u64>().ok());
+    fn new(config: Config, core: TcpStream, broker: TcpStream) -> Self {
         Self {
             config,
             core,
             broker,
             orders: Vec::new(),
             restored: 0,
-            net: BTreeMap::new(),
+            shown: BTreeMap::new(),
             linked: true,
             blocked: false,
-            flattens: flattened
-                .map(|request| (request, None))
-                .into_iter()
-                .collect(),
+            answered: BTreeMap::new(),
+            running: Vec::new(),
+            own_request: OWN_REQUESTS,
             queue: VecDeque::new(),
             waiting: VecDeque::new(),
-            request_file,
+            late: Vec::new(),
         }
     }
 
@@ -287,6 +349,12 @@ impl Plugin {
             capabilities: PluginCapabilitiesWire::default(),
             execution: Some(self.config.execution.clone()),
         });
+        self.linked_again(greeting);
+        self.restored = self.orders.len();
+    }
+
+    fn linked_again(&mut self, greeting: Vec<PluginToHostMsg>) {
+        self.linked = true;
         self.tell(&PluginToHostMsg::ExecLink {
             up: true,
             sentence: None,
@@ -299,16 +367,18 @@ impl Plugin {
             }
             self.on_broker(message);
         }
-        self.restored = self.orders.len();
+    }
+
+    fn on_broker_back(&mut self, link: Link) {
+        self.broker = link.stream;
+        self.linked_again(link.greeting);
+        for message in std::mem::take(&mut self.late) {
+            self.forward(&message);
+        }
     }
 
     /// A core that is gone is noticed by the reader, not here.
     fn tell(&mut self, message: &PluginToHostMsg) {
-        if let PluginToHostMsg::RequestResult { request, .. } = message
-            && let Some(result) = self.flattens.get_mut(request)
-        {
-            *result = Some(message.clone());
-        }
         if let Ok(line) = serde_json::to_string(message) {
             let _ = self.core.write_all(format!("{line}\n").as_bytes());
         }
@@ -374,6 +444,12 @@ impl Plugin {
     }
 
     fn on_core(&mut self, message: HostToPluginMsg) {
+        if matches!(&message, HostToPluginMsg::OrderPlace(order) if order.role == OrderRole::Close)
+            && !self.linked
+            && self.fault("close_waits_for_the_link")
+        {
+            self.late.push(message.clone());
+        }
         if self.fault("waits_for_answers") && (self.unanswered() || !self.waiting.is_empty()) {
             self.waiting.push_back(message);
             return;
@@ -430,36 +506,16 @@ impl Plugin {
                 let refusal = shut.or_else(|| self.not_working(id));
                 self.request(request, &message, refusal);
             }
-            HostToPluginMsg::Flatten {
-                request,
-                ref symbol,
-            } => {
-                let seen = self.flattens.get(&request).cloned();
-                if let Some(result) = seen.filter(|_| !self.fault("flatten_runs_again")) {
-                    if let Some(result) = result
-                        && !self.fault("repeated_flatten_is_silent")
-                    {
-                        self.tell(&result);
-                    }
-                    return;
-                }
-                self.flattens.insert(request, None);
-                if !self.fault("flatten_keeps_queue") {
-                    self.drop_queued(|order| order.symbol == *symbol);
-                }
-                if let Some(file) = &self.request_file {
-                    let _ = fs::write(file, request.to_string());
-                }
-                self.request(request, &message, shut);
+            HostToPluginMsg::Flatten { request, symbol } => {
+                self.flatten(request, symbol, shut.is_none());
             }
             HostToPluginMsg::ExecSnapshotRequest { request, symbol } => {
                 if self.linked {
                     self.forward(&HostToPluginMsg::ExecSnapshotRequest { request, symbol });
                 } else {
-                    let net = self.net.get(&symbol).copied().unwrap_or_default();
                     let position = PositionReport {
+                        net: self.net(&symbol),
                         symbol,
-                        net,
                         avg_price: None,
                         inferred: true,
                     };
@@ -529,7 +585,9 @@ impl Plugin {
             return;
         }
         match message {
-            HostToPluginMsg::OrderPlace(order) if busy => {
+            HostToPluginMsg::OrderPlace(order)
+                if busy && (order.role == OrderRole::Entry || self.fault("close_is_queued")) =>
+            {
                 self.queue.push_back(order.clone());
                 self.tell(&PluginToHostMsg::OrderReport(queued(order)));
             }
@@ -548,8 +606,7 @@ impl Plugin {
             |order: &OrderReport| matches!(order.role, Some(OrderRole::Stop | OrderRole::Target));
         let earlier = |order: &OrderReport| {
             let passed = self.fault("second_set_is_sent")
-                || (self.fault("second_set_passes_unanswered")
-                    && order.status == OrderStatus::Queued);
+                || (order.status == OrderStatus::Unknown && !self.fault("unknown_set_blocks"));
             protects(order)
                 && !order.status.is_final()
                 && !passed
@@ -557,7 +614,7 @@ impl Plugin {
         };
         let entry = |order: &OrderReport| order.role == Some(OrderRole::Entry);
         let reason = if reports.iter().any(protects) && self.orders.iter().any(earlier) {
-            "The earlier protective set is not final."
+            "An order of the earlier protective set is live."
         } else if self.blocked && reports.iter().any(entry) && !self.fault("blocked_takes_entries")
         {
             "Order entry is not available."
@@ -576,6 +633,257 @@ impl Plugin {
         (!working).then(|| "The order is not working.".to_string())
     }
 
+    /// The open position: the fills of every order, which the broker's own number
+    /// may not include yet.
+    fn net(&self, symbol: &str) -> Decimal {
+        let traded = self.orders.iter().filter(|order| order.symbol == symbol);
+        traded.map(signed_fill).sum()
+    }
+
+    /// Note what the broker shows, and say what is open instead when that lags.
+    fn correct(&mut self, position: &mut PositionReport) {
+        self.shown.insert(position.symbol.clone(), position.net);
+        let net = self.net(&position.symbol);
+        if position.net != net && !self.fault("position_lag_is_hidden") {
+            position.net = net;
+            position.inferred = true;
+        }
+    }
+
+    fn shown(&self, symbol: &str) -> Decimal {
+        self.shown.get(symbol).copied().unwrap_or_default()
+    }
+
+    /// Begin a flatten: drop what is queued and cancel what may be cancelled.
+    /// [`Plugin::advance`] does the rest.
+    fn flatten(&mut self, request: u64, symbol: String, taken: bool) {
+        if let Some(answer) = self.answered.get(&request).cloned()
+            && !self.fault("flatten_runs_again")
+        {
+            if let Some(answer) = answer
+                && !self.fault("repeated_flatten_is_silent")
+            {
+                self.tell(&answer);
+            }
+            return;
+        }
+        self.answered.insert(request, None);
+        if !self.fault("flatten_keeps_queue") {
+            self.drop_queued(|order| order.symbol == symbol);
+        }
+        let now = Instant::now();
+        let mut flatten = Flatten {
+            request,
+            symbol,
+            arrived: now,
+            since: now,
+            cancels: BTreeSet::new(),
+            close: None,
+        };
+        if !taken || !self.linked {
+            self.answer(&flatten, false);
+            return;
+        }
+        let any_symbol = self.fault("flatten_ignores_the_symbol");
+        let mut earlier = std::mem::take(&mut self.running);
+        for replaced in &earlier {
+            if replaced.close.is_none() && (replaced.symbol == flatten.symbol || any_symbol) {
+                if !self.fault("replaced_flatten_restarts_the_wait") {
+                    flatten.since = flatten.since.min(replaced.since);
+                }
+                self.answer(replaced, false);
+            }
+        }
+        if !self.fault("replaced_flatten_still_closes") {
+            earlier.retain(|flatten| {
+                let answered = self.answered.get(&flatten.request);
+                answered.is_none_or(Option::is_none)
+            });
+        }
+        self.running = earlier;
+        for id in self.cancellable(&flatten.symbol) {
+            self.own_request += 1;
+            flatten.cancels.insert(self.own_request);
+            self.forward(&HostToPluginMsg::OrderCancel {
+                request: self.own_request,
+                id,
+            });
+        }
+        self.running.push(flatten);
+    }
+
+    /// The live orders a flatten of `symbol` cancels, by `id` or `venue_ref`.
+    fn cancellable(&self, symbol: &str) -> Vec<String> {
+        let all = self.config.execution.flatten_cancels == FlattenCancels::All
+            || self.fault("flatten_cancels_foreign");
+        let closes = !self.fault("flatten_leaves_its_old_close");
+        self.orders
+            .iter()
+            .filter(|order| order.symbol == symbol && !order.status.is_final())
+            .filter(|order| order.own || (is_close(order) && closes) || (all && !is_close(order)))
+            .filter_map(|order| order.id.clone().or_else(|| order.venue_ref.clone()))
+            .collect()
+    }
+
+    /// When a running flatten next has to act without being told anything.
+    fn next_limit(&self) -> Option<Instant> {
+        let limit = |flatten: &Flatten| match flatten.close {
+            Some(_) => flatten.arrived + self.config.limits.flatten,
+            None => flatten.since + self.config.limits.cancel,
+        };
+        let waits = |flatten: &&Flatten| match flatten.close {
+            Some(_) => !self.fault("unanswered_close_is_silent"),
+            None => !self.fault("flatten_waits_for_every_cancel"),
+        };
+        self.running.iter().filter(waits).map(limit).min()
+    }
+
+    /// Take every running flatten as far as it can go now.
+    fn advance(&mut self) {
+        let now = Instant::now();
+        for mut flatten in std::mem::take(&mut self.running) {
+            if !self.step(&mut flatten, now) {
+                self.running.push(flatten);
+            }
+        }
+    }
+
+    /// `true` when the flatten is answered.
+    fn step(&mut self, flatten: &mut Flatten, now: Instant) -> bool {
+        let Some(id) = &flatten.close else {
+            let patient = now < flatten.since + self.config.limits.cancel
+                || self.fault("flatten_waits_for_every_cancel");
+            if patient && !flatten.cancels.is_empty() && !self.fault("flatten_does_not_wait") {
+                return false;
+            }
+            let shown = self.shown(&flatten.symbol);
+            let open = if self.fault("flatten_trusts_the_shown_position") {
+                shown
+            } else {
+                self.net(&flatten.symbol)
+            };
+            if open.is_zero() {
+                // Flat for sure only when the broker shows it too.
+                let sure = shown.is_zero() || self.fault("inferred_flat_is_sure");
+                self.answer(flatten, sure);
+                return true;
+            }
+            flatten.close = Some(self.close(flatten, open));
+            return false;
+        };
+        let status = self.known(Some(id)).map(|order| order.status);
+        if status == Some(OrderStatus::Queued) {
+            if now < flatten.arrived + self.config.limits.flatten
+                || self.fault("unanswered_close_is_silent")
+            {
+                return false;
+            }
+            if let Some(order) = self.known(Some(id)).cloned() {
+                let order = OrderReport {
+                    status: OrderStatus::Unknown,
+                    ..order
+                };
+                self.remember(order.clone());
+                self.tell(&PluginToHostMsg::OrderReport(order));
+            }
+        }
+        self.answer(flatten, status != Some(OrderStatus::Rejected));
+        true
+    }
+
+    /// Send the closing order of a flatten and return its id.
+    fn close(&mut self, flatten: &Flatten, open: Decimal) -> String {
+        let id = format!("{FLATTEN_ID_PREFIX}{}", flatten.request);
+        let order = OrderPlace {
+            id: id.clone(),
+            symbol: flatten.symbol.clone(),
+            side: if open > Decimal::ZERO {
+                OrderSide::Sell
+            } else {
+                OrderSide::Buy
+            },
+            kind: OrderKind::Market,
+            role: OrderRole::Close,
+            quantity: open.abs(),
+            price: None,
+            stop_price: None,
+            stop_limit: None,
+        };
+        let mut report = queued(&order);
+        report.own = false;
+        self.remember(report);
+        self.forward(&HostToPluginMsg::OrderPlace(order));
+        id
+    }
+
+    fn answer(&mut self, flatten: &Flatten, sent: bool) {
+        let left = |order: &&OrderReport| {
+            order.symbol == flatten.symbol
+                && !order.status.is_final()
+                && !self.fault("flatten_result_hides_orders")
+        };
+        let answer = PluginToHostMsg::FlattenResult {
+            request: flatten.request,
+            sent,
+            orders: self.orders.iter().filter(left).cloned().collect(),
+            text: None,
+        };
+        self.tell(&answer);
+        self.answered.insert(flatten.request, Some(answer));
+    }
+
+    /// Answer a line that is no message, when it says what it was about.
+    fn on_refused_line(&mut self, line: &str) {
+        eprintln!("fake-exec-plugin: refused {line}");
+        if self.fault("refused_line_is_silent") {
+            return;
+        }
+        let line: Value = serde_json::from_str(line).unwrap_or_default();
+        let text = Some("The line could not be read.".to_string());
+        if let Some(request) = line["request"].as_u64() {
+            let message = if line["type"] == "flatten" {
+                PluginToHostMsg::FlattenResult {
+                    request,
+                    sent: false,
+                    orders: Vec::new(),
+                    text,
+                }
+            } else {
+                PluginToHostMsg::RequestResult {
+                    request,
+                    ok: false,
+                    text,
+                }
+            };
+            self.tell(&message);
+            return;
+        }
+        for id in ["id", "stop_id", "target_id"] {
+            let Some(id) = line[id].as_str() else {
+                continue;
+            };
+            let report = self.known(Some(id)).cloned().unwrap_or(OrderReport {
+                id: Some(id.to_string()),
+                own: true,
+                venue_ref: None,
+                symbol: line["symbol"].as_str().unwrap_or("unread").to_string(),
+                side: serde_json::from_value(line["side"].clone()).unwrap_or(OrderSide::Buy),
+                kind: serde_json::from_value(line["kind"].clone()).unwrap_or(OrderKind::Limit),
+                role: None,
+                status: OrderStatus::Rejected,
+                quantity: Decimal::ZERO,
+                filled: Decimal::ZERO,
+                avg_price: None,
+                price: None,
+                stop_price: None,
+                triggered: None,
+                text: text.clone(),
+            });
+            self.remember(report.clone());
+            self.tell(&PluginToHostMsg::OrderReport(report));
+        }
+    }
+
     /// Forward a message that carries a `request`, or answer why not.
     fn request(&mut self, request: u64, message: &HostToPluginMsg, refusal: Option<String>) {
         let offline = (!self.linked).then(|| "There is no link to the broker.".to_string());
@@ -592,12 +900,15 @@ impl Plugin {
     }
 
     fn tell_snapshot(&mut self, request: u64, position: PositionReport, complete: bool) {
-        let finals = !self.fault("snapshot_omits_final_orders");
+        let finals = |order: &OrderReport| {
+            (order.own && !self.fault("snapshot_omits_final_orders"))
+                || (is_close(order) && !self.fault("snapshot_omits_flatten_orders"))
+        };
         let orders = self
             .orders
             .iter()
             .filter(|order| order.symbol == position.symbol)
-            .filter(|order| !order.status.is_final() || (order.own && finals))
+            .filter(|order| !order.status.is_final() || finals(order))
             .cloned()
             .collect();
         self.tell(&PluginToHostMsg::ExecSnapshot {
@@ -612,14 +923,19 @@ impl Plugin {
     fn on_broker(&mut self, mut message: PluginToHostMsg) {
         match &mut message {
             PluginToHostMsg::OrderReport(report) => {
-                report.own = report.id.is_some() || self.fault("foreign_is_own");
-                if !report.own && self.fault("flatten_order_is_unmarked") {
-                    report.role = None;
-                }
+                let of_the_core = report.id.is_some() && !is_close(report);
+                report.own = of_the_core || self.fault("foreign_is_own");
                 self.remember(report.clone());
+                if is_close(report) && self.fault("flatten_order_is_unmarked") {
+                    (report.id, report.role) = (None, None);
+                }
             }
-            PluginToHostMsg::PositionReport(position) => {
-                self.net.insert(position.symbol.clone(), position.net);
+            PluginToHostMsg::PositionReport(position) => self.correct(position),
+            PluginToHostMsg::RequestResult { request, .. } if *request >= OWN_REQUESTS => {
+                for flatten in &mut self.running {
+                    flatten.cancels.remove(request);
+                }
+                return;
             }
             PluginToHostMsg::ExecStatus { entries, .. } => {
                 self.blocked = *entries == EntryGate::Blocked;
@@ -628,6 +944,7 @@ impl Plugin {
             PluginToHostMsg::ExecSnapshot {
                 request, position, ..
             } => {
+                self.correct(position);
                 self.tell_snapshot(*request, position.clone(), true);
                 return;
             }
@@ -665,13 +982,16 @@ impl Plugin {
         };
         let mut lost = Vec::new();
         for order in &mut self.orders {
-            if order.own && order.status == OrderStatus::Queued {
+            if order.status == OrderStatus::Queued {
                 order.status = status;
                 lost.push(order.clone());
             }
         }
         for order in lost {
             self.tell(&PluginToHostMsg::OrderReport(order));
+        }
+        for flatten in std::mem::take(&mut self.running) {
+            self.answer(&flatten, flatten.close.is_some());
         }
     }
 
@@ -694,6 +1014,12 @@ impl Plugin {
             thread::sleep(LONGEST_HANG);
         }
     }
+}
+
+/// Whether this is the closing order of a flatten.
+fn is_close(order: &OrderReport) -> bool {
+    let id = order.id.as_deref();
+    id.is_some_and(|id| id.starts_with(FLATTEN_ID_PREFIX))
 }
 
 /// The two halves of a pair, as sets of their own.

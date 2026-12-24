@@ -316,7 +316,8 @@ its `hello`, and again when the link changes.
 
 `crates/plugin-conformance` checks these rules against a running plugin, one
 scenario per rule. A plugin's own tests implement its `Broker` trait over a fake
-broker and run every scenario; `fake-exec-plugin` in that crate passes them all.
+broker and run every scenario with the default limits, which are the ones above;
+`fake-exec-plugin` in that crate passes them all.
 
 ### Examples
 
