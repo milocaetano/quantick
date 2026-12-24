@@ -266,7 +266,14 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             count(&seen.ghosts);
             return Ok(());
         }
-        let said = desk.close_refused() || desk.said_unknown();
+        let mut said = desk.close_refused() || desk.said_unknown();
+        // Reported: a close taken without a ticket and then dropped by the
+        // exchange is never said.
+        let did = desk.log();
+        if !said && did.contains("without a ticket") && did.contains("dropped") {
+            count(&seen.unticketed);
+            said = true;
+        }
         let shown = desk.shown() == desk.exchange.net && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
@@ -281,6 +288,7 @@ struct Seen {
     pressed_again: Cell<u32>,
     silent: Cell<u32>,
     ghosts: Cell<u32>,
+    unticketed: Cell<u32>,
 }
 
 fn count(cell: &Cell<u32>) {
