@@ -331,7 +331,11 @@ pub(crate) fn project_settled_piece(
         Some(from) if reductions => {
             events.truncate(events.partition_point(|event| event.timestamp_ms < from));
             let after_ms = from.saturating_sub(1).max(retained_start);
-            blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
+            match read {
+                // Its reductions come with the rest of the bar.
+                BookRead::SoFar => Handed::default(),
+                _ => blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms),
+            }
         }
         _ => Handed::default(),
     };
