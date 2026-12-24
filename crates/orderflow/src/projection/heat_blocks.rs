@@ -9,7 +9,8 @@
 //! [`BlockEpoch`] compared by value; every later build sweeps only what no
 //! block holds (the open zone, a bar the window clips, a bar never sealed
 //! here) and stitches the pieces, and of the forming bar only the book that
-//! arrived since ([`growing`]). Without a tape each bar a block fits is
+//! arrived since ([`growing`]). A window with more book to read than one
+//! build may take is read in pieces first ([`pieces`]). Without a tape each bar a block fits is
 //! drawn from its tile ([`tiles`]): its bands coloured and capped once, in
 //! the bar's own time, and placed by the painter, so a drag along the bars
 //! places none. The coverage gaps are never cached. A reduction
@@ -38,11 +39,13 @@ use crate::{HeatmapConfig, LiquidityHistory};
 
 mod growing;
 mod marks;
+mod pieces;
 mod reductions;
 mod standing;
 mod strongest;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
+pub(crate) use pieces::{BookRead, PIECE_RUNS, ReadyBars};
 pub(super) use reductions::Handed;
 use standing::Standing;
 use strongest::Strongest;
@@ -119,6 +122,7 @@ pub(super) struct HeatAsk<'a> {
     /// The history's epoch and the settings a closed bar reads
     /// ([`settled_settings`]): what every block, tile and mark keys on.
     pub(super) epoch: CacheEpoch,
+    pub(super) read: BookRead,
 }
 
 /// The settled half's heat before colour and cap.
@@ -154,6 +158,8 @@ pub struct HeatBlockStats {
     pub tiles_built: u64,
     /// Book runs the builds' sweeps read: what new history costs a build.
     pub runs_swept: u64,
+    /// Builds that read one piece of a window ([`pieces`]) and drew no more.
+    pub pieces_read: u64,
     /// Builds that read the forming bar from its open instead of adding
     /// what arrived, and why the last did.
     pub open_bar_reads: u64,
@@ -181,6 +187,7 @@ impl HeatBlockStats {
             cells_placed: self.cells_placed.saturating_sub(earlier.cells_placed),
             tiles_built: self.tiles_built.saturating_sub(earlier.tiles_built),
             runs_swept: self.runs_swept.saturating_sub(earlier.runs_swept),
+            pieces_read: self.pieces_read.saturating_sub(earlier.pieces_read),
             open_bar_reads: self.open_bar_reads.saturating_sub(earlier.open_bar_reads),
             open_bar_cause: (self.open_bar_cause)
                 .filter(|_| self.open_bar_reads > earlier.open_bar_reads),
@@ -362,10 +369,12 @@ impl HeatBlocks {
     }
 
     /// The window's heat: blocks where they exist, a sweep elsewhere, and a
-    /// new block for each sealed bar that sweep covered.
-    pub(super) fn assemble(&mut self, ask: &HeatAsk<'_>) -> SettledHeat {
+    /// new block for each sealed bar that sweep covered. `Err` when more
+    /// than [`HeatAsk::read`] was still to be read: one piece of it was, and
+    /// those bars can be drawn.
+    pub(super) fn assemble(&mut self, ask: &HeatAsk<'_>) -> Result<SettledHeat, ReadyBars> {
         if ask.end_ms <= ask.start_ms {
-            return SettledHeat::default();
+            return Ok(SettledHeat::default());
         }
         let lane_form = ask.timeline.lane_start_ms().is_some();
         let epoch = BlockEpoch {
@@ -493,7 +502,16 @@ impl HeatBlocks {
             gaps.push((swept_from, read_to));
         }
         let grows = self.grows();
-        if grows {
+        if ask.read == BookRead::SoFar {
+            gaps.clear();
+        } else if grows {
+            let unread: Vec<bool> = (slots.iter())
+                .map(|slot| kept(&self.blocks, slot).is_none())
+                .collect();
+            if let Some(ready) = self.read_piece(ask, (&slots, &unread), (sealed, floor), restarted)
+            {
+                return Err(ready);
+            }
             let blocks = &self.blocks;
             self.growing.advance(
                 ask,
@@ -649,7 +667,7 @@ impl HeatBlocks {
         {
             heat.events.retain(|event| event.timestamp_ms < ask.end_ms);
         }
-        heat
+        Ok(heat)
     }
 }
 

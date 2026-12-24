@@ -124,6 +124,9 @@ pub(super) struct GrowingBars {
     /// Why the bars kept before were dropped, until a bar is read again.
     lost: Option<&'static str>,
     bars: BTreeMap<i64, Growing>,
+    /// The first and last open of the window last read in pieces: a bar half
+    /// read stays while it is in it.
+    reading: Option<(i64, i64)>,
 }
 
 impl GrowingBars {
@@ -154,6 +157,131 @@ impl GrowingBars {
         served: impl Fn(&SlotSpan) -> bool,
         stats: &mut HeatBlockStats,
     ) {
+        self.open(ask);
+        let newest = self.bars.last_key_value().map(|(open_ms, _)| *open_ms);
+        let reading = self.reading;
+        self.bars.retain(|open_ms, _| {
+            Some(*open_ms) == newest
+                || slots.iter().any(|slot| slot.start_ms == *open_ms)
+                || reading.is_some_and(|(first, last)| (first..=last).contains(open_ms))
+        });
+        let settled_ms = settled_ms(ask);
+        for (at, slot) in slots.iter().enumerate() {
+            let last = at + 1 == slots.len();
+            let open_ms = slot.start_ms;
+            // Bars sharing an open share its time: read as one, as ever.
+            let shares = slots
+                .get(at + 1)
+                .is_some_and(|next| next.start_ms == open_ms)
+                || at > 0 && slots[at - 1].start_ms == open_ms;
+            let gone = !last && floor.is_some_and(|floor| floor >= slot.end_ms);
+            if shares && last {
+                stats.read_open_bar("shared_open");
+            }
+            if shares || gone || served(slot) {
+                self.bars.remove(&open_ms);
+                continue;
+            }
+            let sealed = sealed.filter(|sealed| !last && *sealed >= slot.end_ms);
+            let to_ms = sealed.unwrap_or(settled_ms).min(slot.end_ms);
+            let begun = self.stands(ask, slot, floor);
+            if !begun && !last {
+                continue;
+            }
+            self.read_to(ask, (slot, to_ms), (floor, restarted), stats);
+            if (!begun || self.lost.is_some()) && self.bars.contains_key(&open_ms) {
+                stats.read_open_bar(self.lost.take().unwrap_or("new_bar"));
+            }
+        }
+    }
+
+    /// Whether the bar in `slot` was adding up; one that can no longer be
+    /// carried on is dropped, to be read again.
+    fn stands(&mut self, ask: &HeatAsk<'_>, slot: &SlotSpan, floor: Option<i64>) -> bool {
+        let Some(bar) = self.bars.get(&slot.start_ms) else {
+            return false;
+        };
+        let ranked = self.key.is_some_and(|key| key.runs.is_some());
+        let lost = if slot.end_ms < bar.cut_ms {
+            Some("bar")
+        } else if ask.prices.low < bar.prices.low
+            || ask.prices.high > bar.prices.high
+            || ranked && ask.prices != bar.prices
+        {
+            Some("prices")
+        } else if bar.cut_ms < slot.end_ms && floor.is_some_and(|floor| floor >= bar.cut_ms) {
+            Some("evicted")
+        } else {
+            return true;
+        };
+        self.bars.remove(&slot.start_ms);
+        self.lost = lost;
+        true
+    }
+
+    /// Add the book up to `to_ms` to the bar in `slot`, begun if it is not
+    /// adding up yet.
+    pub(super) fn read_to(
+        &mut self,
+        ask: &HeatAsk<'_>,
+        (slot, to_ms): (&SlotSpan, i64),
+        (floor, restarted): (Option<i64>, i64),
+        stats: &mut HeatBlockStats,
+    ) {
+        let runs = self.key.and_then(|key| key.runs);
+        let from_ms = slot.start_ms.max(ask.start_ms);
+        let bar = match self.bars.entry(slot.start_ms) {
+            Entry::Occupied(kept) => kept.into_mut(),
+            Entry::Vacant(_) if to_ms <= from_ms => return,
+            Entry::Vacant(new) => {
+                let reach = match runs {
+                    Some(_) => Decimal::ZERO,
+                    None => ask.prices.high - ask.prices.low,
+                };
+                new.insert(Growing {
+                    from_ms: floor.map_or(from_ms, |floor| floor.max(from_ms)),
+                    cut_ms: from_ms,
+                    prices: PriceWindow {
+                        low: ask.prices.low - reach,
+                        high: ask.prices.high + reach,
+                    },
+                    levels: BTreeMap::new(),
+                    runs: Strongest::default(),
+                    events: Vec::new(),
+                })
+            }
+        };
+        if to_ms > bar.cut_ms {
+            bar.read_to(ask, to_ms, runs.map(|cells| (restarted, cells)), stats);
+        }
+    }
+
+    /// Open the window of `slots` to be read in pieces.
+    pub(super) fn begin_pieces(&mut self, ask: &HeatAsk<'_>, slots: &[SlotSpan]) {
+        self.open(ask);
+        self.reading =
+            (slots.first().zip(slots.last())).map(|(first, last)| (first.start_ms, last.start_ms));
+    }
+
+    /// The book of the bar in `slot` still to be added, `[from, to)`: to the
+    /// bar's end once `sealed` passed it.
+    pub(super) fn unread(
+        &mut self,
+        ask: &HeatAsk<'_>,
+        slot: &SlotSpan,
+        (sealed, floor): (Option<i64>, Option<i64>),
+    ) -> (i64, i64) {
+        let to_ms = (sealed.filter(|sealed| *sealed >= slot.end_ms))
+            .unwrap_or_else(|| settled_ms(ask))
+            .min(slot.end_ms);
+        self.stands(ask, slot, floor);
+        let from_ms = slot.start_ms.max(ask.start_ms);
+        let from_ms = (self.bars.get(&slot.start_ms)).map_or(from_ms, |bar| bar.cut_ms);
+        (from_ms.min(to_ms), to_ms)
+    }
+
+    /// Drop every bar when what they were added up under changed.
+    fn open(&mut self, ask: &HeatAsk<'_>) {
         let key = Key {
             history: ask.epoch.history,
             grouping: ask.grouping,
@@ -175,83 +303,16 @@ impl GrowingBars {
                 "reductions"
             });
         }
-        let newest = self.bars.last_key_value().map(|(open_ms, _)| *open_ms);
-        self.bars.retain(|open_ms, _| {
-            Some(*open_ms) == newest || slots.iter().any(|slot| slot.start_ms == *open_ms)
-        });
-        // As far behind the book as the seal at its nearest, so the print
-        // that opens the next bar seldom falls before what was read.
-        let reach = (ask.history.config().liquidity_correlation_ms.max(0)).saturating_mul(2);
-        let settled_ms = (ask.history.latest_book_ms()).map_or(i64::MIN, |book| {
-            book.saturating_sub(reach).saturating_sub(1)
-        });
-        for (at, slot) in slots.iter().enumerate() {
-            let last = at + 1 == slots.len();
-            let open_ms = slot.start_ms;
-            // Bars sharing an open share its time: read as one, as ever.
-            let shares = slots
-                .get(at + 1)
-                .is_some_and(|next| next.start_ms == open_ms)
-                || at > 0 && slots[at - 1].start_ms == open_ms;
-            let gone = !last && floor.is_some_and(|floor| floor >= slot.end_ms);
-            if shares && last {
-                stats.read_open_bar("shared_open");
-            }
-            if shares || gone || served(slot) {
-                self.bars.remove(&open_ms);
-                continue;
-            }
-            let sealed = sealed.filter(|sealed| !last && *sealed >= slot.end_ms);
-            let to_ms = sealed.unwrap_or(settled_ms).min(slot.end_ms);
-            if let Some(bar) = self.bars.get(&open_ms) {
-                let lost = if slot.end_ms < bar.cut_ms {
-                    Some("bar")
-                } else if ask.prices.low < bar.prices.low
-                    || ask.prices.high > bar.prices.high
-                    || key.runs.is_some() && ask.prices != bar.prices
-                {
-                    Some("prices")
-                } else if bar.cut_ms < slot.end_ms && floor.is_some_and(|floor| floor >= bar.cut_ms)
-                {
-                    Some("evicted")
-                } else {
-                    None
-                };
-                if lost.is_some() {
-                    self.bars.remove(&open_ms);
-                    self.lost = lost;
-                }
-            } else if !last {
-                continue;
-            }
-            let from_ms = open_ms.max(ask.start_ms);
-            let bar = match self.bars.entry(open_ms) {
-                Entry::Occupied(kept) => kept.into_mut(),
-                Entry::Vacant(_) if to_ms <= from_ms => continue,
-                Entry::Vacant(new) => {
-                    stats.read_open_bar(self.lost.take().unwrap_or("new_bar"));
-                    let reach = match key.runs {
-                        Some(_) => Decimal::ZERO,
-                        None => ask.prices.high - ask.prices.low,
-                    };
-                    new.insert(Growing {
-                        from_ms: floor.map_or(from_ms, |floor| floor.max(from_ms)),
-                        cut_ms: from_ms,
-                        prices: PriceWindow {
-                            low: ask.prices.low - reach,
-                            high: ask.prices.high + reach,
-                        },
-                        levels: BTreeMap::new(),
-                        runs: Strongest::default(),
-                        events: Vec::new(),
-                    })
-                }
-            };
-            if to_ms > bar.cut_ms {
-                bar.read_to(ask, to_ms, key.runs.map(|cells| (restarted, cells)), stats);
-            }
-        }
     }
+}
+
+/// As far behind the book as the seal at its nearest, so the print that
+/// opens the next bar seldom falls before what was read.
+fn settled_ms(ask: &HeatAsk<'_>) -> i64 {
+    let reach = (ask.history.config().liquidity_correlation_ms.max(0)).saturating_mul(2);
+    (ask.history.latest_book_ms()).map_or(i64::MIN, |book| {
+        book.saturating_sub(reach).saturating_sub(1)
+    })
 }
 
 /// `gaps` without `cuts`, both disjoint `[from, to)` spans in time order.

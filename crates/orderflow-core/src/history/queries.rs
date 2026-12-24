@@ -225,6 +225,16 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         Some(self.archived.range(from..))
     }
 
+    /// How many closed runs ended in `(after_ms, through_ms]`: what a read of
+    /// that stretch costs, found without reading it.
+    #[must_use]
+    pub fn runs_ended_between(&self, after_ms: i64, through_ms: i64) -> usize {
+        let ended_by = |at_ms: i64| {
+            (self.archived).partition_point(|run| run.end_ms.is_some_and(|end_ms| end_ms <= at_ms))
+        };
+        ended_by(through_ms).saturating_sub(ended_by(after_ms))
+    }
+
     /// The runs still open: one per side and bucket of the current book.
     pub fn open_runs(&self) -> impl Iterator<Item = &LiquidityRun> {
         self.active.values()

@@ -34,7 +34,7 @@ impl TrailState {
 
     /// [`BookEngine::invalidate_projection`] of the trail's half.
     pub(super) fn invalidate(&mut self, cause: Invalidation) {
-        self.settled_cache.half = None;
+        self.settled_cache.drop_half();
         self.invalidated = Some(cause);
         forget_current_book(self.last_frame.as_mut());
     }
@@ -89,6 +89,11 @@ impl BookEngine {
     pub(super) fn drop_frames(&mut self) {
         self.last_frame = None;
         self.trail = None;
+    }
+
+    /// Whether the trail, standing apart, has book to read.
+    pub(super) fn trail_reads(&self) -> bool {
+        (self.trail.as_ref()).is_some_and(|trail| trail.settled_cache.reading.is_some())
     }
 
     /// The trail's last frame while it stands apart.

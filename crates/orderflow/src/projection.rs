@@ -59,6 +59,8 @@ pub use dots::{
     DotRungMemory, DotScale, DotSizing, DotZoom, PaneGeometry, VolumeDots, candle_dot_px,
     dot_level_ticks, dot_radius_range, dot_window_ms, hold_rung, lane_bars, tape_price_range,
 };
+use heat_blocks::ReadyBars;
+pub(crate) use heat_blocks::{BookRead, PIECE_RUNS};
 pub use heat_blocks::{HeatBlockStats, HeatBlocks};
 pub use heat_tiles::HeatTile;
 pub(crate) use lane_heat::carry_state;
@@ -188,15 +190,42 @@ pub fn project_settled_grouped(
     dots: Option<&VolumeDots>,
     blocks: &mut HeatBlocks,
 ) -> SettledProjection {
+    let asked = (prices, visible_span);
+    project_settled_piece(history, timeline, asked, dots, blocks, BookRead::Whole).unwrap_or_else(
+        |_| {
+            let (display, base) = (
+                history.config().display_grouping,
+                history.config().price_grouping,
+            );
+            let grouping = EffectiveGrouping::resolve(display, base, visible_span);
+            SettledProjection::empty(true, grouping)
+        },
+    )
+}
+
+/// [`project_settled_grouped`], reading as much of the book as `read` says.
+///
+/// # Errors
+///
+/// The bars that can be drawn, when more is still to be read: one piece of it
+/// was, and the caller asks again.
+pub(crate) fn project_settled_piece(
+    history: &LiquidityHistory,
+    timeline: &BarTimeline,
+    (prices, visible_span): (PriceWindow, Decimal),
+    dots: Option<&VolumeDots>,
+    blocks: &mut HeatBlocks,
+    read: BookRead,
+) -> Result<SettledProjection, ReadyBars> {
     let config = history.config();
     let dots = dots.filter(|_| config.volume_dots.enabled);
     let effective_grouping =
         EffectiveGrouping::resolve(config.display_grouping, config.price_grouping, visible_span);
     if !config.any_layer_enabled() {
-        return SettledProjection::empty(false, effective_grouping);
+        return Ok(SettledProjection::empty(false, effective_grouping));
     }
     let Some((time_start, time_end)) = timeline.timestamp_range() else {
-        return SettledProjection::empty(true, effective_grouping);
+        return Ok(SettledProjection::empty(true, effective_grouping));
     };
 
     // The depth layer is projected only while the map is both recording and on
@@ -238,9 +267,10 @@ pub fn project_settled_grouped(
         key,
         tile_cap,
         epoch: CacheEpoch::of(history, &heat_blocks::settled_settings(config)),
+        read,
     };
     let heat = if depth_enabled {
-        blocks.assemble(&heat_ask)
+        blocks.assemble(&heat_ask)?
     } else {
         SettledHeat::default()
     };
@@ -368,7 +398,7 @@ pub fn project_settled_grouped(
         Vec::new()
     };
 
-    SettledProjection {
+    Ok(SettledProjection {
         enabled: true,
         summarized: summarizing,
         volume_dots: dots.is_some(),
@@ -389,7 +419,7 @@ pub fn project_settled_grouped(
         live_events: handed.all,
         live_unmatched: handed.unmatched,
         live_events_through_ms: reductions.then_some(handed_through_ms),
-    }
+    })
 }
 
 /// Build the marks of the part of the chart that is still moving: the prints
