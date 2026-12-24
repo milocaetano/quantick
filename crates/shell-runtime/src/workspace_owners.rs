@@ -11,6 +11,7 @@
 //! [`WindowChrome`], [`HandChrome`]); the window lends them, with the few
 //! fields of its own a desk write records, and converts its calls into these owners.
 
+use std::borrow::Borrow as _;
 use std::sync::mpsc::Receiver;
 
 use quantick_chart::state::BarConfiguration;
@@ -381,6 +382,10 @@ where
         let any = closed.is_some();
         self.chrome.settle_strip(closed, self.runtime.tz);
         any
+    }
+    fn tab_leave_block(&self, tab: u64) -> Option<String> {
+        let tab = self.runtime.tabs.by_id(tab)?;
+        tab.paper.account().borrow().leave_block()
     }
     fn workspace_menu(&mut self) -> Option<(&mut WorkspaceMenuState, bool)> {
         let dark = self.runtime.theme().dark;

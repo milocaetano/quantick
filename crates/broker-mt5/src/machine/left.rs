@@ -1,0 +1,63 @@
+//! What was known of an asset when the venue stopped reading it: left for
+//! another symbol, or logged out. Back on the same account and asset, only
+//! deals seen by then are old; newer ones are booked against the position
+//! they close.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use quantick_trading::Position;
+use rust_decimal::Decimal;
+
+use super::BrokerCore;
+
+/// One view per login, server and symbol. In memory: a new run starts none.
+pub(super) type LeftViews = BTreeMap<(u64, String, String), LeftView>;
+
+#[derive(Debug)]
+pub(super) struct LeftView {
+    seen: BTreeSet<u64>,
+    position: Option<Position>,
+    ticket: Option<u64>,
+    booked: Decimal,
+    held: BTreeMap<u64, Decimal>,
+}
+
+impl BrokerCore {
+    fn view_key(&self) -> Option<(u64, String, String)> {
+        let account = self.known_account.as_ref()?;
+        let symbol = self.config.symbol.clone();
+        Some((account.login, account.server.clone(), symbol))
+    }
+
+    /// Keep this asset's view. Logged out there is none to keep: the one from
+    /// before the log-out stands.
+    pub(super) fn remember_view(&mut self) {
+        if self.account.is_none() || !self.deals.baselined {
+            return;
+        }
+        let Some(key) = self.view_key() else { return };
+        let view = LeftView {
+            seen: self.deals.seen.clone(),
+            position: self.book.position().cloned(),
+            ticket: self.position_ticket,
+            booked: self.recon.booked,
+            held: self.recon.held.clone(),
+        };
+        self.left.insert(key, view);
+    }
+
+    /// Take the kept view back, once the account is known again. Answers
+    /// whether there was one.
+    pub(super) fn recall_view(&mut self) -> bool {
+        let kept = (self.account.is_some().then(|| self.view_key()).flatten())
+            .and_then(|key| self.left.remove(&key));
+        let Some(view) = kept else { return false };
+        self.deals.seen.extend(view.seen);
+        self.deals.baselined = true;
+        self.book.set_position(view.position);
+        self.position_ticket = view.ticket;
+        self.recon.booked = view.booked;
+        self.recon.held = view.held;
+        true
+    }
+}

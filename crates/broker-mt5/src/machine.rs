@@ -17,6 +17,7 @@
 //! rather than as fact.
 
 mod apply;
+mod left;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -241,6 +242,8 @@ pub struct BrokerCore {
     /// the close's, whenever it arrives.
     close_tickets: BTreeSet<u64>,
     deals: DealCursor,
+    /// What stood on the assets this venue no longer reads.
+    left: left::LeftViews,
     malformed_lines: usize,
     silence: Silence,
     recon: Reconciling,
@@ -373,6 +376,7 @@ impl BrokerCore {
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
             deals: DealCursor::default(),
+            left: BTreeMap::new(),
             malformed_lines: 0,
             silence: Silence::default(),
             recon: Reconciling::default(),
@@ -753,10 +757,12 @@ impl BrokerCore {
         events
     }
 
-    /// Drop everything known about orders and the position on this symbol.
+    /// Drop everything known about orders and the position on this symbol,
+    /// but what [`Self::recall_view`] takes back on return.
     /// Unanswered requests stay: their replies still arrive, and find
     /// nothing left to act on.
     fn forget_symbol_view(&mut self) {
+        self.remember_view();
         self.working.clear();
         self.entries.clear();
         self.book.set_position(None);

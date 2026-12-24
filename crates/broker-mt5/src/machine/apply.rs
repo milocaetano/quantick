@@ -272,14 +272,16 @@ impl BrokerCore {
         self.state_reads += 1;
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
-        let baseline = !self.deals.baselined;
-        if !baseline {
+        let back = self.recall_view();
+        // Logged out, a state lists nothing: no baseline for the log-in.
+        let baseline = !self.deals.baselined && self.account.is_some();
+        if self.deals.baselined {
             for deal in &state.deals {
                 if self.deals.seen.insert(deal.ticket) {
                     self.apply_deal(deal, &mut events);
                 }
             }
-        } else {
+        } else if baseline {
             self.deals
                 .seen
                 .extend(state.deals.iter().map(|deal| deal.ticket));
@@ -289,8 +291,10 @@ impl BrokerCore {
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
-        if baseline {
+        if baseline || back {
             self.ids.adopted.clear();
+        }
+        if baseline {
             let (net, orders) = (self.recon.booked, self.working.len());
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
             events.extend((!net.is_zero() || orders > 0).then_some(adopted));
@@ -390,6 +394,7 @@ impl BrokerCore {
 
     fn apply_account(&mut self, state: &State, events: &mut Vec<VenueEvent>) {
         let Some(line) = &state.account else {
+            self.remember_view();
             // Logged out: nothing can be traded, but who it was is kept so a
             // log-in to someone else is still seen as a change.
             self.account = None;
