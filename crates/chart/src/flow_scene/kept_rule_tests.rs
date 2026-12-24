@@ -549,7 +549,7 @@ fn see(view: &View, config: &HeatmapConfig, frame: &VisibleOrderflow, kept: &Kep
 }
 
 /// How far each pixel row at `x` stands from the canvas.
-fn rows_at(heat: &[SceneLayer], canvas: [u8; 4], x: f32) -> [f32; ROWS] {
+pub(super) fn rows_at(heat: &[SceneLayer], canvas: [u8; 4], x: f32) -> [f32; ROWS] {
     std::array::from_fn(|row| {
         let y = (row as f32 + 0.5) * HEIGHT / ROWS as f32;
         distance(pixel(heat, canvas, [x, y]), canvas)

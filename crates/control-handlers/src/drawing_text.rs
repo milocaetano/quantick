@@ -260,14 +260,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.text.properties",
         title: "Edit a note's words, font, size, color, background, border and wrapping",
-        reach: "inline editor, text properties tab and size slider",
         keys: &[(Source::Authored, "the text properties widgets")],
         mapping: Mapping::Capabilities(&["annotate.text.set"]),
     },
     UiBehaviour {
         id: "drawing.text.repeat",
         title: "Place another independent note in the selected style",
-        reach: "the text properties bar T button",
         keys: &[(Source::Authored, "the text properties bar repeat button")],
         mapping: Mapping::Capabilities(&["annotate.text.repeat"]),
     },

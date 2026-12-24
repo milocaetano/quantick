@@ -55,7 +55,6 @@ macro_rules! drawing_tools {
             UiBehaviour {
                 id: concat!("tool.", $tool),
                 title: $arm,
-                reach: TOOL_REACH,
                 keys: &[(Source::DrawingTool, $tool)],
                 mapping: Mapping::Capabilities(&[$call]),
             },
@@ -250,14 +249,10 @@ drawing_tools! {
     }
 }
 
-/// Where the trader arms any drawing tool.
-const TOOL_REACH: &str = "tool rail, family flyout, canvas right-click";
-
 /// The brush, which no call places.
 const BRUSH: UiBehaviour = UiBehaviour {
     id: "tool.brush",
     title: "Arm the freehand brush",
-    reach: TOOL_REACH,
     keys: &[(Source::DrawingTool, "brush")],
     mapping: Mapping::Excluded {
         class: ExclusionClass::PendingCapability,
@@ -271,7 +266,6 @@ const BRUSH: UiBehaviour = UiBehaviour {
 const FIXED_RANGE_PROFILE: UiBehaviour = UiBehaviour {
     id: "tool.fixed-range-profile",
     title: "Arm the fixed-range volume profile",
-    reach: TOOL_REACH,
     keys: &[(Source::DrawingTool, "fixed-range-profile")],
     mapping: Mapping::Capabilities(&[PROFILE_CAPABILITY_ID]),
 };
@@ -301,7 +295,6 @@ impl ToolCall for ChartProfile {
 const HORIZONTAL_LINE: UiBehaviour = UiBehaviour {
     id: "tool.horizontal-line",
     title: "Arm the horizontal line",
-    reach: TOOL_REACH,
     keys: &[(Source::DrawingTool, "horizontal-line")],
     mapping: Mapping::Capabilities(&[HORIZONTAL_LEVELS_CAPABILITY_ID]),
 };
@@ -311,7 +304,6 @@ const HORIZONTAL_LINE: UiBehaviour = UiBehaviour {
 const RECTANGLE: UiBehaviour = UiBehaviour {
     id: "tool.rectangle",
     title: "Arm the rectangle",
-    reach: TOOL_REACH,
     keys: &[(Source::DrawingTool, "rectangle")],
     mapping: Mapping::Capabilities(&[ZONE_CAPABILITY_ID, RECTANGLE_CAPABILITY_ID]),
 };

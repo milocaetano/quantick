@@ -42,7 +42,8 @@ impl Lcg {
 
 impl BookEngine {
     /// The frame and held tape a fresh engine builds for `request`: this
-    /// engine's history, settings, symbol and view, and no cache. `seal`
+    /// engine's history, settings, symbol and view, how finely it drew the
+    /// tape's chunks before, which it keeps, and no cache. `seal`
     /// first, when given, seals the bars a block of this engine keeps.
     fn shadow(
         &self,
@@ -56,6 +57,8 @@ impl BookEngine {
         fresh.view.price_window = self.view.price_window;
         fresh.view.leaves_tape_marks = self.view.leaves_tape_marks;
         fresh.view.folds_whole = true;
+        let drawn = &self.view.lane_fold.tiles;
+        fresh.view.lane_fold.tiles.keep_lengths_of(drawn);
         fresh.settled_cache.rows = self.settled_cache.rows;
         fresh.view.reads_beside =
             (self.view.held.as_ref()).is_some_and(|held| held.shown().reads_beside());
@@ -566,7 +569,6 @@ fn shadow_run(drive: Drive) -> Result<usize, String> {
                         frame.live_edge,
                         frame.on_newest_bar,
                         frame.volume_dots.clone(),
-                        frame.current_book_live,
                     )
                 };
                 if frame(cached) != frame(fresh) {

@@ -119,7 +119,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "toolrail.magnet.toggle",
         title: "Snap drawing anchors to the candle's open, high, low or close",
-        reach: "tool rail magnet button; the rail's More menu on its narrowest stage",
         keys: &[(
             Source::Authored,
             "the rail's magnet button and its More menu entry are widgets, not registry entries",
@@ -129,7 +128,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "drawing.magnet.toggle",
         title: "Snap one drawing to the candle's open, high, low or close, whatever the rail says",
-        reach: "the object context bar's magnet button, beside Lock",
         keys: &[(
             Source::Authored,
             "the context bar's magnet button is a widget, not a registry entry",
