@@ -279,12 +279,12 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
         id: SETTINGS_SET_CAPABILITY_ID,
         module: SETTINGS_MODULE_ID,
         title: "Change Settings rows",
-        description: "Sets the timezone, perf readings, progressive venue history, venue candles on charts cut by trades and record deals by default, as their Settings rows do, and answers what every row shows. An offset the Timezone row does not list is refused before anything changes.",
+        description: "Sets the timezone, perf readings, progressive venue history, venue candles on charts cut by trades and record deals by default, as their Settings rows do, and answers what every row shows. The record deals choice is kept on disk, and turning it on can start recordings on open tabs. An offset the Timezone row does not list is refused before anything changes.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "The call names the values it wants, so a repeat leaves the same settings.",
         ),
-        posture: BOUNDED,
+        posture: DURABLE_BOUNDED,
         pagination: None,
     });
 
@@ -492,9 +492,9 @@ pub const READBACKS: &[Readback] = &[
         IdempotencyPolicy::Optional,
         quantick_control_wire::scene::CONTROLS_SCOPE_ID,
         "controls[].selected",
-        "chart_settings.tab.candles is listed and selected",
+        "chart_settings.tab.candles is listed and selected; chart.settings.set with inspect names the chart it shows",
         &[EVERY_OPTIONAL_TEST],
-    ).replays(1, Expect::Moves, "{}"),
+    ).replays_stateful(),
     journal(
         DESK_SAVE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,

@@ -296,25 +296,21 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
 #[test]
 fn the_settings_clicks_run_their_calls_and_the_window_settles_the_agent_rows() {
     use crate::app::{chrome::settings::settle, menu_bar::MenuCommand::Desk};
+    use quantick_appearance::Builtin::Light;
     use quantick_control_handlers::{appearance, desk::row_by_hand};
     use quantick_control_wire::settings_sections::{DeskAct::OpenSettings, SettingsAct::*};
     use quantick_shell_runtime::hand_calls::run_all;
     let (mut app, _evt, _cmd, _book) = test_app();
-    let (ctx, light) = (
-        egui::Context::default(),
-        quantick_appearance::Builtin::Light,
-    );
+    let ctx = egui::Context::default();
     let (journal, record) = (journal_kinds(&app), app.chrome.record_deals != Some(true));
     let agent = SettingsSection::AgentAccess;
     crate::app::menu_bar::apply_menu_command_on(&mut app, &ctx, Desk(OpenSettings(agent)));
-    let calls = [row_by_hand(RecordDeals(record)), appearance::by_hand(light)];
+    let calls = [row_by_hand(RecordDeals(record)), appearance::by_hand(Light)];
     run_all(app.as_window(), calls);
-    assert_eq!(
-        app.surfaces.settings_window.model_state.shown(),
-        Some(agent)
-    );
+    let shown = app.surfaces.settings_window.model_state.shown();
+    assert_eq!(shown, Some(agent));
     assert_eq!(app.chrome.record_deals, Some(record));
-    assert_eq!(app.runtime.appearance.builtin(), Some(light));
+    assert_eq!(app.runtime.appearance.builtin(), Some(Light));
     assert_eq!(journal_kinds(&app), journal);
     let agents = quantick_ui_model::settings_window::Action::OpenAgentAccess;
     for access in [None, Some(crate::control::new_access())] {
