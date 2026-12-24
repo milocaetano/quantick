@@ -64,7 +64,7 @@ Quantick is a workspace of small crates in [`crates/`](crates/). One rule shapes
 
 ## Your first change: add an indicator
 
-A feature is **a new file plus one registration line**, not edits spread through the app. Scripts are JavaScript first, Pine a fallback ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
+A feature is **a new file plus one registration line**, not edits spread through the app. Scripts are JavaScript only ([ADR 0005](docs/architecture/decisions/0005-javascript-for-scripts-pine-for-imported-indicators.md)), so a JavaScript indicator is the smallest real change:
 
 1. Create `crates/ui-egui/scripts/<name>.js`. Copy `renko_poc_flip.js` and change the logic; the script API is `crates/indicators/src/quantick.d.ts`.
 2. Add one `(name, include_str!(...))` pair to `EMBEDDED_SCRIPTS` in `crates/stores/src/script_library/catalog.rs`. The menu title comes from the script's `indicator("...")` line.
@@ -89,7 +89,7 @@ Everything in the repository is English: code, comments, messages, UI text, docs
 | --- | --- |
 | Rust in one crate | `cargo test -p quantick-<crate>`, then the verify command |
 | Bars, the engine or a golden file | `cargo test -p quantick-engine`; review the golden diff by eye, never regenerate to make red go away |
-| A Pine script or the Pine frontend | `cargo test -p quantick-pine -p quantick-stores` |
+| A bundled script | `cargo test -p quantick-shell-runtime -p quantick-stores` |
 | A feed decoder | its crate's tests; the [fuzz targets](fuzz/README.md) if you touched a parser |
 | MetaTrader files in `bridge/mt5` or `tools/mt5` | `python3 bridge/mt5/tests/test_*.py` and `python3 tools/mt5/test_export_session.py` |
 | Only prose | nothing local; CI checks it |

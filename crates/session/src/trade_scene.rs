@@ -31,6 +31,7 @@
 //! either — the trades stay in the ledger and on disk.
 
 use quantick_engine::civil::fmt_duration;
+use quantick_engine::display::display_decimal;
 use std::fmt::Write as _;
 
 use quantick_appearance::color::rgba_unmultiplied;
@@ -45,7 +46,7 @@ use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Side;
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount;
-use quantick_paper::format::{exit_reason_word, fmt_decimal, position_word};
+use quantick_paper::format::{exit_reason_word, position_word};
 use quantick_paper::pnl::SymbolPnl;
 use quantick_paper::report::chart_trades::{ChartPick, JournaledTrades};
 use quantick_paper::report::{HistoryRow, SessionSource};
@@ -445,9 +446,9 @@ fn tooltip(
     let head = format!(
         "{} {} · {} → {} · {}",
         position_word(trade.side),
-        fmt_decimal(trade.quantity),
-        fmt_decimal(trade.entry_price),
-        fmt_decimal(trade.exit_price),
+        display_decimal(trade.quantity),
+        display_decimal(trade.entry_price),
+        display_decimal(trade.exit_price),
         frame.pnl.compact(trade),
     );
     let detail = format!(

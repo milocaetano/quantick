@@ -101,8 +101,62 @@ fn up(bar: FakeBar) -> bool {
     bar.close > bar.open
 }
 
-/// The fake engine: it loads the sources of [`STEADY`], [`BREAKS`] and
-/// [`POC_FLIP`] and refuses any other as a syntax error.
+/// An indicator named `title` that plots `close * k`, its one input, which
+/// defaults to `k`.
+#[must_use]
+pub fn closes(title: &str, k: i64) -> String {
+    format!(
+        "indicator(\"{title}\", {{ overlay: true }});\n\
+         const k = input.int(\"k\", {k});\n\
+         {CLOSES_PLOT}\n"
+    )
+}
+
+const CLOSES_PLOT: &str = "plot(close[0] * k, \"close\");";
+
+/// A source of [`closes`], read back.
+struct Closes {
+    title: String,
+    k: i64,
+}
+
+impl Closes {
+    fn read(source: &str) -> Option<Self> {
+        let between = |open: &str, close: &str| {
+            let (_, rest) = source.split_once(open)?;
+            Some(rest.split_once(close)?.0)
+        };
+        source.contains(CLOSES_PLOT).then_some(())?;
+        Some(Self {
+            title: between("indicator(\"", "\"")?.to_owned(),
+            k: between("input.int(\"k\", ", ")")?.parse().ok()?,
+        })
+    }
+}
+
+impl Script for Closes {
+    fn call(&mut self, hook: &str, input: &Value, _: u64) -> Result<Value, ScriptFault> {
+        if hook == DECLARE {
+            return Ok(json!({
+                "declared": {"kind": "indicator", "title": self.title, "overlay": true},
+                "inputs": [{"type": "int", "title": "k", "default": self.k.to_string()}],
+                "plots": [{"title": "close", "color": null, "linewidth": null,
+                    "style": "line", "marker": null}],
+            }));
+        }
+        let k = input["inputs"]["k"].as_f64().unwrap_or(f64::NAN);
+        let results: Vec<Value> = (input["bars"].as_array().into_iter().flatten())
+            .map(|row| {
+                let close = bar_of(row).map_or(f64::NAN, |bar| bar.close);
+                json!([[(close * k).to_string()], [], null])
+            })
+            .collect();
+        Ok(json!({"state": "{}", "results": results}))
+    }
+}
+
+/// The fake engine: it loads the sources of [`STEADY`], [`BREAKS`],
+/// [`POC_FLIP`] and [`closes`] and refuses any other as a syntax error.
 pub struct FakeRuntime;
 
 /// The one fake engine tests lend.
@@ -112,6 +166,9 @@ const KNOWN: [&FakeScript; 3] = [&STEADY, &BREAKS, &POC_FLIP];
 
 impl ScriptRuntime for FakeRuntime {
     fn load(&self, source: &str, _: ScriptLimits) -> Result<Box<dyn Script>, ScriptFault> {
+        if let Some(closes) = Closes::read(source) {
+            return Ok(Box::new(closes));
+        }
         let script = (KNOWN.into_iter())
             // The host loads the body wrapped in its prelude.
             .find(|script| source.contains(script.source))

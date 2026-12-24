@@ -205,6 +205,14 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
         assert_eq!(closed.closed_ms, print(2, 105).timestamp_ms);
         assert_eq!(closed.exit_reason.as_str(), "reset");
     }
+    // The close is read beside the frame: asked for by the tail after the
+    // drain that closed it, painted by the next frame.
+    let clicked = if late || failed {
+        clicked
+    } else {
+        settle_workers(&mut app);
+        frame(&mut app, &ctx, Vec::new(), &mut spawn, late)
+    };
     let visible = report_text(&ctx, &clicked);
     if late || failed {
         assert!(
@@ -252,6 +260,8 @@ fn reload_case(late: bool, failed: bool) -> egui::Rect {
                 .contains("could not save")
         );
     }
+    frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
+    settle_workers(&mut app);
     let following = frame(&mut app, &ctx, Vec::new(), &mut spawn, late);
     let following_text = report_text(&ctx, &following);
     assert_eq!(
@@ -362,6 +372,7 @@ fn a_warm_trades_dock_follows_broker_closes_on_either_tab_with_performance_close
             &mut |_, _, _, _| panic!("ledger paint must not spawn"),
             false,
         );
+        app.active_tab_mut().paper.land_report();
     };
     for i in [1, 0] {
         app.runtime.tabs.select(i);
@@ -401,7 +412,7 @@ fn a_warm_trades_dock_follows_broker_closes_on_either_tab_with_performance_close
                 .paper
                 .report_state()
                 .saved_rows_loaded()
-                .is_none(),
+                .is_some_and(|rows| rows.is_empty()),
             "invalidating a hidden ledger defers its disk read"
         );
     }
@@ -425,6 +436,7 @@ fn frame_tail_a_closed_report_consumes_the_hint_and_reads_the_saved_close_on_ope
     assert!(paper.report_state().snapshot().is_none());
     let (report, env) = paper.report_parts();
     report.open(&env);
+    report.finish_reads(&env);
     let output = frame(
         &mut app,
         &ctx,

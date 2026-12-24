@@ -443,5 +443,6 @@ function __quantickRun(input) {
     const plots = Array.from(__row, (value) => (value === undefined ? "NaN" : String(value)));
     results.push([plots, __alerts, __paint]);
   }
-  return { state: text, results };
+  // A preview before the first closed bar has no state yet; its text is not kept.
+  return { state: text ?? "", results };
 }

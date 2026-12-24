@@ -112,7 +112,7 @@ fn bars_control_double_strikes_at_rest_and_single_strikes_while_rebuilding() {
 
 #[test]
 fn bare_key_emits_well_and_centred_glyph() {
-    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, 1.0);
+    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, false, 1.0);
     assert_golden(
         &prims,
         &[
@@ -121,6 +121,45 @@ fn bare_key_emits_well_and_centred_glyph() {
             "text \"B\" 112,15 Centre Body@14 FlowKeyUpInk*1",
         ],
     );
+}
+
+#[test]
+fn the_band_ends_on_the_gear_then_the_lamp_and_each_press_asks_for_its_flip() {
+    let keys: Vec<BandKey> = band_keys(true, Some(false)).collect();
+    assert_eq!(keys.len(), 2);
+    let (gear, lamp) = (keys[0], keys[1]);
+    assert_eq!(lamp.control, PanelControl::Lights);
+    assert_eq!(
+        (lamp.name, lamp.lit, lamp.sunk),
+        (LIGHTS_NAME, false, false)
+    );
+    assert_eq!(lamp.press, HeaderIntent::SetLights(true));
+    assert_eq!(gear.control, PanelControl::Gear);
+    assert_eq!((gear.name, gear.lit, gear.sunk), (GEAR_NAME, false, true));
+    assert_eq!(gear.press, HeaderIntent::ToggleSettings);
+    let on: Vec<BandKey> = band_keys(false, Some(true)).collect();
+    assert!(on[1].lit && on[1].glyph != lamp.glyph);
+    assert_eq!(on[1].press, HeaderIntent::SetLights(false));
+    assert_eq!(
+        on[1].prims([0.0, 0.0, 20.0, 20.0], false, false, 1.0).len(),
+        1
+    );
+    // A one-ground theme has no lamp.
+    assert_eq!(
+        band_keys(false, None).collect::<Vec<_>>(),
+        [BandKey {
+            sunk: false,
+            ..gear
+        }]
+    );
+}
+
+#[test]
+fn a_lit_bare_key_is_its_glyph_alone_in_the_lamps_yellow() {
+    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, true, 1.0);
+    assert_golden(&prims, &["text \"B\" 112,15 Centre Body@14 #ffc83dff"]);
+    let unlit = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, false, 1.0);
+    assert_golden(&unlit, &["text \"B\" 112,15 Centre Body@14 FlowGearInk*1"]);
 }
 
 #[test]

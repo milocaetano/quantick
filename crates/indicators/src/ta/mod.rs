@@ -5,7 +5,7 @@
 //! push: windowed kernels keep running sums plus a ring of the last `len`
 //! inputs; `highest`/`lowest` use a monotonic deque. The exception is
 //! `pivothigh`/`pivotlow`, O(left + right) per bar (a strict-extreme test on
-//! both sides), bounded by the script compiler's kernel-length cap.
+//! both sides), bounded by the caller's lengths.
 //!
 //! - **`Clone` is cheap, not free**: a windowed kernel owns a `Vec<f64>` of
 //!   `len` (a preview snapshot of `ta.sma(close, 200)` copies 1.6 KB).

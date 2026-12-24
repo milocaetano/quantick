@@ -14,7 +14,7 @@ use quantick_session::paper::TradeCommand;
 use rust_decimal::Decimal;
 
 use crate::paper_chrome::{
-    financial_text, fmt_decimal, fmt_points, points_color, position_word, trade_action_ink,
+    display_decimal, financial_text, points_color, position_word, trade_action_ink,
 };
 use crate::theme;
 use quantick_paper::desk::ticket::offset_price;
@@ -139,7 +139,8 @@ impl BracketLeg {
             ui.label(egui::RichText::new(self.word).color(palette.text_muted()));
             match (&self.level, self.offset) {
                 (Some((level, _)), _) => {
-                    ui.label(egui::RichText::new(fmt_decimal(*level)).monospace().color(
+                    let text = display_decimal(*level);
+                    ui.label(egui::RichText::new(text).monospace().color(
                         if palette.resolved.dark {
                             leg_ink
                         } else {
@@ -156,7 +157,7 @@ impl BracketLeg {
                 }
                 (None, Some(offset)) => {
                     if ui
-                        .small_button(format!("Set {} pts", fmt_decimal(offset)))
+                        .small_button(format!("Set {} pts", display_decimal(offset)))
                         .on_hover_text(
                             "place this leg the ticket's offset away from the average entry",
                         )
@@ -219,7 +220,7 @@ fn identity_row(
                 );
             });
         ui.label(
-            egui::RichText::new(format!("@ {}", fmt_decimal(position.avg_price)))
+            egui::RichText::new(format!("@ {}", display_decimal(position.avg_price)))
                 .monospace()
                 .color(palette.text_primary()),
         );
@@ -245,7 +246,7 @@ fn reward_to_risk(ui: &mut egui::Ui, position: &Position) {
     let reward = target.saturating_sub(position.avg_price).abs();
     if risk > Decimal::ZERO {
         ui.label(
-            egui::RichText::new(format!("R:R {}", fmt_points(reward / risk)))
+            egui::RichText::new(format!("R:R {}", display_decimal(reward / risk)))
                 .monospace()
                 .color(palette.text_muted()),
         )
@@ -264,7 +265,7 @@ fn actions(
     ui.add_space(4.0);
     let half = (ui.available_width() - ui.spacing().item_spacing.x) / 2.0;
     let word = position_word(position.side);
-    let qty = fmt_decimal(position.quantity);
+    let qty = display_decimal(position.quantity);
     let mut command = None;
     let reverse = format!("{} Reverse", icons::ARROWS_LEFT_RIGHT);
     ui.horizontal(|ui| {

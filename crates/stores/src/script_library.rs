@@ -1,12 +1,12 @@
-//! The script library: where `.pine` and `.js` sources come from.
+//! The script library: where `.js` sources come from.
 //!
-//! Embedded starter scripts plus the `.pine` and `.js` files in the indicators
+//! Embedded starter scripts plus the `.js` files in the indicators
 //! directory (created on first scan). The window hands the directory in;
 //! nothing here reads the environment. The scan runs once at startup; the
 //! window reloads a loaded file-backed script when its mtime changes.
 
 use crate::StoreError;
-use quantick_indicators::script_runtime::{ScriptLanguage, is_javascript};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, is_javascript};
 use std::path::{Path, PathBuf};
 
 mod catalog;
@@ -117,8 +117,7 @@ impl ScriptLibrary {
             .collect()
     }
 
-    /// Embedded scripts plus the `.pine` and `.js` files in `dir`, without
-    /// creating it.
+    /// Embedded scripts plus the `.js` files in `dir`, without creating it.
     pub fn scan_dir(dir: &Path) -> Self {
         match std::fs::read_dir(dir) {
             Ok(read) => Self::listed(dir, read),
@@ -137,10 +136,9 @@ impl ScriptLibrary {
         }
     }
 
-    /// The strategy library: the embedded scripts plus the `.pine` and `.js`
-    /// files of `dir`, from one read, for a caller that reports
-    /// how the folder read itself: `Ok(true)` found and listed, `Ok(false)`
-    /// for the default folder (`is_default`) that does not exist — no folder,
+    /// The strategy library: the embedded scripts plus the `.js` files of
+    /// `dir`, from one read, for a caller that reports how the folder read
+    /// itself: `Ok(true)` found and listed, `Ok(false)` for the default folder (`is_default`) that does not exist — no folder,
     /// not a fault. The embedded scripts stand in for both misses.
     ///
     /// # Errors
@@ -156,29 +154,27 @@ impl ScriptLibrary {
         }
     }
 
-    /// Embedded scripts plus the files `read` lists from `dir` in a
-    /// [`ScriptLanguage`], any case: on Windows `EMA.PINE` is a `.pine` file.
+    /// Embedded scripts plus the `.js` files `read` lists from `dir`, any
+    /// case: on Windows `EMA.JS` is a `.js` file.
     fn listed(dir: &Path, read: std::fs::ReadDir) -> Self {
         let mut entries = Self::embedded();
         let mut files: Vec<PathBuf> = read
             .filter_map(Result::ok)
             .filter(|entry| entry.file_type().is_ok_and(|t| t.is_file()))
             .map(|entry| entry.path())
-            .filter(|path| ScriptLanguage::of(&path.to_string_lossy()).is_some())
+            .filter(|path| is_javascript(&path.to_string_lossy()))
             .collect();
-        // Deterministic menu order whatever the OS returns, JavaScript first.
-        files.sort_by_key(|path| (!is_javascript(&path.to_string_lossy()), path.clone()));
+        // Deterministic menu order whatever the OS returns.
+        files.sort();
         for path in files {
             let name = path
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_else(|| path.display().to_string());
-            // A same-named file never shadows a bundled script, nor one the
-            // library once bundled.
+            // A same-named file never shadows a bundled script.
             if entries
                 .iter()
                 .any(|entry| entry.name.eq_ignore_ascii_case(&name))
-                || retired(&name).is_some()
             {
                 continue;
             }
@@ -230,7 +226,7 @@ impl ScriptLibrary {
     ///
     /// # Errors
     ///
-    /// A name that is not `letters-digits_.pine`, one already taken, or a
+    /// A name that is not `letters-digits_.js`, one already taken, or a
     /// write that failed.
     pub fn save_as(&mut self, name: &str, source: &str) -> Result<ScriptDocument, StoreError> {
         self.create_document(name, source)
@@ -242,6 +238,8 @@ impl ScriptLibrary {
         loaded.unwrap_or_else(|| LoadedScript::Missing {
             message: if retired(name) == Some(None) {
                 format!("{name} was a built-in indicator and has been removed from the library")
+            } else if is_pine(name) {
+                format!("{name}: {NOT_JAVASCRIPT}")
             } else {
                 format!("{name} is not in the script library")
             },
@@ -258,6 +256,13 @@ impl ScriptLibrary {
             },
         })
     }
+}
+
+/// Whether `name` is a `.pine` file, any case.
+fn is_pine(name: &str) -> bool {
+    Path::new(name)
+        .extension()
+        .is_some_and(|extension| extension.eq_ignore_ascii_case("pine"))
 }
 
 /// The name a saved `name` goes by now: a retired built-in's JavaScript twin,
@@ -310,9 +315,13 @@ impl ScriptLibraryPort for ScriptLibrary {
     }
 
     fn read(&self, id: &str) -> Result<ScriptDocument, StoreError> {
-        let index = self
-            .index_of(id)
-            .ok_or_else(|| StoreError::not_found(format!("unknown script: {id}")))?;
+        let index = self.index_of(id).ok_or_else(|| {
+            if is_pine(id) {
+                StoreError::invalid(NOT_JAVASCRIPT)
+            } else {
+                StoreError::not_found(format!("unknown script: {id}"))
+            }
+        })?;
         let entry = &self.entries[index];
         Ok(ScriptDocument {
             id: entry.name.clone(),
