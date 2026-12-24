@@ -1,11 +1,9 @@
-//! The position card: the ticket's first block, as a view that decides
-//! nothing.
+//! The position card: the ticket's first block, a view that decides nothing.
 //!
-//! [`PositionCard`] reads a snapshot of the position and the ticket's
-//! offsets and paints them; every press comes back as a [`TradeCommand`] the
-//! ticket sends once the card is drawn. The card never
-//! reaches the account itself, so what it shows and what a press does are
-//! two separate readings a test can hold apart.
+//! [`PositionCard`] paints a snapshot of the position and the ticket's offsets;
+//! every press comes back as a [`TradeCommand`] the ticket sends once the card
+//! is drawn. The card never reaches the account itself, so what it shows and
+//! what a press does are two separate readings a test can hold apart.
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
@@ -19,11 +17,9 @@ use crate::paper_chrome::{
 use crate::theme;
 use quantick_paper::desk::ticket::offset_price;
 
-/// The snapshot the card paints from: the position, if any, and the few
-/// account and ticket readings its rows need.
+/// What the card paints from: the position, if any, and what its rows need.
 pub(super) struct PositionCard<'a> {
-    /// The chip the card leads with, the HUD's own: `SIM LONG 2`; empty while
-    /// flat, and with no `position` it says why that is not known.
+    /// The HUD's own chip: `SIM LONG 2`, empty while flat, or that it is not known.
     pub chip: String,
     pub position: Option<&'a Position>,
     pub mark: Option<Decimal>,
@@ -44,9 +40,8 @@ pub(super) struct PositionCard<'a> {
 
 impl PositionCard<'_> {
     /// A one-row FLAT card while flat (with the session's realized points),
-    /// the same row with a Flatten while the position is not known, the full
-    /// card while a position is open — identity, brackets with
-    /// their P&L, the R:R read, and the actions.
+    /// with a Flatten while the position is not known, the full card while one
+    /// is open — identity, brackets with their P&L, the R:R read, the actions.
     ///
     /// A bracket edit is returned before the action rows are drawn, exactly
     /// as it was applied before them when the card wrote the account itself;
@@ -67,14 +62,12 @@ impl PositionCard<'_> {
 
     fn flat_row(&self, ui: &mut egui::Ui) -> Option<TradeCommand> {
         let palette = theme::get(ui.ctx());
-        let known = self.chip.is_empty();
-        let (word, ink) = if known {
-            ("FLAT", palette.text_muted())
-        } else {
-            (self.chip.as_str(), palette.warn())
+        let (word, ink) = match self.chip.as_str() {
+            "" => ("FLAT", palette.text_muted()),
+            unknown => (unknown, palette.warn()),
         };
         ui.label(egui::RichText::new(word).monospace().color(ink));
-        if !known && ui.button("Flatten all").clicked() {
+        if !self.chip.is_empty() && ui.button("Flatten all").clicked() {
             return Some(TradeCommand::Flatten);
         }
         ui.label(financial_text(
