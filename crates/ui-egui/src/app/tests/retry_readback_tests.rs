@@ -621,6 +621,10 @@ fn stateful_plan() -> Vec<(&'static str, u32, Expect, Payload)> {
         }),
         // Shown here and left below: the leave needs the show.
         ("home.show", 1, Moves, |_, _| json!({})),
+        ("settings.appearance.open", 1, Moves, |app, _| {
+            app.surfaces.chart_settings.model_state.close();
+            json!({})
+        }),
         // Live: flips the perf readings from what they read now.
         (
             "settings.set",

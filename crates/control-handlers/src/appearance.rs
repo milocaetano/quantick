@@ -14,8 +14,9 @@ use quantick_control_host::{actions::ActionRegistry, projection::ProjectionRegis
 use quantick_control_wire::appearance::{
     APPEARANCE, AppearanceSnapshot, ApplyInput, ApplyResult, MODULE_ID, SCOPE_ID,
 };
+use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use quantick_stores::appearance::{AppearanceError, AppearanceStore};
+use quantick_stores::appearance::{AppearanceError, AppearanceStore, Builtin};
 use serde_json::json;
 
 /// The appearance owner, lent for one call.
@@ -43,6 +44,17 @@ impl<'a, T: AppearancePort + 'a> From<T> for Box<dyn AppearancePort + 'a> {
     fn from(owner: T) -> Self {
         Box::new(owner)
     }
+}
+
+/// The call that applies `choice` and keeps it, as the trader's hand.
+#[must_use]
+pub fn by_hand(choice: Builtin) -> Invoke {
+    let input = ApplyInput {
+        source: None,
+        builtin: Some(choice.key().to_owned()),
+        persist: true,
+    };
+    Invoke::new(CommandId::new(APPEARANCE.id), &input)
 }
 
 /// # Errors
@@ -96,11 +108,11 @@ impl<H: Lend<Appearance> + ?Sized> Call<H> for ApplyInput {
     fn run<A: JournalAccess>(
         input: Self,
         host: &mut H,
-        _: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<ApplyResult, ControlError> {
         let mut owner = host.lend();
         let before = owner.appearance_store().revision();
-        apply_input(&mut *owner, input)?;
+        apply_input(&mut *owner, input, cx.by_hand())?;
         owner.publish_appearance();
         Ok(ApplyResult {
             changed: owner.appearance_store().revision() != before,
@@ -108,16 +120,17 @@ impl<H: Lend<Appearance> + ?Sized> Call<H> for ApplyInput {
         })
     }
 }
-pub fn apply_input<P: AppearancePort + ?Sized>(
+fn apply_input<P: AppearancePort + ?Sized>(
     host: &mut P,
     input: ApplyInput,
+    by_hand: bool,
 ) -> Result<(), ControlError> {
     match (input.source, input.builtin) {
         (Some(source), None) => host
             .appearance_store_mut()
             .apply_candidate(&source, input.persist),
         (None, Some(key)) => {
-            let builtin = quantick_stores::appearance::Builtin::parse(&key)
+            let builtin = Builtin::parse(&key)
                 .ok_or_else(|| ControlError::invalid_request("builtin must be dark or light"))?;
             host.appearance_store_mut()
                 .apply_builtin(builtin, input.persist)
@@ -128,10 +141,13 @@ pub fn apply_input<P: AppearancePort + ?Sized>(
             ));
         }
     }
-    .map_err(refusal)?;
+    .map_err(|error| refusal(error, by_hand))?;
     Ok(())
 }
-fn refusal(error: AppearanceError) -> ControlError {
+/// The trader's own hand reads the store's own words; a connection reads which
+/// kind of write failed.
+fn refusal(error: AppearanceError, by_hand: bool) -> ControlError {
+    let words = by_hand.then(|| error.to_string());
     let (code, field, message) = match error {
         AppearanceError::Invalid(error) => ("invalid_theme", error.field, error.message),
         AppearanceError::Io(error) => (
@@ -143,7 +159,7 @@ fn refusal(error: AppearanceError) -> ControlError {
             ),
         ),
     };
-    let mut error = ControlError::invalid_request(message);
+    let mut error = ControlError::invalid_request(words.unwrap_or(message));
     error.context.details = Some(json!({"code": code, "field": field}));
     error
 }
