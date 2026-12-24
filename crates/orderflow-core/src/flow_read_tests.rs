@@ -567,6 +567,38 @@ fn reductions_are_cut_where_the_total_leaves_the_precision_band() {
     }
 }
 
+/// A level that shrinks 5% at a time is reported each time it adds up to more
+/// than 10% below the size its run opened with, and the reports chain: nothing
+/// between the first size and the last reported one is lost.
+#[test]
+fn a_slow_decline_is_read_once_it_adds_up_past_the_band() {
+    let mut history = LiquidityHistory::new(config());
+    let (bids, asks) = (vec![level("100", "1000")], vec![level("102", "10")]);
+    let snapshot = BookSnapshot::new(10, bids, asks, BookCoverage::Full);
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    let steps = [
+        (200, "950"),
+        (300, "902"),
+        (400, "857"),
+        (500, "814"),
+        (600, "773"),
+        (700, "734"),
+        (800, "697"),
+    ];
+    for (id, (at_ms, quantity)) in (11..).zip(steps) {
+        let delta = BookDelta::new(id, id, vec![level("100", quantity)], vec![]);
+        history.apply_delta(at_ms, &delta).unwrap();
+    }
+    let (events, _) = paged(100, 10_000, MAX_FLOW_ITEMS, |w, v| {
+        history.reductions(w, 1, v)
+    });
+    let expected = [(400, "1000", "857"), (700, "857", "734")];
+    let expected: Vec<_> = expected
+        .map(|(at_ms, before, after)| (at_ms, 0, dec("100"), dec(before), dec(after)))
+        .into();
+    assert_eq!(reduction_facts(&events), expected);
+}
+
 /// Every fall past the precision band the full-depth fixture's updates make,
 /// from the quantity last reported for the level, and the largest gap seen
 /// between that quantity and the book, as a fraction of the larger.
