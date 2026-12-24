@@ -1,4 +1,4 @@
-//! The alarms indicator scripts raised this session, newest kept, for the
+//! The alarms armed scripts rang this session, newest kept, for the
 //! sound/toast delivery and the `alerts.script.history` read.
 //!
 //! Session-scoped and never persisted.
@@ -65,9 +65,9 @@ struct Label {
     chart: BarConfiguration,
 }
 
-/// A tab's market and chart labels by tag. Each closed bar carries its tag to
-/// the indicators and each alarm echoes it, so a switch between the close and
-/// the alarm's arrival cannot relabel it.
+/// A tab's market and chart labels by tag. Each alarm carries the tag of the
+/// bar that rang it, so a switch before the window delivers it cannot relabel
+/// it.
 #[derive(Debug, Default)]
 pub struct AlarmLabels {
     labels: VecDeque<Label>,

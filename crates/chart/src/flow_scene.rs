@@ -26,6 +26,8 @@ pub mod style_sample;
 pub mod uncovered;
 
 #[cfg(test)]
+mod bar_open_tests;
+#[cfg(test)]
 mod bbo_lines_tests;
 #[cfg(test)]
 mod bubble_support;

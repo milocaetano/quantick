@@ -22,21 +22,22 @@ fn history() -> LiquidityHistory {
 }
 
 #[test]
-fn a_confirming_book_is_carried_to_the_edge() {
+fn a_book_is_carried_to_the_edge_however_long_ago_its_last_update() {
     let history = history();
-    assert_eq!(
-        book_carry(&history, 1_000 + BOOK_CARRY_MAX_MS),
-        Some(BookCarry {
-            from_ms: 1_000,
-            until_ms: 1_000 + BOOK_CARRY_MAX_MS
-        })
-    );
+    for edge_ms in [1_001, 1_500, 1_501, 61_000, 3_601_000] {
+        assert_eq!(
+            book_carry(&history, edge_ms),
+            Some(BookCarry {
+                from_ms: 1_000,
+                until_ms: edge_ms
+            })
+        );
+    }
 }
 
 #[test]
-fn nothing_is_carried_past_the_bound_or_onto_the_confirmation() {
+fn nothing_is_carried_onto_the_last_update_or_behind_it() {
     let history = history();
-    assert_eq!(book_carry(&history, 1_001 + BOOK_CARRY_MAX_MS), None);
     assert_eq!(book_carry(&history, 1_000), None, "nothing to carry");
     assert_eq!(book_carry(&history, 900), None, "an edge behind the book");
 }

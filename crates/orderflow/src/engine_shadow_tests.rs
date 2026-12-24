@@ -566,7 +566,6 @@ fn shadow_run(drive: Drive) -> Result<usize, String> {
                         frame.live_edge,
                         frame.on_newest_bar,
                         frame.volume_dots.clone(),
-                        frame.current_book_live,
                     )
                 };
                 if frame(cached) != frame(fresh) {
