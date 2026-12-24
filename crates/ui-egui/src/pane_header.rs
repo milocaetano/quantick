@@ -13,11 +13,12 @@ use quantick_chart::flow_band::{
 };
 use quantick_chart::pane_header::layer_glyph::{self, GLYPH_BOX};
 use quantick_chart::pane_header::{
-    CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FLOW_CONTROLS_PX, FlowHeaderState,
-    GEAR_END_PX, GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent,
-    HeaderWidths, INDICATORS_LABEL, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX,
-    SEGMENT_HEIGHT_PX, SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_fit, mark_px,
-    sample_fraction, sample_value_text, section_layer, segment_px, side_word, side_words_px,
+    CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FlowHeaderState, GEAR_END_PX,
+    GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent, HeaderWidths,
+    INDICATORS_LABEL, LAMP_END_PX, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX,
+    SEGMENT_HEIGHT_PX, SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_controls_px, flow_fit,
+    mark_px, sample_fraction, sample_value_text, section_layer, segment_px, side_word,
+    side_words_px,
 };
 use quantick_engine::bar_selection::{BarInputAvailability, BarSelection};
 use quantick_orderflow::LaneSide;
@@ -114,7 +115,9 @@ pub fn draw_marked(
     let inner = strip.shrink2(CONTENT_PADDING);
     let inner = inner.with_max_x(inner.right() - quantick_workspace::canvas::PANE_MENU_BUTTON_PX);
     let inner = inner.with_min_x((inner.left() + FRAME_PX).min(inner.right()));
-    let bare_controls_px = row.flow.map_or(0.0, |_| FLOW_CONTROLS_PX);
+    let lamp = palette.resolved.has_lit_flow().then_some(row.lights_on);
+    let lamp_px = lamp.map_or(0.0, |_| LAMP_END_PX);
+    let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(lamp.is_some()));
     let word_widths = [LaneSide::Trail, LaneSide::Tape].map(|side| {
         let word = row
             .flow
@@ -158,7 +161,7 @@ pub fn draw_marked(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         left += mark_px(size[0]) + GROUP_GAP_PX;
     }
-    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX);
+    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + lamp_px);
     if let Some(dots) = row.chip.as_ref().filter(|_| fit.chip) {
         let ink = palette.flow_ink();
         loading::draw_chip(ui, chip_right, strip, dots, fit.chip_words, ink);
@@ -176,8 +179,12 @@ pub fn draw_marked(
         let room = inner.with_min_x(left);
         side_control(&band, room, salt, segments, words, painted, &mut intent);
         let height = palette.layout(SEGMENT_HEIGHT_PX);
-        let gear = key_rect(inner.right() - GEAR_KEY_PX, GEAR_KEY_PX, inner, height);
-        settings_gear(&band, gear, salt, row.settings_open, painted, &mut intent);
+        let mut key_left = inner.right() - lamp_px - GEAR_KEY_PX;
+        for key in header_scene::band_keys(row.settings_open, lamp) {
+            let rect = key_rect(key_left, GEAR_KEY_PX, inner, height);
+            key_left = rect.right() + SEGMENT_GAP_PX;
+            bare_key(&band, rect, salt, &key, painted, &mut intent);
+        }
     }
     intent
 }
@@ -415,56 +422,44 @@ pub fn draw_docked_capsule(
     Some(rect)
 }
 
-/// The bare gear, sunk into a well while the panel is open. Left click opens or
-/// closes; right click is the two-item menu.
-fn settings_gear(
+/// A bare key at the flow band's right end, drawn and named by the scene: a
+/// click sends its press, and a right click on the gear lists the sections.
+fn bare_key(
     ui: &egui::Ui,
     rect: egui::Rect,
     salt: u64,
-    open: bool,
+    key: &header_scene::BandKey,
     painted: &mut PaintedControls,
     intent: &mut Option<Intent>,
 ) {
-    let id = ui.scope_id().with(("pane_settings_gear", salt));
-    let control = HeaderControl::Settings(PanelControl::Gear);
-    let response = bare_key(ui, (rect, id), (icons::GEAR, open), control, painted);
-    if response.clicked() {
-        *intent = Some(Intent::Request(HeaderIntent::ToggleSettings));
-    }
-    let key = Some(shortcuts::ORDERFLOW_SETTINGS_SHORTCUT);
-    let response = response.on_hover_ui(|ui| {
-        ui.label(with_key(ui.ctx(), "Order flow settings", key));
-    });
-    crate::menus::context_menu(&response, |ui| {
-        for section in PanelSection::ALL {
-            if ui.button(section.title()).clicked() {
-                *intent = Some(Intent::Request(HeaderIntent::OpenLayerSettings(
-                    section_layer(section),
-                )));
-                ui.close();
-            }
-        }
-    });
-}
-
-/// A bare key on the flow band, recorded as `control`: `glyph` in the gear's
-/// ink, the key-up ink while hovered or pressed, the pressed plate while
-/// `open` or held down.
-fn bare_key(
-    ui: &egui::Ui,
-    (rect, id): (egui::Rect, egui::Id),
-    (glyph, open): (&str, bool),
-    control: HeaderControl,
-    painted: &mut PaintedControls,
-) -> egui::Response {
     let palette = theme::get(ui.ctx());
+    let id = ui.scope_id().with(("pane_band_key", key.name, salt));
     let response = ui.interact(rect, id, egui::Sense::click());
-    let pressed = open || response.is_pointer_button_down_on();
+    let pressed = key.sunk || response.is_pointer_button_down_on();
     let font_scale = palette.body_font(SEGMENT_GLYPH_PX).size / SEGMENT_GLYPH_PX;
-    let prims = header_scene::bare_key(boxed(rect), glyph, pressed, response.hovered(), font_scale);
+    let prims = key.prims(boxed(rect), pressed, response.hovered(), font_scale);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
-    record(ui, control, rect, painted);
-    response
+    record(ui, HeaderControl::Settings(key.control), rect, painted);
+    if response.clicked() {
+        *intent = Some(Intent::Request(key.press));
+    }
+    let gear = key.control == PanelControl::Gear;
+    let shortcut = gear.then_some(shortcuts::ORDERFLOW_SETTINGS_SHORTCUT);
+    let response = response.on_hover_ui(|ui| {
+        ui.label(with_key(ui.ctx(), key.name, shortcut));
+    });
+    if gear {
+        crate::menus::context_menu(&response, |ui| {
+            for section in PanelSection::ALL {
+                if ui.button(section.title()).clicked() {
+                    *intent = Some(Intent::Request(HeaderIntent::OpenLayerSettings(
+                        section_layer(section),
+                    )));
+                    ui.close();
+                }
+            }
+        });
+    }
 }
 
 /// A child ui over `rect` whose paint stays inside `clip`, so what it draws is

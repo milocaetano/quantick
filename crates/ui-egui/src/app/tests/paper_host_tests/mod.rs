@@ -756,41 +756,6 @@ fn a_revealed_page_survives_the_ledgers_lazy_first_load() {
     assert_eq!(paper.report_state().revealed_pages(), 1);
 }
 
-#[test]
-fn a_close_refreshes_an_open_report_by_itself() {
-    let utc = TzOffset::new(0);
-    let mut paper = PaperTrading::new();
-    paper.set_symbol("FRESH");
-    {
-        let (state, env) = paper.report_parts();
-        state.open(&env)
-    };
-    paper
-        .report_state_mut()
-        .ensure_report_view(utc, quantick_paper::pnl::PnlReader::plain());
-    assert!(
-        paper.report_state().view_rows().expect("view").is_empty(),
-        "nothing saved yet"
-    );
-
-    paper.seed(&print(0, 100));
-    paper.market(Side::Buy);
-    paper.on_trade(&print(1, 100));
-    let events = paper.core_mut().dispatch(Command::ClosePosition);
-    paper.core_mut().handle_events(events);
-    paper.on_trade(&print(2, 105));
-
-    paper
-        .report_state_mut()
-        .ensure_report_view(utc, quantick_paper::pnl::PnlReader::plain());
-    let view = paper.report_state().view_rows().expect("refreshed");
-    assert_eq!(
-        view.len(),
-        1,
-        "the close re-read the journal without a manual refresh"
-    );
-}
-
 /// The account calls the window tests arrange through; spelled
 /// `.account.x()` at each of ~60 call sites, rustfmt wraps them into more
 /// lines than these forwarders cost.
@@ -807,6 +772,16 @@ impl PaperTrading {
 
     pub(crate) fn report_state_mut(&mut self) -> &mut crate::paper_report::ReportState {
         &mut self.account_mut().report
+    }
+
+    /// Wait for the journal reads the report and the ledger asked for, and
+    /// cut the report they give.
+    pub(crate) fn land_report(&mut self) {
+        let (report, env) = self.account_mut().report_parts();
+        report.finish_reads(&env);
+        if report.report_open() {
+            report.ensure_report_view(TzOffset::new(0), env.pnl);
+        }
     }
 
     pub(crate) fn redirect_history_dir(&mut self, dir: std::path::PathBuf) {

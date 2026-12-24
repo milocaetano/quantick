@@ -715,11 +715,12 @@ fn ask_type_intents_write_nothing_and_queue_the_ask() {
 }
 
 #[test]
-fn header_view_sample_and_window_land_on_the_flow_door() {
+fn header_lights_view_sample_and_window_land_on_the_flow_door() {
     let mut pane = Pane::on("tick:50", flow());
     let mut actions = LayerActions::default();
     let lane = LaneWindow::Fixed { ms: 30_000 };
     for intent in [
+        HeaderIntent::SetLights(true),
         HeaderIntent::SetView(LaneView::TapeOnly),
         HeaderIntent::SetSample(BubbleSample::Tape, 1.5),
         HeaderIntent::SetLaneWindow(lane),
@@ -728,6 +729,7 @@ fn header_view_sample_and_window_land_on_the_flow_door() {
         apply_header(pane.write(), &mut actions, intent);
     }
     let flow = pane.flow.as_ref().expect("still a flow pane");
+    assert!(flow.settings_panel.lights_on());
     assert_eq!(flow.cached_config().live_lane.view(), LaneView::TapeOnly);
     // The gain has no port method: the header writes the config itself.
     assert_eq!(flow.bubble_display_scale(BubbleScaleTarget::Tape), 1.5);
