@@ -499,17 +499,25 @@ fn a_position_without_net_is_unknown_and_only_when_inferred() {
         (json!({"net": -2, "inferred": false}), None),
         (json!({"net": "", "inferred": true}), None),
         (json!({"net": "-2"}), None),
+        (json!({"net": "-2", "inferred": null}), None),
+        (json!({"net": "-2", "inferred": "true"}), None),
+        (json!({"net": true, "inferred": true}), None),
+        (json!({"net": ["-2"], "inferred": true}), None),
+        // A misspelt key is not read, so the position is unknown and never zero.
+        (json!({"Net": "-2", "inferred": true}), Some(None)),
+        (json!({"Net": "-2", "inferred": false}), None),
     ] {
         let mut alone = fields.clone();
         alone["symbol"] = json!("X");
         let nested = json!({"type": "exec_snapshot", "request": 1, "symbol": "X", "orders": [],
             "position": alone, "complete": true});
         alone["type"] = json!("position_report");
-        let position = match PluginToHostMsg::deserialize(&alone) {
+        let read = |line: &Value| serde_json::from_str::<PluginToHostMsg>(&line.to_string());
+        let position = match read(&alone) {
             Ok(PluginToHostMsg::PositionReport(position)) => Some(position),
             _ => None,
         };
-        let in_snapshot = match PluginToHostMsg::deserialize(&nested) {
+        let in_snapshot = match read(&nested) {
             Ok(PluginToHostMsg::ExecSnapshot { position, .. }) => Some(position),
             _ => None,
         };

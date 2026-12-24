@@ -209,7 +209,7 @@ its `hello`, and again when the link changes.
 | `position_report` | `symbol: String`, `net?: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`, negative when short. It includes every fill reported before it. A plugin that cannot assure that, or has no link to the broker, says `inferred: true`. Without `net` (absent or null) the position is unknown, never zero; that needs `inferred: true` and no `avg_price`. |
 | `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the `order_amend` or `order_cancel` that carried `request`. |
 | `flatten_result` | `request: u64`, `sent: bool`, `orders: order_report[]`, `text?: String` | Answer to `flatten`, by rule 12. |
-| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. An absent `net` alone does not make it `false`. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core or sent for a flatten. After a plugin restart, an order it never sent to the broker may be missing. |
+| `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. An absent `net` alone does not make it `false`. The core refuses a snapshot whose `position` names another symbol. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core or sent for a flatten. After a plugin restart, an order it never sent to the broker may be missing. |
 | `quote_reference` | as above | The existing message, carrying the watched symbol's last price. |
 
 ### Execution Enumerations
@@ -261,8 +261,8 @@ its `hello`, and again when the link changes.
     same `request` again sends nothing and repeats the answer, if there is one. The
     plugin drops its queued orders of the symbol and cancels those rule 6 lets it.
     Once the cancels are answered, or after 2 s, it closes what is then open, never
-    more than the position the broker shows, or the one it infers if it can only
-    infer, corrected by the fills it has seen that this does not include. One venue
+    more than the position the broker shows, or the one the plugin infers: the last
+    one the broker stated since the plugin started, plus the fills since. One venue
     call for all of this is fine. A flatten that arrives before an earlier one of the
     symbol has sent its closing orders replaces it: the earlier one sends none and
     answers `sent: false`. The 2 s still count from the arrival of the first flatten
@@ -278,17 +278,22 @@ its `hello`, and again when the link changes.
 
 ### Position Without `net`
 
-- A plugin leaves `net` out when it cannot tell the sign, when an order was changed
-  outside it after a fill and the broker does not show the position, or when it
-  cannot tell whether a known fill is already included. A position that only lacks
-  known fills is corrected and sent with `inferred: true`, as in rule 11.
-- Only a later report with `net` ends this, never fills alone.
-- A flatten then cancels, closes nothing and is answered `sent: false` with a `text`
-  that says so, unless the broker has a call of its own that closes the whole
-  position.
-- Meanwhile the core sends no close, reverse or protective set, which it would have
-  to size from the position. Protective orders already there stay, and a cancel, a
-  flatten and the kill switch still go.
+- A plugin leaves `net` out when it cannot work it out from a position it knew plus
+  the fills since: the broker has not stated one since the plugin started; the sign
+  is not known; an order was changed outside the plugin after a fill and the broker
+  does not show the position; or a known fill may or may not be included. This holds
+  on a simulator too, and a plugin never adds up the day's orders instead.
+- `net` is sent as soon as it is known. Only a report with `net` ends this, never
+  fills alone. A position that only lacks known fills is corrected and sent with
+  `inferred: true`, as in rule 11.
+- A flatten then cancels, closes nothing and is answered `sent: false`. Its `text`
+  says so, and that a stop was cancelled too. A broker's own call that closes the
+  whole position is still used.
+- Meanwhile the core sends no entry, close, reverse or protective set on that login
+  and symbol. Protective orders already there stay, and a cancel, a flatten and the
+  kill switch still go.
+- After a position line it refuses, the core treats the position as unknown until it
+  reads another: never as the old number, never as zero.
 
 ### What the Core Does
 
@@ -313,8 +318,10 @@ its `hello`, and again when the link changes.
   had to wait always loses its entry half, and the trader is told.
 - Every exit and every protective set is sized when it is sent, never larger than the
   position corrected by the reported fills it does not include. If that position is
-  `inferred`, the trader reads that it may already be closed. An exit that would not
-  reduce the open position is not sent, except a flatten, which still cancels.
+  `inferred`, the trader reads that it may already be closed; without `net`, that it
+  may be open. A close that waits when `net` becomes unknown is dropped, and the
+  trader is told. An exit that would not reduce the open position is not sent, except
+  a flatten, which still cancels.
 - Whenever an order of a protective set, sent or held back, could fill more than the
   open position or is on the wrong side for it, whatever changed the position, the
   core cancels the set and, once that is final, sends one for what is open; at a
@@ -341,6 +348,8 @@ its `hello`, and again when the link changes.
   may execute beside the next one and reverse the position.
 - A protective order may fill beside a close until its cancel is confirmed, which may
   never happen.
+- A flatten or the kill switch at a position without `net` cancels the plugin's
+  orders, stops included, and closes nothing: what is open then has no stop.
 - A core that ends within the 2 s of a flatten's cancels, or before it sends the set
   that replaces one, may leave the position without its stop.
 - A core that restarts may forget an unknown order the broker does not list. If it
@@ -358,6 +367,8 @@ One session in order, one line per message; repetitive reports are left out and
 {"type":"exec_account","login":100200,"server":"example-server","company":"Example Broker","trade_mode":"demo","margin_mode":"netting","balance":"10000.00","currency":"BRL"}
 {"type":"exec_status","entries":"allowed"}
 {"type":"exec_watch","symbol":"WINZ26"}
+{"type":"position_report","symbol":"WINZ26","inferred":true}
+{"type":"position_report","symbol":"WINZ26","net":"0","inferred":false}
 {"type":"quote_reference","symbol":"WINZ26","timestamp_ms":1798000000000,"last":"168050"}
 {"type":"order_place","id":"k7f2-1","symbol":"WINZ26","side":"buy","kind":"limit","role":"entry","quantity":"2","price":"168000"}
 {"type":"order_report","id":"k7f2-1","own":true,"venue_ref":"998876","symbol":"WINZ26","side":"buy","kind":"limit","role":"entry","status":"partially_filled","quantity":"2","filled":"1","avg_price":"168000","price":"168000"}
