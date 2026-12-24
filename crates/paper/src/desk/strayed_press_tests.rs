@@ -94,19 +94,25 @@ fn moved(frame: ChartFrame, from: Point, at: Point) -> ChartFrame {
     }
 }
 
+/// What a hand may hold when the button goes down: nothing, either key, or
+/// either side armed.
+fn held() -> impl Iterator<Item = (Desk, HeldKeys)> {
+    let bare = (Desk::default(), HeldKeys::default());
+    let hands = hands().into_iter();
+    std::iter::once(bare).chain(hands.map(|hand| (hand.desk(), hand.frame(IDLE).keys)))
+}
+
 /// A flick within the press's frame, onto a target or off it, from the plot and
 /// from the price axis, held after or let go at once, with either key held,
 /// either side armed or a bare hand: it cancels, closes, places and grabs
 /// nothing, and the ticket stays armed.
 #[test]
-fn a_flick_within_the_presss_frame_takes_nothing() {
+fn a_flick_within_the_press_frame_takes_nothing() {
     let mut wrong = Wrong::default();
     let dir = ScratchDir::new("strayed-press");
     let (account, targets) = targets(&dir);
-    let held = hands()
-        .into_iter()
-        .map(|hand| (hand.desk(), hand.frame(IDLE).keys));
-    for (desk, keys) in held.chain([(Desk::default(), HeldKeys::default())]) {
+    for (desk, keys) in held() {
+        let armed = desk.armed;
         for (what, target, _) in &targets {
             let beside = [
                 Point::new(chart().right() + 3.0, target.y),
@@ -130,12 +136,9 @@ fn a_flick_within_the_presss_frame_takes_nothing() {
                         let at = if *button == IDLE { from } else { to };
                         let axis = Some(&LinearAxis as &dyn PriceAxis);
                         let told = desk.handle_input(&account, &moved(still, from, at), axis);
-                        let row = format!(
-                            "{:?} {keys:?}, {what}, {from:?} to {to:?}: {button:?}",
-                            desk.armed
-                        );
-                        let got = (told.command, desk.gesture.drag);
-                        wrong.check(&got, &(None, PaperDrag::None), &row);
+                        let got = (told.command, desk.gesture.drag, desk.armed);
+                        let row = format!("{keys:?}, {what}, {from:?} to {to:?}: {button:?}");
+                        wrong.check(&got, &(None, PaperDrag::None, armed), &row);
                     }
                 }
             }
@@ -145,23 +148,33 @@ fn a_flick_within_the_presss_frame_takes_nothing() {
 }
 
 /// The same targets under a press that stays within a click of where it went
-/// down: each is taken as ever, whatever the hand holds over a control.
+/// down: a bare hand takes each as ever, and a control is taken whatever the
+/// hand holds.
 #[test]
 fn a_press_that_stays_takes_what_it_went_down_on() {
     let mut wrong = Wrong::default();
     let dir = ScratchDir::new("still-press");
     let (account, targets) = targets(&dir);
-    for (what, target, taken) in &targets {
-        for travel in [0.0, CLICK_TRAVEL_PX] {
-            let mut desk = Desk::default();
-            let press = ChartFrame {
-                primary_down: true,
-                ..frame(*target, false, true)
-            };
-            let at = Point::new(target.x - travel, target.y);
-            let told = desk.handle_input(&account, &moved(press, *target, at), Some(&LinearAxis));
-            let got = (told.command, desk.gesture.drag);
-            wrong.check(&got, taken, &format!("{what}, {travel} px off"));
+    for (index, (desk, keys)) in held().enumerate() {
+        for (what, target, taken) in &targets {
+            // An entry in the hand outranks a line, never a control.
+            if index > 0 && matches!(taken.1, PaperDrag::Order(_)) {
+                continue;
+            }
+            for travel in [0.0, CLICK_TRAVEL_PX] {
+                let mut desk = desk.clone();
+                let press = ChartFrame {
+                    primary_down: true,
+                    keys,
+                    ..frame(*target, false, true)
+                };
+                let at = Point::new(target.x - travel, target.y);
+                let press = moved(press, *target, at);
+                let told = desk.handle_input(&account, &press, Some(&LinearAxis));
+                let got = (told.command, desk.gesture.drag);
+                let row = format!("{keys:?} {:?}, {what}, {travel} px off", desk.armed);
+                wrong.check(&got, taken, &row);
+            }
         }
     }
     wrong.none();

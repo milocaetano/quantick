@@ -301,11 +301,8 @@ fn a_flick_onto_a_line_within_the_press_frame_does_not_select_it() {
     let from = on - egui::vec2(120.0, 60.0);
     let flick = [press_at(from, true), vec![egui::Event::PointerMoved(on)]].concat();
     for (press, selects) in [(press_at(on, true), true), (flick, false)] {
-        h.state_mut()
-            .active_tab_mut()
-            .flow_pane
-            .drawings
-            .select(None);
+        let flow = &mut h.state_mut().active_tab_mut().flow_pane;
+        flow.drawings.select(None);
         h.run_steps(2);
         step_with(&mut h, [press, press_at(on, false)]);
         let selected = h.state().active_tab().flow_pane.drawings.selected_id();
