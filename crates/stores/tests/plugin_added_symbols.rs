@@ -5,7 +5,9 @@
 use quantick_stores::config::{AppConfig, DeclaredLayout};
 use quantick_stores::symbol_catalog::SymbolCatalog;
 use quantick_stores::symbols_file::{self, SYMBOLS_FILE};
-use quantick_stores::ui_state::{SavedTab, Workspace, plan_opening};
+use quantick_stores::ui_state::plan_opening;
+use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::workspace_document::Workspace;
 
 mod plugin_launch;
 use plugin_launch::{home, launch};
