@@ -231,7 +231,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.bubbles.preset.apply",
         title: "Apply or reapply a named whole bubble look",
-        reach: "Order flow settings, the Tape's Bubble style pictures",
         keys: &[(
             Source::Authored,
             "whole-look preset selection permits same-name reapplication",
@@ -241,7 +240,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.bubbles.reset",
         title: "Reset the bubble look to the asset's factory preset",
-        reach: "Bubbles settings, reset bubble visuals",
         keys: &[(
             Source::Authored,
             "the reset button at the foot of the Bubbles settings",

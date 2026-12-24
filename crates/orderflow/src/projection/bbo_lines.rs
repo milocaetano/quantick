@@ -3,11 +3,11 @@
 //!
 //! A line holds its price until the top moves, then steps; it breaks at a gap,
 //! a new generation or an empty side. The carried stretch is its own line,
-//! flagged [`carried`](BboLine::carried) so the painter dims it.
+//! flagged [`carried`](BboLine::carried), and drawn as strong as the rest.
 
 use rust_decimal::Decimal;
 
-use super::lane_heat::{CARRIED_BOOK_ALPHA, book_carry};
+use super::lane_heat::book_carry;
 use super::model::PriceWindow;
 use crate::LiquidityHistory;
 use crate::config::painting::{BBO_LINE_ALPHA, BBO_LINE_WIDTH_PX, BBO_SHOWN_FROM_PT_PER_S};
@@ -33,18 +33,6 @@ pub struct BboLine<P> {
 pub type BboPath = BboLine<[f64; 2]>;
 
 impl<P> BboLine<P> {
-    /// The share of its side's colour the line is drawn at
-    /// ([`BBO_LINE_ALPHA`]): a carried line as much fainter as a carried
-    /// band ([`CARRIED_BOOK_ALPHA`]).
-    #[must_use]
-    pub fn alpha(&self) -> f32 {
-        if self.carried {
-            BBO_LINE_ALPHA * CARRIED_BOOK_ALPHA
-        } else {
-            BBO_LINE_ALPHA
-        }
-    }
-
     /// The same line on other vertices; `None` when one does not map.
     pub fn map<Q>(&self, point: impl FnMut(&P) -> Option<Q>) -> Option<BboLine<Q>> {
         Some(BboLine {
@@ -87,7 +75,7 @@ fn spans_time(points: &[StepPoint]) -> bool {
 /// The stepped best-bid and best-ask lines over `[from_ms, observed_until_ms)`,
 /// then, when `carried_until_ms` is past it, the top in force at
 /// `observed_until_ms` — a step starting exactly there included — carried
-/// out to there. Bid lines first, then ask, each in time order with its
+/// out to there, from `from_ms` when the top last changed before it. Bid lines first, then ask, each in time order with its
 /// carried line last.
 #[must_use]
 pub fn bbo_lines(
@@ -97,10 +85,14 @@ pub fn bbo_lines(
     carried_until_ms: Option<i64>,
 ) -> Vec<BboLine<StepPoint>> {
     let mut lines = Vec::new();
-    if observed_until_ms < from_ms {
-        return lines;
-    }
-    let steps: Vec<&BboStep> = trail.steps_between(from_ms, observed_until_ms).collect();
+    // A top last changed before the window has no step inside it: only the
+    // carried line is left to draw.
+    let steps: Vec<&BboStep> = if observed_until_ms < from_ms {
+        Vec::new()
+    } else {
+        trail.steps_between(from_ms, observed_until_ms).collect()
+    };
+    let carried_from_ms = observed_until_ms.max(from_ms);
     let held = trail
         .step_at(observed_until_ms)
         .filter(|step| step.generation.is_some());
@@ -140,12 +132,12 @@ pub fn bbo_lines(
             points,
         }));
         if let (Some(until_ms), Some(value)) = (carried_until_ms, held.and_then(price))
-            && until_ms > observed_until_ms
+            && until_ms > carried_from_ms
         {
             lines.push(BboLine {
                 side,
                 carried: true,
-                points: vec![(observed_until_ms, value), (until_ms, value)],
+                points: vec![(carried_from_ms, value), (until_ms, value)],
             });
         }
     }
@@ -154,8 +146,8 @@ pub fn bbo_lines(
 }
 
 /// The lines of the live tape on `timeline`, placed in `prices`: observed up
-/// to the book's last confirmation, carried from there to the lane's live
-/// edge while the book is current. Empty while
+/// to the book's last update, carried from there to the lane's live edge.
+/// Empty while
 /// [`LiveLaneStyle::bbo_lines`](crate::config::LiveLaneStyle::bbo_lines) is
 /// off, or with no lane.
 #[must_use]
@@ -258,7 +250,7 @@ pub fn bbo_strokes(
             };
             BboStroke {
                 side: path.side,
-                alpha: path.alpha(),
+                alpha: BBO_LINE_ALPHA,
                 points: decimate_columns(path.points.iter().map(at)),
             }
         })

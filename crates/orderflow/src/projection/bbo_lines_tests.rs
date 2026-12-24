@@ -1,5 +1,5 @@
 //! The best bid and best ask as stepped lines on the tape: golden step points
-//! from a fixture book, broken at every gap, carried dimmed to the live edge.
+//! from a fixture book, broken at every gap, carried to the live edge.
 
 use super::*;
 use crate::history::fixtures::bbo_history;
@@ -111,7 +111,7 @@ fn prices() -> PriceWindow {
 }
 
 #[test]
-fn the_lane_places_the_steps_on_its_own_clock_and_dims_the_carried_tail() {
+fn the_lane_places_the_steps_on_its_own_clock_and_marks_the_carried_tail() {
     let history = bbo_fixture();
     let timeline = timeline(1_800);
     let (lane_start, lane_end) = timeline.lane_bounds_ms().unwrap();
@@ -417,8 +417,37 @@ fn an_inverted_axis_keeps_each_side_outward() {
     assert_eq!((bid.1, ask.0), (100.0, 100.3));
 }
 
+/// A top that last changed before the window is still the top: both lines
+/// run across the whole lane, carried.
 #[test]
-fn each_line_sits_outward_of_its_price_and_fainter_while_carried() {
+fn a_top_older_than_the_window_is_carried_across_the_whole_lane() {
+    let history = bbo_fixture();
+    let latest_ms = history.latest_book_ms().unwrap();
+    for quiet_ms in [5_000, 3_600_000] {
+        let timeline = timeline(latest_ms + quiet_ms);
+        let (lane_start, lane_end) = timeline.lane_bounds_ms().unwrap();
+        assert!(
+            latest_ms < lane_start,
+            "the last change is out of the window"
+        );
+        let lines = bbo_lines(history.bbo(), lane_start, latest_ms, Some(lane_end));
+        let drawn: Vec<_> = (lines.iter())
+            .map(|line| (line.side, line.carried, line.points[0].0, line.points[1].0))
+            .collect();
+        assert_eq!(
+            drawn,
+            [
+                (RestingSide::Bid, true, lane_start, lane_end),
+                (RestingSide::Ask, true, lane_start, lane_end),
+            ],
+            "{quiet_ms} ms quiet"
+        );
+        assert_eq!(project_bbo_paths(&history, &timeline, prices()).len(), 2);
+    }
+}
+
+#[test]
+fn each_line_sits_outward_of_its_price_at_one_strength_observed_or_carried() {
     let path = |side, carried| BboPath {
         side,
         carried,
@@ -434,11 +463,7 @@ fn each_line_sits_outward_of_its_price_and_fainter_while_carried() {
         drawn,
         [
             (RestingSide::Ask, 50.0 - half, BBO_LINE_ALPHA),
-            (
-                RestingSide::Bid,
-                50.0 + half,
-                BBO_LINE_ALPHA * CARRIED_BOOK_ALPHA
-            ),
+            (RestingSide::Bid, 50.0 + half, BBO_LINE_ALPHA),
         ]
     );
 }

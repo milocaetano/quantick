@@ -166,7 +166,6 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.bubbles.tick.set",
     title: "Select tick-chart spheres for a config-mode asset independently of the tape",
-    reach: "Order flow settings, the Trail's Bubble style pictures; Bubbles settings, sphere opacity slider",
     keys: &[
         (
             Source::Authored,
