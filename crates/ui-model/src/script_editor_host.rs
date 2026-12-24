@@ -12,6 +12,7 @@ use crate::error::ModelError;
 use crate::indicator_layout::{PaneAt, PaneReads, saved_inputs_for, view_at};
 use crate::input_orders::InputOrders;
 use crate::script_editor::{Declared, Effect, Intent};
+use crate::script_problems::Found;
 use quantick_chart::indicator_registry::{IndicatorRegistry, TabSlot};
 use quantick_chart::indicator_views::IndicatorView;
 use quantick_control_wire::indicator_host::{IndicatorRefusal, NumericInputGate, ScriptView};
@@ -34,8 +35,9 @@ use std::time::Instant;
 #[path = "script_editor_host_tests.rs"]
 mod script_editor_host_tests;
 
-/// One finished validation: revision, document, error and what it declares.
-pub type CompileResult = (u64, ScriptDocument, Option<String>, Declared);
+/// One finished validation: revision, document, error, what it declares and
+/// what else the check found.
+pub type CompileResult = (u64, ScriptDocument, Option<String>, Declared, Found);
 
 /// What the host lends the editor's effects.
 pub trait EditorHost {
@@ -147,7 +149,8 @@ pub fn tick(host: &mut impl EditorHost, epoch: Instant, frame: Instant) {
 }
 
 /// The validation the host runs off the frame thread: a `.js` document
-/// loads on `runtime`, the engine the shell lends, as its pane would.
+/// loads on `runtime`, the engine the shell lends, as its pane would, and
+/// its text, as the panel shows it, is linted.
 #[must_use]
 pub fn validation(
     revision: u64,
@@ -163,15 +166,22 @@ pub fn validation(
                     strategy: declared.kind == ScriptKind::Strategy,
                 }
             })
-            .map_err(|error| error.to_string())
+            .map_err(|error| (error.to_string(), error.line))
     } else {
-        Err(NOT_JAVASCRIPT.to_owned())
+        Err((NOT_JAVASCRIPT.to_owned(), None))
     };
+    let mut found = Found::default();
+    if is_javascript(&document.id) {
+        found.lint = quantick_script_lint::check(&document.source.replace("\r\n", "\n"));
+    }
     let (declared, error) = match validated {
         Ok(declared) => (declared, None),
-        Err(error) => (Declared::default(), Some(error)),
+        Err((error, line)) => {
+            found.error_line = line.and_then(|line| u32::try_from(line).ok());
+            (Declared::default(), Some(error))
+        }
     };
-    (revision, document, error, declared)
+    (revision, document, error, declared, found)
 }
 
 /// The pending validation's outcome, if it has one; clears `pending` then.
@@ -179,11 +189,12 @@ pub fn validation(
 pub fn completion(pending: &mut Option<(u64, Receiver<CompileResult>)>) -> Option<Intent> {
     let (revision, receiver) = pending.as_ref()?;
     let intent = match receiver.try_recv() {
-        Ok((revision, document, error, declared)) => Intent::Completed {
+        Ok((revision, document, error, declared, found)) => Intent::Completed {
             revision,
             document,
             error,
             declared,
+            found,
         },
         Err(TryRecvError::Disconnected) => Intent::Failed {
             revision: *revision,

@@ -221,7 +221,7 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         read_only: false,
     };
     let good = document("v.js", closes("V", 9));
-    let (revision, _, error, declared) = validation(3, good, &FAKE_RUNTIME);
+    let (revision, _, error, declared, _) = validation(3, good, &FAKE_RUNTIME);
     assert_eq!((revision, error, declared.inputs.len()), (3, None, 1));
     assert!(!declared.strategy);
     let steady = document("v.js", STEADY.source.to_owned());
@@ -231,9 +231,14 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         ("v.pine", closes("V", 9), "Pine is no longer supported"),
     ];
     for (id, source, expected) in rows {
-        let (_, _, error, declared) = validation(4, document(id, source), &FAKE_RUNTIME);
+        let (_, _, error, declared, found) = validation(4, document(id, source), &FAKE_RUNTIME);
         assert!(error.is_some_and(|error| error.contains(expected)), "{id}");
         assert_eq!(declared, Declared::default(), "{id}");
+        assert_eq!(
+            found.lint.is_empty(),
+            id.ends_with(".pine"),
+            "only a .js is linted"
+        );
     }
 }
 
