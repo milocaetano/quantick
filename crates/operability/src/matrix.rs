@@ -50,9 +50,7 @@ fn preamble() -> String {
         "them against the interface and against the capability registry runs as\n",
         "`cargo test -p quantick-ui-egui operability`.\n",
         "\n",
-        "**Reach** names every door into the behaviour — a toolbar button, a menu\n",
-        "entry and a hotkey are three doors into one room, and the row is the\n",
-        "room. **Capability** is the identifier an operator invokes, from\n",
+        "**Capability** is the identifier an operator invokes, from\n",
         "[the capability inventory](capability-inventory.md); more than one where\n",
         "the control plane splits what the interface joins. **Exclusion** is the\n",
         "class and the reason where no capability performs it.\n",
@@ -92,11 +90,8 @@ fn authored_rows(behaviours: &[UiBehaviour]) -> Vec<(&'static str, &'static str)
 fn rows(behaviours: &[UiBehaviour]) -> String {
     let mut out = String::new();
     out.push_str("## Behaviours\n\n");
-    let _ = writeln!(
-        out,
-        "| Behaviour | What it does | Reach | Capability | Exclusion |"
-    );
-    let _ = writeln!(out, "| --- | --- | --- | --- | --- |");
+    let _ = writeln!(out, "| Behaviour | What it does | Capability | Exclusion |");
+    let _ = writeln!(out, "| --- | --- | --- | --- |");
     for behaviour in behaviours {
         let (capability, exclusion) = match behaviour.mapping {
             Mapping::Capabilities(ids) => (
@@ -112,8 +107,8 @@ fn rows(behaviours: &[UiBehaviour]) -> String {
         };
         let _ = writeln!(
             out,
-            "| `{}` | {} | {} | {capability} | {exclusion} |",
-            behaviour.id, behaviour.title, behaviour.reach
+            "| `{}` | {} | {capability} | {exclusion} |",
+            behaviour.id, behaviour.title
         );
     }
     out.push('\n');

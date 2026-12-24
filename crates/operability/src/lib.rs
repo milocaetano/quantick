@@ -13,7 +13,7 @@
 //!
 //! This module is that enumeration.
 //! `quantick_control_handlers::ui_behaviour_matrix::UI_BEHAVIOURS` holds one row
-//! per behaviour: what the trader does, where it is reachable, and either the
+//! per behaviour: what the trader does, and either the
 //! capability identifiers that perform it or a classified exclusion with its
 //! reason. `quantick-app --dump-ui-behaviour-matrix` renders that table on
 //! demand, the way the capability inventory is rendered from the registry.
@@ -81,10 +81,6 @@ pub struct UiBehaviour {
     /// What the trader does, in one line, in their words rather than the
     /// code's.
     pub title: &'static str,
-    /// Where it is reachable in the interface — every door, because a
-    /// behaviour with three doors and no capability is still one gap, and a
-    /// reader needs to know where to look.
-    pub reach: &'static str,
     /// The registry entries this row claims. Every entry the interface
     /// registers must be claimed exactly once; see `drift`.
     pub keys: &'static [(Source, &'static str)],
@@ -135,7 +131,8 @@ pub enum Source {
     ScriptedMenu,
     /// No registry stands behind it — a gesture drawn straight onto a pane, or
     /// a field inside a panel. Its key is the reason why, not an entry to look
-    /// up, and it is exempt from the walk in both directions.
+    /// up, and it is exempt from the walk in both directions. The reason says why no
+    /// registry entry exists, never where the control sits on screen.
     ///
     /// A row *declares* this rather than being inferred from carrying no keys.
     /// Inferring it made a forgotten key indistinguishable from a deliberate

@@ -53,6 +53,7 @@ pub(crate) fn read_book(
     );
     let mut rows = PriceRows::new(grouping, prices);
     let read = tiles.read(&cut, &mut rows, fraction);
+    heat.column_ms = read.column_ms;
     let mut bands: Vec<(Order, HeatmapCell)> = read.cells;
     bands.extend(read.fresh.into_iter().filter_map(|run| {
         let row = rows.get(run.price_bucket)?;

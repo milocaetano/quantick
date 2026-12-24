@@ -1,8 +1,10 @@
+use std::collections::BTreeMap;
+
 use rust_decimal::Decimal;
 
 use quantick_orderbook::{BookDelta, BookLevel};
 
-use super::CHUNK_MS;
+use super::{CHUNK_MS, Fineness, Piece, Stretch, cut_to_fit};
 use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
 use crate::projection::heat_cells::finish_capped;
 use crate::projection::lane_heat::{LaneFold, project_lane_heat_scaled};
@@ -71,7 +73,7 @@ fn prices(shift: i64) -> PriceWindow {
     .unwrap()
 }
 
-fn grouping(multiple: u32) -> EffectiveGrouping {
+pub(super) fn grouping(multiple: u32) -> EffectiveGrouping {
     EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), 5.into(), 400.into())
 }
 
@@ -80,7 +82,7 @@ fn timeline(now_ms: i64) -> BarTimeline {
     timeline_over(now_ms, LANE_MS)
 }
 
-fn timeline_over(now_ms: i64, lane_ms: i64) -> BarTimeline {
+pub(super) fn timeline_over(now_ms: i64, lane_ms: i64) -> BarTimeline {
     let bar = quantick_engine::Bar {
         open_time: 0,
         close_time: 300_000,
@@ -266,7 +268,7 @@ fn sealing_a_chunk_changes_nothing_drawn() {
 }
 
 fn seals_change_nothing(case: &str, retention_ms: i64) {
-    let mut history = snapshot_kept(300, retention_ms);
+    let mut history = snapshot_kept(1_600, retention_ms);
     let timeline = timeline_over(120_000, 120_000);
     let mut fold = LaneFold::default();
     let x = |time_ms: i64| timeline.locate_in_lane_clamped(time_ms).unwrap().normalized;
@@ -284,16 +286,24 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
             && then_ms.div_euclid(CHUNK_MS) != now_ms.div_euclid(CHUNK_MS)
         {
             seals += 1;
+            let mut compared = 0;
             let sealed_ms = now_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
-            // Bands that had ended by then, inside the chunk now sealed.
+            // Bands of the chunk now sealed, up to its last column, where
+            // the book stood.
+            let column_ms = (fold.tiles.chunks.get(&(sealed_ms - CHUNK_MS)))
+                .and_then(|tiles| tiles[0].drawn.as_ref()?.column_ms)
+                .unwrap_or(CHUNK_MS / 64);
+            let closed_ms = sealed_ms - column_ms;
             for cell in drawn.iter().filter(|cell| {
-                cell.x0 >= x(sealed_ms - CHUNK_MS) && cell.x1 < x(*then_ms) && !cell.current_book
+                cell.x0 >= x(sealed_ms - CHUNK_MS) && cell.x1 <= x(closed_ms) && !cell.current_book
             }) {
+                compared += 1;
                 assert!(
                     cells.contains(cell),
                     "{case} {now_ms}: {cell:?} left at the seal"
                 );
             }
+            assert!(compared > 0, "{case} {now_ms}: no closed column");
         }
         before = Some((now_ms, cells));
     }
@@ -381,4 +391,300 @@ fn the_store_drops_the_tile_read_longest_ago() {
     fold.tiles.evict(0);
     assert_eq!(opens(&fold), all[..2], "only the newest read's tiles stay");
     assert_eq!(fold.tiles.held().0, 2);
+}
+
+/// A thin book that changes all the time around the touch, between walls a
+/// thousand times its size that change as often.
+fn thin_between_walls(max_visible_cells: usize, until_ms: i64) -> LiquidityHistory {
+    let mut history = snapshot(max_visible_cells);
+    for at_ms in (100..=until_ms).step_by(100) {
+        let id = u64::try_from(at_ms / 100 + 1).unwrap();
+        let step = at_ms / 100;
+        let thin = (step % 4, 1 + step % 3);
+        let wall = (10 + step % 16, 1_000 + 100 * (step % 7));
+        let level = |price: i64, size: i64| BookLevel::new(price.into(), size.into()).unwrap();
+        let bids = [thin, wall].map(|(row, size)| level(WIN_TOUCH - 5 * row, size));
+        let asks = [thin, wall].map(|(row, size)| level(WIN_TOUCH + 5 + 5 * row, size));
+        history
+            .apply_delta(at_ms, &BookDelta::new(id, id, bids.to_vec(), asks.to_vec()))
+            .unwrap();
+    }
+    history
+}
+
+/// Past its cap a tape is drawn coarser, never emptier: wherever the book
+/// held a level, thin or not, its row is drawn, as strong or stronger, and
+/// nothing is drawn that no run of that row was.
+#[test]
+fn a_tape_past_its_cap_leaves_no_row_out() {
+    let until_ms = 130_000;
+    let read = |cap| {
+        let history = thin_between_walls(cap, until_ms);
+        let mut fold = LaneFold::default();
+        let (cells, dropped) = lane(&history, &mut fold, until_ms, prices(0), grouping(1));
+        let cells: Vec<_> = (cells.into_iter())
+            .filter(|cell| !cell.current_book)
+            .collect();
+        (cells, dropped, fold.column_ms)
+    };
+    let (every, none, as_it_was) = read(1_000_000);
+    let (drawn, dropped, column_ms) = read(400);
+    assert_eq!((none, as_it_was), (0, None));
+    assert!(column_ms.is_some_and(|ms| (468..=30_000).contains(&ms)));
+    assert!(dropped > 0 && drawn.len() <= 400, "{} drawn", drawn.len());
+    let same_row = |a: &HeatmapCell, b: &HeatmapCell| {
+        (a.price_bucket, a.side, a.generation, a.y0, a.y1)
+            == (b.price_bucket, b.side, b.generation, b.y0, b.y1)
+    };
+    for run in &every {
+        for at in [run.x0, (run.x0 + run.x1) / 2.0] {
+            assert!(
+                drawn.iter().any(|band| same_row(band, run)
+                    && band.x0 <= at
+                    && at < band.x1
+                    && band.quantity >= run.quantity),
+                "bare ground at {at} over {run:?}"
+            );
+        }
+    }
+    for band in &drawn {
+        assert!(
+            every.iter().any(|run| same_row(band, run)
+                && run.quantity == band.quantity
+                && run.intensity.to_bits() == band.intensity.to_bits()),
+            "no run was {band:?}"
+        );
+    }
+}
+
+/// While a book keeps its pace, a chunk past its share is drawn as coarse as
+/// it ends from its first band: what stands in a column that has closed is
+/// the same at every later book, through the seal.
+#[test]
+fn an_open_chunk_does_not_turn_coarser_as_it_fills() {
+    let mut history = snapshot(400);
+    let timeline = timeline_over(150_000, 150_000);
+    let x = |time_ms: i64| timeline.locate_in_lane_clamped(time_ms).unwrap().normalized;
+    let mut fold = LaneFold::default();
+    let mut before: Vec<HeatmapCell> = Vec::new();
+    let mut compared = 0;
+    for now_ms in (250..=120_000).step_by(250) {
+        feed(&mut history, now_ms, now_ms);
+        let (cells, ..) =
+            project_lane_heat_scaled(&history, &timeline, prices(0), grouping(1), &mut fold);
+        // The first chunk has none before it.
+        if now_ms > 2 * CHUNK_MS {
+            let sealed = fold.tiles.chunks[&CHUNK_MS][0].drawn.as_ref().unwrap();
+            let column_ms = sealed.column_ms.expect("past its share");
+            let closed_ms = (now_ms - 250).div_euclid(column_ms) * column_ms;
+            for cell in before.iter().filter(|cell| {
+                cell.x0 >= x(2 * CHUNK_MS) && cell.x1 <= x(closed_ms) && !cell.current_book
+            }) {
+                compared += 1;
+                assert!(cells.contains(cell), "{now_ms}: {cell:?} changed");
+            }
+        }
+        before = cells;
+    }
+    assert!(compared > 0);
+}
+
+fn piece(row: i64, generation: u64, quantity: i64, from: u16, to: u16) -> Piece {
+    Piece {
+        row: (row.into(), false, generation),
+        quantity: quantity.into(),
+        from,
+        to,
+    }
+}
+
+/// A quiet chunk is drawn as coarse as it is asked, not as it fits.
+#[test]
+fn a_chunk_is_cut_no_finer_than_asked() {
+    let quiet = [piece(1, 1, 5, 0, 1_000), piece(1, 1, 9, 1_000, 2_000)];
+    let (columns, drawn) = cut_to_fit(&quiet, 100, Fineness(4));
+    assert_eq!(columns, Fineness(4));
+    let whole = Stretch {
+        index: 1,
+        from: 0,
+        to: 2_000,
+    };
+    assert_eq!(drawn, Some(vec![whole]));
+    let exact = cut_to_fit(&quiet, 100, Fineness::EXACT);
+    assert_eq!(exact, (Fineness::EXACT, None));
+}
+
+/// Rows a sealed chunk drew stay as they were, whatever is left for the ones
+/// it did not; past its share it is cut whole.
+#[test]
+fn rows_drawn_before_keep_their_columns_while_they_fit() {
+    let drawn = super::DrawnRows {
+        low: 1.into(),
+        high: 1.into(),
+        columns: Fineness::EXACT,
+    };
+    let row = |row| [0, 100, 200].map(|at| piece(row, 1, 5 + i64::from(at), at, at + 100));
+    let pieces: Vec<Piece> = row(1).into_iter().chain(row(2)).collect();
+    let cut = |cap| super::cut_as_drawn(&pieces, cap, &[drawn], Fineness::EXACT);
+    let ((all, merged), first) = cut(6).unwrap();
+    assert_eq!((all, merged), (None, None), "all fit as they were");
+    assert_eq!(first.map(|rows| rows.columns), Some(Fineness::EXACT));
+    let ((all, merged), first) = cut(4).unwrap();
+    let of = |row: i64, all: &[Stretch]| {
+        (all.iter())
+            .filter(|stretch| pieces[stretch.index].row.0 == row.into())
+            .count()
+    };
+    let all = all.unwrap();
+    assert_eq!((of(1, &all), of(2, &all)), (3, 1));
+    assert_eq!(merged, first.map(|rows| CHUNK_MS / rows.columns.0 as i64));
+    assert!(cut(3).is_none(), "no room for the second row");
+}
+
+/// A sealed chunk whose rows do not fit as first drawn is cut whole: no row
+/// bare, the same at each read, and as at first once its rows fit again.
+#[test]
+fn a_sealed_chunk_past_its_share_is_coarser_only_while_it_is() {
+    let row = |row| [0, 10_000, 20_000].map(|at| piece(row, 1, 5, at, at + 10_000));
+    let first = row(1);
+    let both: Vec<Piece> = row(1).into_iter().chain(row(2)).collect();
+    let mut lengths = super::Lengths {
+        asked: (3, Fineness::EXACT, grouping(1)),
+        height: 400.into(),
+        began: 1,
+        sealed: BTreeMap::new(),
+        coarsest: Fineness::EXACT,
+        newest_ms: i64::MIN,
+        open_ms: CHUNK_MS,
+    };
+    assert_eq!(lengths.cut(0, &first, 3), (None, None));
+    for _ in 0..2 {
+        let (drawn, merged) = lengths.cut(0, &both, 3);
+        let rows: Vec<_> = (drawn.unwrap().iter())
+            .map(|stretch| both[stretch.index].row.0)
+            .collect();
+        assert_eq!(rows, [Decimal::ONE, Decimal::TWO]);
+        assert_eq!(merged, Some(CHUNK_MS));
+        assert_eq!(lengths.coarsest, Fineness::EXACT);
+    }
+    assert_eq!(lengths.cut(0, &first, 3), (None, None));
+}
+
+/// A long tape starts in columns of at least its span over 128, a short one
+/// exact.
+#[test]
+fn a_long_tape_starts_merged_by_its_span_alone() {
+    for (minutes, starting) in [(4, Fineness::EXACT), (5, Fineness(8)), (14, Fineness(4))] {
+        assert_eq!(Fineness::starting(minutes * 60_000), starting, "{minutes}");
+    }
+    assert_eq!(Fineness::starting(1_800_000), Fineness(2));
+}
+
+/// Cut straight into any number of columns, a chunk is what a finer cut of
+/// it is once halved to as many.
+#[test]
+fn a_coarse_cut_is_a_finer_one_halved() {
+    let pieces: Vec<Piece> = (0..600_u16)
+        .map(|at| {
+            piece(
+                i64::from(at) % 7,
+                1,
+                1 + i64::from(at) * 13 % 17,
+                at * 49,
+                at * 49 + 43,
+            )
+        })
+        .collect();
+    let mut halved = super::Columns::of(&pieces, super::FINEST);
+    while halved.count > 1 {
+        halved.halve(&pieces);
+        let straight = super::Columns::of(&pieces, halved.count);
+        assert_eq!(straight.stretches(), halved.stretches(), "{}", halved.count);
+    }
+}
+
+/// Growing, a chunk only gets coarser, and no cut joins two bands across a
+/// book that was synchronized again.
+#[test]
+fn a_growing_chunk_only_gets_coarser_and_no_cut_crosses_a_resync() {
+    let pieces: Vec<Piece> = (0..600_u16)
+        .map(|at| {
+            let row = i64::from(at) * 7 % 11;
+            piece(row, 1, 1 + i64::from(at) * 13 % 17, at * 50, at * 50 + 50)
+        })
+        .collect();
+    let mut held = Fineness::EXACT;
+    for end in 1..=pieces.len() {
+        let (fits, drawn) = cut_to_fit(&pieces[..end], 40, Fineness::EXACT);
+        assert!(fits <= held, "{end} pieces: finer again");
+        assert!(drawn.is_none_or(|drawn| drawn.len() <= 40), "{end} pieces");
+        held = fits;
+    }
+    assert!(held < Fineness::EXACT);
+    let resynced = [piece(1, 1, 5, 0, 1_000), piece(1, 2, 9, 1_500, 2_000)];
+    let (_, drawn) = cut_to_fit(&resynced, 100, Fineness(1));
+    assert_eq!(drawn.map(|drawn| drawn.len()), Some(2));
+}
+
+/// A wall pulled in the open column is not drawn where the book stands: the
+/// row shows the size it holds, from when it holds it, whether the book just
+/// updated or is carried on to now.
+#[test]
+fn a_pulled_wall_does_not_stand_at_the_edge() {
+    let until_ms = 130_000;
+    let mut history = thin_between_walls(400, until_ms);
+    let price = WIN_TOUCH - 45;
+    let mut id = u64::try_from(until_ms / 100 + 1).unwrap();
+    for (at_ms, size) in [(130_100, 90_000), (130_200, 3), (130_900, 40), (131_500, 7)] {
+        id += 1;
+        let bids = vec![BookLevel::new(price.into(), size.into()).unwrap()];
+        let delta = BookDelta::new(id, id, bids, vec![]);
+        history.apply_delta(at_ms, &delta).unwrap();
+    }
+    // Now at the last update, carried past it, and past the chunk's end.
+    for now_ms in [131_500, 131_800, 150_400] {
+        let mut fold = LaneFold::default();
+        let (cells, dropped) = lane(&history, &mut fold, now_ms, prices(0), grouping(1));
+        assert!(dropped > 0);
+        let edge = timeline(now_ms).locate_in_lane_clamped(131_500).unwrap();
+        let mut standing: Vec<Decimal> = (cells.iter())
+            .filter(|cell| {
+                cell.price_bucket == Decimal::from(price)
+                    && !cell.current_book
+                    && cell.x1 > edge.normalized
+            })
+            .map(|cell| cell.quantity)
+            .collect();
+        standing.dedup();
+        let expected = if now_ms > 131_500 {
+            vec![7.into()]
+        } else {
+            vec![]
+        };
+        assert_eq!(standing, expected, "{now_ms}");
+    }
+    let row = [
+        piece(1, 1, 900, 0, 1_000),
+        piece(1, 1, 5, 1_000, 11_000),
+        piece(1, 1, 7, 11_000, 12_000),
+    ];
+    let mut drawn = cut_to_fit(&row, 100, Fineness(1)).1.unwrap();
+    assert_eq!(super::merged_ms(&row, &drawn, Fineness(1)), Some(30_000));
+    let alone = cut_to_fit(&row[..1], 100, Fineness(8)).1.unwrap();
+    assert_eq!(super::merged_ms(&row[..1], &alone, Fineness(8)), None);
+    super::stand_at_edge(&row, &mut drawn, 12_000);
+    let stretch = |index, from, to| Stretch { index, from, to };
+    assert_eq!(drawn, [stretch(0, 0, 11_000), stretch(2, 11_000, 12_000)]);
+}
+
+/// With more rows than a chunk's share, the ones nearest the middle of the
+/// prices read, where the screen is, stay.
+#[test]
+fn more_rows_than_the_share_keep_the_middle() {
+    let mut rows: Vec<Decimal> = (0..=40)
+        .map(|row| (WIN_TOUCH - 200 + 10 * row).into())
+        .collect();
+    super::keep_middle(&mut rows, 5, prices(0), |row| *row);
+    let kept = (-2..=2).map(|row| Decimal::from(WIN_TOUCH + 10 * row));
+    assert_eq!(rows, kept.collect::<Vec<_>>());
 }

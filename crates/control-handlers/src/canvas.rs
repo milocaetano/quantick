@@ -606,109 +606,79 @@ pub fn hook_acts(value: &str) -> Vec<CanvasCommand> {
 }
 
 /// What a drag on a floating chart's grip is keyed by.
-const GRIP: &str = "the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides";
+const GRIP: &str = "a drag whose drop the canvas model's `drop_target` decides";
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.window_menu.open",
         title: "Open the window menu from the toolbar's list door",
-        reach: "the toolbar's list door at its left end",
         keys: &[(Source::ToolbarAction, "ToggleWindowMenu")],
         mapping: Mapping::Capabilities(&["canvas.window_menu.open"]),
     },
     UiBehaviour {
         id: "canvas.pane.minimize",
         title: "Fold a chart to a strip at its edge",
-        reach: "a chart header's ⋯ menu, Minimize; the remove dialog's Minimize instead",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.minimize"]),
     },
     UiBehaviour {
         id: "canvas.pane.maximize",
         title: "Fill the canvas with one chart",
-        reach: "a chart header's ⋯ menu, Maximize",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.maximize"]),
     },
     UiBehaviour {
         id: "canvas.pane.restore",
         title: "Bring a folded or maximized chart back to its place",
-        reach: "a folded chart's » restore, the ⋯ menu's Restore size, Esc while a chart fills the canvas",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.restore"]),
     },
     UiBehaviour {
         id: "canvas.pane.remove",
         title: "Remove a chart from the canvas, asking first when the save holds it",
-        reach: "a chart header's ⋯ menu, Remove chart, then the dialog's Remove",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.remove"]),
     },
     UiBehaviour {
         id: "canvas.widget.add",
         title: "Add a chart or a widget to the canvas",
-        reach: "the toolbar's + left of the capsule, then a row of ADD TO CANVAS",
         keys: &[(Source::ToolbarAction, "ToggleAddMenu")],
         mapping: Mapping::Capabilities(&["canvas.widget.add"]),
     },
     UiBehaviour {
         id: "canvas.pane.float",
         title: "Float a docked chart, or move or resize a floating one over the canvas",
-        reach: "a chart's non-control title bar or ⋯ dragged; its ⋯ → Float; a floating chart's edge dragged to resize",
         keys: &[(Source::Authored, GRIP)],
         mapping: Mapping::Capabilities(&["canvas.pane.float"]),
     },
     UiBehaviour {
         id: "canvas.pane.dock",
         title: "Dock a floating chart into the layout at a canvas edge, beside a docked chart, or in a docked chart's place",
-        reach: "drag a chart's title bar onto a canvas edge or a hovered pane's directional guide; Swap exchanges positions; the highlighted preview shows the result; also ⋯ → Dock left/right/top/bottom",
         keys: &[(Source::Authored, GRIP)],
         mapping: Mapping::Capabilities(&["canvas.pane.dock"]),
     },
     UiBehaviour {
         id: "canvas.pane.park",
         title: "Park a floating chart in a canvas corner",
-        reach: "a chart's title bar dragged onto a canvas corner marked Park",
         keys: &[(Source::Authored, GRIP)],
         mapping: Mapping::Capabilities(&["canvas.pane.park"]),
     },
     UiBehaviour {
         id: "canvas.pane.pop_out",
         title: "Open a chart in its own OS window",
-        reach: "a chart's ⋯ → Open in new window; a title-bar drag past the window edge; drag a pop-out title bar to reposition it",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.pop_out"]),
     },
     UiBehaviour {
         id: "canvas.pane.return",
         title: "Bring a chart from its own window back over the canvas",
-        reach: "the chart window's ⋯ menu, Return to canvas; closing that window",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.return"]),
     },
     UiBehaviour {
         id: "canvas.pane.resize",
         title: "Resize docked charts of a canvas layout",
-        reach: "drag the divider between two docked charts of a layout the canvas tree lays out",
         keys: &[(
             Source::Authored,
             "a drag on a seam the canvas model's `tree_seams` lists",
@@ -718,7 +688,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.seam.drag",
         title: "Fold a docked chart to its rail, or reopen it, by its seam",
-        reach: "drag a seam of a layout the canvas tree lays out to the canvas edge, or a rail back",
         keys: &[(
             Source::Authored,
             "a drag on a seam or rail, as workspace.summary lists each tab's canvas.seams",

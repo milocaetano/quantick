@@ -443,6 +443,42 @@ fn full_depth_projection_cost() {
     }
 }
 
+/// The live half of a tape 14 and 30 minutes wide over a full book, every
+/// chunk past its share of the cap, and over a quiet one: the first read,
+/// then one per delta.
+#[test]
+#[ignore = "manual measurement; run in release with no concurrent compilation"]
+fn a_wide_tape_past_its_cap_cost() {
+    for (minutes, churn) in [(14, 7), (30, 7), (14, 0), (30, 0)] {
+        let on = config(false, minutes * 60_000);
+        let mut session = session_churning(minutes + 1, on, churn, None);
+        // The open chunk is nearly full: a delta sweeps the most it ever does.
+        session.advance(20_000);
+        let bars = session.bars.len();
+        let mut dropped = 0;
+        let mut read = |delta: bool| {
+            if delta {
+                session.delta();
+            }
+            let mut ask = request(&session, 0, bars, 1);
+            ask.price_range = ((MID - 800) as f64, (MID + 800) as f64);
+            let frame = (session.engine)
+                .project_timed(&ask, SettledAge::Recent, Instant::now)
+                .expect("the tape projects");
+            dropped = frame.projection.dropped_cells - session.engine.stats.dropped_cells;
+            session.engine.stats.live_ms
+        };
+        let first = read(false);
+        let mut passes: Vec<f32> = (0..200).map(|_| read(true)).collect();
+        passes.sort_by(f32::total_cmp);
+        assert!(dropped > 0 || churn == 0, "the tape is past its cap");
+        println!(
+            "wide_tape minutes={minutes} churn={churn} dropped={dropped} first_ms={first:.1} median_ms={:.2} p95_ms={:.2} worst_ms={:.2}",
+            passes[100], passes[190], passes[199]
+        );
+    }
+}
+
 /// How much more a build may cost on a book churning twelve times as much
 /// outside the price rows, over the same rows: a quarter, for timing noise.
 const OFF_ROWS_GROWTH: f64 = 1.25;
