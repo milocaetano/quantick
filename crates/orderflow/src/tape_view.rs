@@ -10,6 +10,13 @@ pub const PAST_TAPE_LABEL: &str = "past · double-click for live";
 /// What a live tape says on its top edge while its book is averaged.
 pub const AVERAGED_BOOK_LABEL: &str = "L2 averaged over time";
 
+/// What a tape says on its top edge while its book is merged in columns of
+/// up to `column_ms` ([`HeatmapProjection::heat_column_ms`](crate::projection::HeatmapProjection::heat_column_ms)).
+#[must_use]
+pub fn merged_book_label(column_ms: i64) -> String {
+    format!("L2 largest per {:.1} s", column_ms as f64 / 1_000.0)
+}
+
 /// What the retained tape's first instant says inside a past window.
 pub const RETAINED_EDGE_LABEL: &str = "no tape retained before";
 

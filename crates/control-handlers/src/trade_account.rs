@@ -409,7 +409,6 @@ pub const READBACKS: &[Readback] = &[
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "trade.account.route",
     title: "Choose where orders go: the simulator or the broker account",
-    reach: "the Trading panel's Account selector, the toolbar's orders notice",
     keys: &[
         (Source::Authored, "the Trading panel Account selector"),
         (Source::ToolbarAction, "OpenAccountList"),

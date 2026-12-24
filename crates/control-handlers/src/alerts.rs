@@ -538,7 +538,6 @@ fn record(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "alerts.list",
     title: "List local alerts and manage their definitions, monitoring and history",
-    reach: "window menu, Alerts\u{2026}",
     keys: &[(Source::MenuEntry, "Alerts\u{2026}")],
     mapping: Mapping::Capabilities(&[
         "alerts.open",

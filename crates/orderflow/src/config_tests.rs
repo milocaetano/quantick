@@ -101,7 +101,6 @@ fn defaults_are_off_and_bounded() {
         DEFAULT_LIQUIDITY_CORRELATION_MS
     );
     assert!(config.show_legend);
-    assert!(config.show_status_badge);
     assert_eq!(config.palette, theme::PaletteChoice::Inherited);
     assert_eq!(config.max_visible_cells, 12_000);
     assert_eq!(config.max_aggression_primitives, 700);

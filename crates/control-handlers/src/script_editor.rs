@@ -129,7 +129,6 @@ pub fn save_by_hand(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.source.edit",
     title: "Read, copy, edit and run script source",
-    reach: "the code icon on a script row of the indicator picker; the script panel right of the chart",
     keys: &[(
         Source::Authored,
         "Source code icon / Run (Ctrl+Enter) / Discard edits / Load the saved version / Make a copy / Close / source text editor",
