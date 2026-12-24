@@ -3951,6 +3951,7 @@ dependencies = [
  "quantick-replay",
  "quantick-script-js",
  "quantick-session",
+ "quantick-sim",
  "quantick-sources",
  "quantick-stores",
  "quantick-strategy",

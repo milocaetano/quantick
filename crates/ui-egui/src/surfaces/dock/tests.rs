@@ -420,6 +420,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
         dir.write(format!("{symbol}/saved.csv"), &text);
         let (report, env) = paper.report_parts();
         report.open(&env);
+        paper.land_report();
     }
     first
         .report_state_mut()

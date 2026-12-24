@@ -11,6 +11,9 @@ use crate::ProtocolError;
 /// Supported version of the execution extension.
 pub const PLUGIN_EXECUTION_VERSION_V1: u32 = 1;
 
+/// The ids of a flatten's closing orders: this, then the `request`.
+pub const FLATTEN_ID_PREFIX: &str = "flatten-";
+
 /// The `execution` object of `hello`. Its presence alone turns execution on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginExecution {
@@ -164,8 +167,8 @@ pub struct OrderPlace {
 }
 
 impl OrderPlace {
-    /// Check the role, the quantity and that the prices are exactly those
-    /// `kind` needs at a plugin that declared `execution`.
+    /// Check the names, the role, the quantity and that the prices are above zero
+    /// and exactly those `kind` needs at a plugin that declared `execution`.
     ///
     /// # Errors
     ///
@@ -189,7 +192,7 @@ impl OrderPlace {
         if given != expected {
             return Err(self.refusal("carries prices that do not fit its kind"));
         }
-        validate_prices(&self.id, [self.price, self.stop_price, self.stop_limit])
+        validate_prices(&self.id, &[self.price, self.stop_price, self.stop_limit])
     }
 
     fn refusal(&self, rule: &str) -> ProtocolError {
@@ -229,8 +232,8 @@ pub struct ProtectPlace {
 }
 
 impl ProtectPlace {
-    /// Check that each id has its prices and that the plugin that declared
-    /// `execution` can link the two.
+    /// Check the names, that each id has its prices, above zero, and that the
+    /// plugin that declared `execution` can link the two.
     ///
     /// # Errors
     ///
@@ -254,11 +257,13 @@ impl ProtectPlace {
         } else if stop && target && !execution.linked_exits {
             "links two orders at a plugin without linked_exits"
         } else {
-            let id = self.stop_id.as_ref().or(self.target_id.as_ref());
-            return validate_prices(
-                id.map_or("", String::as_str),
-                [self.stop_price, self.stop_limit, self.target_price],
-            );
+            if let Some(id) = &self.stop_id {
+                validate_prices(id, &[self.stop_price, self.stop_limit])?;
+            }
+            if let Some(id) = &self.target_id {
+                validate_prices(id, &[self.target_price])?;
+            }
+            return Ok(());
         };
         Err(ProtocolError::new(format!(
             "protect_place on '{}' {broken}",
@@ -268,18 +273,28 @@ impl ProtectPlace {
 }
 
 pub(crate) fn validate_symbol(symbol: &str) -> Result<(), ProtocolError> {
-    if symbol.trim().is_empty() {
-        return Err(ProtocolError::new("a symbol must not be empty"));
+    validate_name("a symbol", symbol)
+}
+
+pub(crate) fn validate_id(id: &str) -> Result<(), ProtocolError> {
+    validate_name("an order id", id)
+}
+
+fn validate_name(what: &str, name: &str) -> Result<(), ProtocolError> {
+    let bare = name.trim();
+    if bare.is_empty() {
+        return Err(ProtocolError::new(format!("{what} must not be empty")));
+    }
+    if bare != name {
+        return Err(ProtocolError::new(format!(
+            "{what} has white space around it: {name:?}"
+        )));
     }
     Ok(())
 }
 
-pub(crate) fn validate_prices(id: &str, prices: [Option<Decimal>; 3]) -> Result<(), ProtocolError> {
-    if prices
-        .into_iter()
-        .flatten()
-        .any(|price| price <= Decimal::ZERO)
-    {
+pub(crate) fn validate_prices(id: &str, prices: &[Option<Decimal>]) -> Result<(), ProtocolError> {
+    if prices.iter().flatten().any(|price| *price <= Decimal::ZERO) {
         return Err(ProtocolError::new(format!(
             "order '{id}' has a price that is not above zero"
         )));
@@ -288,8 +303,11 @@ pub(crate) fn validate_prices(id: &str, prices: [Option<Decimal>; 3]) -> Result<
 }
 
 fn validate_order(id: &str, quantity: Decimal) -> Result<(), ProtocolError> {
-    if id.trim().is_empty() {
-        return Err(ProtocolError::new("an order id must not be empty"));
+    validate_id(id)?;
+    if id.starts_with(FLATTEN_ID_PREFIX) {
+        return Err(ProtocolError::new(format!(
+            "order '{id}' has an id kept for the orders of a flatten"
+        )));
     }
     if quantity <= Decimal::ZERO {
         return Err(ProtocolError::new(format!(
@@ -347,19 +365,23 @@ pub struct OrderReport {
 }
 
 impl OrderReport {
-    /// Check that an order of the core is named by its id.
+    /// Check the names, and that an order of the core or of a flatten has its id.
     ///
     /// # Errors
     ///
-    /// Returns an error for `own: true` without an `id`.
+    /// Returns the first rule of `order_report` this report breaks.
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.own && self.id.is_none() {
-            return Err(ProtocolError::new(format!(
-                "order_report on '{}' says own: true without an id",
-                self.symbol
-            )));
+        validate_symbol(&self.symbol)?;
+        match &self.id {
+            Some(id) => validate_id(id),
+            None if self.own || self.role == Some(OrderRole::Close) => {
+                Err(ProtocolError::new(format!(
+                    "order_report on '{}' is own: true or a close, and has no id",
+                    self.symbol
+                )))
+            }
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -394,8 +416,26 @@ pub struct ExecutionQuote {
     pub last: Option<Decimal>,
 }
 
-/// `Decimal` as a JSON string, refusing a number, a digit it cannot hold and the
-/// `_` separator that `Decimal` itself reads.
+impl ExecutionQuote {
+    /// Check the symbol and that the price is above zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first of the two rules this quote breaks.
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        validate_symbol(&self.symbol)?;
+        if self.last.is_some_and(|last| last <= Decimal::ZERO) {
+            return Err(ProtocolError::new(format!(
+                "the last price of '{}' is not above zero",
+                self.symbol
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// `Decimal` as a JSON string, refusing a number, a digit it cannot hold and
+/// every spelling but the plain one: `_`, `+5`, `.5`, `5.` and `005`.
 pub(crate) mod exact {
     use rust_decimal::Decimal;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
@@ -406,13 +446,25 @@ pub(crate) mod exact {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
         let text = String::deserialize(deserializer)?;
-        if text.contains('_') {
+        if !is_plain(&text) {
             return Err(D::Error::custom(format!(
-                "decimal '{text}' has a separator"
+                "decimal '{text}' is not written plainly"
             )));
         }
         Decimal::from_str_exact(&text)
             .map_err(|error| D::Error::custom(format!("decimal '{text}': {error}")))
+    }
+
+    /// An optional `-`, digits without a leading zero, and at most one point
+    /// with a digit after it.
+    fn is_plain(text: &str) -> bool {
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        let unsigned = text.strip_prefix('-').unwrap_or(text);
+        let (whole, places) = match unsigned.split_once('.') {
+            Some((whole, places)) => (whole, Some(places)),
+            None => (unsigned, None),
+        };
+        digits(whole) && (whole == "0" || !whole.starts_with('0')) && places.is_none_or(digits)
     }
 
     pub mod option {

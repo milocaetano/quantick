@@ -23,7 +23,6 @@ use crate::contract_roll::AutoRoll;
 use crate::market_tab::FeedSelection;
 use crate::market_tab::RecoveredFeed;
 use crate::market_tab::{LentTab, MarketTab, MarketTabHost, SourceOutcome, SourceRefusal};
-use crate::tabs::TabDirectory;
 use crate::test_support::{FAKE_DEFAULT_REACH, FakeAccess, FakeWindow, fake_config, run_call};
 
 const MINUTE: i64 = 60 * 1_000;
@@ -175,17 +174,7 @@ impl SessionTab {
     }
 }
 
-impl TabDirectory for SessionTab {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == TAB).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        TAB
-    }
-}
+crate::test_support::fake_tab_directory!(SessionTab, |_host| [TAB]);
 
 impl crate::OpenTabs for SessionTab {
     type Tab = Live;

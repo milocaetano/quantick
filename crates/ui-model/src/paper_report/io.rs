@@ -1,5 +1,10 @@
-//! Synchronous journal loads shared by native and headless report hosts.
+//! Journal reads shared by native and headless report hosts.
+use std::path::PathBuf;
+
+use quantick_paper::pnl::PnlReader;
 use quantick_paper::rates;
+use quantick_paper::report::LoadedHistory;
+use quantick_paper::report::session_edit::SessionEditError;
 use quantick_paper::report::snapshot::{ReportChange, ReportEnv, ReportReadout};
 use quantick_paper::report::{journals, scope};
 
@@ -60,22 +65,95 @@ pub fn report(
     }
 }
 
+/// One journal read, holding all it needs, so any thread can run it.
+pub struct JournalRead {
+    load: Load,
+    dir: PathBuf,
+    symbol: String,
+    /// Journal files still being written; the ledger lists their trades itself.
+    live: Vec<PathBuf>,
+}
+
+/// What a [`JournalRead`] found on disk.
+pub enum JournalAnswer {
+    Scoped(Result<Box<scope::PreparedReport>, SessionEditError>),
+    Report(LoadedReport),
+    Ledger(LoadedHistory, Vec<String>),
+}
+
+impl JournalRead {
+    #[must_use]
+    pub fn new(load: Load, env: &ReportEnv<'_>) -> Self {
+        Self {
+            load,
+            dir: env.dir.to_path_buf(),
+            symbol: env.symbol.to_owned(),
+            live: env.session_journal_paths.to_vec(),
+        }
+    }
+
+    /// Whether this read answers the ledger and not the report window.
+    #[must_use]
+    pub fn is_ledger(&self) -> bool {
+        matches!(self.load, Load::Ledger(_))
+    }
+
+    /// Whether this read answers a session's report, asked for by name.
+    #[must_use]
+    pub fn is_session(&self) -> bool {
+        matches!(self.load, Load::Scoped(..))
+    }
+
+    /// Whether it leaves out every file the session is writing now.
+    #[must_use]
+    pub fn knows_live_files(&self, env: &ReportEnv<'_>) -> bool {
+        self.live == env.session_journal_paths
+    }
+
+    /// The same read, of the journal as it is now.
+    #[must_use]
+    pub fn again(&self, env: &ReportEnv<'_>) -> Self {
+        Self::new(self.load.clone(), env)
+    }
+
+    #[must_use]
+    pub fn run(&self) -> JournalAnswer {
+        let dir = &self.dir;
+        match &self.load {
+            Load::Scoped(request, tz) => {
+                JournalAnswer::Scoped(scope::prepare(dir, request.clone(), *tz).map(Box::new))
+            }
+            Load::Report(symbols) => JournalAnswer::Report(LoadedReport {
+                history: journals::load_symbols(dir, symbols),
+                symbols: journals::symbols(dir),
+                rates: rates::read_store(&rates::store_path(dir)),
+            }),
+            Load::Ledger(scope) => JournalAnswer::Ledger(
+                journals::load(dir, scope.folder(&self.symbol), &self.live),
+                journals::symbols(dir),
+            ),
+        }
+    }
+}
+
+impl JournalAnswer {
+    /// The model step that shows this answer.
+    #[must_use]
+    pub fn intent(self, pnl: PnlReader<'_>) -> Intent {
+        match self {
+            Self::Scoped(Ok(prepared)) => Intent::Scoped(prepared),
+            Self::Scoped(Err(error)) => Intent::Toast(format!("Report: {error}")),
+            Self::Report(loaded) => Intent::LoadedReport(loaded),
+            Self::Ledger(history, symbols) => {
+                Intent::LoadedLedger(LoadedLedger::new(history, symbols, pnl))
+            }
+        }
+    }
+}
+
+/// Answer the effects' journal read at once, for a caller that needs it now.
 pub fn local_effects(mut effects: Effects, env: &ReportEnv<'_>) -> (Effects, Option<Intent>) {
-    let receipt = effects.load.take().map(|load| match load {
-        Load::Scoped(request, tz) => match scope::prepare(env.dir, request, tz) {
-            Ok(prepared) => Intent::Scoped(Box::new(prepared)),
-            Err(error) => Intent::Toast(format!("Report: {error}")),
-        },
-        Load::Report(symbols) => Intent::LoadedReport(LoadedReport {
-            history: journals::load_symbols(env.dir, &symbols),
-            symbols: journals::symbols(env.dir),
-            rates: rates::read_store(&rates::store_path(env.dir)),
-        }),
-        Load::Ledger(scope) => Intent::LoadedLedger(LoadedLedger::new(
-            journals::load(env.dir, scope.folder(env.symbol), env.session_journal_paths),
-            journals::symbols(env.dir),
-            env.pnl,
-        )),
-    });
+    let load = effects.load.take();
+    let receipt = load.map(|load| JournalRead::new(load, env).run().intent(env.pnl));
     (effects, receipt)
 }

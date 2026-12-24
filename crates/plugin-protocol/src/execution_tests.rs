@@ -73,6 +73,7 @@ fn every_execution_message_round_trips_its_documented_example() {
         "order_report",
         "position_report",
         "request_result",
+        "flatten_result",
         "exec_snapshot",
     ]);
     assert_eq!(documented, expected);
@@ -105,6 +106,19 @@ fn execution_decimals_are_exact_strings() {
         panic!("28 decimal places are held exactly");
     };
     assert_eq!(order.price.expect("a price").to_string(), exact);
+    for text in [
+        "0",
+        "0.5",
+        "10",
+        "1.50",
+        "-7.25",
+        "168050.3333333333333333333333",
+    ] {
+        let Ok(HostToPluginMsg::OrderPlace(order)) = place(json!("2"), json!(text)) else {
+            panic!("{text} is a plain decimal");
+        };
+        assert_eq!(order.price.expect("a price").to_string(), text);
+    }
 
     for (case, quantity, price) in [
         ("integer quantity", json!(2), json!("1")),
@@ -114,6 +128,18 @@ fn execution_decimals_are_exact_strings() {
         ("empty text", json!("2"), json!("")),
         ("scientific notation", json!("2"), json!("1e3")),
         ("digit separator", json!("1_000"), json!("1")),
+        (
+            "28 places after six digits",
+            json!("2"),
+            json!("168050.3333333333333333333333333333"),
+        ),
+        ("plus sign", json!("+5"), json!("1")),
+        ("no digit before the point", json!("2"), json!(".5")),
+        ("no digit after the point", json!("2"), json!("5.")),
+        ("leading zeros", json!("005"), json!("1")),
+        ("negative with a leading zero", json!("2"), json!("-05")),
+        ("sign alone", json!("2"), json!("-")),
+        ("two points", json!("2"), json!("1.2.3")),
     ] {
         assert!(place(quantity, price).is_err(), "{case}");
     }
@@ -171,6 +197,7 @@ fn protect_place_pairs_each_id_with_its_prices() {
     let (market, limit) = (StopStyle::Market, StopStyle::Limit);
     let (s, t) = (Some("s"), Some("t"));
     for (stops, linked, stop_id, target_id, prices, accepted) in [
+        (market, true, Some("flatten-1"), None, "stop", false),
         (limit, true, s, t, "stop stop_limit target", true),
         (limit, false, s, t, "stop stop_limit target", false),
         (limit, true, s, s, "stop stop_limit target", false),
@@ -211,20 +238,32 @@ fn the_smaller_rules_are_checked_by_type() {
     for field in ["price", "stop_price", "stop_limit"] {
         let mut one = amend.clone();
         one[field] = json!("1");
-        assert!(core(one), "an amend of {field} alone");
+        assert!(core(one.clone()), "an amend of {field} alone");
+        let at_market = HostToPluginMsg::deserialize(one)
+            .expect("an amend")
+            .validate(&declared(StopStyle::Market, true));
+        assert_eq!(at_market.is_ok(), field != "stop_limit", "{field}");
     }
 
-    for (own, id, accepted) in [
-        (true, Some("a"), true),
-        (true, None, false),
-        (false, None, true),
+    for (own, role, id, symbol, accepted) in [
+        (true, None, Some("a"), "X", true),
+        (true, None, None, "X", false),
+        (true, None, Some(" "), "X", false),
+        (true, None, Some("a "), "X", false),
+        (false, None, None, "X", true),
+        (false, None, Some(""), "X", false),
+        (false, Some("close"), None, "X", false),
+        (false, Some("close"), Some("flatten-4"), "X", true),
+        (false, Some("entry"), None, "X", true),
+        (false, None, None, " X", false),
+        (false, None, None, "", false),
     ] {
         let report = OrderReport::deserialize(json!({
-            "id": id, "own": own, "symbol": "X", "side": "buy", "kind": "market",
-            "status": "filled", "quantity": "1", "filled": "1",
+            "id": id, "own": own, "role": role, "symbol": symbol, "side": "buy",
+            "kind": "market", "status": "filled", "quantity": "1", "filled": "1",
         }))
         .expect("a report");
-        assert_eq!(report.validate().is_ok(), accepted, "own {own}, id {id:?}");
+        assert_eq!(report.validate().is_ok(), accepted, "{report:?}");
     }
 
     for (version, accepted) in [(0, false), (PLUGIN_EXECUTION_VERSION_V1, true), (2, false)] {
@@ -276,7 +315,7 @@ fn an_execution_the_core_cannot_read_refuses_the_whole_hello() {
 
 /// Each row changes one field of a message that passes.
 #[test]
-fn a_price_that_is_not_above_zero_and_a_blank_symbol_are_refused() {
+fn a_price_that_is_not_above_zero_and_a_blank_symbol_or_id_are_refused() {
     let stop = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
         "kind": "stop", "role": "entry", "quantity": "1", "stop_price": "2", "stop_limit": "3"});
     let limit = json!({"type": "order_place", "id": "a", "symbol": "X", "side": "buy",
@@ -286,6 +325,7 @@ fn a_price_that_is_not_above_zero_and_a_blank_symbol_are_refused() {
         "target_price": "3"});
     let amend = json!({"type": "order_amend", "request": 1, "id": "a", "price": "1",
         "stop_price": "2", "stop_limit": "3"});
+    let cancel = json!({"type": "order_cancel", "request": 1, "id": "a"});
     let watch = json!({"type": "exec_watch", "symbol": "X"});
     let flatten = json!({"type": "flatten", "request": 1, "symbol": "X"});
     let snapshot = json!({"type": "exec_snapshot_request", "request": 1, "symbol": "X"});
@@ -295,28 +335,63 @@ fn a_price_that_is_not_above_zero_and_a_blank_symbol_are_refused() {
             .expect("a core message")
             .validate(&declared(StopStyle::Limit, true))
     };
-    let (symbol, no_prices): (&[&str], &[&str]) = (&["symbol"], &[]);
-    let (none, all): (&[&str], &[&str]) = (&[], &["price", "stop_price", "stop_limit"]);
+    let (symbol, id): (&[&str], &[&str]) = (&["symbol"], &["id"]);
+    let place: &[&str] = &["symbol", "id"];
+    let (no_prices, all): (&[&str], &[&str]) = (&[], &["price", "stop_price", "stop_limit"]);
     let set_prices: &[&str] = &["stop_price", "stop_limit", "target_price"];
-    for (message, prices, symbols) in [
-        (stop, &all[1..], symbol),
-        (limit, &all[..1], symbol),
-        (set, set_prices, symbol),
-        (amend, all, none),
+    for (message, prices, names) in [
+        (stop, &all[1..], place),
+        (limit, &all[..1], place),
+        (set, set_prices, &["symbol", "stop_id", "target_id"]),
+        (amend, all, id),
+        (cancel, no_prices, id),
         (watch, no_prices, symbol),
         (flatten, no_prices, symbol),
         (snapshot, no_prices, symbol),
     ] {
         assert_eq!(verdict(&message), Ok(()), "{message}");
         let prices = prices.iter().map(|field| (field, ["0", "0.00", "-1"]));
-        let symbols = symbols.iter().map(|field| (field, ["", " ", "\t"]));
-        for (field, values) in prices.chain(symbols) {
+        let blank = names.iter().map(|field| (field, ["", " ", "\t"]));
+        let padded = names.iter().map(|field| (field, [" X", "X ", "X\n"]));
+        for (field, values) in prices.chain(blank).chain(padded) {
             for value in values {
                 let mut broken = message.clone();
                 broken[*field] = json!(value);
-                assert!(verdict(&broken).is_err(), "{field} '{value}' in {message}");
+                let error = verdict(&broken).expect_err(field).to_string();
+                let reason = match (*field, value.trim().is_empty()) {
+                    ("symbol", true) => "symbol must not be empty",
+                    ("symbol", false) => "a symbol has white space around it",
+                    ("id" | "stop_id" | "target_id", true) => "id must not be empty",
+                    ("id" | "stop_id" | "target_id", false) => "id has white space around it",
+                    _ => "price that is not above zero",
+                };
+                assert!(
+                    error.contains(reason),
+                    "{field} '{value}' in {message}: {error}"
+                );
             }
         }
+    }
+}
+
+#[test]
+fn a_bad_price_in_a_set_is_reported_under_its_own_id() {
+    for (field, id) in [
+        ("stop_price", "s"),
+        ("stop_limit", "s"),
+        ("target_price", "t"),
+    ] {
+        let mut set = json!({"stop_id": "s", "target_id": "t", "symbol": "X", "side": "sell",
+            "quantity": "1", "stop_price": "2", "stop_limit": "1", "target_price": "3"});
+        set[field] = json!("0");
+        let error = ProtectPlace::deserialize(set)
+            .expect("a set")
+            .validate(&declared(StopStyle::Limit, true))
+            .expect_err(field);
+        assert!(
+            error.to_string().contains(&format!("'{id}'")),
+            "{field}: {error}"
+        );
     }
 }
 
@@ -343,5 +418,54 @@ fn an_execution_session_never_rounds_the_last_price() {
                 Some(text)
             );
         }
+    }
+}
+
+#[test]
+fn a_new_order_never_takes_the_id_of_a_flatten() {
+    for (id, accepted) in [
+        ("flatten-4", false),
+        ("flatten-", false),
+        ("flatten", true),
+        ("k-flatten-4", true),
+    ] {
+        let order = HostToPluginMsg::deserialize(json!({
+            "type": "order_place", "id": id, "symbol": "X", "side": "buy", "kind": "market",
+            "role": "entry", "quantity": "1",
+        }))
+        .expect("an order");
+        let verdict = order.validate(&declared(StopStyle::Limit, true));
+        assert_eq!(verdict.is_ok(), accepted, "{id}: {verdict:?}");
+    }
+}
+
+#[test]
+fn an_execution_quote_needs_a_name_and_a_price_above_zero() {
+    for (symbol, last, accepted) in [
+        ("X", json!("1"), true),
+        ("X", Value::Null, true),
+        ("X", json!("0"), false),
+        ("X", json!("-1"), false),
+        (" ", json!("1"), false),
+        ("X ", json!("1"), false),
+    ] {
+        let quote =
+            ExecutionQuote::deserialize(json!({"symbol": symbol, "last": last})).expect("a quote");
+        assert_eq!(quote.validate().is_ok(), accepted, "{quote:?}");
+    }
+}
+
+#[test]
+fn a_flatten_result_always_says_what_was_sent_and_what_is_left() {
+    let answer = json!({"type": "flatten_result", "request": 4, "sent": false, "orders": []});
+    let read = PluginToHostMsg::deserialize(&answer).expect("an answer");
+    assert_eq!(serde_json::to_value(read).expect("encodes"), answer);
+    for field in ["request", "sent", "orders"] {
+        let mut broken = answer.clone();
+        broken.as_object_mut().expect("an object").remove(field);
+        assert!(
+            PluginToHostMsg::deserialize(broken).is_err(),
+            "without {field}"
+        );
     }
 }

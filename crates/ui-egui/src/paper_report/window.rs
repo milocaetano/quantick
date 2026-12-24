@@ -84,11 +84,8 @@ impl Paint<'_, '_> {
                 }
                 self.draw_report_dates(ui, tz, env);
                 self.ensure_report_view(tz, env.pnl);
-                if let Some(view) = self.report_view() {
-                    ui.label(
-                        egui::RichText::new(view.scope_line())
-                            .color(theme::get(ui.ctx()).text_support()),
-                    );
+                if let Some(line) = self.scope_line() {
+                    ui.label(egui::RichText::new(line).color(theme::get(ui.ctx()).text_support()));
                 }
                 ui.separator();
                 let list_open = self.report_list_open();
@@ -146,9 +143,7 @@ impl Paint<'_, '_> {
     fn draw_report_empty(&mut self, ui: &mut egui::Ui, env: &ReportEnv<'_>) {
         let palette = theme::get(ui.ctx());
         ui.add_space(8.0);
-        ui.label(
-            egui::RichText::new("No saved trades for this filter.").color(palette.text_primary()),
-        );
+        ui.label(egui::RichText::new(self.empty_headline()).color(palette.text_primary()));
         ui.label(egui::RichText::new(self.empty_hint()).color(palette.text_support()));
         if self.filters_narrowed(env.symbol)
             && ui

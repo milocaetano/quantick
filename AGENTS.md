@@ -26,7 +26,6 @@ Load only relevant `.agents/skills/` adapters.
 | `alerts` | Alerts and sounds. |
 | `appearance` | Colors, typography, scene paint list. |
 | `chart` | Chart model; indicator sessions. |
-| `pine` | "Quantick Pine", a Pine v5 subset; zero external dependencies. |
 | `strategy` | Regions, brackets, `SignalAlarm`, presets, drawing anchors, the `ScriptRuntime` port. |
 | `script-js` | The QuickJS engine behind `ScriptRuntime`; linked only by `shell-runtime`. |
 | `script-lint` | Syntax errors and unknown names of a script, without running it. |

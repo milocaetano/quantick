@@ -89,7 +89,14 @@ pub enum PanelControl {
     Section(PanelSection),
     /// The title line's ×.
     Close,
+    /// The lamp right of the gear: the flow pane's ground, white while lit.
+    Lights,
 }
+
+/// The lamp's name, on its tooltip and in the scene.
+pub const LIGHTS_NAME: &str = "Light";
+/// What the lamp does, in the words the scene carries.
+pub const LIGHTS_DESCRIPTION: &str = "Switches the order-flow pane, Trail and Tape, between the dark ground and the white one. The L2 colours stay.";
 
 impl PanelControl {
     /// The control's stable name inside its pane's header.
@@ -99,6 +106,7 @@ impl PanelControl {
             Self::Gear => "settings".to_owned(),
             Self::Section(section) => format!("settings.{}", section.id()),
             Self::Close => "settings.close".to_owned(),
+            Self::Lights => "lights".to_owned(),
         }
     }
 }
