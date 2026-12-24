@@ -522,7 +522,7 @@ impl PaperAccount {
                 format!("{symbol} has a result not read yet: show its chart or press Simulated")
             });
         };
-        if broker.let_go || !self.broker_exposed() {
+        if broker.let_go || !(self.broker_exposed() || broker.venue.holds_doubt()) {
             return None;
         }
         let (open, wait) = if broker.venue.position().is_some() {

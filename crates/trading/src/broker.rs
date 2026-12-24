@@ -221,6 +221,11 @@ pub trait BrokerVenue: TradingVenue {
         Ok(())
     }
 
+    /// Whether an order is in doubt here, on any symbol: known nowhere else.
+    fn holds_doubt(&self) -> bool {
+        false
+    }
+
     /// The trader checked the terminal for the orders in doubt reported at
     /// `revision`: refused only when that list moved.
     fn ack_doubts(&mut self, _revision: u64) -> Result<(), &'static str> {

@@ -117,6 +117,11 @@ impl BrokerCore {
         Ok(())
     }
 
+    /// Whether any order is in doubt, on whatever symbol and account.
+    pub(crate) fn holds_doubt(&self) -> bool {
+        !self.doubts.open.is_empty()
+    }
+
     /// Settle each doubt whose order `state` shows: working, filled or ended.
     pub(super) fn settle_doubts(&mut self, state: &State) {
         let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());
@@ -132,6 +137,10 @@ impl BrokerCore {
             let ended = (state.closed_orders.iter())
                 .any(|c| doubt.is(c.ticket, None) && ENDINGS.contains(&c.state.as_str()));
             listed.is_none() && !dealt && !ended
+        });
+        // Its deal came before its answer: whatever that says, it is no doubt.
+        (self.doubts.sent).retain(|_, sent| {
+            !(state.deals.iter()).any(|d| sent.is(d.order, d.comment.as_deref()))
         });
         self.recon.revision += u64::from(self.doubts.open.len() != before);
         // It rests after all and was sent from here: no order unknown to the

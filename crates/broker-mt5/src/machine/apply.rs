@@ -649,7 +649,8 @@ impl BrokerCore {
             order.side = side;
             order.kind = kind;
             order.price = Some(price);
-            order.quantity = quantity;
+            // The list may be from before a fill already booked.
+            order.quantity = order.quantity.min(quantity);
             order.bracket = bracket;
         }
     }
