@@ -10,6 +10,7 @@ use quantick_engine::Side;
 use quantick_trading::reconcile::{MismatchKind, ORDER_IN_DOUBT};
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use serde_json::{Value, json};
 use support::{
@@ -98,6 +99,7 @@ fn an_answer_is_a_listed_refusal_or_a_doubt() {
         let unknown = matches!(
             events[..],
             [VenueEvent::Notice(VenueNotice::OutcomeUnknown {
+                request: VenueRequest::Submit,
                 id: Some(_)
             })]
         );

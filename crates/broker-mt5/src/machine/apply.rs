@@ -128,6 +128,7 @@ impl BrokerCore {
     /// Stop waiting for one request whose outcome this side cannot know.
     pub(super) fn abandon(&mut self, pending: Pending, events: &mut Vec<VenueEvent>) {
         self.doubt_exit();
+        let request = pending.request();
         let id = match pending {
             Pending::Watch | Pending::Halt | Pending::Resume => return,
             Pending::Submit(id) => {
@@ -147,7 +148,9 @@ impl BrokerCore {
             }
             Pending::Close { .. } => None,
         };
-        events.push(VenueEvent::Notice(VenueNotice::OutcomeUnknown { id }));
+        events.extend(
+            request.map(|request| VenueEvent::Notice(VenueNotice::OutcomeUnknown { request, id })),
+        );
     }
 
     /// Take an own order out of the working list or the in-flight entries.
@@ -183,9 +186,10 @@ impl BrokerCore {
                 // Never executed, and never will be: it is not live.
                 self.doubts.sent.remove(&id);
             }
-            let mut events = Vec::new();
-            self.abandon(request.pending, &mut events);
-            return events;
+            let not_sent = (request.pending.request())
+                .map(|request| VenueEvent::Notice(VenueNotice::NotSent { request }));
+            self.abandon(request.pending, &mut Vec::new());
+            return not_sent.into_iter().collect();
         }
         // The bridge's latch refused it: this side is latched too.
         self.kill.latched |= reply.code.as_deref() == Some(wire::KILL_HALTED);
@@ -230,7 +234,10 @@ impl BrokerCore {
             Pending::Submit(id) => {
                 events.push(if unsure {
                     self.doubt_order(id, reply.order);
-                    VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: Some(id) })
+                    VenueEvent::Notice(VenueNotice::OutcomeUnknown {
+                        request: VenueRequest::Submit,
+                        id: Some(id),
+                    })
                 } else {
                     VenueEvent::Rejected(refusal)
                 });
@@ -764,16 +771,25 @@ impl BrokerCore {
     }
 }
 
-/// Why the terminal, or the bridge before it, refused `request`, in its words.
+/// Why the terminal, or the bridge before it, refused `request`, in its words,
+/// or that its answer does not say ([`unsure`]).
 pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectReason {
     if reply.code.as_deref() == Some(wire::KILL_HALTED) {
         return RejectReason::KillHalted;
     }
     let words = reply.comment.as_deref().or(reply.error.as_deref());
-    RejectReason::Venue {
-        code: reply.retcode,
-        message: VenueText::new(words.unwrap_or_default()),
-        request,
+    let (code, message) = (reply.retcode, VenueText::new(words.unwrap_or_default()));
+    match request {
+        Some(request) if unsure(reply) => RejectReason::Unclear {
+            code,
+            message,
+            request,
+        },
+        _ => RejectReason::Venue {
+            code,
+            message,
+            request,
+        },
     }
 }
 

@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
-use quantick_trading::{Order, OrderId, VenueEvent, VenueRequest};
+use quantick_trading::{Order, OrderId, VenueEvent, VenueNotice, VenueRequest};
 
 use super::{BrokerCore, accepted, apply::refusal, exit::unsure};
 use crate::account::AccountFacts;
@@ -135,10 +135,12 @@ impl BrokerCore {
         if reply.unknown || !(accepted(reply.retcode) || unsure(reply)) {
             self.doubts.open.remove(at);
             self.recon.revision += 1;
-            return vec![VenueEvent::Rejected(refusal(
-                reply,
-                Some(VenueRequest::Submit),
-            ))];
+            let request = VenueRequest::Submit;
+            return vec![if reply.unknown {
+                VenueEvent::Notice(VenueNotice::NotSent { request })
+            } else {
+                VenueEvent::Rejected(refusal(reply, Some(request)))
+            }];
         }
         if reply.order != 0 {
             self.doubts.open[at].order.ticket = Some(reply.order);

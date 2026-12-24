@@ -21,6 +21,23 @@ fn a_venue_refusal_is_logged_with_its_code_words_and_request() {
 }
 
 #[test]
+fn an_unclear_answer_is_not_logged_as_a_refusal() {
+    let unclear = VenueEvent::Rejected(RejectReason::Unclear {
+        code: Some(10012),
+        message: VenueText::new("Request timed out"),
+        request: VenueRequest::Close,
+    });
+    assert_eq!(
+        broker_log(&unclear),
+        Some(BrokerLog::Unclear {
+            retcode: Some(10012),
+            comment: "Request timed out".to_owned(),
+            request: "close",
+        })
+    );
+}
+
+#[test]
 fn an_adapter_refusal_and_a_dropped_bracket_are_refusals_too() {
     let blocked = VenueEvent::Rejected(RejectReason::Blocked("no link with the broker"));
     assert_eq!(

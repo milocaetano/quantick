@@ -56,14 +56,24 @@ impl PaperAccount {
     pub(super) fn note_lock_close(&mut self, event: &VenueEvent, route: Route) {
         let why = match event {
             VenueEvent::Rejected(
-                reason @ RejectReason::Venue {
+                reason @ (RejectReason::Venue {
                     request: Some(VenueRequest::Close),
                     ..
-                },
+                }
+                | RejectReason::Unclear {
+                    request: VenueRequest::Close,
+                    ..
+                }),
             ) => reason.to_string(),
-            VenueEvent::Notice(notice @ VenueNotice::OutcomeUnknown { id: None }) => {
-                notice.to_string()
-            }
+            VenueEvent::Notice(
+                notice @ (VenueNotice::OutcomeUnknown {
+                    request: VenueRequest::Close,
+                    ..
+                }
+                | VenueNotice::NotSent {
+                    request: VenueRequest::Close,
+                }),
+            ) => notice.to_string(),
             VenueEvent::Notice(VenueNotice::AccountChanged) => return self.leave_lock_close(),
             _ => return,
         };
@@ -196,13 +206,16 @@ impl PaperAccount {
         });
     }
 
-    /// What the toast of a refusal adds: a close the broker refused, the
-    /// lock's or the trader's, leaves the position to the trader.
+    /// What the toast of a refusal adds: a close the broker refused or did not
+    /// answer clearly, the lock's or the trader's, leaves the position to the trader.
     pub(super) fn refusal_leaves(&self, reason: &RejectReason) -> &'static str {
         let close = matches!(
             reason,
             RejectReason::Venue {
                 request: Some(VenueRequest::Close),
+                ..
+            } | RejectReason::Unclear {
+                request: VenueRequest::Close,
                 ..
             }
         );

@@ -180,6 +180,18 @@ impl Desk {
         })
     }
 
+    fn close_unclear(&self) -> bool {
+        (self.said.iter()).any(|event| {
+            matches!(
+                event,
+                VenueEvent::Rejected(RejectReason::Unclear {
+                    request: VenueRequest::Close,
+                    ..
+                })
+            )
+        })
+    }
+
     /// The bridge's session breaks and comes back.
     fn drop_link(&mut self, executed: bool, filled: bool, same_process: bool) {
         self.exchange.mute = true;
@@ -278,7 +290,8 @@ fn a_timed_out_last_close_pressed_again_ends_flat() {
         .push_back(Answer::Timeout(Some(1_500)));
     desk.pump(100);
     desk.pump(100);
-    assert!(desk.close_refused(), "it is said: {:?}", desk.said);
+    assert!(desk.close_unclear(), "it is said: {:?}", desk.said);
+    assert!(!desk.close_refused(), "nobody refused it: {:?}", desk.said);
     desk.exit(Exit::Flatten);
     desk.settle();
     all_flat(vec![("flatten again".to_owned(), desk.flat())]);
