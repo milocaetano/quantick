@@ -2,10 +2,10 @@
 //! launches: that feed joins the config only after the file was first read.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_stores::config::AppConfig;
+use quantick_stores::config::{AppConfig, DeclaredLayout};
 use quantick_stores::symbol_catalog::SymbolCatalog;
 use quantick_stores::symbols_file::{self, SYMBOLS_FILE};
-use quantick_stores::ui_state::{DeclaredLayout, SavedTab, Workspace, plan_opening};
+use quantick_stores::ui_state::{SavedTab, Workspace, plan_opening};
 
 mod plugin_launch;
 use plugin_launch::{home, launch};
