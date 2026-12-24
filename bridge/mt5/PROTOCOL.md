@@ -840,6 +840,8 @@ every reply, and at least every two seconds.
   read from the whole account: `net_volume` (bought positive), open
   `positions` and working `orders`, per symbol. When the terminal could not
   list the account it is `[]` and `"own_elsewhere_unknown":true` is added.
+- `lists_unread` — `true` when an account is logged in but its positions or
+  orders could not be listed: `account` is then `null` and the lists are empty.
 - `closed_orders` — orders that left the working list, once the terminal's
   history says how: `canceled`, `expired`, `rejected`, `partial`, `filled`,
   or `unknown` when no record of how it ended appeared in time (a record

@@ -105,6 +105,10 @@ pub struct State {
     /// The terminal could not list the account: `own_elsewhere` says nothing.
     #[serde(default)]
     pub own_elsewhere_unknown: bool,
+    /// An account is logged in, but its positions or orders could not be
+    /// listed: `account` is then none.
+    #[serde(default)]
+    pub lists_unread: bool,
 }
 
 fn logged_in<'de, D: Deserializer<'de>>(line: D) -> Result<Option<AccountLine>, D::Error> {
