@@ -111,10 +111,15 @@ impl HeatBlocks {
             }
         }
         let read = |at: &usize| left[*at].0 >= left[*at].1;
-        let drawn = order.iter().take_while(|at| read(at));
-        let (first, count) = drawn.fold((order[0], 0), |(first, count), &at| {
-            (first.min(at), count + 1)
-        });
+        let drawn: Vec<usize> = order.iter().copied().take_while(|at| read(at)).collect();
+        // A bar just opened holds no book to show alone.
+        let bare = |at: &usize| left[*at].1 <= slots[*at].start_ms;
+        if drawn.iter().all(bare) {
+            let next = order.get(drawn.len()).copied()?;
+            return Some(next..next);
+        }
+        let first = drawn.iter().copied().min()?;
+        let count = drawn.len();
         (count < slots.len()).then_some(first..first + count)
     }
 }
