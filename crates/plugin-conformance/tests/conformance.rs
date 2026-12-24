@@ -178,6 +178,7 @@ flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed b
 flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_position | left a position of 1
 flatten_waits_two_seconds_for_its_cancels | flatten_waits_for_every_cancel | the broker to receive a flatten
 flatten_waits_two_seconds_for_its_cancels | replaced_flatten_restarts_the_wait | began its wait again
+flatten_waits_two_seconds_for_its_cancels | flatten_is_never_replaced | after a later one replaced it
 flatten_waits_two_seconds_for_its_cancels | replaced_flatten_still_closes | flattens, not 1
 flatten_cancels_a_resting_close | flatten_leaves_its_old_close | to receive Cancel
 flatten_order_keeps_its_id | flatten_order_is_unmarked | to be reported Filled

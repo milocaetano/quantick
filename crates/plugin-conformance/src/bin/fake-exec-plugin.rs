@@ -665,7 +665,8 @@ impl Plugin {
         let any_symbol = self.fault("flatten_ignores_the_symbol");
         let mut earlier = std::mem::take(&mut self.running);
         for replaced in &earlier {
-            if replaced.close.is_none() && (replaced.symbol == flatten.symbol || any_symbol) {
+            let same = replaced.symbol == flatten.symbol || any_symbol;
+            if replaced.close.is_none() && same && !self.fault("flatten_is_never_replaced") {
                 if !self.fault("replaced_flatten_restarts_the_wait") {
                     flatten.since = flatten.since.min(replaced.since);
                 }
