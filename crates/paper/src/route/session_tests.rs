@@ -265,7 +265,7 @@ fn a_staged_route_stands_in_only_on_the_armed_chart() {
     );
     assert_eq!(
         host.0.tabs.account(2).and_then(PaperAccount::entry_block),
-        Some(crate::account::STANDBY_ENTRY_BLOCK),
+        Some(STANDBY_ENTRY_BLOCK),
         "the other tab keeps its own source and stands by"
     );
 }
@@ -500,6 +500,28 @@ fn the_route_block_counts_the_mismatches_and_its_press_acks_the_revision_shown()
     let shown = "broker and book disagree (1): order 777 unknown to the book: sell 1 @ 110";
     assert_eq!(line, shown, "the blocking one, counted alone, in words");
     assert_eq!(ack, Some(3));
+    // One press acknowledges them all, so every order in doubt is named.
+    let doubt = |tag: &str, price| Mismatch {
+        symbol: "WINZ26".to_owned(),
+        ticket: None,
+        kind: MismatchKind::OrderInDoubt {
+            tag: tag.to_owned(),
+            side: quantick_engine::Side::Buy,
+            volume: Decimal::from(2),
+            price,
+        },
+    };
+    let both = [doubt("q-1", None), doubt("q-2", Some(Decimal::from(90)))];
+    let mismatches = script.borrow().reconcile.mismatches.clone();
+    script.borrow_mut().reconcile.mismatches = [&both[..], &mismatches[..]].concat();
+    session.frame(&mut host);
+    let named = session.sheet().and_then(|s| s.reconcile.clone());
+    let line = format!(
+        "order may be live: buy 2 WINZ26 at market - check the terminal (comment q-1); \
+         order may be live: buy 2 WINZ26 @ 90 - check the terminal (comment q-2); {shown}"
+    );
+    assert_eq!(named, Some((line, Some(3))));
+    script.borrow_mut().reconcile.mismatches = mismatches;
     session.press(&mut host, RoutePress::AckReconcile(2));
     assert!(
         script.borrow().reconcile.acked.is_empty(),
@@ -521,6 +543,49 @@ fn the_route_block_counts_the_mismatches_and_its_press_acks_the_revision_shown()
         Some((elsewhere, None)),
         "shown, nothing to acknowledge"
     );
+}
+
+/// With no price printed, on the chart that holds the broker or on none, the
+/// trader clears an order in doubt and an agent never does.
+#[test]
+fn only_the_trader_clears_an_order_in_doubt_and_always_can() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    for held in [true, false] {
+        let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+        let mut host = Host::new(LIVE);
+        let demo = RouteRequest::new(Route::Demo, Actor::Trader, None);
+        session.request(&mut host, demo).expect("DEMO arms");
+        session.frame(&mut host);
+        if !held {
+            let sim = RouteRequest::new(Route::Sim, Actor::Trader, None);
+            session.request(&mut host, sim).expect("nothing is open");
+            session.frame(&mut host);
+        }
+        let attached = |host: &Host| host.tabs.accounts.values().any(|a| a.broker().is_some());
+        assert_eq!(attached(&host), held);
+        let script = wiring.borrow().script.clone().expect("built");
+        script.borrow_mut().reconcile.mismatches = vec![Mismatch {
+            symbol: "WINZ26".to_owned(),
+            ticket: None,
+            kind: MismatchKind::OrderInDoubt {
+                tag: "q-1".to_owned(),
+                side: quantick_engine::Side::Buy,
+                volume: Decimal::ONE,
+                price: None,
+            },
+        }];
+        let doubts = || script.borrow().reconcile.unacked().count();
+        let refused =
+            RouteCall::new(&mut session, Box::new(Host::new(LIVE))).ack_reconcile(Actor::Agent, 0);
+        assert_eq!(refused, Err(Refusal::AgentCannotAckReconcile));
+        assert_eq!(doubts(), 1, "still in doubt");
+        session.press(&mut host, RoutePress::AckReconcile(0));
+        assert_eq!(doubts(), 0);
+        session.frame(&mut host);
+        let not_recorded = "order in doubt cleared - not recorded, no chart holds the broker now";
+        let said = host.toasts.iter().any(|toast| toast == not_recorded);
+        assert_eq!(said, !held, "{:?}", host.toasts);
+    }
 }
 
 #[test]

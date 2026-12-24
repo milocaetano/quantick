@@ -41,23 +41,24 @@
 //!   unless it was also truncated; the floor is always readable from
 //!   [`FlowRead::meta`] and is inclusive. A reduction compares the depth before
 //!   its instant with the depth at it, so one exactly at the floor is visited
-//!   when that earlier depth is kept; where retention or a cap evicted it
-//!   (the exact level log is capped apart, see below), the reductions' floor,
+//!   when that earlier depth is kept; where retention or a cap evicted it, the
+//!   reductions' floor,
 //!   [`FlowReadMeta::reductions_from_ms`], is later, and a reductions read
 //!   reaching before it is clipped there, never complete.
 //! - Bump [`FLOW_READ_VERSION`] when a visited type's fields change meaning or
 //!   name; its doc lists what each version changed.
 //!
 //! Honesty rules:
-//! - Reductions read the history's exact level log, not the display runs that
-//!   absorb churn under 10%: `before` is the range's total just before the
-//!   instant and `after` its total after the instant's last update, so every
-//!   fall, however small, is visited with its true quantities. Updates sharing
-//!   one millisecond fold into one observation: a fall a rise undid within it
-//!   is not seen. The log is bounded by the capture's retention and, apart
-//!   from the display runs, by the run count cap and its share of the byte
-//!   cap; what they evicted raises the reductions' floor. [`FlowRead::resting`] still visits the
-//!   display runs, whose quantity is a run's opening total.
+//! - Depth is exact to [`FlowReadMeta::depth_precision`], never finer: a base
+//!   bucket's run keeps its opening quantity until the live total moves past
+//!   that fraction of the larger of the two. An update whose bucket stays
+//!   inside it is not visited; a slow decline is visited once, at the instant
+//!   it adds up past it. `before`, `after` and a run's quantity may each be
+//!   that far from the live total, so `removed`, their difference, can carry
+//!   the whole of `before`'s drift, and a range of several buckets can show a
+//!   fall while its live total rose. Updates sharing one millisecond fold into
+//!   one observation: a fall a rise undid within it is not seen. The BBO steps
+//!   are exact.
 //! - A reduction is a fall in displayed depth. Its label is
 //!   [`DepthOnly`](interaction::LiquidityEvidence::DepthOnly) or
 //!   [`AggressionAligned`](interaction::LiquidityEvidence::AggressionAligned),
@@ -87,15 +88,18 @@ use crate::capture::{CaptureSettings, DisplayGrouping};
 use crate::grouping::{
     EffectiveGrouping, GroupingWindow, bucket_for_price, side_key, sweep_grouped_runs,
 };
-use crate::history::{Aggression, BboStep, CoverageGap, LiquidityHistory, LiquidityRun};
+use crate::history::{
+    Aggression, BboStep, CoverageGap, DEPTH_PRECISION, LiquidityHistory, LiquidityRun,
+};
 use crate::interaction::{self, AggressionCluster, LiquidityEvent, cluster_aggressions};
 
 /// Version of the [`FlowRead`] contract and the shapes it visits.
 ///
-/// 3: a reduction's `before`, `after` and `removed` are the exact book (the
-/// exact level log), and falls under the 10% churn band are visited; in 2
-/// they came from the display runs, exact only to that band.
-pub const FLOW_READ_VERSION: u32 = 3;
+/// 4: reductions come from the liquidity runs, as [`FlowRead::resting`] does,
+/// so an update that keeps its bucket within [`FlowReadMeta::depth_precision`]
+/// is no longer visited and `before` and `after` are exact only to it; in 3
+/// they were the exact book.
+pub const FLOW_READ_VERSION: u32 = 4;
 
 /// Most items one read visits before it is truncated.
 pub const MAX_FLOW_ITEMS: usize = 4096;
@@ -134,6 +138,9 @@ pub struct FlowReadMeta {
     pub version: u32,
     /// The capture's price bucket width; reductions group multiples of it.
     pub base_grouping: Decimal,
+    /// [`DEPTH_PRECISION`]: how far a resting quantity or a reduction's
+    /// totals may be from the live book, as a fraction of the larger.
+    pub depth_precision: Decimal,
     /// The first instant whose book and prints were all recorded and are
     /// still kept; `None` before any stream arrived.
     pub retained_from_ms: Option<i64>,
@@ -199,6 +206,7 @@ impl<C: CaptureSettings> FlowRead for LiquidityHistory<C> {
         FlowReadMeta {
             version: FLOW_READ_VERSION,
             base_grouping: self.capture().price_grouping,
+            depth_precision: DEPTH_PRECISION,
             retained_from_ms,
             reductions_from_ms: reduction_floor(self, retained_from_ms),
             complete_through_ms,
@@ -466,7 +474,7 @@ fn reduction_floor<C: CaptureSettings>(
         history
             .book_eviction()
             .map(|eviction| eviction.retained_from_ms),
-        history.exact_evicted_through_ms(),
+        history.runs_evicted_through_ms(),
     ]
     .into_iter()
     .flatten()
@@ -489,7 +497,7 @@ fn reductions_in<C: CaptureSettings>(
     // it is kept.
     let sweep_from = from_ms.saturating_sub(1);
     let mut prices = history
-        .exact_runs_intersecting(sweep_from, until_ms)
+        .runs_intersecting(sweep_from, until_ms)
         .map(|run| run.price_bucket);
     let Some(first) = prices.next() else {
         return Vec::new();
@@ -499,7 +507,7 @@ fn reductions_in<C: CaptureSettings>(
     });
     let coverage: Vec<_> = history.coverage_segments().cloned().collect();
     let grouped = sweep_grouped_runs(
-        history.exact_runs_intersecting(sweep_from, until_ms),
+        history.runs_intersecting(sweep_from, until_ms),
         coverage.iter(),
         grouping,
         GroupingWindow {

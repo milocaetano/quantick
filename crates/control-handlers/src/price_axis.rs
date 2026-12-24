@@ -114,7 +114,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Show or hide the forming bar's progress on the last-price tag",
         keys: &[(
             Source::Authored,
-            "a checkbox in the price axis context menu, not an entry in an action enum",
+            "a menu checkbox, not an entry in an action enum",
         )],
         mapping: Mapping::Capabilities(&["chart.price_tag.progress.set"]),
     },
@@ -123,17 +123,14 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Let a pane's price-axis drag flip the chart, or only zoom",
         keys: &[(
             Source::Authored,
-            "a checkbox in the price axis context menu, not an entry in an action enum",
+            "a menu checkbox, not an entry in an action enum",
         )],
         mapping: Mapping::Capabilities(&["chart.price_axis.flip_on_drag.set"]),
     },
     UiBehaviour {
         id: "chart.lock_mark.set",
         title: "Draw the trading lock's price-axis marks as ticks or dashed lines, with or without break-even",
-        keys: &[(
-            Source::Authored,
-            "rows in the price axis context menu, not an entry in an action enum",
-        )],
+        keys: &[(Source::Authored, "menu rows, not entries in an action enum")],
         mapping: Mapping::Capabilities(&["session.lock_mark.set"]),
     },
 ];

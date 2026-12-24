@@ -1,10 +1,11 @@
 //! What the window opens on: the saved cockpit filtered against the config,
 //! an explicitly requested launch market reconciled with it, and the market
 //! and bar spec the first tab streams before the window exists.
-use super::{SavedTab, Workspace};
 use crate::StoreError;
 use crate::config::{AppConfig, DeclaredLayout, ProviderKind};
 use quantick_chart::state::BarConfiguration;
+use quantick_workspace::arrangement_document::SavedTab;
+use quantick_workspace::workspace_document::Workspace;
 
 /// The market and spec the window's first feed is spawned on, beside the
 /// workspace the window then restores.
