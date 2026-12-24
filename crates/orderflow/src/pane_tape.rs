@@ -17,8 +17,6 @@ use crate::engine::{
 use crate::projection::{PastTape, PendingTape};
 use crate::tape_clock::{TapeClock, TapeHold};
 
-mod depth;
-
 #[cfg(test)]
 #[path = "pane_depth_tests.rs"]
 mod depth_tests;
@@ -37,13 +35,13 @@ pub struct PendingPrint {
 #[derive(Default)]
 pub struct PaneTape {
     clock: TapeClock,
-    /// Preview freshness follows source time independently of lane geometry.
+    /// The market's time whatever the lane draws: what a book's age is
+    /// counted against.
     depth_clock: TapeClock,
     /// Nothing is coming: the window stops short of the clock, which runs on.
     hold: Option<TapeHold>,
     pending: PendingTape,
     frame: Option<Arc<VisibleOrderflow>>,
-    depth: depth::CachedDepthPreview,
 }
 
 impl PaneTape {
@@ -200,20 +198,14 @@ impl PaneTape {
 
     /// The frame this pane last drew for `published`
     /// ([`complete_frame`](Self::complete_frame)): the overlay while
-    /// unpublished prints are drawn, else `published` with the verdict on its
-    /// current book the painter used. The cursor reads this one, so it never
-    /// reports a strip the painter no longer draws.
+    /// unpublished prints are drawn, else `published`. The cursor reads this
+    /// one, so it never reports what the painter did not draw.
     #[must_use]
     pub fn drawn<'a>(
         &'a self,
         published: Option<&'a Arc<VisibleOrderflow>>,
     ) -> Option<&'a Arc<VisibleOrderflow>> {
-        let published = published?;
-        Some(
-            self.frame
-                .as_ref()
-                .unwrap_or_else(|| self.depth.drawn(published)),
-        )
+        Some(self.frame.as_ref().unwrap_or(published?))
     }
 
     /// Every opening burst the source recorded, with those `published`
@@ -238,7 +230,6 @@ impl PaneTape {
     pub fn reset(&mut self) -> u64 {
         let epoch = self.pending.reset();
         self.frame = None;
-        self.depth = depth::CachedDepthPreview::default();
         epoch
     }
 
@@ -258,21 +249,15 @@ impl PaneTape {
         request: &ProjectionRequest,
         published: Option<&Arc<VisibleOrderflow>>,
     ) -> Option<Arc<VisibleOrderflow>> {
-        // A held window's end says nothing about how old the book is.
-        let book_now = request
-            .lane_now_ms
-            .filter(|_| self.hold.is_none())
-            .or_else(|| self.depth_clock.now_ms());
-        let published = self.depth.consume(published, book_now);
         if !config.immediate_tape() || self.pending.is_empty() {
             self.frame = None;
-            return published;
+            return published.cloned();
         }
         let frame = Arc::new(VisibleOrderflow::with_pending_overlay(
             &self.pending,
             config,
             request,
-            published.as_deref(),
+            published.map(Arc::as_ref),
         )?);
         self.frame = Some(Arc::clone(&frame));
         Some(frame)

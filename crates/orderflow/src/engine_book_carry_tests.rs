@@ -1,9 +1,9 @@
-//! The live book on a short tape, frame by frame: drawn from its last
-//! confirmation out to the lane's live edge, the carried stretch labelled as
-//! such, and never carried across a gap or past a book that stopped
-//! confirming.
+//! The live book on a short tape, frame by frame: drawn from its last update
+//! out to the lane's live edge however slow the book is, the carried stretch
+//! labelled as such, the book's age said beside it, and never carried across
+//! a gap.
 use super::*;
-use crate::projection::{BOOK_CARRY_MAX_MS, HeatmapCell};
+use crate::projection::{HeatmapCell, book_age_caption};
 use quantick_engine::{Side, Trade};
 use quantick_orderbook::{BookCoverage, BookDelta, BookSnapshot};
 use std::time::Duration;
@@ -119,6 +119,28 @@ struct Frame {
     edge_x: f64,
     carried: Vec<HeatmapCell>,
     observed: Vec<HeatmapCell>,
+    /// What the pane says of the book's age on this frame.
+    aged: Option<String>,
+    /// The frame's gaps: where each lies on the lane, and why.
+    gaps: Vec<(f64, f64, String)>,
+    /// Where an instant sits on this frame's own lane.
+    lane_x: f64,
+}
+
+impl Frame {
+    fn x(&self, time_ms: i64) -> f64 {
+        let unit = (time_ms - (self.now_ms - WINDOW_MS)) as f64 / WINDOW_MS as f64;
+        self.lane_x + unit.clamp(0.0, 1.0) * (1.0 - self.lane_x)
+    }
+
+    /// The lane's bands of the level at `price`, oldest first.
+    fn level(&self, price: i64) -> Vec<&HeatmapCell> {
+        let mut bands: Vec<_> = (self.observed.iter().chain(&self.carried))
+            .filter(|cell| cell.price_bucket == Decimal::from(price) && cell.x1 > cell.x0)
+            .collect();
+        bands.sort_by(|a, b| a.x0.total_cmp(&b.x0));
+        bands
+    }
 }
 
 /// Run `frames` frames of a tape clock at 60 fps from `start_ms`, the book
@@ -131,6 +153,21 @@ fn run(
     lag_ms: i64,
     confirming: impl Fn(i64) -> bool,
 ) -> Vec<Frame> {
+    run_paced(engine, start_ms, frames, lag_ms, &[CONFIRM_MS], confirming)
+}
+
+/// [`run`], the book confirming after each of `gaps_ms` in turn, over and
+/// over: a slow book confirms when somebody changes it, not on a clock.
+fn run_paced(
+    engine: &mut BookEngine,
+    start_ms: i64,
+    frames: i64,
+    lag_ms: i64,
+    gaps_ms: &[i64],
+    confirming: impl Fn(i64) -> bool,
+) -> Vec<Frame> {
+    let mut gaps = gaps_ms.iter().copied().cycle();
+    let mut gap = move || gaps.next().expect("a pace has a gap");
     let started = Instant::now();
     let mut cadence = crate::book_worker::SettledCadence::default();
     let mut update_id = engine
@@ -138,7 +175,7 @@ fn run(
         .book()
         .last_update_id()
         .map_or(11, |id| id + 1);
-    let mut next_confirm = engine.history.latest_book_ms().unwrap_or(PRINT_MS) + CONFIRM_MS;
+    let mut next_confirm = engine.history.latest_book_ms().unwrap_or(PRINT_MS) + gap();
     (0..frames)
         .map(|frame| {
             let now_ms = start_ms + frame * FRAME_MS;
@@ -147,7 +184,7 @@ fn run(
                     confirm(engine, update_id, next_confirm);
                     update_id += 1;
                 }
-                next_confirm += CONFIRM_MS;
+                next_confirm += gap();
             }
             let cache_now =
                 started + Duration::from_millis(u64::try_from(frame * FRAME_MS).unwrap());
@@ -182,6 +219,11 @@ fn run(
                 edge_x,
                 carried,
                 observed,
+                aged: book_age_caption(projection.current_book, Some(now_ms)),
+                gaps: (projection.gaps.iter())
+                    .map(|gap| (gap.x0, gap.x1, gap.reason.clone()))
+                    .collect(),
+                lane_x,
             }
         })
         .collect()
@@ -267,10 +309,47 @@ fn a_confirming_book_reaches_the_live_edge_in_every_frame() {
     }
 }
 
-/// The stretch after the last confirmation is labelled carried and drawn
-/// dimmer than the same level observed, so it never passes for observed depth.
+/// A quiet symbol has a slow book: a level nobody changed still stands. With
+/// an update every 0.3 to 1.1 s, both walls reach the live edge in every
+/// frame, at one strength from the first frame to the last.
 #[test]
-fn the_carried_stretch_is_labelled_and_dimmer() {
+fn a_slow_book_reaches_the_live_edge_in_every_frame() {
+    let mut engine = engine();
+    let pace = [300, 1_100, 700, 450, 900];
+    let frames = run_paced(&mut engine, 2_000, 600, 0, &pace, |_| true);
+    let mut empty_edges = Vec::new();
+    let mut strengths = std::collections::BTreeSet::new();
+    for (index, frame) in frames.iter().enumerate() {
+        for price in [95, 108] {
+            match frame.level(price).last() {
+                Some(band) if (band.x1 - frame.edge_x).abs() < EPSILON => {
+                    strengths.extend(
+                        (frame.level(price).iter()).map(|band| (price, band.alpha.to_bits())),
+                    );
+                }
+                _ => empty_edges.push((index, frame.now_ms, price)),
+            }
+        }
+    }
+    assert!(
+        empty_edges.is_empty(),
+        "{} of {} frames drew a wall short of the live edge, the first {:?}",
+        empty_edges.len(),
+        frames.len(),
+        empty_edges.first()
+    );
+    assert_eq!(
+        strengths.len(),
+        2,
+        "each wall keeps one strength, observed or carried: {strengths:?}"
+    );
+}
+
+/// The stretch after the last update is labelled carried and drawn as strong
+/// as the same level observed: the next update confirms it with no change on
+/// screen.
+#[test]
+fn the_carried_stretch_is_labelled_and_as_strong_as_the_observed() {
     let mut engine = engine();
     let frames = run(&mut engine, 3_000, 30, 120, |_| true);
     let frame = frames.last().unwrap();
@@ -291,41 +370,152 @@ fn the_carried_stretch_is_labelled_and_dimmer() {
         );
         assert!((carried.x1 - frame.edge_x).abs() < EPSILON);
         assert_eq!(carried.quantity, observed.quantity);
-        assert!(
-            carried.alpha < observed.alpha,
-            "carried {} must read dimmer than observed {}",
-            carried.alpha,
-            observed.alpha
-        );
+        assert_eq!(carried.alpha, observed.alpha);
     }
 }
 
-/// A book that stopped confirming is not carried: past the bound the heat
-/// stops at the last confirmation and the empty stretch says so.
+/// A link that died with nobody reporting it looks like a book with no
+/// update: the walls are held to the live edge, and from five seconds on the
+/// frame says how old the book is, counted from its last update.
 #[test]
-fn a_book_that_stopped_confirming_is_not_carried() {
+fn a_silent_book_is_held_to_the_edge_and_says_its_age() {
     let mut engine = engine();
     let stop_ms = 1_999;
-    let frames = run(&mut engine, 2_000, 80, 0, |book_ms| book_ms <= stop_ms);
-    let last = frames.last().unwrap();
-    assert_eq!(last.book_ms, Some(stop_ms));
-    assert!(
-        frames
-            .iter()
-            .all(|frame| frame.book_ms.is_none_or(|book| book == stop_ms)),
-        "the book never moved past its last confirmation"
-    );
-    let stale = frames
-        .iter()
-        .enumerate()
-        .filter(|(_, frame)| frame.now_ms - stop_ms > BOOK_CARRY_MAX_MS);
-    let mut stale_frames = 0;
-    for (index, frame) in stale {
-        stale_frames += 1;
-        assert!(frame.carried.is_empty(), "frame {index}: nothing carried");
-        assert!(frame.heat_end_x < frame.edge_x - EPSILON, "frame {index}");
+    let frames = run(&mut engine, 2_000, 500, 0, |book_ms| book_ms <= stop_ms);
+    let mut said = 0;
+    for (index, frame) in frames.iter().enumerate() {
+        assert_eq!(frame.book_ms, Some(stop_ms));
+        assert!(!frame.carried.is_empty(), "frame {index}: the walls held");
+        assert!(
+            (frame.heat_end_x - frame.edge_x).abs() < EPSILON,
+            "frame {index}"
+        );
+        let age_ms = frame.now_ms - stop_ms;
+        let expected = (age_ms >= 5_000).then(|| format!("Book {} s old", age_ms / 1_000));
+        assert_eq!(frame.aged, expected, "frame {index}, {age_ms} ms after");
+        said += usize::from(frame.aged.is_some());
     }
-    assert!(stale_frames > 0, "the run outlived the carry bound");
+    assert!(
+        said > 0,
+        "the run outlived the silence the caption waits for"
+    );
+}
+
+/// The one case where drawn heat may change: it was never recorded. When the
+/// next snapshot opens a new generation after a silence, the stretch held
+/// since the last real update is a marked gap, not heat.
+#[test]
+fn a_new_generation_turns_the_held_stretch_into_a_marked_gap() {
+    let mut engine = engine();
+    let stop_ms = 1_999;
+    let held = run(&mut engine, 2_000, 12, 0, |book_ms| book_ms <= stop_ms);
+    let before = held.last().unwrap();
+    assert!((before.heat_end_x - before.edge_x).abs() < EPSILON);
+    let snapshot_ms = 2_200;
+    engine.handle_depth_event(DepthEvent::Snapshot {
+        symbol: "WINV26".to_owned(),
+        generation: GENERATION + 1,
+        observed_at_ms: snapshot_ms,
+        effective_at_ms: snapshot_ms,
+        price_step: Some(Decimal::ONE),
+        snapshot: BookSnapshot::new(
+            900,
+            vec![BookLevel::new(Decimal::from(95), Decimal::from(50)).unwrap()],
+            vec![BookLevel::new(Decimal::from(108), Decimal::from(40)).unwrap()],
+            BookCoverage::Limited {
+                levels_per_side: 10,
+            },
+        ),
+    });
+    let after = run(&mut engine, 2_250, 1, 0, |_| false);
+    let frame = &after[0];
+    let (from, to) = (frame.x(stop_ms), frame.x(snapshot_ms));
+    assert!(to - from > 0.0, "the silence is on the lane");
+    for price in [95, 108] {
+        let bands = frame.level(price);
+        assert!(
+            (bands.iter()).all(|band| band.x1 <= from + EPSILON || band.x0 >= to - EPSILON),
+            "{price}: no heat over the stretch nobody recorded: {bands:?}"
+        );
+        let newest = bands.last().expect("the new book is drawn");
+        assert!((newest.x0 - to).abs() < EPSILON && (newest.x1 - frame.edge_x).abs() < EPSILON);
+    }
+    assert!(
+        (frame.gaps.iter()).any(|(x0, x1, reason)| {
+            (x0 - from).abs() < EPSILON
+                && (x1 - to).abs() < EPSILON
+                && reason == "snapshot_replaced"
+        }),
+        "the stretch is a marked gap: {:?}",
+        frame.gaps
+    );
+}
+
+/// A late update confirms the held stretch: a level it did not touch is drawn
+/// as before, and the level it changed changes from the update's own time on,
+/// never back over the stretch held before it.
+#[test]
+fn a_late_update_changes_a_level_only_from_its_own_time_on() {
+    let mut engine = engine();
+    let (stop_ms, update_ms, now_ms) = (1_999, 2_200, 2_280);
+    run(&mut engine, 2_000, 12, 0, |book_ms| book_ms <= stop_ms);
+    let drawn = |frame: &Frame, price: i64| -> Vec<(f64, f64, u32)> {
+        // Bands of one strength that touch are one piece on screen.
+        let mut pieces: Vec<(f64, f64, u32)> = Vec::new();
+        for band in frame.level(price) {
+            let piece = (band.x0, band.x1, band.alpha.to_bits());
+            match pieces.last_mut() {
+                Some(last) if (last.1 - piece.0).abs() < EPSILON && last.2 == piece.2 => {
+                    last.1 = piece.1;
+                }
+                _ => pieces.push(piece),
+            }
+        }
+        pieces
+    };
+    let before = run(&mut engine, now_ms, 1, 0, |_| false).remove(0);
+    let last_id = engine.history.book().last_update_id().unwrap();
+    engine.handle_depth_event(DepthEvent::Update {
+        symbol: "WINV26".to_owned(),
+        generation: GENERATION,
+        event_time_ms: update_ms,
+        delta: BookDelta::new(
+            last_id + 1,
+            last_id + 1,
+            vec![BookLevel::new(Decimal::from(95), Decimal::from(80)).unwrap()],
+            Vec::new(),
+        ),
+    });
+    let after = run(&mut engine, now_ms, 1, 0, |_| false).remove(0);
+    assert_eq!(after.book_ms, Some(update_ms));
+    assert_eq!(
+        drawn(&before, 108),
+        drawn(&after, 108),
+        "the untouched wall is drawn as before"
+    );
+    let was = drawn(&before, 95);
+    assert_eq!(was.len(), 1, "one held wall: {was:?}");
+    let at = after.x(update_ms);
+    let (grown, kept): (Vec<_>, Vec<_>) =
+        (after.level(95).into_iter()).partition(|band| band.quantity == Decimal::from(80));
+    assert!(
+        (kept.iter()).all(|band| band.x1 <= at + EPSILON && band.alpha.to_bits() == was[0].2),
+        "the wall as it was held, up to the update: {kept:?}"
+    );
+    let reach = |bands: &[&HeatmapCell]| {
+        let from = bands
+            .iter()
+            .map(|band| band.x0)
+            .fold(f64::INFINITY, f64::min);
+        let to = bands
+            .iter()
+            .map(|band| band.x1)
+            .fold(f64::NEG_INFINITY, f64::max);
+        (from, to)
+    };
+    let (kept, grown) = (reach(&kept), reach(&grown));
+    assert!((kept.0 - was[0].0).abs() < EPSILON && (kept.1 - at).abs() < EPSILON);
+    assert!((grown.0 - at).abs() < EPSILON && (grown.1 - after.edge_x).abs() < EPSILON);
 }
 
 /// A disconnect opens a gap: nothing is carried across it.
