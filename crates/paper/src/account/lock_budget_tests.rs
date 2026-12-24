@@ -489,6 +489,31 @@ fn a_terminal_that_logs_out_never_reads_as_a_closed_position() {
     }
 }
 
+/// Fired while the account cannot be read, the lock keeps its one close for
+/// when it can, and the loss counts on the account's own route.
+#[test]
+fn a_lock_that_fires_while_the_account_cannot_be_read_closes_after() {
+    let dir = ScratchDir::new("account-lock-unreadable");
+    let (mut account, lock, script) = long_on_demo(&dir);
+    let _ = frame(&mut account, 0);
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    let _ = frame(&mut account, 100);
+    account.on_trade(&print(3, 8900));
+    assert_eq!(account.route_kind(), Route::Demo);
+    assert!(
+        lock.followed_close(Route::Demo).is_some(),
+        "said and followed"
+    );
+    assert!(lock.followed_close(Route::Real).is_none());
+    assert_eq!(script.borrow().flattens, 0, "nothing can be sent");
+    script.borrow_mut().logged_out = false;
+    for tick in 2..5 {
+        let _ = frame(&mut account, tick * 100);
+    }
+    assert_eq!(script.borrow().flattens, 1, "once, when it can");
+}
+
 #[test]
 fn a_close_with_no_state_after_it_is_said_too() {
     let dir = ScratchDir::new("account-lock-close-no-state");

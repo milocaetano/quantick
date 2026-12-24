@@ -502,3 +502,33 @@ fn an_order_in_doubt_keeps_a_tab_with_a_position_after_simulated_too() {
     assert_eq!(desk.ack(&mut tabs, Actor::Trader, 0, 4_000), Ok(()));
     assert_eq!(tabs.active().leave_block(), None);
 }
+
+/// The account cannot be read: its position stays on screen, as that account's
+/// and marked, before and after the route gives up.
+#[test]
+fn a_position_stays_in_view_while_its_account_cannot_be_read() {
+    let (mut desk, mut tabs, script) = armed(TradeMode::Demo);
+    go_long(tabs.active());
+    desk.frame(&mut tabs, LIVE, 2_000);
+    script.borrow_mut().logged_out = true;
+    script.borrow_mut().remembers = true;
+    desk.frame(&mut tabs, LIVE, 3_000);
+    let gone = 3_000 + RECONNECT_GRACE_MS;
+    for (now_ms, face) in [
+        (4_000, "DEMO · RECONNECTING"),
+        (gone, "account not readable · shown as last read"),
+    ] {
+        desk.frame(&mut tabs, LIVE, now_ms);
+        let account = tabs.active();
+        assert_eq!(account.position_chip().as_deref(), Some("DEMO LONG 1"));
+        assert_eq!(account.route_tone(), RouteTone::Lost);
+        let sheet = desk.sheet(&tabs, LIVE, None, now_ms);
+        assert_eq!(sheet.notice.text, face);
+        assert_eq!(sheet.title, "TRADING · DEMO");
+        let status = sheet.status.expect("said");
+        assert!(
+            status.starts_with("no link with the broker for"),
+            "{status}"
+        );
+    }
+}
