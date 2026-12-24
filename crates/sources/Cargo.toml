@@ -10,6 +10,8 @@ publish.workspace = true
 quantick-engine = { path = "../engine" }
 # The desync log carries the tab's drain time.
 quantick-operability = { path = "../operability" }
+# The provider plugin wire types, re-exported by `plugin`.
+quantick-plugin-protocol = { path = "../plugin-protocol" }
 # The provider vocabulary and the MetaTrader listener settings are
 # deserialized from the cockpit's TOML config.
 serde = { workspace = true }
@@ -20,7 +22,6 @@ thiserror = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
 toml = { workspace = true }
 
 [lints]
