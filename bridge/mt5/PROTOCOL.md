@@ -668,7 +668,7 @@ unknown outcome. Quantick sends no order request before it has been handed
 the time.
 
 ```json
-{"type":"watch","id":"a1b2-1","symbol":"WINZ26"}
+{"type":"watch","id":"a1b2-1","symbol":"WINZ26","halts_by_account":true}
 {"type":"submit","id":"a1b2-2","symbol":"WINZ26","side":"buy","kind":"market","volume":"2","sl":"124800","tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-2","expires_ms":1763380806000}
 {"type":"submit","id":"a1b2-3","symbol":"WINZ26","side":"sell","kind":"limit","volume":"1","price":"125300","sl":null,"tp":null,"magic":7710001,"deviation":10,"comment":"a1b2-3","expires_ms":1763380806000}
 {"type":"cancel","id":"a1b2-4","order":601,"expires_ms":1763380806000}
@@ -720,10 +720,20 @@ The bridge checks the file every pass, and a `halt` request writes it, so a
 halt survives a restart of either side. Only `resume` removes it.
 
 A halt is for the accounts it names (`accounts`, kept in the file), and one
-more `halt` adds to them. A file that names none, as an older bridge or a
-hand writes it (`halted`), latches for no known account. A `halt` without
-`accounts` comes from an older quantick: it means the account logged in, or
-the first to log in to this process; while a latch stands it adds none.
+more `halt` adds to them. The file is `halted` and, on a second line, the
+accounts; written by hand it may name them the same way:
+
+    halted
+    [{"login": 1234567, "server": "Broker-DEMO"}]
+
+A file without an account refuses entries and closes nothing.
+
+Update quantick first, or both together, never the bridge alone. A quantick
+that names accounts says so in its `watch` (`halts_by_account`). With an older
+one connected the bridge does as before: a file without an account closes on
+the account logged in, and its `halt` closes on that account and, until it
+disconnects, on any other logged in. On an account no halt is for, it is told
+`"halted":false`, as its waiting exits would wait for a sweep.
 
 While latched, on the bridge's own magic only and on every symbol, the bridge:
 

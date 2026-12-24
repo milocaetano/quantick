@@ -46,6 +46,10 @@ pub struct Script {
     /// The terminal is logged out, or gone: its states name no account and
     /// list nothing, over a link that is up.
     pub logged_out: bool,
+    /// What the kill switch says while it is not this account's alone.
+    pub halt_note: Option<String>,
+    /// A halt of an earlier run was handed over, not pressed.
+    pub halt_kept: bool,
     /// An exit waits for an order on its way.
     pub exit_waits: bool,
     /// The account named has nothing open: another login than the fills'.
@@ -209,6 +213,17 @@ impl BrokerVenue for FakeBroker {
     }
     fn order_ref(&self, id: OrderId) -> Option<u64> {
         self.script.borrow().tickets.get(&id).copied()
+    }
+    fn kill_bridge(&self) -> quantick_trading::broker::KillBridge {
+        quantick_trading::broker::KillBridge {
+            halted: self.halted(),
+            note: self.script.borrow().halt_note.clone(),
+            ..Default::default()
+        }
+    }
+    fn hold_halt(&mut self) -> Vec<VenueEvent> {
+        self.script.borrow_mut().halt_kept = true;
+        self.sim.halt()
     }
     fn closes_in_flight(&self) -> usize {
         let mut entries = Vec::new();

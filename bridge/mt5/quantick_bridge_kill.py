@@ -40,9 +40,9 @@ class KillSwitch:
         self.latched = False
         # The accounts halted. None while latched: not known, so nothing is swept.
         self.accounts: list[dict] = []
-        # An app that names no account halted with none logged in: the first
-        # one to log in is meant, in this process only.
-        self.first_login = False
+        # The quantick connected is older and names no account, and it halted
+        # since it connected: then any account logged in is swept, as it expects.
+        self.older_app = self.older_halt = False
         # The file is there and could not be read: read again, never replaced.
         self.unread = False
         self.next_sweep_at = 0.0
@@ -73,16 +73,22 @@ class KillSwitch:
     def halt(self, terminal, named: object = None) -> bool:
         """Latch for the accounts `named` and sweep at once; whether the latch
         reached its file. An older quantick names none: the account logged in
-        is meant, unless a halt stands, as it asks again on every new link."""
+        is meant. Its press and its repeat on a new link read the same."""
         self.refresh()
-        if named is None and not self.latched:
-            here = account_of(terminal)
-            self.first_login = here is None
-            named = [here]
+        if named is None:
+            self.older_app = self.older_halt = True
+            named = [account_of(terminal)]
         self.accounts += [a for a in accounts_in(named) if a not in self.accounts]
         durable = self.save()
         self.trip("halt_request")
         return durable
+
+    def app_left(self) -> None:
+        self.older_app = self.older_halt = False
+
+    def covers(self, here: dict | None) -> bool:
+        """Whether the account logged in is swept."""
+        return here in self.accounts or (self.older_app and (self.older_halt or not self.accounts))
 
     def save(self) -> bool:
         """Write the latch and its accounts, whole or not at all."""
@@ -106,7 +112,7 @@ class KillSwitch:
             except OSError as error:
                 log("EXEC_KILL_SWITCH_FILE_KEPT", halt_file=self.path, reason=str(error), action="stay_latched")
                 return f"the halt file could not be removed ({error}): still halted"
-        self.latched = self.first_login = self.unread = False
+        self.latched = self.older_halt = self.unread = False
         self.accounts = []
         self.closing.clear()
         self.cancel_fails.clear()
@@ -151,10 +157,10 @@ class KillSwitch:
             return
         # Read after the lists: a list of another account never goes out here.
         here = account_of(terminal)
-        if here is not None and self.first_login:
-            self.accounts, self.first_login = [here], False
+        if here is not None and self.older_halt and not self.accounts:
+            self.accounts = [here]  # halted while logged out
             self.save()
-        if here not in self.accounts:
+        if here is None or not self.covers(here):
             return
         working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
         self.closing = {p: (t, at) for p, (t, at) in self.closing.items() if t in working and at > fresh}

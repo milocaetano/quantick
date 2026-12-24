@@ -767,3 +767,51 @@ fn an_agents_broker_request_starts_nothing_and_the_traders_still_connects() {
         assert_eq!(wiring.borrow().revived, 0, "{route:?}: no revive");
     }
 }
+
+/// A halt file from an earlier run is not a press: the venue is told so, and
+/// the account that logs in is not taken for the one halted.
+#[test]
+fn a_venue_built_under_an_earlier_runs_halt_holds_it_and_a_press_is_a_press() {
+    for pressed in [false, true] {
+        let (session, wiring) = session(Some(TradeMode::Demo), None);
+        let mut session = session.tripped(!pressed);
+        let mut host = Host::new(LIVE);
+        if pressed {
+            session
+                .kill(&mut host, true, Actor::Trader)
+                .expect("tripped");
+        } else {
+            session.press(&mut host, RoutePress::OpenList);
+        }
+        session.frame(&mut host);
+        let script = wiring.borrow().script.clone().expect("built");
+        assert_eq!(script.borrow().halt_kept, !pressed);
+        assert!(session.read(&host).kill.broker.expect("built").halted);
+    }
+}
+
+/// On screen and in `trade.account.read` alike, for as long as it stands.
+#[test]
+fn a_halt_that_is_for_another_account_stays_on_screen_and_in_the_read() {
+    let (mut session, wiring) = session(Some(TradeMode::Demo), None);
+    let mut host = Host::new(LIVE);
+    session.press(&mut host, RoutePress::OpenList);
+    let script = wiring.borrow().script.clone().expect("built");
+    let words = "The kill switch is on for 7 at Broker-1".to_owned();
+    script.borrow_mut().halt_note = Some(words.clone());
+    for _ in 0..3 {
+        session.frame(&mut host);
+        let sheet = session.sheet().expect("offered").clone();
+        assert_eq!(sheet.reconcile, Some((words.clone(), None)));
+        assert!(session.status_cell().is_some(), "with the panel closed");
+        let kill = session.read(&host).kill;
+        assert_eq!(
+            kill.broker.and_then(|broker| broker.note),
+            Some(words.clone())
+        );
+    }
+    script.borrow_mut().halt_note = None;
+    session.frame(&mut host);
+    assert_eq!(session.sheet().expect("offered").reconcile, None);
+    assert_eq!(session.status_cell(), None);
+}

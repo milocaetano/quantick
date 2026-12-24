@@ -336,14 +336,14 @@ def test_a_halt_sends_nothing_on_another_account_and_says_whose_it_is():
                 case = f"{name}, {how}"
                 broker = FakeBroker()
                 s = latched_session(broker, folder)
-                s.answer({"type": "halt", "id": "h-1"})
+                s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
                 first = broker.account
                 another(broker, login, server)
                 broker.positions, broker.orders = [held(77), held(78, OTHER)], [order(601)]
                 if how == "a new bridge":
                     s = latched_session(broker, folder)
                 if how == "the app asks again":  # as it does whenever its link returns
-                    s.answer({"type": "halt", "id": "h-2"})
+                    s.answer({"type": "halt", "id": "h-2", "accounts": [HERE]})
                 s.pump()
                 broker.orders = []
                 again(s)
@@ -416,7 +416,6 @@ def test_a_file_that_names_no_account_sends_nothing_until_the_halt_is_pressed_ag
             Path(s.kill.path).parent.mkdir(parents=True)
             Path(s.kill.path).write_text(text)
             s.pump()
-            s.answer({"type": "halt", "id": "h-1"})  # an older app, on a new link
             s.answer({"type": "halt", "id": "h-2", "accounts": []})  # the app holds it, and knows none
             again(s)
             check(f"nothing sent: {text!r}", broker.sent == [], broker.sent)
@@ -444,10 +443,96 @@ def test_an_older_app_that_halts_while_nobody_is_logged_in_means_the_first_to_lo
         again(s)
         check("closed on the first account", closed(broker) == [77], broker.sent)
         another(broker)
+        s.kill.app_left()
         again(s)
-        check("and on no other", closed(broker) == [77], broker.sent)
+        check("and on no other once the app is gone", closed(broker) == [77], broker.sent)
         restarted.pump()
         check("the file names it since", restarted.lines[-1]["halted_on"] == [HERE], restarted.lines[-1])
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def older_app(broker, folder):
+    """A session with a quantick from before halts named accounts."""
+    s = latched_session(broker, folder)
+    s.answer({"type": "watch", "id": "w-1", "symbol": SYMBOL})
+    return s
+
+
+def newer_app(broker, folder):
+    s = latched_session(broker, folder)
+    s.answer({"type": "watch", "id": "w-1", "symbol": SYMBOL, "halts_by_account": True})
+    return s
+
+
+def test_a_halt_pressed_in_any_app_closes_on_the_account_logged_in():
+    files = (None, "halted\n", f"halted\n{json.dumps([HERE])}\n", f"halted\n{json.dumps([THERE])}\n")
+    for app, named in ((older_app, {}), (newer_app, {"accounts": [THERE]})):
+        for text in files:
+            folder = a_folder()
+            try:
+                case = f"{app.__name__}, {text!r}"
+                broker = FakeBroker()
+                another(broker)
+                broker.positions = [held(77)]
+                if text is not None:
+                    (Path(folder) / "state").mkdir()
+                    (Path(folder) / "state" / "kill-switch.halt").write_text(text)
+                s = app(broker, folder)
+                s.answer({"type": "halt", "id": "h-1", **named})
+                again(s)
+                check(f"closed: {case}", closed(broker) == [77], broker.sent)
+                check(f"and said to be halted: {case}", s.lines[-1]["halted"] is True, s.lines[-1])
+                s.kill.app_left()
+                again(s)
+                check(f"and with the app gone: {case}", closed(broker) == [77, 77], broker.sent)
+            finally:
+                shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_file_without_an_account_closes_only_for_an_older_app_that_is_connected():
+    for app, closes in ((older_app, [77]), (newer_app, [])):
+        folder = a_folder()
+        try:
+            broker = FakeBroker()
+            broker.positions = [held(77)]
+            (Path(folder) / "state").mkdir()
+            (Path(folder) / "state" / "kill-switch.halt").write_text("halted\n")
+            alone = latched_session(broker, folder)
+            alone.pump()
+            check("no app: nothing sent", broker.sent == [], broker.sent)
+            s = app(broker, folder)
+            s.pump()
+            check(f"{app.__name__}", closed(broker) == closes, broker.sent)
+            s.kill.app_left()
+            again(s)
+            check(f"{app.__name__} gone: nothing more", closed(broker) == closes, broker.sent)
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_an_older_app_on_another_account_gets_no_sweep_and_waits_for_none_until_it_halts():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        newer_app(broker, folder).answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+        first = broker.account
+        another(broker)
+        broker.positions = [held(77)]
+        s = older_app(broker, folder)
+        s.pump()
+        check("nothing sent", broker.sent == [], broker.sent)
+        check("not told: its exits would wait for a sweep", s.lines[-1]["halted"] is False, s.lines[-1])
+        refused = s.answer(submit("market"))
+        check("an entry is refused in words, without the code that latches it", "kill switch" in refused["error"] and "code" not in refused, refused)
+        broker.account = first
+        again(s)
+        check("told and closed on the first account", s.lines[-1]["halted"] is True and closed(broker) == [77], broker.sent)
+        s.answer({"type": "halt", "id": "h-2"})
+        another(broker)
+        again(s)
+        check("once it halted, any account is swept, as before", closed(broker) == [77, 77], broker.sent)
+        check("and told", s.lines[-1]["halted"] is True, s.lines[-1])
     finally:
         shutil.rmtree(folder, ignore_errors=True)
 

@@ -210,6 +210,8 @@ fn a_halt_pressed_while_the_link_is_down_is_sent_when_it_comes_back() {
     assert!(bridge.take_sent().is_empty());
     bridge.connect("bridge-1");
     venue.poll();
+    bridge.push(&Snapshot::new().line());
+    venue.poll();
     only(&bridge.take_sent(), "halt");
 }
 

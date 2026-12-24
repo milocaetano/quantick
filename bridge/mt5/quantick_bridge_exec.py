@@ -63,7 +63,7 @@ from quantick_bridge_core import (
     log,
     mt5,
 )
-from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch
+from quantick_bridge_kill import DEFAULT_DEVIATION, DEFAULT_MAGIC, HALTED, KillSwitch, account_of
 from quantick_bridge_transport import TransportMixin
 
 EXEC_SCHEMA_VERSION = 3
@@ -283,7 +283,7 @@ class ExecSession(TransportMixin):
             reply = self.execute(request)
         except RequestError as error:
             reply = {"type": "reply", "id": request_id, "retcode": None, "error": str(error)}
-            if str(error).startswith(HALTED):
+            if str(error).startswith(HALTED) and self.shows_halt():
                 reply["code"] = HALTED
         reply["cached"] = False
         self.cache.put(request_id, reply)
@@ -301,6 +301,7 @@ class ExecSession(TransportMixin):
         if kind not in REQUEST_TYPES:
             raise RequestError(f"unknown request type {kind!r}")
         if kind == "watch":
+            self.kill.older_app = request.get("halts_by_account") is not True
             symbol = request.get("symbol")
             if not isinstance(symbol, str) or not symbol:
                 raise RequestError("watch needs a symbol")
@@ -548,7 +549,7 @@ class ExecSession(TransportMixin):
         before positions, never a position from one moment beside the deals of
         another.
         """
-        state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.kill.latched}
+        state = {"type": "state", "symbol": self.symbol, "account": self.account(), "halted": self.shows_halt()}
         if self.kill.latched:
             state["halted_on"] = list(self.kill.accounts)
         elsewhere = self.kill.own_elsewhere(self.terminal, self.symbol)
@@ -564,6 +565,12 @@ class ExecSession(TransportMixin):
         state["deals"] = self.new_deals()
         state["closed_orders"] = self.closed_orders({int(o.ticket) for o in orders})
         return state
+
+    def shows_halt(self) -> bool:
+        """Whether the app is told of the latch. An older one, latched, leaves
+        a waiting exit to the sweep: not told on an account that gets none."""
+        here = account_of(self.terminal)
+        return self.kill.latched and (not self.kill.older_app or here is None or self.kill.covers(here))
 
     def account(self) -> dict | None:
         info = self.terminal.account_info()
@@ -837,6 +844,7 @@ def main() -> int:
                     hint="is quantick running with [broker.metatrader] enabled, and is --secret-file this run's?",
                 )
                 # A latch keeps flattening with quantick gone.
+                kill.app_left()
                 kill.refresh()
                 kill.sweep(mt5)
                 time.sleep(args.retry_seconds)

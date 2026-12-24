@@ -295,6 +295,7 @@ impl Request {
         match self {
             Self::Watch { symbol } => {
                 put("type", json!("watch"));
+                put("halts_by_account", json!(true));
                 put("symbol", json!(symbol));
             }
             Self::Submit {
