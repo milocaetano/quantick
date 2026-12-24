@@ -12,6 +12,8 @@ mod exchange;
 mod exits;
 #[path = "independent/half_read.rs"]
 mod half_read;
+#[path = "independent/halts.rs"]
+mod halts;
 #[path = "independent/random.rs"]
 mod random;
 #[path = "independent/waiting_exit.rs"]

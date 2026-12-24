@@ -92,7 +92,10 @@ pub struct Exchange {
     pub excused: bool,
     /// What the broker answers to every cancel, in place of doing it.
     pub cancel_code: Option<i64>,
-    halted: bool,
+    pub halted: bool,
+    /// The bridge keeps a halt to the accounts it names.
+    pub by_account: bool,
+    halted_on: Vec<Value>,
     processes: u32,
     /// The kill switch's own closes, and when it sweeps next.
     swept: Vec<u64>,
@@ -137,6 +140,8 @@ impl Exchange {
             excused: false,
             cancel_code: None,
             halted: false,
+            by_account: false,
+            halted_on: Vec::new(),
             processes: 1,
             swept: Vec::new(),
             sweeps_at: 0,
@@ -240,6 +245,7 @@ impl Exchange {
             }
             "halt" => {
                 self.halted = true;
+                self.halted_on = request["accounts"].as_array().cloned().unwrap_or_default();
                 self.sweeps_at = 0;
                 return json!({"retcode": null, "durable": true, "halted": true});
             }
@@ -348,7 +354,11 @@ impl Exchange {
     /// The kill switch's sweep, once a second while it is latched: cancel
     /// every order but its own closes, and once none is left close.
     fn sweep(&mut self) {
-        if !self.halted || self.now < self.sweeps_at || self.logged_out {
+        if !self.halted || self.now < self.sweeps_at || self.logged_out || self.other_login {
+            return;
+        }
+        let here = json!({"login": 1_234_567, "server": "Broker-1"});
+        if self.by_account && !self.halted_on.contains(&here) {
             return;
         }
         self.sweeps_at = self.now + 1_000;
@@ -585,7 +595,7 @@ impl Exchange {
         }
         if self.logged_out {
             self.bridge.push(&json!({
-                "type": "state", "symbol": symbol, "account": null, "halted": self.halted,
+                "type": "state", "symbol": symbol, "account": null, "halted": self.halted, "halted_on": self.halted_on,
                 "positions": [], "orders": [], "deals": [], "closed_orders": [],
             }));
             return;
@@ -619,7 +629,7 @@ impl Exchange {
                 vec![]
             };
             self.bridge.push(&json!({
-                "type": "state", "symbol": symbol, "halted": self.halted, "account": account,
+                "type": "state", "symbol": symbol, "halted": self.halted, "halted_on": self.halted_on, "account": account,
                 "positions": held, "orders": [], "deals": [], "closed_orders": [],
                 "own_elsewhere": own,
             }));
@@ -662,7 +672,7 @@ impl Exchange {
             self.deals_sent = self.deals.len();
         }
         self.bridge.push(&json!({
-            "type": "state", "symbol": SYMBOL, "halted": self.halted,
+            "type": "state", "symbol": SYMBOL, "halted": self.halted, "halted_on": self.halted_on,
             "account": account,
             "positions": positions, "orders": listed, "deals": deals,
             "closed_orders": ended, "own_elsewhere": elsewhere(OTHER, self.other_net),
