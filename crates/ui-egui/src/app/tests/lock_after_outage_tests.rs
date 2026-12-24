@@ -65,18 +65,38 @@ impl Day {
 }
 
 #[test]
-fn a_limit_crossed_in_a_long_outage_or_after_it_closes_once_when_a_state_is_read() {
-    for (price, late) in [(OPENED, 1), (PAST_THE_LIMIT, 0), (PAST_THE_LIMIT, 3)] {
-        let mut day = Day::after_an_outage(price);
-        let said = day.at(WIN).take_lock_close().is_some();
-        assert_eq!(said, price == PAST_THE_LIMIT);
-        for _ in 0..late {
-            day.second(false);
-            day.charts.print(WIN, price);
-            assert_eq!(day.closes(), 0, "nothing is read yet");
+fn a_limit_crossed_after_a_long_outage_closes_once_at_the_broker() {
+    let mut day = Day::after_an_outage(OPENED);
+    day.second(false);
+    day.second(true);
+    day.charts.print(WIN, PAST_THE_LIMIT);
+    day.fill_the_one_close();
+}
+
+/// The first state is read together with the link.
+#[test]
+fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_with_the_link() {
+    let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+    let waits = (day.at(WIN).take_lock_close()).expect("said while it waits");
+    assert!(waits.message.contains("nothing was sent"), "{waits:?}");
+    day.second(true);
+    day.fill_the_one_close();
+}
+
+/// Nothing goes out before the first state; then one close, or none if it is gone.
+#[test]
+fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_after_the_link() {
+    for gone in [false, true] {
+        let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+        if gone {
+            day.exchange.stop();
         }
+        day.second(false);
+        assert_eq!(day.closes(), 0, "nothing was read yet");
         day.second(true);
-        day.charts.print(WIN, PAST_THE_LIMIT);
-        day.fill_the_one_close();
+        if !gone {
+            day.fill_the_one_close();
+        }
+        assert_eq!(day.closes(), usize::from(!gone));
     }
 }
