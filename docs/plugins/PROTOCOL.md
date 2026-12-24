@@ -48,6 +48,7 @@ command = ["quantick-plugin-example"]
 single_connection = true
 bridged = false
 default_symbols = ["BTCUSDT"]
+asset_families = []
 ```
 
 ### Field Rules
@@ -68,6 +69,13 @@ default_symbols = ["BTCUSDT"]
   application.
 - `default_symbols`: Default symbols offered when adding a feed for this plugin
   (each entry non-empty, no leading or trailing whitespace).
+- `asset_families`: Optional families of dated contracts that are one market,
+  as `"PREFIX*"` (defaults to `[]`, each symbol its own market). Symbols of one
+  family share drawings and one daily loss limit; an execution plugin may trade
+  another contract for a chart's symbol only when both are one market. A
+  `[[feeds]]` entry for the plugin that declares its own families wins; one
+  with none, or an empty list, takes these. Entries follow the rule of
+  `default_symbols`. A Quantick that predates the key ignores it.
 
 ## Message Framing
 
