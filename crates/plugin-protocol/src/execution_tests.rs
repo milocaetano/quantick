@@ -73,6 +73,7 @@ fn every_execution_message_round_trips_its_documented_example() {
         "order_report",
         "position_report",
         "request_result",
+        "flatten_result",
         "exec_snapshot",
     ]);
     assert_eq!(documented, expected);
@@ -105,6 +106,19 @@ fn execution_decimals_are_exact_strings() {
         panic!("28 decimal places are held exactly");
     };
     assert_eq!(order.price.expect("a price").to_string(), exact);
+    for text in [
+        "0",
+        "0.5",
+        "10",
+        "1.50",
+        "-7.25",
+        "168050.3333333333333333333333",
+    ] {
+        let Ok(HostToPluginMsg::OrderPlace(order)) = place(json!("2"), json!(text)) else {
+            panic!("{text} is a plain decimal");
+        };
+        assert_eq!(order.price.expect("a price").to_string(), text);
+    }
 
     for (case, quantity, price) in [
         ("integer quantity", json!(2), json!("1")),
@@ -114,6 +128,18 @@ fn execution_decimals_are_exact_strings() {
         ("empty text", json!("2"), json!("")),
         ("scientific notation", json!("2"), json!("1e3")),
         ("digit separator", json!("1_000"), json!("1")),
+        (
+            "28 places after six digits",
+            json!("2"),
+            json!("168050.3333333333333333333333333333"),
+        ),
+        ("plus sign", json!("+5"), json!("1")),
+        ("no digit before the point", json!("2"), json!(".5")),
+        ("no digit after the point", json!("2"), json!("5.")),
+        ("leading zeros", json!("005"), json!("1")),
+        ("negative with a leading zero", json!("2"), json!("-05")),
+        ("sign alone", json!("2"), json!("-")),
+        ("two points", json!("2"), json!("1.2.3")),
     ] {
         assert!(place(quantity, price).is_err(), "{case}");
     }
@@ -211,21 +237,32 @@ fn the_smaller_rules_are_checked_by_type() {
     for field in ["price", "stop_price", "stop_limit"] {
         let mut one = amend.clone();
         one[field] = json!("1");
-        assert!(core(one), "an amend of {field} alone");
+        assert!(core(one.clone()), "an amend of {field} alone");
+        let at_market = HostToPluginMsg::deserialize(one)
+            .expect("an amend")
+            .validate(&declared(StopStyle::Market, true));
+        assert_eq!(at_market.is_ok(), field != "stop_limit", "{field}");
     }
 
-    for (own, id, accepted) in [
-        (true, Some("a"), true),
-        (true, None, false),
-        (true, Some(" "), false),
-        (false, None, true),
+    for (own, role, id, symbol, accepted) in [
+        (true, None, Some("a"), "X", true),
+        (true, None, None, "X", false),
+        (true, None, Some(" "), "X", false),
+        (true, None, Some("a "), "X", false),
+        (false, None, None, "X", true),
+        (false, None, Some(""), "X", false),
+        (false, Some("close"), None, "X", false),
+        (false, Some("close"), Some("flatten-4"), "X", true),
+        (false, Some("entry"), None, "X", true),
+        (false, None, None, " X", false),
+        (false, None, None, "", false),
     ] {
         let report = OrderReport::deserialize(json!({
-            "id": id, "own": own, "symbol": "X", "side": "buy", "kind": "market",
-            "status": "filled", "quantity": "1", "filled": "1",
+            "id": id, "own": own, "role": role, "symbol": symbol, "side": "buy",
+            "kind": "market", "status": "filled", "quantity": "1", "filled": "1",
         }))
         .expect("a report");
-        assert_eq!(report.validate().is_ok(), accepted, "own {own}, id {id:?}");
+        assert_eq!(report.validate().is_ok(), accepted, "{report:?}");
     }
 
     for (version, accepted) in [(0, false), (PLUGIN_EXECUTION_VERSION_V1, true), (2, false)] {
@@ -313,15 +350,18 @@ fn a_price_that_is_not_above_zero_and_a_blank_symbol_or_id_are_refused() {
     ] {
         assert_eq!(verdict(&message), Ok(()), "{message}");
         let prices = prices.iter().map(|field| (field, ["0", "0.00", "-1"]));
-        let names = names.iter().map(|field| (field, ["", " ", "\t"]));
-        for (field, values) in prices.chain(names) {
+        let blank = names.iter().map(|field| (field, ["", " ", "\t"]));
+        let padded = names.iter().map(|field| (field, [" X", "X ", "X\n"]));
+        for (field, values) in prices.chain(blank).chain(padded) {
             for value in values {
                 let mut broken = message.clone();
                 broken[*field] = json!(value);
                 let error = verdict(&broken).expect_err(field).to_string();
-                let reason = match *field {
-                    "symbol" => "symbol must not be empty",
-                    "id" | "stop_id" | "target_id" => "id must not be empty",
+                let reason = match (*field, value.trim().is_empty()) {
+                    ("symbol", true) => "symbol must not be empty",
+                    ("symbol", false) => "a symbol has white space around it",
+                    ("id" | "stop_id" | "target_id", true) => "id must not be empty",
+                    ("id" | "stop_id" | "target_id", false) => "id has white space around it",
                     _ => "price that is not above zero",
                 };
                 assert!(
@@ -377,5 +417,36 @@ fn an_execution_session_never_rounds_the_last_price() {
                 Some(text)
             );
         }
+    }
+}
+
+#[test]
+fn an_execution_quote_needs_a_name_and_a_price_above_zero() {
+    for (symbol, last, accepted) in [
+        ("X", json!("1"), true),
+        ("X", Value::Null, true),
+        ("X", json!("0"), false),
+        ("X", json!("-1"), false),
+        (" ", json!("1"), false),
+        ("X ", json!("1"), false),
+    ] {
+        let quote =
+            ExecutionQuote::deserialize(json!({"symbol": symbol, "last": last})).expect("a quote");
+        assert_eq!(quote.validate().is_ok(), accepted, "{quote:?}");
+    }
+}
+
+#[test]
+fn a_flatten_result_always_says_what_was_sent_and_what_is_left() {
+    let answer = json!({"type": "flatten_result", "request": 4, "sent": false, "orders": []});
+    let read = PluginToHostMsg::deserialize(&answer).expect("an answer");
+    assert_eq!(serde_json::to_value(read).expect("encodes"), answer);
+    for field in ["request", "sent", "orders"] {
+        let mut broken = answer.clone();
+        broken.as_object_mut().expect("an object").remove(field);
+        assert!(
+            PluginToHostMsg::deserialize(broken).is_err(),
+            "without {field}"
+        );
     }
 }

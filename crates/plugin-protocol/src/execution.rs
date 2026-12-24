@@ -270,15 +270,22 @@ impl ProtectPlace {
 }
 
 pub(crate) fn validate_symbol(symbol: &str) -> Result<(), ProtocolError> {
-    if symbol.trim().is_empty() {
-        return Err(ProtocolError::new("a symbol must not be empty"));
-    }
-    Ok(())
+    validate_name("a symbol", symbol)
 }
 
 pub(crate) fn validate_id(id: &str) -> Result<(), ProtocolError> {
-    if id.trim().is_empty() {
-        return Err(ProtocolError::new("an order id must not be empty"));
+    validate_name("an order id", id)
+}
+
+fn validate_name(what: &str, name: &str) -> Result<(), ProtocolError> {
+    let bare = name.trim();
+    if bare.is_empty() {
+        return Err(ProtocolError::new(format!("{what} must not be empty")));
+    }
+    if bare != name {
+        return Err(ProtocolError::new(format!(
+            "{what} has white space around it: {name:?}"
+        )));
     }
     Ok(())
 }
@@ -350,19 +357,23 @@ pub struct OrderReport {
 }
 
 impl OrderReport {
-    /// Check that an order of the core is named by its id.
+    /// Check the names, and that an order of the core or of a flatten has its id.
     ///
     /// # Errors
     ///
-    /// Returns an error for `own: true` without an `id`, or with a blank one.
+    /// Returns the first rule of `order_report` this report breaks.
     pub fn validate(&self) -> Result<(), ProtocolError> {
-        if self.own && self.id.as_deref().is_none_or(|id| id.trim().is_empty()) {
-            return Err(ProtocolError::new(format!(
-                "order_report on '{}' says own: true without an id",
-                self.symbol
-            )));
+        validate_symbol(&self.symbol)?;
+        match &self.id {
+            Some(id) => validate_id(id),
+            None if self.own || self.role == Some(OrderRole::Close) => {
+                Err(ProtocolError::new(format!(
+                    "order_report on '{}' is own: true or a close, and has no id",
+                    self.symbol
+                )))
+            }
+            None => Ok(()),
         }
-        Ok(())
     }
 }
 
@@ -397,8 +408,26 @@ pub struct ExecutionQuote {
     pub last: Option<Decimal>,
 }
 
-/// `Decimal` as a JSON string, refusing a number, a digit it cannot hold and the
-/// `_` separator that `Decimal` itself reads.
+impl ExecutionQuote {
+    /// Check the symbol and that the price is above zero.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first of the two rules this quote breaks.
+    pub fn validate(&self) -> Result<(), ProtocolError> {
+        validate_symbol(&self.symbol)?;
+        if self.last.is_some_and(|last| last <= Decimal::ZERO) {
+            return Err(ProtocolError::new(format!(
+                "the last price of '{}' is not above zero",
+                self.symbol
+            )));
+        }
+        Ok(())
+    }
+}
+
+/// `Decimal` as a JSON string, refusing a number, a digit it cannot hold and
+/// every spelling but the plain one: `_`, `+5`, `.5`, `5.` and `005`.
 pub(crate) mod exact {
     use rust_decimal::Decimal;
     use serde::{Deserialize, Deserializer, Serializer, de::Error};
@@ -409,13 +438,25 @@ pub(crate) mod exact {
 
     pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
         let text = String::deserialize(deserializer)?;
-        if text.contains('_') {
+        if !is_plain(&text) {
             return Err(D::Error::custom(format!(
-                "decimal '{text}' has a separator"
+                "decimal '{text}' is not written plainly"
             )));
         }
         Decimal::from_str_exact(&text)
             .map_err(|error| D::Error::custom(format!("decimal '{text}': {error}")))
+    }
+
+    /// An optional `-`, digits without a leading zero, and at most one point
+    /// with a digit after it.
+    fn is_plain(text: &str) -> bool {
+        let digits = |part: &str| !part.is_empty() && part.bytes().all(|b| b.is_ascii_digit());
+        let unsigned = text.strip_prefix('-').unwrap_or(text);
+        let (whole, places) = match unsigned.split_once('.') {
+            Some((whole, places)) => (whole, Some(places)),
+            None => (unsigned, None),
+        };
+        digits(whole) && (whole == "0" || !whole.starts_with('0')) && places.is_none_or(digits)
     }
 
     pub mod option {

@@ -412,6 +412,11 @@ impl HostToPluginMsg {
                 ..
             } => {
                 execution::validate_id(id)?;
+                if stop_limit.is_some() && execution.stops == StopStyle::Market {
+                    return Err(ProtocolError::new(format!(
+                        "order_amend '{id}' carries a stop_limit the plugin's stops do not have"
+                    )));
+                }
                 execution::validate_prices(id, &[*price, *stop_price, *stop_limit])
             }
             Self::OrderCancel { id, .. } => execution::validate_id(id),
@@ -568,6 +573,16 @@ pub enum PluginToHostMsg {
     RequestResult {
         request: u64,
         ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// Answers `flatten`. It never says that the position is flat.
+    FlattenResult {
+        request: u64,
+        /// `false` when part of the open position got no close.
+        sent: bool,
+        /// Every order of the symbol still working or unknown.
+        orders: Vec<OrderReport>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },

@@ -147,18 +147,24 @@ The protocol version stays `1`. In this section, the core is the Quantick host.
 - `flatten_cancels: "all"` says the venue's flatten also cancels orders the core
   did not send, so the core can tell the trader.
 - In the messages this section adds, a `Decimal` is a JSON string, never a number:
-  a number may pass through a float. It has at most 28 decimal places and no `_`
-  separator, and is refused rather than rounded. The older `quote_reference`
+  a number may pass through a float. It has at most 28 significant digits and 28
+  decimal places, no sign but `-`, no separator, no leading zero, and a digit on
+  each side of a point. Anything else is refused, never rounded; a plugin rounds
+  an average price to fit. The older `quote_reference`
   accepts both; an execution plugin sends strings, and an execution session holds
   its `last` to this rule. A market-data session still accepts a number and rounds
   a longer string.
-- Every price and quantity the core sends is above zero, and its `symbol`
-  and ids are not blank.
+- Every price and quantity the core sends is above zero, and so is the `last` of an
+  execution session. A `symbol` or `id` is not blank and has no white space around it.
+- A reader drops a line it refuses, logs it and goes on. It answers when the line
+  names an `id` or a `request`, and a core asks for a snapshot, so that a lost fill
+  is seen.
 
 An execution session is started by the core's connector with the usual arguments
-and secret. A session is one connection. `request` numbers are unique and
-increasing within it, and a new session may start again at 1. The plugin sends
-`exec_link` after its `hello`, and again when the link changes.
+and secret. A session is one connection. `request` numbers increase across sessions
+and are never used again: a core starts from the larger of the time in milliseconds
+and the last number it stored, if it stores one. The plugin sends `exec_link` after
+its `hello`, and again when the link changes.
 
 ### Core → Plugin
 
@@ -167,9 +173,9 @@ increasing within it, and a new session may start again at 1. The plugin sends
 | `exec_watch` | `symbol: String` | Execution symbol to report on. |
 | `order_place` | `id: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role: OrderRole`, `quantity: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Create one order. `role` is `"entry"` or `"close"` only. `kind` decides the prices, and no other is sent: `"market"` none; `"limit"` `price`; `"stop"` `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`. |
 | `protect_place` | `stop_id?: String`, `target_id?: String`, `symbol: String`, `side: OrderSide`, `quantity: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal`, `target_price?: Decimal` | The protective set of `symbol`; at most one exists at a time. `stop_id` comes with `stop_price`, plus `stop_limit` when the plugin declared `stops: "limit"`; `target_id` comes with `target_price`. With both ids the two orders are linked: one fills, the other is cancelled by the venue. A plugin with `linked_exits: false` refuses the two-id form. |
-| `order_amend` | `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. A new size is a cancel, its confirmation, then a new order. |
+| `order_amend` | `request: u64`, `id: String`, `price?: Decimal`, `stop_price?: Decimal`, `stop_limit?: Decimal` | Change the prices of a working order, never its quantity. An omitted price stays as it is, and at least one is present: a plugin answers an amend without a price with `ok: false`. `stop_limit` is refused at a plugin that declared `stops: "market"`. A new size is a cancel, its confirmation, then a new order. |
 | `order_cancel` | `request: u64`, `id: String` | Cancel an order. |
-| `flatten` | `request: u64`, `symbol: String` | Cancel own working orders on `symbol` and close the account's whole net position on it. Carried out at most once per `request`. |
+| `flatten` | `request: u64`, `symbol: String` | Cancel the working orders on `symbol` and close the account's whole net position on it, by rules 10 to 12. |
 | `exec_snapshot_request` | `request: u64`, `symbol: String` | Ask for an `exec_snapshot`. |
 
 ### Plugin → Core
@@ -179,9 +185,10 @@ increasing within it, and a new session may start again at 1. The plugin sends
 | `exec_account` | `login: u64`, `server: String`, `company: String`, `trade_mode: TradeMode`, `margin_mode: MarginMode`, `balance?: Decimal`, `currency: String` | The broker account. |
 | `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
 | `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
-| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id` that is not blank. The order a flatten creates to close the position is reported `own: false`, `role: "close"`, with a unique `id` the plugin chooses and keeps in every report of it. |
+| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The closing orders of a flatten are reported `own: false`, `role: "close"`, with the `id` of rule 12; no other foreign order has that role. |
 | `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. Without a link to the broker it is `inferred: true`. |
 | `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the message that carried `request`. |
+| `flatten_result` | `request: u64`, `sent: bool`, `orders: order_report[]`, `text?: String` | Answer to `flatten`, by rule 12. |
 | `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core. After a plugin restart, an order it never sent to the broker may be missing. The `position` of a complete snapshot includes every fill reported before it; a plugin that cannot assure that marks it `inferred: true`. |
 | `quote_reference` | as above | The existing message, carrying the watched symbol's last price. |
 
@@ -215,62 +222,66 @@ increasing within it, and a new session may start again at 1. The plugin sends
 5. On `shutdown` or end of file from the core: send nothing more to the broker,
    cancel nothing, exit.
 6. Orders it did not receive from the core are reported with `own: false` and
-   never touched. The one exception is a `flatten` at a plugin that declared
-   `flatten_cancels: "all"`.
+   never touched. A `flatten` alone may cancel them: the closing orders of earlier
+   flattens, and every order at a plugin that declared `flatten_cancels: "all"`.
 7. Unknown is said, never guessed: `status: "unknown"`, `inferred: true`.
 8. A refused `order_place` or `protect_place` is answered with an `order_report`
    of `status: "rejected"` and a `text`, one for each `id` it carried. They carry
    no `request`, so no `request_result` follows.
-9. A `protect_place` with new ids is refused while any order of the symbol's
-   earlier set is not known to be final; `"unknown"` is not final.
-10. An order the plugin has queued and not sent is dropped by an `order_cancel` of
-    it, which is answered `ok: true`, and by a `flatten` of its symbol, before the
-    flatten does anything else. A dropped order is reported `"cancelled"` with
-    `filled: "0"` and never reaches the broker: a queued entry or close sent after
-    a flatten would open a position again. The flatten then sends its cancels and
-    closes without waiting for their confirmations, because an exit never waits. One
-    venue call that does all of this is fine. The closing order of a flatten is
-    never dropped this way.
-11. A `flatten` that repeats a `request` of the session does nothing at the broker.
-    The plugin repeats the `request_result` it gave, or gives none while the first
-    is still running. The result is final: it is given only when no order the
-    flatten may cancel, and no closing order, can still trade. Any other order left
-    on the symbol is reported.
-12. While a flatten's closing order may still trade, a new flatten request sends
-    nothing to the broker and gets the running one's result, under the new `request`.
-    The plugin reports a closing order `"unknown"` only after its own wait for the
-    broker's answer has ended. That order counts as able to trade until a complete
-    snapshot, requested after it became `"unknown"`, shows the position open,
-    inferred or not, and the order absent or still `"unknown"`. It is then released:
-    it no longer holds back a new flatten or, under rule 11, the result of its own,
-    which is `ok: false`.
+9. A `protect_place` with new ids is refused while an order of the symbol's earlier
+   set is known to be live. `"unknown"` does not refuse it: the core decides that.
+10. An `order_cancel` of an order the plugin has queued and not sent drops it and is
+    answered `ok: true`. A dropped order is reported `"cancelled"`, `filled: "0"`. A
+    `role: "close"` order and a `flatten` are never queued: what does not reach the
+    broker within 6 s of its arrival is refused and never sent.
+11. Each new `flatten` request is carried out once, whatever else is running. The
+    same `request` again sends nothing and repeats the answer, if there is one. The
+    plugin drops its queued orders of the symbol and cancels those rule 6 lets it.
+    Once the cancels are answered, or after 2 s, it closes what is then open, never
+    more than the position the broker shows. One venue call for all of this is fine.
+12. The closing orders of a flatten have the ids `flatten-<request>`,
+    `flatten-<request>-2` and so on, by rule 2; no `id` of the core starts that way.
+    Within 6 s an unanswered one, or an unanswered venue call, is reported
+    `"unknown"` under its id, and `flatten_result` is sent. `sent: false` says that
+    part of the open position got no close; with nothing to close it is `true`.
+    `orders` lists every order of the symbol still working or `"unknown"`, foreign
+    ones included. Only a position report says that the position is flat.
 
 ### What the Core Does
 
-- It sends each `id` once and never again, and treats an unanswered `id` as unknown.
-- An unknown outcome is settled only by a report or snapshot that shows that order
-  with a status other than `"unknown"`, or by the trader's acknowledgement. Absence
+- It sends each `id` once and never again, and treats an unanswered `id` or flatten
+  as `"unknown"`. That blocks entries on its login and symbol until a report or
+  snapshot shows it with another status, or the trader acknowledges it. Absence
   never settles it, at any venue.
 - It never trusts `exec_status` to block an exit.
-- It never sends a stop and a target as two sets.
-- While a flatten is pending, it reads a move of the position towards zero as the
-  flatten's effect.
-- It sends another `flatten`, under a new `request`, only when the trader asks
-  again, and only after an `exec_snapshot` with `complete: true`, requested after
-  the previous flatten, shows the position still open and nothing closing it. A
-  closing order that is `"queued"`, or `"unknown"` and not released by rule 12,
-  counts as closing it.
-- An unknown closing order blocks entries, released or not, until it is settled or
-  acknowledged. Before the trader's press can send a second close, the core tells
-  the trader that the released order may still execute.
-- A flatten without a result when its session ends counts as a closing order that
-  became `"unknown"` at that moment, released the same way.
-- An open position marked `inferred: true` still counts as open, so that an exit is
-  never held, but the core first tells the trader that the position may already be closed.
+- It never sends a stop and a target as two sets, nor a new set before each order of
+  the earlier one is final or acknowledged.
+- Close orders, flattens and the exit half of a reverse are exits, sent one at a
+  time per login and symbol. The next waits until the earlier was answered, its
+  orders are final and a position not `inferred` was read after that, or until 6 s
+  after it was sent. Then it goes, with the notice "an earlier close may still
+  execute", never a question.
+- One exit waits at a time; another press changes nothing. It is sized when it is
+  sent: if the position is then flat, only a flatten still goes, for its cancels. A
+  waiting reverse loses its entry half. The trader is told of each. The kill switch
+  never waits.
+- It names the orders a `flatten_result` left, and says that an `"unknown"` one may
+  still execute. With `flatten_cancels: "all"` it says, before orders are enabled
+  and on every flatten, that orders placed by hand are cancelled too.
+- It waits for the answer to a flatten, 6 s at most, before it sends `shutdown`.
+
+### Accepted Risks
+
+- An exit still unknown after 6 s, or one the kill switch did not wait for, may
+  execute beside the next one and reverse the position.
+- An order whose cancel is unanswered after 2 s may fill beside the close.
+- A core that restarts may forget an unknown order the broker does not list; if it
+  executes later, it shows as a position nobody pressed for.
 
 ### Examples
 
-One session in order, one line per message; repetitive reports are left out.
+One session in order, one line per message; repetitive reports are left out and
+`request` numbers are short.
 
 ```json
 {"type":"hello","protocol":1,"plugin_id":"example-broker","version":"0.1.0","secret":"per-run-secret","execution":{"version":1,"venue":"Example Broker","stops":"limit","linked_exits":true,"flatten_cancels":"own"}}
@@ -292,8 +303,9 @@ One session in order, one line per message; repetitive reports are left out.
 {"type":"exec_snapshot","request":3,"symbol":"WINZ26","orders":[{"id":"k7f2-2","own":true,"venue_ref":"998877","symbol":"WINZ26","side":"sell","kind":"stop","role":"stop","status":"working","quantity":"2","filled":"0","price":"167850","stop_price":"167900","triggered":false},{"id":"k7f2-3","own":true,"venue_ref":"998878","symbol":"WINZ26","side":"sell","kind":"limit","role":"target","status":"working","quantity":"2","filled":"0","price":"168400"}],"position":{"symbol":"WINZ26","net":"2","avg_price":"168000","inferred":false},"complete":true}
 {"type":"flatten","request":4,"symbol":"WINZ26"}
 {"type":"order_report","id":"k7f2-2","own":true,"venue_ref":"998877","symbol":"WINZ26","side":"sell","kind":"stop","role":"stop","status":"cancelled","quantity":"2","filled":"0","price":"167850","stop_price":"167900","triggered":false}
+{"type":"flatten_result","request":4,"sent":true,"orders":[{"id":"flatten-4","own":false,"venue_ref":"998879","symbol":"WINZ26","side":"sell","kind":"market","role":"close","status":"working","quantity":"2","filled":"0"}]}
+{"type":"order_report","id":"flatten-4","own":false,"venue_ref":"998879","symbol":"WINZ26","side":"sell","kind":"market","role":"close","status":"filled","quantity":"2","filled":"2","avg_price":"168100"}
 {"type":"position_report","symbol":"WINZ26","net":"0","inferred":false}
-{"type":"request_result","request":4,"ok":true}
 {"type":"exec_status","entries":"blocked","sentence":"Order entry is not available."}
 {"type":"order_place","id":"k7f2-4","symbol":"WINZ26","side":"buy","kind":"stop","role":"entry","quantity":"2","stop_price":"168500","stop_limit":"168550"}
 {"type":"order_report","id":"k7f2-4","own":true,"symbol":"WINZ26","side":"buy","kind":"stop","role":"entry","status":"rejected","quantity":"2","filled":"0","price":"168550","stop_price":"168500","text":"Order entry is not available."}
