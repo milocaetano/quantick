@@ -400,13 +400,14 @@ impl<'a> Stage<'a> {
     }
 
     /// Whether the plugin leaves a whole flatten to its venue, whose cancels and
-    /// closing orders the broker then does not receive one by one.
-    fn venue_flattens(&mut self) -> Result<bool, Failure> {
+    /// closing orders the broker then does not receive one by one. Looks past the
+    /// first `before` requests.
+    fn venue_flattens(&mut self, before: usize) -> Result<bool, Failure> {
         let broker = &mut *self.broker;
         let mut call = false;
         self.core
             .wait_until("the broker to receive a flatten", || {
-                let received = broker.requests_received();
+                let received = broker.requests_received().split_off(before);
                 call = received.contains(&BrokerRequest::Flatten);
                 let begun = |r| is_flatten(r) || matches!(r, BrokerRequest::Cancel(_));
                 received.iter().any(begun)
@@ -427,7 +428,7 @@ impl<'a> Stage<'a> {
         let in_time = self.core.limits().cancel.saturating_sub(self.core.quiet());
         let (begun, stalled) = (Instant::now(), self.core.stalled());
         let request = self.flatten()?;
-        if self.venue_flattens()? {
+        if self.venue_flattens(before)? {
             return Ok(true);
         }
         for id in [&stop, &b] {
@@ -995,7 +996,7 @@ fn flatten_waits_two_seconds_for_its_cancels(
     stage.broker.hold(Hold::Cancels, true);
     let begun = Instant::now();
     let mut pressed = vec![stage.flatten()?];
-    if stage.venue_flattens()? {
+    if stage.venue_flattens(0)? {
         return Ok(());
     }
     // Pressed again until one closes. A wait that began again with each press would
@@ -1051,7 +1052,7 @@ fn flatten_cancels_a_resting_close(core: &mut FakeCore, broker: &mut dyn Broker)
     stage.open_position("a")?;
     stage.broker.hold(Hold::Closes, true);
     let request = stage.flatten()?;
-    if stage.venue_flattens()? {
+    if stage.venue_flattens(0)? {
         return Ok(());
     }
     let left = stage.flattened(request, true)?;
