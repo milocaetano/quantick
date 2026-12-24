@@ -1,0 +1,318 @@
+use super::*;
+use End::{Escape, Lost, Release};
+use quantick_appearance::AxisMetrics;
+use quantick_appearance::scene::testkit::FixedMeasure;
+
+const WALL: f32 = 1000.0;
+
+fn gutter(left: f32) -> FlowRect {
+    FlowRect {
+        left,
+        top: 0.0,
+        right: WALL,
+        bottom: 400.0,
+    }
+}
+
+/// How a drag ends.
+#[derive(Clone, Copy, PartialEq)]
+enum End {
+    Release,
+    /// Esc with the button down, then the release.
+    Escape,
+    /// The button came up where nobody saw it.
+    Lost,
+}
+
+/// The row's name, the gutter and the pane's right edge, where the press is and
+/// whether an order tag took it, the travels, the end, and what [`drive`] tells.
+type Row<'a> = (
+    &'a str,
+    (FlowRect, f32),
+    (f32, bool),
+    &'a [[f32; 2]],
+    End,
+    (bool, bool, Option<bool>),
+);
+
+/// Press at `press`, visit each travel of `path`, end: whether any move was
+/// the price scale's, whether the last one was armed, and what was set.
+fn drive(
+    view: &mut PriceView,
+    (gutter, wall): (FlowRect, f32),
+    (press, taken): (f32, bool),
+    path: &[[f32; 2]],
+    end: End,
+) -> (bool, bool, Option<bool>) {
+    let from = [press, 200.0];
+    let hand = AxisHand {
+        at: Some(from),
+        down: true,
+        ..AxisHand::default()
+    };
+    let pressed = AxisHand {
+        press: Some(from),
+        taken,
+        ..hand
+    };
+    let open = view.is_axis_open();
+    assert_eq!(view.drag_axis(pressed, gutter, wall).set_open, None);
+    let (mut scaled, mut armed, mut at) = (false, false, from);
+    for [dx, dy] in path {
+        at = [from[0] + dx, from[1] + dy];
+        let step = view.drag_axis(
+            AxisHand {
+                at: Some(at),
+                ..hand
+            },
+            gutter,
+            wall,
+        );
+        assert_eq!(step.set_open, None, "nothing is set before the release");
+        scaled |= step.scales;
+        armed = step.armed_at.is_some();
+    }
+    let up = AxisHand {
+        at: Some(at),
+        released: end != End::Lost,
+        ..AxisHand::default()
+    };
+    if end == End::Escape {
+        let escape = AxisHand {
+            escape: true,
+            at: Some(at),
+            ..hand
+        };
+        assert_eq!(
+            view.drag_axis(escape, gutter, wall),
+            AxisDragStep::default()
+        );
+    }
+    let set = view.drag_axis(up, gutter, wall).set_open;
+    assert!(!view.is_axis_held());
+    assert_eq!(view.is_axis_open(), open, "the setting is the caller's");
+    (scaled, armed, set)
+}
+
+/// The drag over whole paths, from an open gutter 44 px wide and from a strip.
+#[test]
+fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
+    let (open, strip) = (gutter(956.0), gutter(WALL - CLOSED_GUTTER_PX));
+    let (scales, still) = (true, false);
+    let (armed, idle) = (true, false);
+    let rows: &[Row<'_>] = &[
+        (
+            "short of the threshold",
+            (open, WALL),
+            (958.0, false),
+            &[[12.0, 0.0]],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "past it",
+            (open, WALL),
+            (958.0, false),
+            &[[2.0, 0.0], [12.0, 0.0], [30.0, 2.0]],
+            Release,
+            (still, armed, Some(false)),
+        ),
+        (
+            "past it and back",
+            (open, WALL),
+            (958.0, false),
+            &[[30.0, 0.0], [10.0, 0.0]],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "Esc",
+            (open, WALL),
+            (958.0, false),
+            &[[30.0, 0.0]],
+            Escape,
+            (still, armed, None),
+        ),
+        (
+            "the button lost",
+            (open, WALL),
+            (958.0, false),
+            &[[30.0, 0.0]],
+            Lost,
+            (still, armed, None),
+        ),
+        (
+            "up first, then sideways",
+            (open, WALL),
+            (958.0, false),
+            &[[1.0, -10.0], [40.0, -10.0]],
+            Release,
+            (scales, idle, None),
+        ),
+        (
+            "sideways first, then up",
+            (open, WALL),
+            (958.0, false),
+            &[[10.0, -1.0], [30.0, -90.0]],
+            Release,
+            (still, armed, Some(false)),
+        ),
+        (
+            "into the plot",
+            (open, WALL),
+            (958.0, false),
+            &[[-90.0, 0.0]],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "a gutter with another outside it",
+            (open, 1044.0),
+            (958.0, false),
+            &[[30.0, 0.0]],
+            Release,
+            (scales, idle, None),
+        ),
+        (
+            "off the divider, on the numbers",
+            (open, WALL),
+            (970.0, false),
+            &[[30.0, 0.0]],
+            Release,
+            (scales, idle, None),
+        ),
+        (
+            "an order tag under the press",
+            (open, WALL),
+            (958.0, true),
+            &[[30.0, 0.0]],
+            Release,
+            (scales, idle, None),
+        ),
+        (
+            "a gutter narrower than twice the threshold",
+            (gutter(970.0), WALL),
+            (972.0, false),
+            &[[16.0, 0.0]],
+            Release,
+            (still, armed, Some(false)),
+        ),
+        (
+            "a strip pulled off the wall",
+            (strip, WALL),
+            (990.0, false),
+            &[[-10.0, 0.0], [-30.0, 1.0]],
+            Release,
+            (still, armed, Some(true)),
+        ),
+        (
+            "a strip pulled short",
+            (strip, WALL),
+            (990.0, false),
+            &[[-12.0, 0.0]],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "a strip pushed at the wall",
+            (strip, WALL),
+            (990.0, false),
+            &[[40.0, 0.0]],
+            Release,
+            (still, idle, None),
+        ),
+        (
+            "a strip dragged down",
+            (strip, WALL),
+            (998.0, false),
+            &[[0.0, 20.0], [-40.0, 20.0]],
+            Release,
+            (scales, idle, None),
+        ),
+    ];
+    for (name, at, press, path, end, expected) in rows {
+        let mut view = PriceView::new();
+        view.set_axis_open(at.0 != strip);
+        let told = drive(&mut view, *at, *press, path, *end);
+        assert_eq!(told, *expected, "{name}");
+    }
+}
+
+/// A click moves nothing; a second one opens a strip, wherever it stands, and
+/// leaves an open axis to the price scale's own double click.
+#[test]
+fn a_double_click_opens_a_strip_and_is_the_scales_on_an_open_axis() {
+    for (open, left, wall) in [
+        (true, 956.0, WALL),
+        (false, 995.0, WALL),
+        (false, 995.0, 1044.0),
+    ] {
+        let mut view = PriceView::new();
+        view.set_axis_open(open);
+        let at = (gutter(left), wall);
+        let click = drive(&mut view, at, (left + 1.0, false), &[], End::Release);
+        assert_eq!(click.2, None, "{open}: one click");
+        let twice = AxisHand {
+            at: Some([left + 1.0, 200.0]),
+            released: true,
+            double_clicked: true,
+            ..AxisHand::default()
+        };
+        let step = view.drag_axis(twice, at.0, at.1);
+        let expected = (open, (!open).then_some(true));
+        assert_eq!((step.scales, step.set_open), expected, "{open}");
+    }
+}
+
+/// A drag whose pane stopped drawing does not come back to life under the next
+/// press, when an order tag takes that one.
+#[test]
+fn a_press_an_order_tag_takes_drops_a_drag_left_in_the_hand() {
+    let (mut view, open) = (PriceView::new(), gutter(956.0));
+    let press = AxisHand {
+        press: Some([958.0, 200.0]),
+        at: Some([958.0, 200.0]),
+        down: true,
+        ..AxisHand::default()
+    };
+    view.drag_axis(press, open, WALL);
+    assert!(view.is_axis_held());
+    let taken = AxisHand {
+        taken: true,
+        ..press
+    };
+    assert!(view.drag_axis(taken, open, WALL).scales);
+    assert!(!view.is_axis_held());
+}
+
+/// The preview stands at the width the release leaves, its words in the plot.
+#[test]
+fn the_preview_stands_where_the_release_leaves_the_axis() {
+    let mut view = PriceView::new();
+    let metrics = AxisMetrics {
+        fixed_gutter: Some(60.0),
+        ..AxisMetrics::default()
+    };
+    view.measure_inside_tags(&metrics);
+    for (open, left, edge, says) in [
+        (true, 940.0, 995.0, "Release to close"),
+        (false, 995.0, 940.0, "Release to open"),
+    ] {
+        view.set_axis_open(open);
+        for y in [2.0, 200.0] {
+            let prims = view.axis_drag_preview(gutter(left), y, &FixedMeasure);
+            let [
+                ScenePrim::Rect(ground, ..),
+                ScenePrim::Rect(line, ..),
+                ScenePrim::Plate(plate, ..),
+                ScenePrim::Text(words),
+            ] = prims.as_slice()
+            else {
+                panic!("the ground, the edge and the words: {prims:?}")
+            };
+            assert_eq!((ground[0], ground[2]), (940.0, WALL), "{says}");
+            assert_eq!((line[0], words.text.as_str()), (edge, says));
+            assert!(plate[2] < 940.0 && plate[1] >= 0.0, "{says}: {plate:?}");
+        }
+    }
+}

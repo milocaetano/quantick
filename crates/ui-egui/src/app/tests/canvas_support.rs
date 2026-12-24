@@ -1,7 +1,7 @@
 use super::*;
 pub(super) use crate::event_test_support::{
     key_press, key_press_with, key_release_with, middle_button, pointer_button, press_at,
-    secondary_button,
+    secondary_button, wheel_at,
 };
 pub(super) use crate::paint_test_support::{painted_text, painted_text_center, painted_texts_at};
 use crate::panel_test_support::TestPass as _;

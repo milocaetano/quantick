@@ -9,6 +9,8 @@
 //! "Inverted chart" toggle flips it. Whether the drag may flip at all is the
 //! pane's "Flip on drag" choice ([`PriceView::flips_on_drag`]).
 
+mod drag;
+
 use crate::constants::{FIT_GROW_SECONDS, FIT_GROWN, FIT_OPENING_BARS};
 pub use crate::constants::{FLIP_REARM_FRACTION, FLIP_SPAN_FACTOR, FOLLOW_QUIET_SECONDS};
 use crate::geometry::PriceScale;
@@ -20,6 +22,8 @@ use quantick_chart_interaction::trade_display::TradeDisplay;
 use quantick_engine::Bar;
 use rust_decimal::prelude::ToPrimitive as _;
 use std::hash::{Hash as _, Hasher as _};
+
+pub use drag::{AxisDragStep, AxisHand};
 
 /// What a pane's frame tells its price view about the live edge.
 #[derive(Debug, Clone, Copy, Default)]
@@ -79,6 +83,8 @@ pub struct PriceView {
     decimals: u32,
     /// How wide the gutter this axis is written in stands.
     gutter: GutterFit,
+    /// A press that may still open or close that gutter.
+    drag: Option<drag::AxisDrag>,
 }
 
 impl Default for PriceView {
@@ -93,6 +99,7 @@ impl Default for PriceView {
             follow: PriceFollow::default(),
             decimals: 0,
             gutter: GutterFit::default(),
+            drag: None,
         }
     }
 }
@@ -296,7 +303,8 @@ impl PriceView {
     }
 
     /// Open or close this axis's gutter: the one door for the axis menu's
-    /// "Price axis" row and the strip's double click. Answers whether it moved.
+    /// "Price axis" row, the calls, the strip's double click and the divider's
+    /// drag ([`Self::drag_axis`]). Answers whether it moved.
     pub fn set_axis_open(&mut self, open: bool) -> bool {
         self.gutter.set_open(open)
     }

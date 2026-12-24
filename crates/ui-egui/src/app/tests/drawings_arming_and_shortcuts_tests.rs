@@ -22,20 +22,7 @@ fn an_armed_tool_leaves_the_chart_navigable() {
     // The wheel over the pane's own axis still zooms that axis.
     let (lo, hi) = pane_range(&app, flow);
     let over = pane_gutter(&app, 0).center();
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(over),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 120.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
+    run_frame_with_events(&mut app, &ctx, wheel_at(over, 120.0));
     let (zoomed_lo, zoomed_hi) = pane_range(&app, flow);
     assert!(
         zoomed_hi - zoomed_lo < hi - lo,
@@ -53,20 +40,7 @@ fn an_armed_tool_leaves_the_chart_navigable() {
         .expect("a frame has been drawn")
         .egui()
         .center();
-    run_frame_with_events(
-        &mut app,
-        &ctx,
-        vec![
-            egui::Event::PointerMoved(over_candles),
-            egui::Event::MouseWheel {
-                phase: egui::TouchPhase::Move,
-                source: egui::MouseWheelSource::Unknown,
-                unit: egui::MouseWheelUnit::Point,
-                delta: egui::vec2(0.0, 120.0),
-                modifiers: egui::Modifiers::NONE,
-            },
-        ],
-    );
+    run_frame_with_events(&mut app, &ctx, wheel_at(over_candles, 120.0));
     assert!(
         app.active_tab().flow_pane.model.viewport.candle_width() > width,
         "the candles still zoom while a tool is armed"

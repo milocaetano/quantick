@@ -424,16 +424,13 @@ impl ChartPane {
             chrome,
         );
         self.handle_context_menu(&chart, &areas, &bands, chrome);
-        let (primary_pressed, primary_down, primary_released, pointer_position, modifiers) = ui
-            .input(|input| {
-                (
-                    input.pointer.primary_pressed(),
-                    input.pointer.primary_down(),
-                    input.pointer.primary_released(),
-                    input.pointer.latest_pos(),
-                    input.modifiers,
-                )
-            });
+        let (pointer, modifiers) = ui.input(|input| (input.pointer.clone(), input.modifiers));
+        let (primary_down, primary_released) = (pointer.primary_down(), pointer.primary_released());
+        // A press counts where it went down, not where that frame left the pointer: one on an axis
+        // or a divider, dragged onto the plot within the frame, is never a press on the plot.
+        let pressed_at = ui.input(|input| input.events.iter().find_map(primary_press));
+        let primary_pressed = pointer.primary_pressed();
+        let pointer_position = pressed_at.or(pointer.latest_pos());
         // Floating chrome (inspector, manager, toast, flyouts) is opaque to the pointer: while it
         // sits under the cursor the chart neither sets a cursor nor selects nor starts a drag.
         // Gated at press time only, so a drag begun on the canvas keeps running across a panel.
@@ -493,17 +490,14 @@ impl ChartPane {
         if let Some(cursor) = outcome.cursor {
             ui.ctx().set_cursor_icon(gesture_input::cursor_icon(cursor));
         }
-        if outcome.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= outcome.begin_text_edit;
         chrome.shared = outcome.shared;
-        let drawing_drag_consumes_gesture = outcome.consumed;
         // Whether the primary button is still the chart's this frame. An armed tool, a drawing
         // being dragged and a grabbed paper line each take it, and only it: the wheel, both axis
         // gutters, the time strip, the lane and pane dividers, the collapse chevrons and the
         // middle-button pan added below keep answering. A primary drag with a tool armed is that
         // tool's second anchor, so it cannot also pan, which is why the middle button does.
-        let primary_free = !tool_armed && !drawing_drag_consumes_gesture && !paper_gesture;
+        let primary_free = !tool_armed && !outcome.consumed && !paper_gesture;
         self.handle_canvas_gestures(
             ui,
             super::canvas_gestures::CanvasInput {
@@ -515,7 +509,7 @@ impl ChartPane {
             },
         );
 
-        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome);
+        axes_and_panes::handle_axis_gestures(self, ui, &areas, chrome, paper_gesture);
 
         axes_and_panes::handle_indicator_pane_gestures(self, ui, &areas, chrome, primary_free);
     }
@@ -576,9 +570,7 @@ impl ChartPane {
         if placement.completion.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }
-        if placement.completion.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= placement.completion.begin_text_edit;
         placement.tool_armed
     }
 
@@ -775,15 +767,26 @@ impl ChartPane {
         if outcome.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }
-        if outcome.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= outcome.begin_text_edit;
         if let Some(ask) = outcome.objects {
             chrome
                 .drawing_chrome
                 .edit()
                 .ask_from_menu(self.core.id, ask);
         }
+    }
+}
+
+/// Where `event` pressed the primary button, if it did.
+fn primary_press(event: &egui::Event) -> Option<egui::Pos2> {
+    match event {
+        egui::Event::PointerButton {
+            pos,
+            button: egui::PointerButton::Primary,
+            pressed: true,
+            ..
+        } => Some(*pos),
+        _ => None,
     }
 }
 

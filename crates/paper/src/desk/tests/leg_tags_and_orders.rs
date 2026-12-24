@@ -106,6 +106,51 @@ fn a_chart_reprice_moves_the_order_it_names_and_no_other() {
     );
 }
 
+/// A drag begun beside the plot, on an open price axis's divider, or on the
+/// chrome over a closed one's edge, asks the desk for nothing wherever it goes
+/// and is released: over an order, over its ✕ or on open canvas, with a ticket
+/// armed and with the aim key held.
+#[test]
+fn a_drag_begun_on_a_price_axis_never_places_moves_or_cancels_an_order() {
+    let dir = ScratchDir::new("desk-axis-drag");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    rest_two_limits(&mut desk, &mut account);
+    let resting = account.working_orders();
+    let axis = Some(&LinearAxis as &dyn PriceAxis);
+    let line = LinearAxis.y(95.0);
+    let cross = close_button_rect(600.0, clamp_tag_center(line, 0.0, 400.0)).center();
+    let path = [Point::new(700.0, line), cross, Point::new(300.0, 50.0)];
+    for (from, on_chrome) in [(803.0, false), (795.0, true)] {
+        for (armed, aiming) in [(true, false), (false, true), (true, true)] {
+            desk.armed = armed.then_some(ArmedPlacement {
+                side: Side::Buy,
+                kind: EntryKind::Limit,
+            });
+            let press = ChartFrame {
+                on_chrome,
+                primary_down: true,
+                ..beside_tape(Point::new(from, line), aiming, true)
+            };
+            let moves = path.map(|at| ChartFrame {
+                primary_down: true,
+                ..beside_tape(at, aiming, false)
+            });
+            let releases = path.map(|at| ChartFrame {
+                primary_released: true,
+                ..beside_tape(at, aiming, false)
+            });
+            for frame in [press].iter().chain(&moves).chain(&releases) {
+                let told = desk.handle_input(&account, frame, axis);
+                assert_eq!(told.command, None, "{from} {armed} {aiming}");
+                assert!(!told.owned && desk.gesture.drag == PaperDrag::None);
+            }
+            assert_eq!(desk.armed.is_some(), armed, "the ticket stays as it was");
+        }
+    }
+    assert_eq!(account.working_orders(), resting);
+}
+
 /// On the pane's chrome (the tape chip, the lane divider, a floating
 /// control) no paper press starts and no paper cursor shows: the aim, its
 /// press, a line grab, an armed click and a ✕ all stand down. A drag
