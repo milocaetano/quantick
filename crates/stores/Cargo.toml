@@ -49,6 +49,8 @@ quantick-test-support = { path = "../test-support" }
 quantick-orderbook = { path = "../orderbook" }
 # The per-thread store-write refusal the saves-off export test holds (DS7).
 quantick-workspace = { path = "../workspace", features = ["test-support"] }
+# A profile as a config defines one, which the approved WIN tape was measured in.
+quantick-orderflow = { path = "../orderflow", features = ["test-support"] }
 # The asset-key move's log line, read back by its test.
 tracing-subscriber = { workspace = true }
 

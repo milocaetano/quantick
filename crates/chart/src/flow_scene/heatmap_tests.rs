@@ -747,7 +747,7 @@ fn a_frame_paints_in_the_colours_it_was_ranked_for() {
         format!("{:?}", scene.expect("a band").prims)
     };
     let before = paint(&drawn, HeatColours::Bluish);
-    assert_ne!(before, paint(&drawn, HeatColours::Colourful));
+    assert_ne!(before, paint(&drawn, HeatColours::Classic));
     drawn.heat_profile = Some(HeatColours::Bluish.profile());
-    assert_eq!(before, paint(&drawn, HeatColours::Colourful));
+    assert_eq!(before, paint(&drawn, HeatColours::Classic));
 }

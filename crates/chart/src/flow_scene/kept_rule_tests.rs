@@ -95,11 +95,9 @@ impl Look {
 /// its colours.
 type Heat = (bool, HeatProfile);
 
-const HEATS: [Heat; 7] = [
-    (false, HeatColours::Colourful.profile()),
+const HEATS: [Heat; 5] = [
     (false, HeatColours::Bluish.profile()),
     (false, HeatColours::BlackAndWhite.profile()),
-    (true, HeatColours::Colourful.profile()),
     (true, HeatColours::Bluish.profile()),
     (true, HeatColours::Classic.profile()),
     (false, HeatColours::Classic.profile()),
@@ -174,9 +172,10 @@ enum Step {
     PriceShift(f64),
     NewBar,
     Grouping(u32),
-    /// The prints drawn in another look, the tape's depth averaged or not. The
-    /// book's colours are the asset's, never changed under a pane.
+    /// The prints drawn in another look, the tape's depth averaged or not.
     Looks(Look, bool),
+    /// The book read in other colours, as a pick on the settings page does.
+    Colours(HeatColours),
     /// The worker's frame withheld, as a tape started over does.
     FrameOwed,
     Surface([u8; 4]),
@@ -358,6 +357,10 @@ impl Pane {
             }
             Step::Looks(look, averaged) => {
                 self.config = look.config((averaged, self.config.heat_profile));
+                self.configure();
+            }
+            Step::Colours(colours) => {
+                self.config.heat_profile = colours.profile();
                 self.configure();
             }
             Step::FrameOwed => self.owed = true,
@@ -655,6 +658,19 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
                 Looks(Look::Prints, true),
             ],
         ),
+        (
+            "other colours",
+            vec![
+                Colours(HeatColours::Classic),
+                Wait,
+                Colours(HeatColours::BlackAndWhite),
+                Colours(HeatColours::Bluish),
+            ],
+        ),
+        (
+            "colours mid-pan",
+            vec![Pan(150.0), Colours(HeatColours::Classic), Pan(150.0)],
+        ),
         ("setting mid-pan", vec![Pan(150.0), Grouping(4), Pan(150.0)]),
         ("tape started over", repeat(FrameOwed, 6)),
         (
@@ -708,7 +724,7 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
         judged += 1;
         let restyled = matches!(
             step,
-            Step::Surface(_) | Step::PriceZoom(_) | Step::PriceShift(_)
+            Step::Surface(_) | Step::PriceZoom(_) | Step::PriceShift(_) | Step::Colours(_)
         );
         let faults: Vec<String> = (settles.ink.iter())
             .filter_map(|(slot, &settled)| {

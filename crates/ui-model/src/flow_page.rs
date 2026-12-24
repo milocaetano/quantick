@@ -278,9 +278,8 @@ pub enum Act {
     ShowTrail(bool),
     /// The side wears the look named; `None` is the Trail's plain style.
     Look(LaneSide, Option<String>),
-    /// The L2 wears these colours; `Some(true)` also turns the white ground
-    /// on, `None` leaves it where it stands.
-    Colours(HeatColours, Option<bool>),
+    /// The L2 wears these colours; the ground stays where it stands.
+    Colours(HeatColours),
     /// The live Tape averages its L2 over time, or shows every level.
     Smooth(bool),
     WhiteGround(bool),
@@ -327,11 +326,7 @@ impl Act {
             )
         };
         match self {
-            Self::Colours(colours, ground) => {
-                let mut calls = vec![heat(Some(colours), None)];
-                calls.extend(ground.map(lights));
-                calls
-            }
+            Self::Colours(colours) => vec![heat(Some(colours), None)],
             Self::Smooth(on) => {
                 let model = if on {
                     HeatModelChoice::Smoothed
@@ -561,16 +556,11 @@ fn colour_rows(heat: Heat) -> Vec<Row> {
         off,
         note: None,
     };
-    // Black and white is the look for the white ground, so its pick turns
-    // the ground on; any other pick leaves the ground where it stands.
     let pictures = HeatColours::ALL.iter().map(|&colours| Picture {
         what: Pictured::Colours(colours),
         label: colours.label().to_owned(),
         worn: heat.colours == Some(colours),
-        act: Act::Colours(
-            colours,
-            (heat.lights.is_some() && colours == HeatColours::BlackAndWhite).then_some(true),
-        ),
+        act: Act::Colours(colours),
     });
     let colours = Control::Pictures {
         pictures: pictures.collect(),

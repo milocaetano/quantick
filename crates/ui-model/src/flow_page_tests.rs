@@ -324,32 +324,19 @@ fn the_l2_colours_are_one_block_for_both_sides_and_smoothing_is_the_tapes() {
     assert_eq!(offered.len(), HeatColours::ALL.len());
     assert_eq!(worn.len(), 1);
     assert_eq!(worn[0].what, Pictured::Colours(HeatColours::Bluish));
-    for it in &offered {
-        let white = it.what == Pictured::Colours(HeatColours::BlackAndWhite);
-        assert!(
-            matches!(it.act, Act::Colours(_, ground) if ground == white.then_some(true)),
-            "{}",
-            it.label
-        );
-    }
     assert_eq!(find(&page, COLOURS, "White ground").off, None);
 }
 
 #[test]
-fn a_theme_without_a_white_ground_greys_its_switch_and_a_pick_leaves_the_lights() {
+fn a_theme_without_a_white_ground_greys_its_switch() {
     let mut facts = facts(true, LaneView::Beside);
     facts.heat.lights = None;
     let page = page(&facts);
     assert!(find(&page, COLOURS, "White ground").off.is_some());
-    for it in colour_pictures(&page) {
-        assert!(matches!(it.act, Act::Colours(_, None)), "{}", it.label);
-    }
-    let calls = Act::Colours(HeatColours::BlackAndWhite, None).calls(AT, LaneView::Beside);
-    assert_eq!(calls.len(), 1, "only the colours are set");
 }
 
 #[test]
-fn black_and_white_turns_the_white_ground_on_and_other_colours_leave_it() {
+fn every_colour_pick_leaves_the_ground_dark_or_white_as_it_was() {
     let ids = |act: Act| -> Vec<&'static str> {
         let calls = act.calls(AT, LaneView::Beside);
         calls.iter().map(|call| call.id).collect()
@@ -358,14 +345,22 @@ fn black_and_white_turns_the_white_ground_on_and_other_colours_leave_it() {
         "orderflow.heatmap.look.set",
         "orderflow.settings.lights.set",
     );
-    let white = Act::Colours(HeatColours::BlackAndWhite, Some(true));
-    let calls = white.clone().calls(AT, LaneView::Beside);
-    assert_eq!(ids(white), [look, lights]);
-    assert_eq!(calls[0].input["colours"], HeatColours::BlackAndWhite.name());
-    assert_eq!(calls[0].input["model"], json!(null), "the model is kept");
-    assert_eq!(calls[1].input["on"], true);
-    let other = Act::Colours(HeatColours::Bluish, None);
-    assert_eq!(ids(other), [look], "the ground stays where it was put");
+    for lights in [Some(false), Some(true), None] {
+        let mut facts = facts(true, LaneView::Beside);
+        facts.heat.lights = lights;
+        let offered = colour_pictures(&page(&facts));
+        assert_eq!(offered.len(), HeatColours::ALL.len());
+        for it in offered {
+            let Pictured::Colours(colours) = it.what else {
+                panic!("{:?}", it.what);
+            };
+            let calls = it.act.calls(AT, LaneView::Beside);
+            assert_eq!(calls.len(), 1, "{} from {lights:?}", it.label);
+            assert_eq!(calls[0].id, look, "only the colours are set");
+            assert_eq!(calls[0].input["colours"], colours.name());
+            assert_eq!(calls[0].input["model"], json!(null), "the model is kept");
+        }
+    }
     assert_eq!(ids(Act::Smooth(false)), [look]);
     assert_eq!(ids(Act::WhiteGround(true)), [lights]);
 }
