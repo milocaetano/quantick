@@ -240,11 +240,11 @@ its `hello`, and again when the link changes.
     same `request` again sends nothing and repeats the answer, if there is one. The
     plugin drops its queued orders of the symbol and cancels those rule 6 lets it.
     Once the cancels are answered, or after 2 s, it closes what is then open, never
-    more than the position the broker shows less the fills the plugin has seen and
-    that position does not include. One venue call for all of this is fine.
+    more than the position the broker shows, corrected by the fills the plugin has
+    seen that it does not include. One venue call for all of this is fine.
 12. The closing orders of a flatten have the ids `flatten-<request>`,
     `flatten-<request>-2` and so on, by rule 2; no `id` of the core starts that way.
-    Within 6 s an unanswered one, or an unanswered venue call, is reported
+    Within 6 s of the flatten's arrival an unanswered one, or an unanswered venue call, is reported
     `"unknown"` under its id, and `flatten_result` is sent. `sent: false` says that
     part of the position may have got no close; with nothing to close it is `true`
     only when the broker itself shows that. `orders` lists every order of the symbol
@@ -265,20 +265,27 @@ its `hello`, and again when the link changes.
 
 - Close orders, flattens and the exit half of a reverse are exits, sent one at a
   time per login and symbol. The next waits until each earlier one was answered, its
-  orders are final and a position not `inferred` was read after that. After 6 s it
-  goes anyway, with the notice "an earlier close may still execute", never a question.
+  orders are final and a position not `inferred` was read after that. From 6 s after
+  the latest earlier one was sent it goes anyway, with the notice "an earlier close
+  may still execute", never a question.
 - One exit waits at a time. A flatten takes the place of one that is not a flatten;
   any other press changes nothing, and the trader reads "an exit is already on its
   way". The kill switch never waits, and drops the exit that does.
-- A waiting exit is sized when it is sent: if the position is then flat, only a
+- Every exit and every protective set is sized when it is sent, by the position
+  corrected by the fills reported that it does not include. If that position is
+  `inferred`, the trader reads that it may already be closed. If it is flat, only a
   flatten still goes, for its cancels. A waiting reverse loses its entry half, and
   the trader is told.
-- When a close order has closed the whole position, the core cancels the protective
-  set. When it has closed a part, the core cancels the set and, once that is final,
-  sends one for the position then shown, never larger. Until that set works, the
-  trader sees the position as unprotected; if it is refused, unanswered or cannot be
-  sent, the core says so and does not retry by itself. A fill of the stop or the
-  target itself is no close order and cancels nothing here.
+- When a position not `inferred` is flat, however it was closed, the core cancels
+  what is left of the protective set.
+- When a close order has closed a part, the core cancels the set and, once that is
+  final, sends one for what is then open. A fill of the stop or the target itself is
+  no close order and does not start this.
+- It sends no protective set while an exit waits, or while an order of an exit is
+  neither final nor acknowledged.
+- An open position without a working stop is shown as unprotected, whatever removed
+  the stop. If the cancel or the new set is refused or unanswered, or cannot be
+  sent, the core says so and does not retry by itself.
 - It shows a `sent: false`, names the orders a `flatten_result` left, and says that an
   `"unknown"` one may still execute. With `flatten_cancels: "all"` it says, before
   orders are enabled and on every flatten, that orders placed by hand go too.
@@ -291,7 +298,8 @@ its `hello`, and again when the link changes.
   may execute beside the next one and reverse the position.
 - A protective order may fill beside a close until its cancel is answered. A flatten
   waits 2 s for that.
-- A core that ends within those 2 s may leave the position without its stop.
+- A core that ends within those 2 s, or before it sends the set that replaces one,
+  may leave the position without its stop.
 - A core that restarts may forget an unknown order the broker does not list. If it
   executes later, it shows as a position nobody pressed for.
 
