@@ -146,12 +146,13 @@ scenarios! {
     end_of_file_sends_nothing Core "rule 5: at end of file, send nothing more and exit",
     shutdown_sends_nothing Core "rule 5: at shutdown, send nothing more and exit",
     restart_keeps_ids Raw "rules 1, 2 and 5: a restarted plugin still knows the core's orders, and leaving keeps a protective set",
-    snapshot_lists_final_orders Raw "a snapshot lists the final orders of the session, refused ones included, and its position the fill of a close",
+    snapshot_lists_final_orders Raw "a snapshot lists the final orders of the session, refused ones included, and its position, like a flatten, the fill of a close",
     foreign_order_is_left_alone Core "rules 6 and 12: a foreign order is own: false; a flatten cancels it when declared, or names it",
     flatten_runs_once_per_request Raw "rule 11: each new request is carried out, and a repeated one only answered again",
     flatten_is_per_symbol Core "rule 11: a flatten of one symbol does not touch that of another",
     flatten_closes_what_is_open_after_its_cancels Core "rule 11: a flatten waits for its cancels and counts the fills seen by then",
     flatten_counts_the_fills_of_a_stop Raw "rule 11: a flatten also waits for the cancels of a protective set, and counts its fills",
+    flatten_names_a_stop_still_live Raw "rules 11 and 12: a flatten closes without the answer to the cancel of a stop, and names the stop",
     flatten_waits_two_seconds_for_its_cancels Core "rule 11: a flatten closes 2 s after the first one it replaced, and the replaced one closes nothing",
     flatten_cancels_a_resting_close Core "rules 6 and 11: a later flatten cancels the closing order of an earlier one",
     flatten_order_keeps_its_id Core "rules 2 and 12: the closing order is own: false, role close, flatten-<request>, after a restart too",
@@ -544,6 +545,7 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
             let shown = |_: &[OrderReport], position: &PositionReport| !position.inferred;
             self.complete_snapshot("after a stall", shown)?;
             self.flatten_all()?;
+            self.complete_snapshot("before another try", shown)?;
             return Ok(false);
         }
         ensure(
@@ -1106,16 +1108,19 @@ fn snapshot_lists_final_orders(core: &mut FakeCore, broker: &mut dyn Broker) -> 
     ])?;
     stage.send(&stage.close("d"))?;
     stage.order("d", OrderStatus::Working)?;
-    stage.sold_while_position_lags("d")
+    stage.sold_while_position_lags("d")?;
+    let request = stage.flatten()?;
+    stage.flattened(request, false).map(drop)
 }
 
 fn foreign_order_is_left_alone(core: &mut dyn Driver, broker: &mut dyn Broker) -> Outcome {
     let mut stage = Stage::open(core, broker)?;
+    // Before the foreign order: a core may refuse entries while there is one.
+    stage.open_position()?;
+    let resting = stage.resting(OrderSide::Buy, -10)?;
     stage.broker.place_foreign();
     let listed = |orders: &[OrderReport]| orders.iter().any(is_foreign);
     stage.complete_snapshot("with the foreign order", |orders, _| listed(orders))?;
-    stage.open_position()?;
-    let resting = stage.resting(OrderSide::Buy, -10)?;
     stage.foreign_untouched()?;
     let left = stage.flatten_all()?;
     stage.order(&resting, OrderStatus::Cancelled)?;
@@ -1159,7 +1164,7 @@ fn flatten_is_per_symbol(core: &mut dyn Driver, broker: &mut dyn Broker) -> Outc
     let running = stage.flatten()?;
 
     stage.market.symbol = stage.market.other.clone();
-    stage.snapshot()?;
+    stage.complete_snapshot("of the other symbol", |_, _| true)?;
     stage.open_position()?;
     stage.flatten_all()?;
     stage.broker.hold(Hold::Cancels, false);
@@ -1180,6 +1185,23 @@ fn flatten_counts_the_fills_of_a_stop(core: &mut FakeCore, broker: &mut dyn Brok
     try_closing_after_cancels(core, broker, |stage, attempt| {
         Ok((stage.protect(&format!("one{attempt}"))?.remove(0), -50))
     })
+}
+
+fn flatten_names_a_stop_still_live(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_position()?;
+    let stop = stage.protect("one")?.remove(0);
+    stage.broker.hold(Hold::Cancels, true);
+    let request = stage.flatten()?;
+    if stage.venue_flattens(0)? {
+        return Ok(());
+    }
+    let left = stage.flattened(request, true)?;
+    ensure(
+        left.iter().any(|order| order.id.as_ref() == Some(&stop)),
+        "the flatten did not name the stop whose cancel is unanswered",
+    )?;
+    stage.net(Decimal::ZERO)
 }
 
 /// `sell` rests an order against the position and names the ticks it fills at.

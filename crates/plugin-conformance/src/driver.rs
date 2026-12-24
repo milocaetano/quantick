@@ -22,8 +22,8 @@ pub const ENTRY_SIZE: Decimal = Decimal::TWO;
 pub trait Driver {
     fn session(&self) -> &Session;
     fn session_mut(&mut self) -> &mut Session;
-    /// Watch `symbol` and trade it from here on. Every call asks for a new snapshot of
-    /// it, and returns that request's number.
+    /// Watch `symbol`, unless it is watched already, and trade it from here on. Every
+    /// call asks for a new snapshot of it, and returns that request's number.
     fn watch(&mut self, symbol: &str) -> Result<u64, Failure>;
     /// Send a limit entry `ticks` from the market's last price, and return its id.
     fn enter(&mut self, side: OrderSide, ticks: i64) -> Result<String, Failure>;

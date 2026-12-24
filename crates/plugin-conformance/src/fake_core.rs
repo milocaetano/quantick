@@ -12,6 +12,8 @@ use crate::session::{Failure, Goodbye, PluginCommand, Session, now_ms};
 pub struct FakeCore {
     session: Session,
     market: Market,
+    /// The symbol this session watches.
+    watched: Option<String>,
     entries: u64,
     last_request: u64,
 }
@@ -26,6 +28,7 @@ impl FakeCore {
         Ok(Self {
             session: Session::launch(plugin)?,
             market,
+            watched: None,
             entries: 0,
             last_request: now_ms(),
         })
@@ -57,10 +60,13 @@ impl Driver for FakeCore {
 
     fn watch(&mut self, symbol: &str) -> Result<u64, Failure> {
         self.market.symbol = symbol.to_string();
-        let symbol = self.market.symbol.clone();
-        self.session.send(&HostToPluginMsg::ExecWatch { symbol })?;
+        if self.watched.as_deref() != Some(symbol) {
+            self.watched = Some(symbol.to_string());
+            let symbol = symbol.to_string();
+            self.session.send(&HostToPluginMsg::ExecWatch { symbol })?;
+        }
         let request = self.request();
-        let symbol = self.market.symbol.clone();
+        let symbol = symbol.to_string();
         self.session
             .send(&HostToPluginMsg::ExecSnapshotRequest { request, symbol })?;
         Ok(request)
@@ -99,6 +105,7 @@ impl Driver for FakeCore {
     }
 
     fn restart(&mut self) -> Result<(), Failure> {
+        self.watched = None;
         self.session.restart()
     }
 }

@@ -195,6 +195,7 @@ healthy! {
     flatten_is_per_symbol,
     flatten_closes_what_is_open_after_its_cancels,
     flatten_counts_the_fills_of_a_stop,
+    flatten_names_a_stop_still_live,
     flatten_waits_two_seconds_for_its_cancels,
     flatten_cancels_a_resting_close,
     flatten_order_keeps_its_id,
@@ -240,6 +241,7 @@ flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed b
 flatten_closes_what_is_open_after_its_cancels | flatten_is_late | closed before its cancels were answered
 flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_position | left a position of 1
 flatten_counts_the_fills_of_a_stop | flatten_does_not_wait | closed before its cancels were answered
+flatten_names_a_stop_still_live | flatten_result_hides_orders | did not name the stop
 flatten_order_keeps_its_id | snapshot_omits_flatten_orders | the snapshot must list
 lagging_position_is_said | position_lag_is_hidden | is not inferred
 lagging_position_is_said | inferred_flat_is_sure | was answered sent: true
@@ -254,6 +256,7 @@ refused_line_is_answered | refused_line_ends_the_session | closed the connection
 /// The same, for a plugin that leaves the scenario waiting for this.
 const SILENT: &str = "
 flatten_waits_two_seconds_for_its_cancels | flatten_waits_for_every_cancel | the broker to receive a flatten
+flatten_names_a_stop_still_live | flatten_waits_for_every_cancel | a flatten_result
 second_set_waits_for_a_live_one | unknown_set_blocks | to receive Place(Some(four-stop))
 cancel_passes_waiting_entries | waits_for_answers | the broker to receive Cancel
 flatten_passes_waiting_entries | waits_for_answers | the broker to receive a flatten
