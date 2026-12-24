@@ -200,22 +200,19 @@ fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
             assert_eq!(orders_of(&h), [(Buy, cents, Decimal::ONE)]);
         }
     }
-    // Pressed before the switch and let go after it: the price the press showed.
-    for alone in [false, true] {
+    // Pressed before the switch: it drops the press, however late the release.
+    for (alone, held) in [(false, 0), (false, 2), (true, 0), (true, 2)] {
         let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
         let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
         let keys = egui::Event::ModifiersChanged(egui::Modifiers::SHIFT);
         step_events(&mut h, vec![keys, egui::Event::PointerMoved(at)]);
-        let aim = painted_text(h.output());
         step_events(&mut h, press_at(at, true));
+        let press = h.state().active_tab().paper.desk.gesture.entry_press;
+        assert!(press.is_some(), "the press aimed an order");
         switch_layer(h.state_mut(), ChartLayer::TapeOnly, !alone);
+        h.run_steps(held);
         step_events(&mut h, press_at(at, false));
-        let [(side, cents, size)] = orders_of(&h)[..] else {
-            panic!("the click rests one order: {:?}", orders_of(&h));
-        };
-        assert_eq!((side, size), (Buy, Decimal::ONE));
-        let shown = format!("{}.{:02}", cents / 100, cents % 100);
-        assert!(aim.contains(&shown), "{shown} was not aimed at: {aim:?}");
+        assert_eq!(orders_of(&h), [], "alone {alone}, held {held}");
     }
 }
 
