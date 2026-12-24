@@ -188,9 +188,9 @@ impl Desk {
     pub fn restart(&mut self) {
         let (link, bridge) = FakeBridge::new();
         self.venue = Mt5Venue::new(venue_config("s2"), Box::new(link));
-        bridge.connect("bridge-1");
         self.exchange.bridge = bridge;
-        self.exchange.new_session(false);
+        let name = self.exchange.new_session(false);
+        self.exchange.bridge.connect(&name);
         self.poll();
         for _ in 0..3 {
             self.pump(100);
@@ -224,9 +224,8 @@ impl Desk {
         }
         self.now += 2_000;
         self.poll();
-        self.exchange.new_session(same_process);
-        let name = if same_process { "bridge-1" } else { "bridge-2" };
-        self.exchange.bridge.connect(name);
+        let name = self.exchange.new_session(same_process);
+        self.exchange.bridge.connect(&name);
         self.poll();
         self.pump(100);
     }

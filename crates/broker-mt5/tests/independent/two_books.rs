@@ -52,6 +52,7 @@ pub struct TwoBooks {
     ended: Vec<(u64, &'static str)>,
     cache: BTreeMap<String, Value>,
     tickets: u64,
+    processes: u32,
 }
 
 impl TwoBooks {
@@ -81,6 +82,7 @@ impl TwoBooks {
             ended: Vec::new(),
             cache: BTreeMap::new(),
             tickets: 900,
+            processes: 1,
         }
     }
 
@@ -359,8 +361,8 @@ impl TwoBooks {
         self.ended.clear();
         if !same_process {
             self.cache.clear();
+            self.processes += 1;
         }
-        let name = if same_process { "bridge-1" } else { "bridge-2" };
-        self.bridge.connect(name);
+        self.bridge.connect(&format!("bridge-{}", self.processes));
     }
 }
