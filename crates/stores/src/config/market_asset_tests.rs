@@ -130,3 +130,29 @@ fn plugin_feed_uses_fallback_chip_and_bridged_flag() {
     assert!(cedro.bridged);
     assert_eq!(cedro.kind, VenueKind::Live);
 }
+
+/// A market's key names its venue, so only that venue's families count; a
+/// recording has none of its own and takes any feed's.
+#[test]
+fn a_market_key_follows_the_families_of_its_venue() {
+    let mut config = shipped();
+    let b3 = config
+        .feeds
+        .iter_mut()
+        .find(|feed| feed.id == "metatrader-b3");
+    let b3 = b3.expect("the B3 feed");
+    (b3.symbol_bubble_presets).insert("W*".to_owned(), "mini index regions".to_owned());
+    let cases: [(&str, &str, &[&str]); 7] = [
+        ("metatrader-b3", "WDOZ26", &["WDO*"]),
+        ("metatrader-b3", "WDOV19", &["WDO*"]),
+        ("metatrader-b3", "W*", &["WDO*"]),
+        ("metatrader-b3", "WDO*", &[]),
+        ("metatrader-b3", "WINZ26", &[]),
+        ("binance", "WDOGE", &[]),
+        ("replay", "WDOZ26", &["WDO*"]),
+    ];
+    for (venue, held, families) in cases {
+        let found: Vec<String> = config.market_families_of(venue, held).into_iter().collect();
+        assert_eq!(found, families, "{venue} {held}");
+    }
+}
