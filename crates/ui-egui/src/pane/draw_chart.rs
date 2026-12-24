@@ -728,8 +728,7 @@ impl ChartPane {
         let reserved_chip_y = last
             .and_then(|bar| last_price_row(flow_rect(chart_rect), &frame.scale, bar))
             .map(|(_, y)| y);
-        // Tags anchor in the band the input pass tests their ✕ against, so a
-        // painted ✕ and its press agree about where it is.
+        // Tags anchor in the band the input pass tests their ✕ against.
         let candles = crate::bands::drawing_area(chart_rect, self.frame.candles_right);
         // Hover affordances paint only on the pane whose pointer feeds the paper input, and
         // not under an armed drawing tool (its press draws); others keep display-only tags.
@@ -737,10 +736,8 @@ impl ChartPane {
         // This pane's own aim stands on the axis it was priced on, the rest on the gutter's.
         let lines = scales[self.axis_side() as usize];
         let plot = chart_rect.with_max_x(lines.clear_right(flow_rect(chart_rect)));
-        let tag_right = crate::paper_trading::paint_ctx::tag_band(candles, plot).right();
-        // The column the axis's tags stand in: the gutter, or the plot beside a closed one.
-        let (left, right) = lines.tag_column(flow_rect(gutter));
-        let gutter = gutter.with_min_x(left).with_max_x(right);
+        let tag_right =
+            crate::paper_trading::paint_ctx::tag_band(candles.intersect(plot), plot).right();
         let aim = (chrome.paper.desk.gesture.cmd_preview).filter(|_| chrome.paper_takes_input);
         let aim_scale = aim.map_or(lines, |aim| scales[usize::from(aim.tape)]);
         self.layer_renderers.paper(&mut PaperPass {

@@ -161,6 +161,39 @@ fn a_held_position_ticks_the_axis_edge_and_hovering_it_opens_the_plate() {
     );
 }
 
+/// Beside a closed axis the price plate ends at the strip, outlined, and the
+/// words stand left of it.
+#[test]
+fn beside_a_closed_axis_the_plate_ends_at_the_strip_outlined() {
+    let paper = tab(2);
+    let mut view = quantick_chart::price_view::PriceView::new();
+    assert!(view.set_axis_open(false));
+    let near = view.scale((171_900.0, 172_800.0), CHART.min.y, CHART.max.y);
+    let y = near.y(171_970.0);
+    let drawn = scene(&paper, &near, Some(Px::new(GUTTER.min.x - 8.0, y)));
+    let plates: Vec<_> = (drawn.shapes.iter())
+        .filter_map(|shape| match shape {
+            MarkShape::Rect {
+                rect, fill, stroke, ..
+            } if rect.bottom - rect.top > 4.0 => Some((*rect, *fill, stroke.width)),
+            _ => None,
+        })
+        .collect();
+    let [(words, red, _), (price, ground, edge)] = plates.as_slice() else {
+        panic!("the words and the price: {plates:?}")
+    };
+    assert_eq!((price.right, *edge), (GUTTER.min.x, 1.0));
+    assert_ne!(
+        red, ground,
+        "the price is not filled with the mark's colour"
+    );
+    assert!(words.right < price.left, "{words:?} {price:?}");
+    let [(_, tick, _, _)] = ticks(&drawn)[..] else {
+        panic!("one tick")
+    };
+    assert!(tick < GUTTER.min.x, "the tick is inside the plot");
+}
+
 #[test]
 fn dashed_and_break_even_draw_as_the_trader_chose() {
     let mut paper = tab(2);

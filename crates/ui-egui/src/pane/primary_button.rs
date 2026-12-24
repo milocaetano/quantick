@@ -79,7 +79,7 @@ impl PaperArbitration<'_> {
         let aim_area = areas.chart;
         let right = (self.scale.as_ref()).map(|scale| scale.clear_right(flow_rect(aim_area)));
         let plot = aim_area.with_max_x(right.unwrap_or(aim_area.right()));
-        let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area, plot);
+        let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area.intersect(plot), plot);
         // Order lines take the pointer before the drawings: they sit higher in
         // the draw stack, and a grabbed stop is operational, not annotational.
         // The flag keeps the chart from panning under a held line; the chrome

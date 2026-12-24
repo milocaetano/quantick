@@ -297,7 +297,11 @@ pub(super) fn handle_axis_gestures(
     let side = pane.axis_side();
     let gutter_view = pane.price_view_of(side);
     let tape = side == LaneSide::Tape;
-    let left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
+    let mut left = quantick_chart::price_tag::grab_left(flow_rect(areas.price_gutter));
+    let rail = super::lane_rail::painted_rail(pane);
+    if rail.is_some_and(|(_, handle)| ui.rect_contains_pointer(handle)) {
+        left = areas.price_gutter.left(); // A folded tape's handle keeps its press.
+    }
     let (price_gutter, intent) = axis_zoom_gesture(
         ui,
         pane.interaction_id("price_nav"),

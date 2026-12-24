@@ -111,23 +111,12 @@ impl PriceScale {
         plot.right - taken
     }
 
-    /// Where a line crossing the plot ends, for tags standing from `tags_left`:
-    /// there, or while the gutter is closed at its strip, past the tags. Answers
-    /// too whether the tags stand inside the plot.
-    #[must_use]
-    pub fn line_end(&self, tags_left: f32) -> (f32, bool) {
-        let tags = self.inside_tags();
-        (tags_left + tags.unwrap_or(0.0), tags.is_some())
-    }
-
     /// The left and right edge of the column this scale's tags stand in: its
-    /// `gutter`, or while that is closed the plot beside it.
+    /// gutter from `left` to `right`, or while that is closed the plot beside it.
     #[must_use]
-    pub fn tag_column(&self, gutter: FlowRect) -> (f32, f32) {
+    pub fn tag_column(&self, left: f32, right: f32) -> (f32, f32) {
         self.inside_tags()
-            .map_or((gutter.left, gutter.right), |tags| {
-                (gutter.left - tags, gutter.left)
-            })
+            .map_or((left, right), |tags| (left - tags, left))
     }
 }
 

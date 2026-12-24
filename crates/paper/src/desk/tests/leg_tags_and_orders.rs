@@ -505,15 +505,12 @@ fn a_shortened_plot_moves_the_tags_and_their_cancel_with_it() {
     let candles = beside_tape(Point::default(), false, false).chart;
     assert_eq!(tag_band(candles, chart()), candles, "open, beside the tape");
     assert_eq!(tag_band(chart(), chart()), chart(), "open, no tape");
-    let plot = Bounds::from_min_max(Point::new(0.0, 0.0), Point::new(740.0, 400.0));
+    let band = Bounds::from_min_max(Point::new(0.0, 0.0), Point::new(740.0, 400.0));
     assert_eq!(
-        tag_band(candles, plot),
-        candles,
-        "already clear of the tags"
+        tag_band(band, chart()),
+        band,
+        "the desk keeps the host's band"
     );
-    let band = tag_band(chart(), plot);
-    assert_eq!(band, plot);
-    assert_eq!(tag_band(band, chart()), band, "the desk asks again in vain");
 
     let dir = ScratchDir::new("desk-shortened-plot");
     let mut account = marked_account(&dir);

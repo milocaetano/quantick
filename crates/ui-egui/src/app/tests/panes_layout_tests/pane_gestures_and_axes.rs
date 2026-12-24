@@ -295,11 +295,12 @@ fn each_axis_scales_only_its_own_pane_by_drag_and_wheel() {
 
 /// A right click on the price gutter the draw published opens the axis's
 /// own menu, whose "Price axis" row closes the axis. Beside the strip an armed
-/// click places nothing and its drag scales; a double click opens the axis. Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
+/// click places nothing and its drag scales; a double click opens the axis.
+/// Where the scripted hooks (`QUANTICK_CONTEXT_MENU=axis|time`)
 /// land on the published strips is `quantick_ui_model::harness`'s
 /// `the_axis_and_time_hooks_land_on_their_published_strips`.
 #[test]
-fn a_right_click_on_the_price_gutter_opens_the_axis_menu() {
+fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     let (mut app, _cmd_rx) = app_with_history(50);
     let ctx = egui::Context::default();
     run_frame(&mut app, &ctx);

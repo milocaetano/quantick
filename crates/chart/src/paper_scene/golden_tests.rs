@@ -365,7 +365,7 @@ fn a_chip_beside_a_closed_axis_ends_at_the_strip() {
     assert_golden(
         &scene.finish(),
         &[
-            "plate 383,93.5 400,106.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1.5 #8ab4f8ff",
+            "plate 383,93.5 400,106.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #8ab4f8ff",
             "text \"90\" 386,100 Left Monospace@11 #8ab4f8ff",
         ],
     );

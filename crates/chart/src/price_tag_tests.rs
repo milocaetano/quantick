@@ -144,10 +144,6 @@ fn a_closed_gutter_keeps_the_order_tags_clear_of_its_tags_and_its_grab_band() {
     let gutter = across(900.0, 960.0);
     assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 900.0));
     assert!(!in_closed_grab(gutter, 959.0), "an open gutter is no plot");
-    // The marks of the gutter move into the plot, a line still runs to the axis.
-    let strip = across(955.0, 960.0);
-    assert_eq!(open.tag_column(gutter), (900.0, 960.0));
-    assert_eq!(closed.tag_column(strip), (895.0, 955.0));
-    assert_eq!(open.line_end(900.0), (900.0, false));
-    assert_eq!(closed.line_end(895.0), (955.0, true));
+    assert_eq!(open.tag_column(900.0, 960.0), (900.0, 960.0));
+    assert_eq!(closed.tag_column(955.0, 960.0), (895.0, 955.0));
 }
