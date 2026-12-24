@@ -22,7 +22,6 @@ const DOWN: egui::Vec2 = egui::vec2(0.0, 1.0);
 /// A long of 3 from 100, and one hand over it.
 struct Scene {
     rig: Rig,
-    hand: Option<Entry>,
     next: u64,
 }
 
@@ -46,11 +45,7 @@ impl Scene {
         } else {
             rig.offsets("", "");
         }
-        let mut scene = Self {
-            rig,
-            hand,
-            next: 5_000,
-        };
+        let mut scene = Self { rig, next: 5_000 };
         (scene.rig.h.state_mut()).apply_toolbar_action(ToolbarAction::PaperBuy);
         scene.print();
         scene.rig.offsets("", "");
