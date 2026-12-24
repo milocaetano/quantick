@@ -64,7 +64,7 @@ fn an_unknown_profile_reads_bluish_and_keeps_the_rest_of_the_config() {
 fn a_taken_name_or_a_key_matching_nothing_is_refused() {
     for (profiles, refusal) in [
         (
-            "[heat_profiles.default]\nband_cuts = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 0.98, 0.99]",
+            "[heat_profiles.calm]\nband_cuts = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 0.85, 0.9, 0.92, 0.94, 0.96, 0.98, 0.99]",
             "built in",
         ),
         (
@@ -117,7 +117,7 @@ ramp = ["#000000", "#101010", "#202020", "#303030", "#404040", "#505050", "#6060
     assert_eq!(quiet.ramp_rgb(1.0, false), Some([0xFF; 3]));
     assert_eq!(
         config.heat_profile_names(),
-        ["calm", "default", "classic", "black_and_white", "quiet"]
+        ["calm", "classic", "black_and_white", "quiet"]
     );
     assert_eq!(config.heat_profile("spot", "BBBUSDT"), BLUISH_HEAT_PROFILE);
 }
