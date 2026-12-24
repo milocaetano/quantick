@@ -43,6 +43,7 @@ impl ChartInput<'_> {
             primary_pressed: self.primary_pressed,
             primary_down: self.primary_down,
             primary_released: self.primary_released,
+            click: self.click,
             keys: HeldKeys {
                 shift: self.modifiers.shift,
                 command: self.modifiers.command,

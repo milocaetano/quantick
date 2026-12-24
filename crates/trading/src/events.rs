@@ -4,7 +4,7 @@ use quantick_engine::Side;
 use rust_decimal::Decimal;
 
 use crate::fill::Fill;
-use crate::order::{Order, OrderId};
+use crate::order::{EntryKind, Order, OrderId};
 use crate::position::ClosedTrade;
 
 /// Why an order was removed without filling.
@@ -179,6 +179,33 @@ pub enum RejectReason {
     /// The kill switch is latched: no new entry, no price move and no stop
     /// moved away from the price until it is cleared.
     KillHalted,
+}
+
+impl RejectReason {
+    /// Why a `kind` entry cannot rest at `price` with the market at `mark`, or
+    /// `None` where it can. Asked before an order leaves for any venue: a broker
+    /// may fill or turn an order that is already through the market.
+    #[must_use]
+    pub fn of_resting(
+        side: Side,
+        kind: EntryKind,
+        price: Decimal,
+        mark: Option<Decimal>,
+    ) -> Option<Self> {
+        let Some(mark) = mark else {
+            return Some(Self::NoMarketPrice);
+        };
+        let (above, below) = (price > mark, price < mark);
+        let rests = match (kind, side) {
+            (EntryKind::Limit, Side::Buy) | (EntryKind::Stop, Side::Sell) => below,
+            (EntryKind::Limit, Side::Sell) | (EntryKind::Stop, Side::Buy) => above,
+            (EntryKind::Market, _) => true,
+        };
+        (!rests).then_some(match kind {
+            EntryKind::Limit => Self::LimitOnWrongSide(side),
+            _ => Self::StopOnWrongSide(side),
+        })
+    }
 }
 
 impl std::fmt::Display for RejectReason {

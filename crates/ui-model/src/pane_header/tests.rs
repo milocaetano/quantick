@@ -20,6 +20,7 @@ fn flow() -> Snapshot {
         chip: None,
         slot: None,
         settings_open: false,
+        lights_on: false,
     }
 }
 
