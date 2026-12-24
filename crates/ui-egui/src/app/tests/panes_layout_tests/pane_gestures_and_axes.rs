@@ -340,14 +340,14 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     let tab = app.active_tab();
     assert!(!tab.flow_pane.price_view.is_auto(), "the drag scaled");
     assert!(tab.paper.desk.armed.is_some() && tab.paper.working_orders().is_empty());
-    // Idle frames, so the next click is not read as a double.
-    for _ in 0..30 {
-        run_frame(&mut app, &ctx);
-    }
     click_chart(&mut app, &ctx, edge - egui::vec2(100.0, 0.0));
     let resting = app.active_tab().paper.working_orders().len();
     assert_eq!(resting, 1, "the same row clear of the edge takes the click");
 
+    // Idle frames, so the double click is not read as a triple.
+    for _ in 0..30 {
+        run_frame(&mut app, &ctx);
+    }
     click_chart(&mut app, &ctx, strip.center());
     click_chart(&mut app, &ctx, strip.center());
     let view = &app.active_tab().flow_pane.price_view;
