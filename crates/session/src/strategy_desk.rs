@@ -33,7 +33,7 @@ use quantick_engine::{Bar, Side};
 use quantick_strategy::anchors::AnchoredInstance;
 use quantick_strategy::presets::CompiledPreset;
 use quantick_strategy::runner::placement_or_hold;
-use quantick_strategy::script::{ArmSpec, ScriptInstance, ScriptState, WARMUP_BARS};
+use quantick_strategy::script::{ArmSpec, ScriptInstance, ScriptState};
 use quantick_strategy::{ArmedStrategy, ForceTrigger, Region};
 use rust_decimal::Decimal;
 
@@ -247,6 +247,15 @@ enum Located {
     Drawn { pane_id: u64, index: usize },
 }
 
+/// Which closed bars an arm asks its pane for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Warmup {
+    /// A drawn instance's ruler: the last so many live bars.
+    Drawn(usize),
+    /// A script: every bar the chart shows.
+    Chart,
+}
+
 impl<D: Copy + PartialEq> TabStrategies<D> {
     fn locate(&self, id: InstanceRef<D>) -> Option<Located> {
         match id {
@@ -390,7 +399,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
     }
 
     /// Carry out `command` on `tab`, warming whatever it arms on
-    /// `warmup(pane, depth)` — closed bars with their footprint POC, oldest
+    /// `warmup(pane, which)` — closed bars with their footprint POC, oldest
     /// first — once `check(pane, drawing)`, the chart's judgement of a
     /// drawing it would ride, passed: the gate a fresh arm passes.
     ///
@@ -409,7 +418,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         command: StrategyDeskCommand<D>,
         may_start_orders: bool,
         check: impl Fn(u64, D) -> Result<(), SessionError>,
-        warmup: impl FnMut(u64, usize) -> Vec<(Bar, Option<Decimal>)>,
+        warmup: impl FnMut(u64, Warmup) -> Vec<(Bar, Option<Decimal>)>,
     ) -> Result<DeskOutcome<D>, SessionError> {
         if !may_start_orders && self.starts_orders(&command) {
             return Err(STARTS_ORDERS.into());
@@ -580,7 +589,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         &mut self,
         id: InstanceRef<D>,
         check: &impl Fn(u64, D) -> Result<(), SessionError>,
-        mut warmup: impl FnMut(u64, usize) -> Vec<(Bar, Option<Decimal>)>,
+        mut warmup: impl FnMut(u64, Warmup) -> Vec<(Bar, Option<Decimal>)>,
     ) -> Result<(), SessionError> {
         let located = self.locate(id).ok_or(NO_SUCH)?;
         if let Located::Script { pane_id, index } = located
@@ -594,7 +603,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let held = &self.located_pane(pane_id).scripts[index];
                 let (script, spec) = (held.id, held.spec());
                 let source = self.desk.scripts.get(&script).ok_or(NO_SUCH)?;
-                let warm = warmup(pane_id, WARMUP_BARS);
+                let warm = warmup(pane_id, Warmup::Chart);
                 let armed = ScriptInstance::arm(script, source, spec, &warm);
                 self.pane_at(pane_id).scripts[index] = armed;
                 self.desk.paused_scripts.remove(&script);
@@ -604,7 +613,9 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 if !instance.rearmable() {
                     return Err(STILL_WATCHING.into());
                 }
-                rearm_instance(instance, |depth| bars_of(warmup(pane_id, depth)));
+                rearm_instance(instance, |depth| {
+                    bars_of(warmup(pane_id, Warmup::Drawn(depth)))
+                });
             }
         }
         Ok(())
@@ -614,7 +625,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
         &mut self,
         id: InstanceRef<D>,
         check: &impl Fn(u64, D) -> Result<(), SessionError>,
-        mut warmup: impl FnMut(u64, usize) -> Vec<(Bar, Option<Decimal>)>,
+        mut warmup: impl FnMut(u64, Warmup) -> Vec<(Bar, Option<Decimal>)>,
     ) -> Result<InstanceRef<D>, SessionError> {
         let located = self.locate(id).ok_or(NO_SUCH)?;
         self.check_region(&located, check)?;
@@ -625,7 +636,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let source = self.desk.scripts.get(&held.id).ok_or(NO_SUCH)?.clone();
                 let copy = self.next_script_id;
                 self.next_script_id += 1;
-                let warm = warmup(pane_id, WARMUP_BARS);
+                let warm = warmup(pane_id, Warmup::Chart);
                 let armed = ScriptInstance::arm(copy, &source, spec, &warm);
                 self.pane_at(pane_id).scripts.push(armed);
                 self.desk.record_script(copy, source);
@@ -637,7 +648,7 @@ impl<D: Copy + PartialEq> TabStrategies<D> {
                 let held = &pane.anchors.instances[index];
                 let (drawing, spec, preset) =
                     (held.drawing, held.spec.clone(), held.preset.clone());
-                let warm = |depth| bars_of(warmup(pane_id, depth));
+                let warm = |depth| bars_of(warmup(pane_id, Warmup::Drawn(depth)));
                 pane.arm(drawing, &spec, preset, || Ok(()), warm)?;
                 let copy = pane.anchors.instances.last_mut().ok_or(NOT_ARMED)?;
                 pause_drawn(copy, true);
