@@ -27,9 +27,11 @@ QuantickApp 840
 # The old ways a capability docks, counted over production code: one `<token> <count>` entry each
 # and a `!budget` over their sum. Counts only fall; `--tighten` writes the cut. The tokens, their
 # trees and the tokens refused outright are in crates/guards/src/docking.rs.
-!budget 15
-host_effect_arm 10
-host_trait 5
+# Those left are kept on purpose, not waiting to be converted: see "What stays, and why" in
+# docs/architecture/docking-shape.md.
+!budget 13
+host_effect_arm 9
+host_trait 4
 
 [ui-test-lines]
 # Ceiling for the test lines of crates/ui-egui, as one `crates/ui-egui <ceiling>` entry: the lines of test files and

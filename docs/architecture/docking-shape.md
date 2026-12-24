@@ -60,7 +60,7 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 
 ## What stays, and why
 
-**Owner ports named `*Host`.** `MarketTabHost`, `ScriptStrategyHost` and `StrategyDeskHost` lend one tab by index beside plain reads, and `NativeWindowHost` has default bodies for a shell with one window. None is a per-family copy of the lend. `StandardHost` only names the bounds the whole registry needs.
+**Owner ports named `*Host`.** `MarketTabHost`, `ScriptStrategyHost` and `StrategyDeskHost` lend one tab by index beside plain reads, and `NativeWindowHost` has default bodies for a shell with one window. None is a per-family copy of the lend. `StandardHost` is not one of them: it only names the bounds the whole registry needs, so the guard does not count it.
 
 **Edits an owner makes while it paints.** A drag or a typed value changes state on every frame it moves: chart style, footprint and indicator settings, a chart pane's pan and zoom, the order-flow panel's width, folds and close button. The owner applies them directly. A call for each frame would flood the trace and could land a frame late.
 
@@ -78,6 +78,7 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 - A pane header's white or dark ground lamp, because its call would add a trace row to a hand press and flip the ground one frame later.
 - Reconnect and Reload in the feed notice. They run before the frame settles paper orders, and a call would run after.
 - Workspace rows, which open prompts and already journal as the hand through the same operations the calls use.
+- Arming a drawn strategy from its popup (`HostEffect::StrategyPopup`). `strategy.script.arm` arms a script, not a preset form on a drawing, and `strategy.desk.arm` and `.duplicate` only act on a strategy that already exists.
 - Adding a script from the indicator picker, opening a recorded file, undoing a drawing, and deleting a layout, which has no call because no policy admits a destructive one yet.
 
 Convert one of these only when the call matches in effect, target, order, toast, refusal and saved state. If it does not, change the call first.

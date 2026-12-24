@@ -394,7 +394,7 @@ pub(crate) fn arm_on<H: ScriptStrategyHost + ?Sized>(
             spec: *spec,
         };
         let reading = strategies
-            .arm_script(request, |depth| footprint_warmup(&pane.series, depth))
+            .arm_script(request, || chart_warmup(&pane.series))
             .map_err(invalid)?;
         readings.push(reading);
     }
@@ -538,9 +538,18 @@ fn listing(folder: Option<&str>) -> LibraryListing {
     }
 }
 
+/// Every closed bar the pane shows with its footprint POC, oldest first,
+/// venue candles included: what the chart's own copy of a script ran over, so
+/// an armed one carries the same `cvd` and `ta.*` values.
+pub(crate) fn chart_warmup(series: &PaneSeriesRead<'_>) -> Vec<(Bar, Option<Decimal>)> {
+    (series.closed_footprint_bars().into_iter())
+        .map(|closed| (closed.bar, closed.poc))
+        .collect()
+}
+
 /// The pane's last `depth` closed live bars with their footprint POC, oldest
-/// first: what the chart's own copy of a script read, so a strategy armed on
-/// it judges the next brick against the same history.
+/// first: what warms a drawn instance, whose ruler never measures a venue
+/// candle.
 pub(crate) fn footprint_warmup(
     series: &PaneSeriesRead<'_>,
     depth: usize,

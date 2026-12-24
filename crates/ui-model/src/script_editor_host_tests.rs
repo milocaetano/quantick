@@ -221,7 +221,7 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         read_only: false,
     };
     let good = document("v.js", closes("V", 9));
-    let (revision, _, error, declared) = validation(3, good, &FAKE_RUNTIME);
+    let (revision, _, error, declared, _) = validation(3, good, &FAKE_RUNTIME);
     assert_eq!((revision, error, declared.inputs.len()), (3, None, 1));
     assert!(!declared.strategy);
     let steady = document("v.js", STEADY.source.to_owned());
@@ -231,9 +231,14 @@ fn validation_reports_the_declared_inputs_or_the_error() {
         ("v.pine", closes("V", 9), "Pine is no longer supported"),
     ];
     for (id, source, expected) in rows {
-        let (_, _, error, declared) = validation(4, document(id, source), &FAKE_RUNTIME);
+        let (_, _, error, declared, found) = validation(4, document(id, source), &FAKE_RUNTIME);
         assert!(error.is_some_and(|error| error.contains(expected)), "{id}");
         assert_eq!(declared, Declared::default(), "{id}");
+        assert_eq!(
+            found.lint.is_empty(),
+            id.ends_with(".pine"),
+            "only a .js is linted"
+        );
     }
 }
 
@@ -269,4 +274,21 @@ fn a_saved_file_is_seen_by_every_slot_watching_it() {
         .map(|(.., seen)| *seen)
         .collect();
     assert_eq!(seen, [modified, modified]);
+}
+
+#[test]
+fn a_script_longer_than_the_lint_reads_is_not_linted() {
+    let source = format!(
+        "{}\n// {}",
+        closes("V", 9),
+        "x".repeat(quantick_script_lint::MAX_BYTES)
+    );
+    let long = ScriptDocument {
+        id: "v.js".into(),
+        title: "v".into(),
+        source,
+        read_only: false,
+    };
+    let (_, _, _, _, found) = validation(5, long, &FAKE_RUNTIME);
+    assert!(found.lint.is_empty());
 }

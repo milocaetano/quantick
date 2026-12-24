@@ -105,6 +105,7 @@ fn complete(
                 inputs: vec![spec("length")],
                 strategy: false,
             },
+            found: Found::default(),
         },
     )
 }
@@ -452,6 +453,7 @@ fn a_strategy_runs_and_saves_to_quit_from_its_own_file() {
             document,
             error,
             declared,
+            found: Found::default(),
         };
         Model::update(&mut state, checked);
         let source = "strategy".to_owned();
@@ -521,6 +523,7 @@ fn a_refused_open_or_copy_leaves_the_open_script_s_run_and_save() {
                 document,
                 error: None,
                 declared: Declared { inputs, strategy },
+                found: Found::default(),
             };
             Model::update(&mut state, checked);
             if let Some(refused) = refuse {
@@ -551,4 +554,75 @@ fn a_refused_open_or_copy_leaves_the_open_script_s_run_and_save() {
             assert_eq!(ids(&state.save_to_quit()), saved, "{name}");
         }
     }
+}
+
+#[test]
+fn a_current_check_lists_its_problems_and_a_stale_one_is_dropped() {
+    use quantick_script_lint::{Diagnostic, Severity};
+    let (mut state, mut library) = (State::default(), Library::default());
+    open(&mut state, &mut library);
+    let (revision, document, _) = due(&mut state, 0);
+    let warning = Diagnostic {
+        line: 1,
+        column: 6,
+        end_line: 1,
+        end_column: 11,
+        severity: Severity::Warning,
+        message: "old".into(),
+    };
+    let checked = |revision, document, error: Option<&str>, lint| Intent::Completed {
+        revision,
+        document,
+        error: error.map(str::to_owned),
+        declared: Declared::default(),
+        found: Found {
+            lint,
+            error_line: Some(1),
+        },
+    };
+    let error = "JS_THROWN line 1: no";
+    Model::update(
+        &mut state,
+        checked(revision, document.clone(), Some(error), vec![warning]),
+    );
+    let rows: Vec<_> = (state.problems().rows().iter())
+        .map(|row| &row.text[..])
+        .collect();
+    assert_eq!(rows, ["1:6 old", error], "the load error after the lint");
+    assert_eq!(
+        state.problems().caret(1, "plot(close)"),
+        Some(0..0),
+        "at its line"
+    );
+    assert_eq!(
+        state.problems().marks("plot(close)"),
+        [(5..10, Severity::Warning)]
+    );
+    assert!(state.footer(0).starts_with("1 error, 1 warning. "));
+
+    action(
+        &mut state,
+        &mut library,
+        ScriptEditorAction::Type {
+            source: "plot(open)".into(),
+        },
+    );
+    assert!(
+        state.problems().marks("plot(open)").is_empty(),
+        "newer text, no underline"
+    );
+    assert_eq!(
+        state.problems().rows().len(),
+        2,
+        "the rows wait for the new check"
+    );
+    Model::update(&mut state, checked(revision, document, None, vec![]));
+    assert_eq!(
+        state.problems().rows().len(),
+        2,
+        "a stale result is dropped"
+    );
+    let (revision, document, _) = due(&mut state, 1000);
+    Model::update(&mut state, checked(revision, document, None, vec![]));
+    assert!(state.problems().rows().is_empty());
 }

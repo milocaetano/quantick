@@ -11,9 +11,7 @@ pub use contract::{
 use quantick_engine::Side;
 use quantick_indicators::javascript::{JsScript, ScriptKind};
 use quantick_indicators::{FootprintBar, IndicatorBar};
-use quantick_strategy::script::{
-    ArmRefusal, ArmSpec, Script, ScriptFault, ScriptInstance, WARMUP_BARS,
-};
+use quantick_strategy::script::{ArmRefusal, ArmSpec, Script, ScriptFault, ScriptInstance};
 pub use save_check::{SaveCheck, check_save};
 
 fn diagnostic(fault: ScriptFault) -> Diagnostic {
@@ -149,7 +147,7 @@ pub fn check<D: Copy>(input: DraftInput<'_, D>) -> Result<Checked, Vec<Diagnosti
 pub fn prepare<D: Copy>(input: DraftInput<'_, D>) -> Result<PreparedAlarm<D>, Vec<Diagnostic>> {
     let (script, mut alarms) = instances(&input)?;
     for alarm in &mut alarms {
-        for sample in &input.history[input.history.len().saturating_sub(WARMUP_BARS)..] {
+        for sample in input.history {
             alarm.warm(&sample.close.bar, sample.close.poc);
             if let Some(fault) = alarm.fault() {
                 return Err(vec![diagnostic(fault)]);
