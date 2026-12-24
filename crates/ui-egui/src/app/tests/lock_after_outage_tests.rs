@@ -97,11 +97,17 @@ fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_after_the_l
 }
 
 /// Another login is in when the link is back: it gets nothing, and the close
-/// is still there for the first one.
+/// is still there for the first one. So it is with the kill switch pressed on
+/// the first one too: it neither sends the close elsewhere nor takes it away.
 #[test]
 fn a_close_due_on_one_login_waits_while_another_is_in() {
-    for state_with_the_link in [true, false] {
+    for (state_with_the_link, halted) in
+        [(true, false), (false, false), (true, true), (false, true)]
+    {
         let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+        if halted {
+            let _ = day.charts.desk.kill(&mut day.charts.tabs, true);
+        }
         let _ = day.at(WIN).take_lock_close();
         day.exchange.other_login = true;
         day.second(state_with_the_link);

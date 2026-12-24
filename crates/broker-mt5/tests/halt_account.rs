@@ -283,6 +283,21 @@ fn a_waiting_flatten_is_left_to_the_sweep_only_where_one_comes() {
     }
 }
 
+/// A close asked for here, the trader's or the lock's, does not wait for the
+/// sweep, nor for the halt to be this account's.
+#[test]
+fn a_flatten_goes_out_at_once_whichever_account_is_halted() {
+    for on in [LOGIN, OTHER] {
+        let (mut venue, bridge) = read_on(LOGIN, true);
+        bridge.push(&state(LOGIN, Some(&[on])));
+        venue.poll();
+        assert!(venue.halted());
+        venue.flatten();
+        let close = only(&bridge.take_sent(), "close");
+        assert_eq!(close["position"], 77, "{on}");
+    }
+}
+
 /// A close this side never sent is the sweep's only where one comes.
 #[test]
 fn a_close_is_booked_as_the_kill_switchs_only_on_an_account_it_is_for() {
