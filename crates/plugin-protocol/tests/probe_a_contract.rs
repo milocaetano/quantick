@@ -386,12 +386,33 @@ fn observed_plus_and_bare_point_spellings_are_accepted() {
     }
 }
 
-/// Observation: one id for both orders of a set passes, though rule 1 lets an id
-/// reach the broker once.
 #[test]
-fn observed_one_id_for_both_orders_of_a_set_passes() {
+fn probe_one_id_for_both_orders_of_a_set_is_refused() {
     let same = with(pair(), "target_id", json!("the-stop"));
-    assert_eq!(send(&same, &plugin("limit", true)), Ok(()));
+    assert!(send(&same, &plugin("limit", true)).is_err());
+}
+
+/// Observation: two ids that differ only by padding pass as two orders.
+#[test]
+fn observed_ids_that_differ_only_by_padding_pass_as_two_orders() {
+    let padded = with(pair(), "target_id", json!("the-stop "));
+    assert_eq!(send(&padded, &plugin("limit", true)), Ok(()));
+}
+
+/// Observation: the document limits a decimal to 28 places and says nothing of
+/// its length, yet 28 places after a six-digit price are refused.
+#[test]
+fn observed_twenty_eight_places_are_refused_after_a_long_whole_part() {
+    let text = "168050.3333333333333333333333333333";
+    assert_eq!(text.split('.').nth(1).map(str::len), Some(28));
+    let line = with(
+        with(report(), "avg_price", json!(text)),
+        "type",
+        json!("order_report"),
+    );
+    assert!(serde_json::from_value::<PluginToHostMsg>(line).is_err());
+    let line = with(limit(), "price", json!(text));
+    assert!(send(&line, &plugin("limit", true)).is_err());
 }
 
 /// Observation: `order_amend` may carry a `stop_limit` to a plugin whose stops
