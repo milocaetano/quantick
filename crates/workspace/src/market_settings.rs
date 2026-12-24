@@ -5,6 +5,7 @@ use crate::layout_document::{LayoutBook, LegacyDrawings, SavedDrawing, SavedOrig
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+mod family;
 mod names;
 mod scoped;
 pub use scoped::DrawingScope;
@@ -197,6 +198,10 @@ pub struct MarketSettings {
     name_floors: Vec<names::MarketNameFloors>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     drawing_autosave_off: Vec<scoped::DrawingPreference>,
+    /// Markets already carried into the asset family they became: once each,
+    /// so a mark deleted there since never comes back.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    family_moves: BTreeSet<family::FamilyMove>,
 }
 
 impl Default for MarketSettings {
@@ -207,6 +212,7 @@ impl Default for MarketSettings {
             bar_progress_off: BTreeSet::new(),
             name_floors: Vec::new(),
             drawing_autosave_off: Vec::new(),
+            family_moves: BTreeSet::new(),
         }
     }
 }

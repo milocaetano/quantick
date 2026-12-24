@@ -4,6 +4,7 @@ use super::{AppConfig, FeedConfig, ProviderKind, key_matches};
 use crate::StoreError;
 use crate::symbols_file::AddedSymbols;
 use quantick_workspace::market_list::{CatalogMarket, Venue, VenueKind};
+use std::collections::BTreeSet;
 
 impl FeedConfig {
     fn asset_family(&self, symbol: &str) -> Option<&String> {
@@ -50,18 +51,43 @@ impl AppConfig {
     /// left out: the venue is already the other half of a market's key.
     #[must_use]
     pub fn market_asset(&self, venue: &str, symbol: &str) -> String {
-        if let Some(feed) = self.feed(venue) {
-            return feed
-                .asset_family(symbol)
-                .cloned()
-                .unwrap_or_else(|| feed.plain_asset(symbol).key);
+        (self.family_on(venue, symbol).cloned())
+            .unwrap_or_else(|| self.asset_without_family(venue, symbol))
+    }
+
+    fn family_on(&self, venue: &str, symbol: &str) -> Option<&String> {
+        match self.feed(venue) {
+            Some(feed) => feed.asset_family(symbol),
+            None => (self.feeds.iter())
+                .filter_map(|feed| feed.asset_family(symbol))
+                .max_by_key(|family| family.len()),
         }
-        self.feeds
-            .iter()
-            .filter_map(|feed| feed.asset_family(symbol))
-            .max_by_key(|family| family.len())
-            .cloned()
-            .unwrap_or_else(|| self.plain_bubble_asset(venue, symbol).key)
+    }
+
+    /// What [`Self::market_asset`] answers where no family is declared.
+    fn asset_without_family(&self, venue: &str, symbol: &str) -> String {
+        match self.feed(venue) {
+            Some(feed) => feed.plain_asset(symbol).key,
+            None => self.plain_bubble_asset(venue, symbol).key,
+        }
+    }
+
+    /// The families a market kept under `held` on `venue` is part of now: the
+    /// one declared for `held` itself, offered still or not, and those of the
+    /// symbols it was the asset of before. None while the key stands.
+    #[must_use]
+    pub fn market_families_of(&self, venue: &str, held: &str) -> BTreeSet<String> {
+        let feeds =
+            (self.feeds.iter()).filter(|feed| self.feed(venue).is_none_or(|own| own.id == feed.id));
+        let mut families: BTreeSet<String> = feeds
+            .flat_map(|feed| &feed.symbols)
+            .filter(|symbol| self.asset_without_family(venue, symbol) == held)
+            .map(String::as_str)
+            .chain([held])
+            .filter_map(|symbol| self.family_on(venue, symbol).cloned())
+            .collect();
+        families.remove(held);
+        families
     }
 
     /// The letter a venue's markets wear (B, H, 5, or a plugin's manifest chip / P).
