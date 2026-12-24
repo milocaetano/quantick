@@ -59,14 +59,9 @@ impl Day {
     }
 }
 
-/// The bridge that cannot read the account sends nothing: the lock asks again.
 #[test]
 fn a_limit_crossed_in_a_long_outage_or_after_it_closes_once_when_a_state_is_read() {
-    for (price, late, unread) in [
-        (OPENED, 1, 0),
-        (PAST_THE_LIMIT, 0, 3),
-        (PAST_THE_LIMIT, 3, 1),
-    ] {
+    for (price, late) in [(OPENED, 1), (PAST_THE_LIMIT, 0), (PAST_THE_LIMIT, 3)] {
         let mut day = Day::after_an_outage(price);
         let said = day.at(WIN).take_lock_close().is_some();
         assert_eq!(said, price == PAST_THE_LIMIT);
@@ -77,9 +72,9 @@ fn a_limit_crossed_in_a_long_outage_or_after_it_closes_once_when_a_state_is_read
         }
         day.second(true);
         day.charts.print(WIN, PAST_THE_LIMIT);
-        for _ in 0..unread {
+        for _ in 0..late {
             day.exchange.answers.push_back(Answer::Unread);
-            assert_eq!(day.closes(), 0, "refused");
+            assert_eq!(day.closes(), 0, "nothing was sent: asked again");
             day.second(true);
             day.second(true);
         }
