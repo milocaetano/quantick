@@ -13,8 +13,8 @@ pub struct DrawingScope {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct DrawingPreference {
-    market: MarketKey,
-    scope: Option<DrawingScope>,
+    pub(super) market: MarketKey,
+    pub(super) scope: Option<DrawingScope>,
 }
 
 impl DrawingKey {

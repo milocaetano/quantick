@@ -124,9 +124,38 @@ pub fn open_cockpit(
     market_path: PathBuf,
 ) -> LayoutStore {
     let (book, blocked) = layouts::load_or_starter(&layouts_path, &legacy_path);
+    let config = std::rc::Rc::new(config);
+    let resolver = std::rc::Rc::clone(&config);
     let assets =
-        std::rc::Rc::new(move |venue: &str, symbol: &str| config.market_asset(venue, symbol));
-    open_layout_store(book, layouts_path, blocked, market_path, assets)
+        std::rc::Rc::new(move |venue: &str, symbol: &str| resolver.market_asset(venue, symbol));
+    let mut store = open_layout_store(book, layouts_path, blocked, market_path, assets);
+    carry_families(store.market_mut(), &config);
+    store
+}
+
+/// Bring what a market held into the asset family its feed declares now, before
+/// any chart reads it. Written at once and whole, paused drawings included; a
+/// write that fails is carried again at the next launch, its record with it.
+fn carry_families(market: &mut MarketSettingsStore, config: &crate::config::AppConfig) {
+    if market.is_blocked() {
+        return;
+    }
+    let mut settings = market.settings().clone();
+    let moved = settings.carry_families(|held| config.market_families_of(&held.venue, &held.asset));
+    if moved == 0 {
+        return;
+    }
+    let durable = save(market.path(), &settings).is_ok();
+    tracing::info!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "MARKET_SETTINGS_FAMILIES_CARRIED",
+        moved,
+        durable,
+        action = "copied_to_the_asset_family",
+        "drawings and preferences copied to the asset family their market became"
+    );
+    market.set_settings(settings);
 }
 
 /// After a workspace import: take its market file, if any, then the legacy
@@ -534,3 +563,7 @@ fn keep_old_layouts(layouts_path: &Path) -> bool {
 #[cfg(test)]
 #[path = "market_settings_tests.rs"]
 mod market_settings_tests;
+
+#[cfg(test)]
+#[path = "market_family_tests.rs"]
+mod market_family_tests;
