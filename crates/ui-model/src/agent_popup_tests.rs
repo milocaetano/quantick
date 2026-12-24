@@ -44,21 +44,25 @@ fn migration_preserves_state_and_effects() {
     }
 }
 
-/// What the lock says next, new or an update, is added under an exit that was
-/// not sent, once.
+/// An exit that was not sent and what the lock says stand beside each other,
+/// whichever came first, and a second press refused alike is seen.
 #[test]
 fn an_exit_not_sent_stays_said_until_it_is_dismissed() {
     let mut state = State::default();
     let mut hold = |title: &str, message: &str, update| {
         let intent = Intent::lock(title.into(), message.into(), update);
         Model::update(&mut state, intent);
-        state.pending().map(|popup| popup.message.clone())
+        let popup = state.pending().expect("shown");
+        (popup.title.clone(), popup.message.clone())
     };
+    let _ = hold("Lock", "fired", false);
+    let (title, _) = hold(EXIT_NOT_SENT, "the close", false);
+    assert_eq!(title, EXIT_NOT_SENT);
+    let _ = hold("Lock", "still open", false);
+    let _ = hold("Lock", "still open", true);
     let _ = hold(EXIT_NOT_SENT, "the close", false);
-    let _ = hold("Lock", "still open", false);
-    let _ = hold("Lock", "still open", false);
-    let shown = hold("Lock", "closed", true);
-    assert_eq!(shown.as_deref(), Some("the close\nstill open\nclosed"));
+    let (_, shown) = hold("Lock", "closed", true);
+    assert_eq!(shown, "fired\nthe close\nstill open\nAgain.\nclosed");
     Model::update(&mut state, Intent::Dismiss);
     assert!(state.pending().is_none());
 }

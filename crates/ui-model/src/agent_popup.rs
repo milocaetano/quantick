@@ -56,13 +56,16 @@ impl Intent {
     }
 }
 
-/// Show `newer` in place of `held`; under an exit that was not sent, which
-/// stays said until it is dismissed.
-fn replace(held: &mut AgentPopup, newer: AgentPopup) {
-    if held.title != EXIT_NOT_SENT {
+/// Show `newer` in place of `held`; beside an exit that was not sent, both stay
+/// said until dismissed, and the same said anew is counted.
+fn replace(held: &mut AgentPopup, newer: AgentPopup, update: bool) {
+    if held.title != EXIT_NOT_SENT && newer.title != EXIT_NOT_SENT {
         *held = newer;
     } else if !held.message.contains(&newer.message) {
         held.message = format!("{}\n{}", held.message, newer.message);
+        EXIT_NOT_SENT.clone_into(&mut held.title);
+    } else if !update {
+        held.message.push_str("\nAgain.");
     }
 }
 
@@ -75,12 +78,12 @@ impl crate::Model for Model {
         match intent {
             Intent::Show(popup) => state.pending = Some(popup),
             Intent::Hold(popup) => match &mut state.held {
-                Some(held) => replace(held, popup),
+                Some(held) => replace(held, popup, false),
                 None => state.held = Some(popup),
             },
             Intent::UpdateHeld(popup) => {
                 if let Some(held) = &mut state.held {
-                    replace(held, popup);
+                    replace(held, popup, true);
                 }
             }
             Intent::Dismiss | Intent::WindowClosed => {

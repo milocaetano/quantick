@@ -38,6 +38,7 @@ fn an_exit_not_sent_stays_up_after_the_account_change_is_said() {
             "7 at OTHER-1 is logged in",
             "is sent again",
             "A part of the exit may have gone out",
+            "a stop order may already be cancelled: check the position's protection now",
             "press again",
         ] {
             assert!(popup.message.contains(part), "{part}: {popup:?}");
