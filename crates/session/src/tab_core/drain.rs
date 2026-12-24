@@ -10,7 +10,6 @@
 //! seeding the paper mark and never filling, the refill budget per frame and
 //! one arrival time per drain. Told the time, never reading it.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
@@ -43,8 +42,6 @@ pub struct DrainParts<'a, P, D> {
     pub quote: &'a mut VenueQuote,
     /// Market time of the newest print the chart holds.
     pub latest_trade_ms: &'a mut Option<i64>,
-    /// The file a replay plays, while one does; names the alarms' source.
-    pub replay: Option<&'a Path>,
     pub stack: PaneStackMut<'a, P>,
 }
 
@@ -392,27 +389,17 @@ fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategie
         core,
         latest_trade_ms,
         quote,
-        replay,
         stack,
         ..
     } = owners.parts();
     observe_prints(quote, trades);
     core.history_trades += trades.len();
     *latest_trade_ms = Some(last.timestamp_ms);
-    let TabCore {
-        market,
-        alarm_labels,
-        active,
-        symbol,
-        ..
-    } = core;
-    let mut alarms = alarm_labels.on(TabCore::<O::Drawing>::alert_source(active, replay), symbol);
-    let strategies = &mut market.strategies;
+    let strategies = &mut core.market.strategies;
     for pane in stack.panes_mut() {
         let pane = pane.core_mut();
-        let tag = alarms.tag(*pane.series.state.spec());
         for trade in trades {
-            pane.ingest_live_trade_observed(trade, tag, &mut |pane, bar, poc, slot| {
+            pane.ingest_live_trade_observed(trade, &mut |pane, bar, poc, slot| {
                 strategies.queue_closed(pane.id, bar, poc, slot, to_strategies);
             });
         }

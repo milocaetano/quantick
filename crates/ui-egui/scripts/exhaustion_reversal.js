@@ -15,9 +15,9 @@
 // go at the end. Section 5's paint shows which bars armed a push.
 indicator("Exhaustion reversal", { overlay: true });
 
-const bodyLength = input.int("1 Force bar: body average window (bars)", 20, { min: 1, max: 500 });
+const bodyLength = input.int("1 Force bar: body average window (bars)", 20, { min: 1, max: 499 });
 const bodyFactor = input.float("1 Force bar: min body (×average)", 1.5, { min: 0.1, max: 20.0, step: 0.1 });
-const extremeLength = input.int("1 Force bar: reaches the extreme of (bars)", 10, { min: 1, max: 500 });
+const extremeLength = input.int("1 Force bar: reaches the extreme of (bars)", 10, { min: 1, max: 499 });
 const needDirection = input.bool("1 Force bar: must close in the direction of the push", true);
 
 const useRun = input.bool("2 Run: mark a give-back by consecutive candles", true);

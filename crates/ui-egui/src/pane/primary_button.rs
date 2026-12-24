@@ -95,7 +95,7 @@ impl PaperArbitration<'_> {
         // levels it (`quick_range.rs`): the aim stands down, no press places.
         let range_held = chrome.drawing_chrome.quick_range_read().held();
         let canvas_claimed = press.handle_may_claim()
-            && pointer_position.is_some_and(|position| {
+            && on(&|position| {
                 bands::band_at(bands, px(position))
                     .filter(|band| band.drawable())
                     .is_some_and(|band| {

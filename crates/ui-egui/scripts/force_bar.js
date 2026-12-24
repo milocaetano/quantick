@@ -20,7 +20,7 @@ const forceBull = input.color("1 Force: bullish colour", "#FFFFFF");
 const forceBear = input.color("1 Force: bearish colour", "#FDD835");
 
 const showExhaustion = input.bool("2 Exhaustion: paint exhaustion bars", true);
-const exhaustionLength = input.int("2 Exhaustion: average body window (bars)", 20, { min: 1, max: 500 });
+const exhaustionLength = input.int("2 Exhaustion: average body window (bars)", 20, { min: 1, max: 499 });
 const exhaustionFactor = input.float("2 Exhaustion: min body (×average)", 2.5, { min: 0.1, max: 20.0, step: 0.1 });
 const exhaustionBull = input.color("2 Exhaustion: bullish colour", "#00BCD4");
 const exhaustionBear = input.color("2 Exhaustion: bearish colour", "#9C27B0");
