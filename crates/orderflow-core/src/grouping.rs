@@ -387,7 +387,10 @@ fn sweep_group(
         }
         let peak_before = peak;
         let peak_after = if track_sizes { standing.peak() } else { after };
-        if after == before && peak_after == peak_before {
+        // Levels trading sizes leave the total and the peak, and date the
+        // range anew: a sweep that starts later knows only the new date.
+        let same_date = (standing.peak_began_ms()).is_none_or(|began| began == interval_since);
+        if after == before && peak_after == peak_before && same_date {
             continue;
         }
 

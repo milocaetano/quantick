@@ -86,6 +86,8 @@ impl Strongest {
                 run.generation,
                 run.price_bucket,
                 run.start_ms,
+                run.end_ms,
+                run.side,
             )
         };
         (self.pieces).select_nth_unstable_by(cells, |a, b| rank(a).cmp(&rank(b)));
