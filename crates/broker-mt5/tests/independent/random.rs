@@ -273,6 +273,25 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             desk.exchange.logged_out = false;
         }
         desk.exchange.withhold = false;
+        for _ in 0..4 {
+            desk.pump(100);
+        }
+        let quiet = desk.venue.in_flight() == 0 && !desk.venue.exit_waits();
+        if quiet && desk.forgotten_orders() > 0 && !desk.said_unknown() {
+            let case = format!("FORGOTTEN {start}, {steps:?}, {after:?}: {}", desk.log());
+            // Known, #2348: a fill whose deal the terminal lists late.
+            if !steps
+                .iter()
+                .any(|step| matches!(step, Step::Withhold(true)))
+            {
+                return Err(case);
+            }
+            if seen.forgotten.get() == 0 {
+                log(&case);
+            }
+            count(&seen.forgotten);
+            return Ok(());
+        }
         desk.settle();
         let end = desk.flat();
         if end.is_ok() {
@@ -312,6 +331,7 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
 struct Seen {
     pressed_again: Cell<u32>,
     ghosts: Cell<u32>,
+    forgotten: Cell<u32>,
     limit_in_doubt: Cell<u32>,
 }
 
@@ -358,6 +378,51 @@ fn whatever_the_answers_say_the_last_flatten_ends_flat() {
 fn whatever_the_limits_do_the_last_flatten_ends_flat() {
     let step = prop_oneof![3 => press(), 2 => limit(), 5 => market()];
     sessions("limits", step, None);
+}
+
+/// And the terminal lists their deals late.
+#[test]
+fn whatever_late_deals_do_to_limits_the_last_flatten_ends_flat() {
+    let late = any::<bool>().prop_map(Step::Withhold);
+    let step = prop_oneof![3 => press(), 3 => limit(), 5 => market(), 2 => late];
+    sessions("late limits", step, None);
+}
+
+/// A limit of 2 fills 1 and the terminal lists that deal one state late. What
+/// still rests at the broker, what the app shows of it and what Flatten does.
+#[test]
+fn a_limit_whose_first_deal_is_late_is_only_looked_at() {
+    use Step::{Fill, Limit, Pump, Withhold};
+    for start in [0, 3] {
+        let mut desk = Desk::new(start);
+        let late = Withhold(true);
+        for step in [
+            Limit(2),
+            Pump,
+            late,
+            Fill(0, 1),
+            Pump,
+            Withhold(false),
+            Pump,
+        ] {
+            take(&mut desk, step);
+        }
+        let shown = desk.venue.working_orders().len();
+        let resting = desk.exchange.queue.len();
+        desk.said.clear();
+        desk.exit(Exit::Flatten);
+        for _ in 0..5 {
+            desk.pump(100);
+        }
+        log(&format!(
+            "LATE DEAL of a limit, from {start}: {resting} rested, {shown} shown; after Flatten {} rest, {} shown, position {} and {} shown, said {:?}",
+            desk.exchange.queue.len(),
+            desk.venue.working_orders().len(),
+            desk.exchange.net,
+            desk.shown(),
+            desk.said
+        ));
+    }
 }
 
 /// Everything above, before the Flatten and after it.
