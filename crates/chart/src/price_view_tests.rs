@@ -7,6 +7,7 @@ use crate::price_tag::TAG_EDGE_PX;
 use quantick_appearance::scene::{ScenePrim, TextMeasure};
 use quantick_appearance::{FontRole, ResolvedTheme};
 use quantick_engine::{Side, Trade};
+use rust_decimal::Decimal;
 
 const AUTO: (f64, f64) = (100.0, 110.0);
 
