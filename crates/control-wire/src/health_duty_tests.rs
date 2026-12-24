@@ -32,3 +32,15 @@ fn a_window_reads_as_milliseconds_and_updates_per_second() {
 fn a_zero_length_window_reports_nothing() {
     assert_eq!(WorkerDutySnapshot::new(&DutyReading::default()), None);
 }
+
+#[test]
+fn a_merged_tape_reads_its_column_and_an_exact_one_nothing() {
+    let read = |tape_heat_column_ms| {
+        let mut rebuilds = RebuildRecord::default();
+        rebuilds.tape_heat_column_ms = tape_heat_column_ms;
+        let wire = serde_json::to_value(FlowDiagnosisSnapshot::new(&[], &rebuilds)).unwrap();
+        wire.get("tape_heat_column_ms").cloned()
+    };
+    assert_eq!(read(Some(3_750)), Some(3_750.into()));
+    assert_eq!(read(None), None);
+}

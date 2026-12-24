@@ -109,7 +109,6 @@ fn journal(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.script.add",
     title: "Load a script from the library",
-    reach: "toolbar indicator picker",
     keys: &[(Source::ToolbarAction, "AddScriptIndicator")],
     mapping: Mapping::Capabilities(&["indicator.script.attach"]),
 }];

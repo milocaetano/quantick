@@ -1,6 +1,7 @@
 //! Shift/Alt order entry over the tape. The flow pane's tape lane shares the
 //! pane's price axis, so the aim and its press work there exactly as they do
 //! over candles, in every tape mode. The pane header keeps its own press.
+use super::super::drawing_magnet_tests::bar_x;
 use super::*;
 use quantick_engine::Side;
 use quantick_paper::desk::geometry::{CLICK_TRAVEL_PX, CREATE_DECIDE_THRESHOLD_PX};
@@ -170,6 +171,24 @@ fn a_click_is_read_where_the_button_moved() {
     assert_eq!(wrong, [""; 0]);
 }
 
+/// From `rest`, press at `from` with the hand at `to` by the end of that frame, and
+/// let go there: `at_once`, in that same frame, or on the next.
+fn flick(
+    h: &mut AppHarness,
+    rest: egui::Pos2,
+    [from, to]: [egui::Pos2; 2],
+    at_once: bool,
+    keys: egui::Modifiers,
+) {
+    let moved = |at| vec![egui::Event::PointerMoved(at)];
+    let click = [
+        [press_at(from, true), moved(to)].concat(),
+        press_at(to, false),
+    ];
+    let click = click.chunks(1 + usize::from(at_once)).map(<[_]>::concat);
+    step_with_modifiers(h, [moved(rest)].into_iter().chain(click), keys);
+}
+
 /// A press on chrome is the chrome's, though the hand is off it, over the
 /// chart, by the end of the press's own frame. Beside it the same click sends.
 #[test]
@@ -189,18 +208,36 @@ fn a_press_that_leaves_chrome_within_its_frame_sends_nothing() {
         // The bar first: a click takes the selection, and the bar with it.
         for (edge, out) in [(bar, egui::Vec2::Y), (grip, egui::Vec2::X)] {
             let [on, off] = [-2.0, 3.0].map(|by| edge + out * by);
-            let moved = vec![egui::Event::PointerMoved(off)];
-            let click = [
-                [press_at(on, true), moved.clone()].concat(),
-                press_at(off, false),
-            ];
-            let click = click.chunks(1 + usize::from(at_once)).map(<[_]>::concat);
-            let frames = [moved].into_iter().chain(click);
-            step_with_modifiers(&mut h, frames, keys);
+            flick(&mut h, off, [on, off], at_once, keys);
             assert_eq!(resting(h.state()), [], "{keys:?} {side:?} {at_once} {on}");
         }
         click_with(&mut h, bar + egui::vec2(0.0, 3.0), keys);
         assert_eq!(the_order(h.state()).0, side, "beside the bar");
+    }
+}
+
+/// With a key held, a press on a drawing's handle is the drawing's, though the hand
+/// drifts off it, by less than a click, within the press's own frame.
+#[test]
+fn a_press_that_drifts_off_a_drawings_handle_within_its_frame_sends_nothing() {
+    let drifts = [(9.0, 14.0), (11.0, 13.0), (11.0, 16.0)].map(|k| [(k, false), (k, true)]);
+    for ((from, to), at_once) in drifts.into_iter().flatten() {
+        for (keys, side) in [HANDS[0], HANDS[1]] {
+            let mut h = tape_app(TapeMode::Chart);
+            let start = at_x(h.state(), plot(h.state()).left() + 200.0);
+            let end = start + egui::vec2(120.0, -20.0);
+            place_drawing(&mut h, "trend-line", &[start, end]);
+            h.state_mut().surfaces.toolrail.arm(Tool::Pointer);
+            h.run_steps(2);
+            let at = h.state().active_tab().flow_pane.drawings.items()[0].points[0];
+            let y = price_y(h.state(), PaneSide::Flow, at.price);
+            let handle = egui::pos2(bar_x(h.state(), at.bar), y);
+            let [from, to, clear] = [from, to, 40.0].map(|by| handle - egui::vec2(by, 0.0));
+            flick(&mut h, to, [from, to], at_once, keys);
+            assert_eq!(resting(h.state()), [], "{side:?} {from} {to} {at_once}");
+            click_with(&mut h, clear, keys);
+            assert_eq!(the_order(h.state()).0, side, "clear of the handle");
+        }
     }
 }
 
@@ -249,11 +286,7 @@ fn a_flick_onto_a_close_within_the_press_frame_cancels_and_closes_nothing() {
             } else {
                 onto - egui::vec2(60.0, 30.0)
             };
-            let press = [press_at(from, true), vec![egui::Event::PointerMoved(onto)]].concat();
-            let flick = [press, press_at(onto, false)];
-            let frames = flick.chunks(1 + usize::from(at_once)).map(<[_]>::concat);
-            let hover = [vec![egui::Event::PointerMoved(from)]].into_iter();
-            step_with_modifiers(&mut h, hover.chain(frames), keys);
+            flick(&mut h, from, [from, onto], at_once, keys);
             let row =
                 format!("{keys:?} {armed:?}, at once {at_once}, {price} from the axis {on_axis}");
             assert_eq!(resting(h.state()), [placed], "{row}");
