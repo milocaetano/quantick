@@ -442,6 +442,7 @@ fn a_held_tape_says_its_own_merged_column() {
             layout: ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0),
             style: &style,
             now_ms: None,
+            strip: None,
         };
         let edge = Some(LiveEdge::new(60_000, 60_000));
         let layer = past_tape_edge(flow, edge, past).expect("a held tape's label");

@@ -109,6 +109,7 @@ fn a_tape_whose_book_was_merged_says_its_column() {
             layout: ProjectedLayout::new(chart(1000.0, 100.0), &viewport, 4, 0, 4, 5.0),
             style: &style,
             now_ms: None,
+            strip: None,
         });
         let text = said.and_then(|layer| match layer.prims.into_iter().next() {
             Some(ScenePrim::Text(run)) => Some(run.text),
