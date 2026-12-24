@@ -116,6 +116,22 @@ impl LiveEdge {
     }
 }
 
+/// When each bar's slot starts: at its open, or, for a bar opened before the
+/// slot ahead of it, once that one closed.
+fn slot_starts(bars: &[&Bar]) -> Vec<i64> {
+    let mut starts: Vec<i64> = Vec::with_capacity(bars.len());
+    for (offset, bar) in bars.iter().enumerate() {
+        let start_ms = match starts.last() {
+            Some(&previous) if bar.open_time < previous => {
+                bars[offset - 1].close_time.max(previous.saturating_add(1))
+            }
+            _ => bar.open_time,
+        };
+        starts.push(start_ms);
+    }
+    starts
+}
+
 /// Mapping from exchange timestamps to the chart's equal-width bar slots, plus
 /// the live lane past the last of them.
 ///
@@ -139,6 +155,11 @@ impl BarTimeline {
     /// `first_bar_index` lets a visible slice retain global chart indices.
     /// Supplying a [`LiveEdge`] appends the live lane, covering the window of
     /// market time that ends at it.
+    ///
+    /// Bars keep the order they are supplied in. A late print may open a bar
+    /// back in time ([`quantick_engine::BarBuilderDiagnostics::late_prints`]);
+    /// such a bar's slot starts once the one before it closed, so the slots
+    /// never run backwards.
     #[must_use]
     pub fn from_bars(
         first_bar_index: usize,
@@ -148,12 +169,10 @@ impl BarTimeline {
     ) -> Self {
         let bars: Vec<&Bar> = closed.iter().chain(partial).collect();
         let mut slots = Vec::with_capacity(bars.len());
+        let starts = slot_starts(&bars);
 
-        for (offset, bar) in bars.iter().enumerate() {
-            let start_ms = bar.open_time;
-            let natural_end = bars
-                .get(offset + 1)
-                .map_or(bar.close_time, |next| next.open_time);
+        for (offset, (bar, &start_ms)) in bars.iter().zip(&starts).enumerate() {
+            let natural_end = starts.get(offset + 1).copied().unwrap_or(bar.close_time);
             let live_end = match live {
                 Some(edge) if edge.on_newest_bar && offset + 1 == bars.len() => edge.now_ms,
                 _ => natural_end,
@@ -509,6 +528,10 @@ impl BarTimeline {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "timeline_late_bar_tests.rs"]
+mod timeline_late_bar_tests;
 
 #[cfg(test)]
 #[path = "timeline_tests.rs"]
