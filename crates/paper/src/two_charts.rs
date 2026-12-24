@@ -94,7 +94,12 @@ impl Charts {
 
     /// One frame of the host, half a second after the last.
     pub fn frame(&mut self) {
-        self.now_ms += FRAME_MS;
+        self.frame_after(FRAME_MS);
+    }
+
+    /// One frame, `ms` after the last.
+    pub fn frame_after(&mut self, ms: i64) {
+        self.now_ms += ms;
         for account in self.tabs.accounts.values_mut() {
             account.tell_broker_time(self.now_ms);
         }

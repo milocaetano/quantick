@@ -16,18 +16,18 @@ use rust_decimal::Decimal;
 
 use crate::scratch::ScratchDir;
 
-const WIN: u64 = 1;
+pub(super) const WIN: u64 = 1;
 const WDO: u64 = 2;
 
-struct Day {
-    charts: Charts,
-    exchange: Exchange,
+pub(super) struct Day {
+    pub(super) charts: Charts,
+    pub(super) exchange: Exchange,
     _dir: ScratchDir,
 }
 
 impl Day {
     /// REAL armed on WIN, long 2; the other chart shows WDO, long `other`.
-    fn long(other: i64) -> Self {
+    pub(super) fn long(other: i64) -> Self {
         let dir = ScratchDir::new("venue-stays-independent");
         let (link, bridge) = FakeBridge::new();
         let config = BrokerConfig {
@@ -56,7 +56,7 @@ impl Day {
         day
     }
 
-    fn at(&mut self, key: u64) -> &mut PaperAccount {
+    pub(super) fn at(&mut self, key: u64) -> &mut PaperAccount {
         self.charts.tabs.accounts.get_mut(&key).expect("a tab")
     }
 
