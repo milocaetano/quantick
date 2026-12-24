@@ -1,6 +1,6 @@
 //! Each row is text, a key and the text after it: `|` is the cursor and `^`
 //! the other end of a selection.
-use super::EditKey::{CloseBrace, Enter, Indent, Outdent, ToggleComment};
+use super::EditKey::{CloseBrace, Enter, Ignored, Indent, Outdent, ToggleComment};
 use super::*;
 
 fn marked(row: &str) -> (String, Selection) {
@@ -115,6 +115,9 @@ fn a_chord_is_an_editing_key_only_as_listed() {
     for (name, shift, ctrl, alt, key) in [
         ("Tab", false, false, false, Some(Indent)),
         ("Tab", true, false, false, Some(Outdent)),
+        ("Tab", false, true, false, Some(Ignored)),
+        ("Tab", true, true, false, Some(Ignored)),
+        ("Tab", false, false, true, Some(Ignored)),
         ("Enter", false, false, false, Some(Enter)),
         ("Enter", true, false, false, Some(Enter)),
         ("Enter", false, true, false, None),
@@ -133,7 +136,7 @@ fn each_key_that_changes_the_text_is_one_undo_step() {
         anchor: 1,
         cursor: 1,
     };
-    assert!(press_all("{", start, &[Outdent]).is_empty());
+    assert!(press_all("{", start, &[Outdent, Ignored]).is_empty());
     let steps = press_all("{", start, &[Enter, Outdent, Outdent, CloseBrace]);
     let texts: Vec<_> = steps
         .iter()

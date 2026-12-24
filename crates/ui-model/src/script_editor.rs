@@ -24,6 +24,8 @@ pub const LOOK_EVERY_MS: u64 = 1_000;
 pub struct State {
     editor: Option<Box<ScriptEditor>>,
     dirty_save: Option<bool>,
+    /// The action out opens another script when it succeeds.
+    opens: bool,
     validation: Option<u64>,
     /// When the open script's file was last looked at, on the editor's clock,
     /// and its time of change then.
@@ -40,6 +42,7 @@ impl Default for State {
         Self {
             editor: Some(Box::default()),
             dirty_save: None,
+            opens: false,
             validation: None,
             looked: (0, None),
             strategy: None,
@@ -227,6 +230,11 @@ impl crate::Model for Model {
                 assert!(state.editor.is_none(), "no action awaiting settlement");
                 state.editor = Some(editor);
                 let saved = state.dirty_save.take().invariant("action context");
+                if std::mem::take(&mut state.opens) && result.is_ok() {
+                    // Another script's file may carry the same time.
+                    state.looked.1 = None;
+                    (state.strategy, state.run_waits) = (None, false);
+                }
                 let mut effects = Vec::new();
                 // A Save that found the file already written must leave that
                 // change for the watcher, which is what reloads the charts.
@@ -296,13 +304,10 @@ impl crate::Model for Model {
                         vec![]
                     }
                     Intent::Action(action) => {
-                        // Another script's file may carry the same time.
-                        if let ScriptEditorAction::Open { .. } | ScriptEditorAction::Copy { .. } =
-                            action
-                        {
-                            state.looked.1 = None;
-                            (state.strategy, state.run_waits) = (None, false);
-                        }
+                        state.opens = matches!(
+                            action,
+                            ScriptEditorAction::Open { .. } | ScriptEditorAction::Copy { .. }
+                        );
                         state.dirty_save =
                             Some(matches!(action, ScriptEditorAction::Save) && editor.dirty);
                         vec![Effect::Dispatch {

@@ -20,6 +20,8 @@ pub enum EditKey {
     Outdent,
     /// Ctrl+/.
     ToggleComment,
+    /// Tab with Ctrl or Alt held, which a text field would type as a tab.
+    Ignored,
 }
 
 impl EditKey {
@@ -28,6 +30,7 @@ impl EditKey {
     #[must_use]
     pub fn chord(name: &str, shift: bool, ctrl: bool, alt: bool) -> Option<Self> {
         match name {
+            "Tab" if ctrl || alt => Some(Self::Ignored),
             "Tab" if shift => Some(Self::Outdent),
             "Tab" => Some(Self::Indent),
             "Enter" if !ctrl && !alt => Some(Self::Enter),
@@ -102,6 +105,7 @@ fn press(text: &mut String, selection: Selection, key: EditKey) -> Option<Select
         EditKey::Indent => indent(&chars, low, high),
         EditKey::Outdent => outdent(&chars, low, high),
         EditKey::ToggleComment => toggle_comment(&chars, low, high),
+        EditKey::Ignored => vec![],
     };
     if changes.is_empty() {
         return None;

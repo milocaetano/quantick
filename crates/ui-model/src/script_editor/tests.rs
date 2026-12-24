@@ -12,6 +12,9 @@ impl ScriptLibraryPort for Library {
         &[]
     }
     fn read(&self, id: &str) -> Result<ScriptDocument, quantick_stores::StoreError> {
+        if id == "missing" {
+            return Err(quantick_stores::StoreError::invalid("no such script"));
+        }
         Ok(ScriptDocument {
             id: id.into(),
             title: id.into(),
@@ -461,5 +464,91 @@ fn a_strategy_runs_and_saves_to_quit_from_its_own_file() {
         let typed = ScriptEditorAction::Type { source };
         action(&mut state, &mut library, typed);
         assert_eq!(ids(&state.save_to_quit()), ["indicator.library.edit"; 2]);
+    }
+}
+
+/// An open or a copy the library refuses, or one over unsaved edits, leaves the
+/// script that stays open as it was: its kind, a Run that waits for its check
+/// and the time its file was last seen.
+#[test]
+fn a_refused_open_or_copy_leaves_the_open_script_s_run_and_save() {
+    let ids = |calls: &[Invoke]| calls.iter().map(|call| call.id).collect::<Vec<_>>();
+    let missing = || ScriptEditorAction::Open {
+        id: "missing".into(),
+    };
+    let copy = || ScriptEditorAction::Copy {
+        id: "copy".into(),
+        new_id: "missing".into(),
+    };
+    for (strategy, ran, saved) in [
+        (false, &["script.save"][..], &["script.save"][..]),
+        (
+            true,
+            &["indicator.library.edit"; 3],
+            &["indicator.library.edit"; 2],
+        ),
+    ] {
+        for (refused, waits) in [
+            (missing(), true),
+            (copy(), true),
+            (missing(), false),
+            (copy(), false),
+        ] {
+            let name = format!("strategy {strategy}, {refused:?}, waits {waits}");
+            let (mut state, mut library) = (State::default(), Library::default());
+            open(&mut state, &mut library);
+            let source = "plot(close)".to_owned();
+            let run = || Intent::Run {
+                source: source.clone(),
+            };
+            let at = SystemTime::UNIX_EPOCH;
+            let seen = Intent::OnFile {
+                modified: at,
+                source: source.clone(),
+            };
+            Model::update(&mut state, seen);
+            if waits {
+                assert_eq!(Model::update(&mut state, run()), [], "{name}");
+            }
+            let (revision, document, _) = due(&mut state, 0);
+            let mut refuse = Some(refused);
+            if waits {
+                action(&mut state, &mut library, refuse.take().unwrap());
+            }
+            let inputs = vec![];
+            let checked = Intent::Completed {
+                revision,
+                document,
+                error: None,
+                declared: Declared { inputs, strategy },
+            };
+            Model::update(&mut state, checked);
+            if let Some(refused) = refuse {
+                let answer = action(&mut state, &mut library, refused);
+                let [Effect::ActionResult(Err(_))] = &answer[..] else {
+                    panic!("{name}: {answer:?}")
+                };
+            }
+            assert_eq!(state.run_due(), waits, "{name}");
+            let calls = Model::update(&mut state, run());
+            let [Effect::Hand(calls)] = &calls[..] else {
+                panic!("{name}: {calls:?}")
+            };
+            assert_eq!(ids(calls), ran, "{name}");
+            let looked = Model::update(&mut state, Intent::Look(Some(LOOK_EVERY_MS)));
+            let [Effect::Look { seen, .. }] = &looked[..] else {
+                panic!("{name}: {looked:?}")
+            };
+            assert_eq!(*seen, Some(at), "{name}");
+
+            let source = "plot(high)".to_owned();
+            let typed = ScriptEditorAction::Type { source };
+            action(&mut state, &mut library, typed);
+            // Refused for the unsaved edits, though the library has it.
+            let other = ScriptEditorAction::Open { id: "other".into() };
+            let answer = action(&mut state, &mut library, other);
+            assert!(matches!(&answer[..], [Effect::ActionResult(Err(_))]));
+            assert_eq!(ids(&state.save_to_quit()), saved, "{name}");
+        }
     }
 }
