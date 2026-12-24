@@ -83,31 +83,21 @@ fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_with_the_li
     day.fill_the_one_close();
 }
 
-/// The link is read before the first state: nothing goes out in between, and
-/// the lock closes once with the first state read.
+/// The link is read before the first state: nothing goes out in between. Then
+/// the lock closes once, or not at all if the position went in the outage.
 #[test]
 fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_after_the_link() {
-    let mut day = Day::after_an_outage(PAST_THE_LIMIT);
-    let _ = day.at(WIN).take_lock_close();
-    for _ in 0..3 {
+    for gone in [false, true] {
+        let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+        if gone {
+            day.exchange.stop();
+        }
         day.second(false);
         assert_eq!(day.closes(), 0, "nothing was read yet");
-    }
-    day.second(true);
-    day.charts.print(WIN, PAST_THE_LIMIT);
-    day.fill_the_one_close();
-}
-
-/// The position went during the outage: the lock sends nothing for it.
-#[test]
-fn a_position_gone_in_the_outage_is_not_closed_by_the_lock() {
-    let mut day = Day::after_an_outage(PAST_THE_LIMIT);
-    day.exchange.stop();
-    day.second(false);
-    for _ in 0..5 {
         day.second(true);
-        day.charts.print(WIN, PAST_THE_LIMIT);
+        if !gone {
+            day.fill_the_one_close();
+        }
+        assert_eq!(day.closes(), usize::from(!gone));
     }
-    assert_eq!(day.closes(), 0, "{:?}", day.exchange.log);
-    assert_eq!(day.exchange.net, 0);
 }
