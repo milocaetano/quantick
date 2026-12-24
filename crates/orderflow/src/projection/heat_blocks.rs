@@ -134,6 +134,10 @@ pub(super) struct SettledHeat {
     /// Where the heat of the bar the eviction floor is inside begins, when
     /// its sums kept what was evicted.
     pub(super) held_from_ms: Option<i64>,
+    /// Whether `events` holds the last bar's too: without a tape, those of a
+    /// bar still adding up are in the log instead
+    /// ([`HeatBlocks::hand_reductions`]).
+    pub(super) holds_last_bar: bool,
 }
 
 /// Cumulative counts of the work [`HeatBlocks`] did, for diagnosis and tests.
@@ -642,6 +646,8 @@ impl HeatBlocks {
         // prints it is matched to are gone, and it would read as unattributed.
         let events_from_ms = ask.start_ms.max(floor.unwrap_or(i64::MIN));
         heat.events = joined_events(events_from_ms, &fresh, &grown_events, &served);
+        heat.holds_last_bar =
+            !lane_form && (grown.last()).is_none_or(|(slot, _)| Some(slot.index) != last_slot);
         // A block cut at a closed slice's last print holds reductions past it.
         if served
             .last()
