@@ -1,0 +1,354 @@
+//! The execution extension of the plugin protocol: order routing and reports.
+//!
+//! Every `Decimal` here is a JSON string on the wire. A JSON number is refused,
+//! because a reader may round it through a float.
+
+use rust_decimal::Decimal;
+use serde::{Deserialize, Serialize};
+
+use crate::ProtocolError;
+
+/// Supported version of the execution extension.
+pub const PLUGIN_EXECUTION_VERSION_V1: u32 = 1;
+
+/// The `execution` object of `hello`. Its presence alone turns execution on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PluginExecution {
+    pub version: u32,
+    pub venue: String,
+    pub stops: StopStyle,
+    pub linked_exits: bool,
+    pub flatten_cancels: FlattenCancels,
+}
+
+/// The order a triggered stop becomes at the venue.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum StopStyle {
+    Market,
+    Limit,
+}
+
+/// The working orders the venue's flatten cancels.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum FlattenCancels {
+    /// Only orders the core sent.
+    Own,
+    /// Every order on the symbol, also those the core did not send.
+    All,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderSide {
+    Buy,
+    Sell,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderKind {
+    Market,
+    Limit,
+    Stop,
+}
+
+/// Why an order exists. `Stop` and `Target` appear in reports only: they are
+/// the orders of a [`ProtectPlace`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderRole {
+    Entry,
+    Close,
+    Stop,
+    Target,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum OrderStatus {
+    Queued,
+    Working,
+    PartiallyFilled,
+    Filled,
+    Cancelled,
+    Rejected,
+    Expired,
+    /// The plugin cannot tell: the order may be live at the broker.
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TradeMode {
+    Demo,
+    Contest,
+    Real,
+    Unknown,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum MarginMode {
+    Netting,
+    Exchange,
+    Hedging,
+    Unknown,
+}
+
+/// Whether the plugin takes new entries. Exits are carried out either way.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EntryGate {
+    Allowed,
+    Blocked,
+}
+
+/// Fields of `order_place`: create one order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderPlace {
+    pub id: String,
+    pub symbol: String,
+    pub side: OrderSide,
+    pub kind: OrderKind,
+    pub role: OrderRole,
+    #[serde(with = "exact")]
+    pub quantity: Decimal,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub price: Option<Decimal>,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stop_price: Option<Decimal>,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stop_limit: Option<Decimal>,
+}
+
+impl OrderPlace {
+    /// Check the role, the quantity and that the prices are exactly those
+    /// `kind` needs at a plugin that declared `execution`.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first rule of `order_place` this message breaks.
+    pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        validate_order(&self.id, self.quantity)?;
+        if !matches!(self.role, OrderRole::Entry | OrderRole::Close) {
+            return Err(self.refusal("carries only the role 'entry' or 'close'"));
+        }
+        let expected = match self.kind {
+            OrderKind::Market => (false, false, false),
+            OrderKind::Limit => (true, false, false),
+            OrderKind::Stop => (false, true, execution.stops == StopStyle::Limit),
+        };
+        let given = (
+            self.price.is_some(),
+            self.stop_price.is_some(),
+            self.stop_limit.is_some(),
+        );
+        if given != expected {
+            return Err(self.refusal("carries prices that do not fit its kind"));
+        }
+        Ok(())
+    }
+
+    fn refusal(&self, rule: &str) -> ProtocolError {
+        ProtocolError::new(format!("order_place '{}' {rule}", self.id))
+    }
+}
+
+/// Fields of `protect_place`: the one protective set of a symbol.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ProtectPlace {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub stop_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_id: Option<String>,
+    pub symbol: String,
+    pub side: OrderSide,
+    #[serde(with = "exact")]
+    pub quantity: Decimal,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stop_price: Option<Decimal>,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stop_limit: Option<Decimal>,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub target_price: Option<Decimal>,
+}
+
+impl ProtectPlace {
+    /// Check that each id has its prices and that the plugin that declared
+    /// `execution` can link the two.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first rule of `protect_place` this message breaks.
+    pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        for id in [&self.stop_id, &self.target_id].into_iter().flatten() {
+            validate_order(id, self.quantity)?;
+        }
+        let stop = self.stop_id.is_some();
+        let target = self.target_id.is_some();
+        let stop_limit = stop && execution.stops == StopStyle::Limit;
+        let broken = if !stop && !target {
+            "carries no id"
+        } else if self.stop_price.is_some() != stop || self.stop_limit.is_some() != stop_limit {
+            "carries stop prices that do not fit its stop_id"
+        } else if self.target_price.is_some() != target {
+            "carries a target_price that does not fit its target_id"
+        } else if self.stop_id == self.target_id {
+            "uses one id for two orders"
+        } else if stop && target && !execution.linked_exits {
+            "links two orders at a plugin without linked_exits"
+        } else {
+            return Ok(());
+        };
+        Err(ProtocolError::new(format!(
+            "protect_place on '{}' {broken}",
+            self.symbol
+        )))
+    }
+}
+
+fn validate_order(id: &str, quantity: Decimal) -> Result<(), ProtocolError> {
+    if id.trim().is_empty() {
+        return Err(ProtocolError::new("an order id must not be empty"));
+    }
+    if quantity <= Decimal::ZERO {
+        return Err(ProtocolError::new(format!(
+            "order '{id}' has a quantity that is not above zero"
+        )));
+    }
+    Ok(())
+}
+
+/// State of one order: the fields of `order_report`, also nested in
+/// `exec_snapshot`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct OrderReport {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub id: Option<String>,
+    /// `false` for an order the plugin did not receive from the core.
+    pub own: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub venue_ref: Option<String>,
+    pub symbol: String,
+    pub side: OrderSide,
+    pub kind: OrderKind,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<OrderRole>,
+    pub status: OrderStatus,
+    #[serde(with = "exact")]
+    pub quantity: Decimal,
+    /// Cumulative. With [`OrderStatus::Unknown`] it is what the plugin has
+    /// seen, not a final amount.
+    #[serde(with = "exact")]
+    pub filled: Decimal,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub avg_price: Option<Decimal>,
+    /// The limit price: of a limit order, or of a stop that has one.
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub price: Option<Decimal>,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub stop_price: Option<Decimal>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub triggered: Option<bool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+}
+
+/// Net position on one symbol: the fields of `position_report`, also nested in
+/// `exec_snapshot`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PositionReport {
+    pub symbol: String,
+    /// Negative when short.
+    #[serde(with = "exact")]
+    pub net: Decimal,
+    #[serde(
+        default,
+        with = "exact::option",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub avg_price: Option<Decimal>,
+    /// `true` when the plugin derived the position instead of reading it.
+    pub inferred: bool,
+}
+
+/// `Decimal` as a JSON string, refusing a number and any digit it cannot hold.
+pub(crate) mod exact {
+    use rust_decimal::Decimal;
+    use serde::{Deserialize, Deserializer, Serializer, de::Error};
+
+    pub fn serialize<S: Serializer>(value: &Decimal, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.collect_str(value)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(deserializer: D) -> Result<Decimal, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Decimal::from_str_exact(&text)
+            .map_err(|error| D::Error::custom(format!("decimal '{text}': {error}")))
+    }
+
+    pub mod option {
+        use rust_decimal::Decimal;
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        pub fn serialize<S: Serializer>(
+            value: &Option<Decimal>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match value {
+                Some(value) => super::serialize(value, serializer),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Decimal>, D::Error> {
+            #[derive(Deserialize)]
+            struct Exact(#[serde(with = "super")] Decimal);
+            Ok(Option::<Exact>::deserialize(deserializer)?.map(|exact| exact.0))
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "execution_tests.rs"]
+mod execution_tests;

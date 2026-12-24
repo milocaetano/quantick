@@ -41,6 +41,7 @@ Load only relevant `.agents/skills/` adapters.
 | `broker-mt5` | MT5 broker `TradingVenue`; owns one socket. |
 | `feed` | `FeedEvent`/`FeedCommand`, adapters. |
 | `feed-binance`, `feed-hyperliquid`, `feed-mt5`, `feed-plugin` | Produce trades. |
+| `plugin-protocol` | The provider plugin wire: manifest, messages, execution types; links no sibling. |
 | `sources` | Feed config vocabulary and history reach. |
 | `orderflow` | Heatmaps over `orderflow-core`; told the time. |
 | `orderflow-core` | Liquidity history, grouping, flow read and bar timeline from L2 and prints; told the time. |
