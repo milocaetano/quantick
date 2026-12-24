@@ -331,7 +331,6 @@ fn the_l2_colours_are_one_block_for_both_sides_and_smoothing_is_the_tapes() {
             "{}",
             it.label
         );
-        assert_eq!(it.what.lit(false), white, "{}: its own ground", it.label);
     }
     assert_eq!(find(&page, COLOURS, "White ground").off, None);
 }

@@ -34,6 +34,8 @@ use quantick_stores::bubble_look::BubbleLook;
 
 /// The grid a dragged size lands on, so a drag sends few calls.
 pub const SIZE_STEP: f32 = 0.05;
+/// The width in points of the frame round the picture worn, drawn outside it.
+pub const CHOSEN_FRAME: f32 = 2.5;
 
 const TICK_BARS_ONLY: &str = "tick bars only";
 const NOT_ON_THIS_FEED: &str = "not on this feed";
@@ -212,13 +214,6 @@ pub enum Pictured {
 }
 
 impl Pictured {
-    /// Whether it is drawn on the white ground while the pane's is `lights`:
-    /// black and white is made for white whatever the pane shows.
-    #[must_use]
-    pub fn lit(&self, lights: bool) -> bool {
-        lights || *self == Self::Colours(HeatColours::BlackAndWhite)
-    }
-
     /// The picture inside `rect` by the chart's own painters, on the ground
     /// `canvas` and `theme` paint; `None` when the Tape has no such look.
     #[must_use]
@@ -244,7 +239,7 @@ impl Pictured {
                 tape_sample(rect, &style.bubbles, &colors)
             }
             Self::Style(LaneSide::Trail, name) => {
-                let tick = preset(name).and_then(|preset| preset.tick_bubbles);
+                let tick = (name.as_deref()).and_then(|name| look.presets().tick_spheres(name));
                 trail_sample(rect, tick.map(|tick| (tick, config.palette)), canvas, theme)
             }
             Self::Colours(colours) => {

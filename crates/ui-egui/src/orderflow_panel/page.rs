@@ -42,7 +42,7 @@ fn paint(ui: &egui::Ui, samples: &Samples<'_>, picture: &Picture, rect: egui::Re
         return;
     }
     let &(look, config, lights) = samples;
-    let surface = quantick_appearance::ChartSurface::pane(Some(picture.what.lit(lights)));
+    let surface = quantick_appearance::ChartSurface::pane(Some(lights));
     let palette = theme::surface(ui.ctx(), surface);
     let (canvas, frame) = (palette.canvas(), flow_rect(rect));
     let looks = (look, config);
@@ -126,23 +126,23 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
     }
 }
 
-/// One picture over its name, framed when worn; answers whether it was clicked.
+/// One picture over its name, both in the accent colour when worn; answers whether it was clicked.
 fn picture(ui: &mut egui::Ui, it: &Picture, samples: &Samples<'_>, width: f32) -> bool {
-    let size = egui::vec2(width, PICTURE.y + 16.0);
+    let size = egui::vec2(width, PICTURE.y + 16.0 + flow_page::CHOSEN_FRAME);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
     let frame = egui::Rect::from_min_size(rect.min, egui::vec2(width, PICTURE.y));
     paint(ui, samples, it, frame);
-    let visuals = ui.visuals();
-    let stroke = if it.worn {
-        visuals.selection.stroke
-    } else {
-        visuals.widgets.noninteractive.bg_stroke
-    };
-    (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Inside);
-    let words = egui::Label::new(egui::RichText::new(&it.label).small());
-    // A child of its own: the name must not move the row the pictures wrap in.
-    let below = egui::UiBuilder::new().max_rect(rect.with_min_y(frame.bottom()));
-    ui.new_child(below).add(words.truncate().selectable(false));
+    let quiet = ui.visuals().widgets.noninteractive;
+    let accent = ui.visuals().selection.stroke.color;
+    let chosen = egui::Stroke::new(flow_page::CHOSEN_FRAME, accent);
+    let stroke = if it.worn { chosen } else { quiet.bg_stroke };
+    let ink = [quiet.fg_stroke.color, accent][usize::from(it.worn)];
+    (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Outside);
+    let name = egui::RichText::new(&it.label).small().color(ink);
+    let words = egui::Label::new(name).truncate().selectable(false);
+    // A child of its own, under the frame: the name must not move the row the pictures wrap in.
+    let below = egui::UiBuilder::new().max_rect(rect.with_min_y(rect.bottom() - 16.0));
+    ui.new_child(below).add(words);
     response.on_hover_text(&it.label).clicked()
 }
 
