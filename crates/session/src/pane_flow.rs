@@ -712,6 +712,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         if !self.config.any_layer_enabled() || trades.is_empty() {
             return;
         }
+        self.revive_worker();
         let pending = self.pane_tape.pending_mut();
         for trade in trades {
             pending.observe_opening_burst(trade.timestamp_ms);
@@ -725,6 +726,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         if !self.config.any_layer_enabled() || self.starved_at(trade.timestamp_ms) {
             return;
         }
+        self.revive_worker();
         self.pane_tape
             .pending_mut()
             .observe_opening_burst(trade.timestamp_ms);
@@ -823,10 +825,11 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.config.depth_visible() && self.published.status.is_syncing()
     }
 
-    /// The book as the connection state reads it: off when nobody asked to see it.
+    /// The book as the connection state reads it: off when nobody asked to
+    /// see it, unless its worker stays down, which stops the bubbles too.
     #[must_use]
     pub fn connection_book(&self) -> quantick_chart::connection_state::Book {
-        let drawn = self.config.depth_visible();
+        let drawn = self.config.depth_visible() || self.revival.gave_up;
         quantick_chart::connection_state::Book::when_drawn(drawn, &self.published.status)
     }
 

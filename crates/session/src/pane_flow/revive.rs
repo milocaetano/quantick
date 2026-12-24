@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_orderflow::book_worker::{BookCommand, BookWorker};
 use quantick_orderflow::engine::CaptureStatus;
+use quantick_orderflow::kept_screen::Cleared;
 
 use super::OrderflowPane;
 
@@ -23,7 +24,7 @@ pub(super) const SOON: Duration = Duration::from_secs(60);
 pub(crate) struct Revival {
     at: Option<Instant>,
     /// It fell again too soon, and that was told.
-    gave_up: bool,
+    pub(super) gave_up: bool,
 }
 
 impl<T: WorkerThreads> OrderflowPane<T> {
@@ -47,12 +48,16 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             return;
         }
         self.revival.at = Some(now);
-        self.worker = BookWorker::start_live::<T>(&self.symbol);
+        // A reset not yet sent cannot be: the capture it restarts is gone.
+        self.reject_capture_grouping_restart("book_worker_fell");
+        self.kept.clear(Cleared::DataRemoved);
+        let rows = self.worker.published_base_grouping();
+        self.worker = BookWorker::start_live::<T>(&self.symbol).opening_on(rows);
+        // First, so no publication goes out on other rows.
+        self.worker.send(BookCommand::ApplyGroupingNow(rows));
         self.config.enabled = false;
         let config = Box::new(self.config.clone());
         self.worker.send(BookCommand::ApplyVisualConfig(config));
-        let rows = self.published.base_price_grouping;
-        self.worker.send(BookCommand::ApplyGroupingNow(rows));
         if let Some((step, reference_price)) = self.last_tape_price_grid {
             self.worker.send(BookCommand::TapePriceGrid {
                 step,

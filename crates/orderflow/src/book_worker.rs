@@ -119,6 +119,14 @@ impl BookWorker {
         Self::start::<T>(symbol, WorkerProgress::on::<T>())
     }
 
+    /// Read `rows` as the capture bucket until the thread publishes its own.
+    /// For a worker no command was sent to yet.
+    #[must_use]
+    pub fn opening_on(self, rows: Decimal) -> Self {
+        recovered(&self.published).book.base_price_grouping = rows;
+        self
+    }
+
     /// Start the book thread for `symbol` on `T`.
     pub fn start<T: WorkerThreads>(symbol: &str, progress: WorkerProgress) -> Self {
         let (worker, run) = Self::prepared::<T>(symbol, progress);
@@ -156,10 +164,10 @@ impl BookWorker {
     }
 
     /// Queue one command, or park it when the bounded queue is full; either
-    /// way it reaches the worker and the caller never waits. A send failure
-    /// means the worker died (a bug worth a log line).
+    /// way it reaches the worker and the caller never waits. The first send
+    /// failure means the worker died: a bug worth one log line.
     pub fn send(&self, command: BookCommand) {
-        if self.commands.send(command).is_err() {
+        if self.commands.send(command).is_err() && self.progress().counts.failed_sends == 1 {
             tracing::error!(
                 target: "quantick::app",
                 schema_version = 1_u8,
