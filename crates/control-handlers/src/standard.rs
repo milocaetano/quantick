@@ -6,6 +6,10 @@
 //! descriptors and schemas do not depend on the host. So the committed
 //! catalog, schemas, inventory and retry matrix are checked here, headless,
 //! against the same registration the running application serves.
+//!
+//! Calls come from the rows in `control-wire/src/manifest.rs`, through `register_family_actions!`;
+//! only `strategy_describe` is added by hand. The list in [`standard_projections`] holds the read
+//! scopes alone, so a family with a read and a call is in both and neither repeats the other.
 
 use std::sync::Arc;
 
