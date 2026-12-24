@@ -287,6 +287,10 @@ fn a_lock_close_with_no_clear_answer_or_never_sent_is_explained_in_its_popup() {
             notice(quantick_trading::VenueNotice::NotSent { request }),
             request.not_sent(),
         ),
+        (
+            notice(quantick_trading::VenueNotice::ExitDropped),
+            "was NOT sent",
+        ),
     ] {
         let dir = ScratchDir::new("account-lock-close-unclear");
         let (mut account, _lock, script) = long_on_demo(&dir);

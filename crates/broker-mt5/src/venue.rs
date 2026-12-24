@@ -63,6 +63,7 @@ impl Mt5Venue {
     pub fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.link.clock(now_ms);
         let mut events = self.core.on_clock(now_ms);
+        events.extend(self.core.drop_old_exit());
         events.extend(self.core.read_overdue());
         events
     }

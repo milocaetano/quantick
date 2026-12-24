@@ -418,8 +418,11 @@ pub enum VenueNotice {
     /// A close was sized while the venue's reads of the position kept
     /// changing under it: it may leave some open.
     CloseWhileChanging,
-    /// A waiting exit was given up with its symbol or account, unfinished.
+    /// A waiting exit was given up, with its symbol or account or after a gap,
+    /// before anything of it was sent.
     ExitDropped,
+    /// The same with `sent` of it sent already.
+    ExitCut { sent: Decimal },
     /// An own position the book no longer held, closed at the broker: no round trip.
     UnattributedClose {
         side: Side,
@@ -477,7 +480,11 @@ impl std::fmt::Display for VenueNotice {
             ),
             Self::ExitDropped => write!(
                 f,
-                "the exit was still waiting and was not finished - check the position in the terminal and close it by hand"
+                "the exit that was waiting was NOT sent - check the position and press again"
+            ),
+            Self::ExitCut { sent } => write!(
+                f,
+                "only {sent} of the exit was sent, the rest was NOT - check the position before you press again"
             ),
             Self::UnattributedClose {
                 side,

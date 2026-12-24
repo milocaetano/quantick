@@ -383,23 +383,23 @@ fn an_answer_that_never_comes_does_not_hold_the_exit() {
     }
 }
 
-/// The link goes silent with the order unanswered and comes back: the exit is
-/// finished on what the broker shows then.
+/// The link breaks with the order at the exchange and comes back in time: the
+/// exit is finished on what the broker shows then.
 #[test]
 fn a_link_lost_during_the_wait_finishes_the_exit_when_it_is_back() {
     let mut desk = Desk::new(1);
     desk.order(-2);
     desk.exit(Exit::Flatten);
-    desk.now += 7_000;
-    desk.poll();
-    desk.now += 7_000;
+    desk.exchange.accept();
+    desk.exchange.bridge.disconnect();
+    desk.now += 3_000;
     desk.poll();
     assert!(
         desk.said
             .contains(&VenueEvent::Notice(VenueNotice::LinkLost))
     );
     assert!(desk.venue.exit_waits());
-    // The bridge executed the order before it went silent.
+    desk.exchange.bridge.connect("bridge-1");
     desk.settle();
     desk.settle();
     assert_eq!(desk.log(), "submit -2, close 1");
@@ -525,7 +525,7 @@ fn a_log_out_during_the_wait_gives_up_nothing() {
     desk.accept();
     desk.exit(Exit::Flatten);
     desk.exchange.logged_out = true;
-    for _ in 0..9 {
+    for _ in 0..4 {
         desk.now += 1_000;
         desk.exchange.state();
         desk.poll();
@@ -570,7 +570,11 @@ fn an_unknown_order_filled_in_parts_holds_the_exit_until_it_is_done() {
         desk.exchange.bridge.take_sent();
         assert!(desk.venue.exit_waits(), "{left} left");
     }
-    desk.now += 7_000;
+    for _ in 0..7 {
+        desk.now += 1_000;
+        desk.exchange.state();
+        desk.poll();
+    }
     desk.settle();
     assert_eq!(desk.log(), "submit 3, close -3");
     assert_eq!(desk.net(), 0);

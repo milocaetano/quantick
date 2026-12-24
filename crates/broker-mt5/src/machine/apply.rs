@@ -35,7 +35,7 @@ impl BrokerCore {
             self.malformed_lines = self.malformed_lines.saturating_add(1);
             return Vec::new();
         };
-        let mut events = Vec::new();
+        let mut events = self.drop_old_exit();
         if self.silence.stalled && !matches!(inbound, Inbound::ExecHello { .. }) {
             // The bridge that went silent speaks again on the same socket.
             self.silence.stalled = false;
@@ -54,7 +54,9 @@ impl BrokerCore {
             // The link drops next; the transport reports that on its own.
             Inbound::Bye { .. } => Vec::new(),
         });
-        events.extend(self.finish_exit(self.state_reads != reads));
+        let read = self.state_reads != reads;
+        events.extend(self.finish_exit(read));
+        events.extend(read.then(|| self.say_dropped()).flatten());
         events
     }
 
@@ -401,6 +403,10 @@ impl BrokerCore {
         if relisted || back {
             // The bridge follows no order from before the re-read or the return.
             let gone = self.unlisted(&state.orders);
+            if !gone.is_empty() {
+                // One may have filled in the middle of this read.
+                self.doubt_exit();
+            }
             self.apply_closed_orders(&gone, &mut events);
         }
         self.settle_doubts(state);
