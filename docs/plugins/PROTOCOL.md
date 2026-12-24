@@ -244,12 +244,12 @@ its `hello`, and again when the link changes.
     seen that it does not include. One venue call for all of this is fine.
 12. The closing orders of a flatten have the ids `flatten-<request>`,
     `flatten-<request>-2` and so on, by rule 2; no `id` of the core starts that way.
-    Within 6 s of the flatten's arrival an unanswered one, or an unanswered venue call, is reported
-    `"unknown"` under its id, and `flatten_result` is sent. `sent: false` says that
-    part of the position may have got no close; with nothing to close it is `true`
-    only when the broker itself shows that. `orders` lists every order of the symbol
-    still working or `"unknown"`, foreign ones included. Only a position report says
-    that the position is flat.
+    Within 6 s of the flatten's arrival an unanswered one, or an unanswered venue
+    call, is reported `"unknown"` under its id, and `flatten_result` is sent.
+    `sent: false` says that part of the position may have got no close; with nothing
+    to close it is `true` only when the broker itself shows that. `orders` lists
+    every order of the symbol still working or `"unknown"`, foreign ones included.
+    Only a position report says that the position is flat.
 
 ### What the Core Does
 
