@@ -47,7 +47,7 @@ pub fn open_act(id: &str, windows: &[windows::Window]) -> Result<WindowAct, Cont
 }
 
 /// The call that runs `act` as the trader's hand, or the act back when no
-/// call carries it (the desk's files, the context column, older candles).
+/// call carries it (the desk's files).
 ///
 /// # Errors
 /// The act itself, for the caller to hand to the owner.
