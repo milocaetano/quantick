@@ -375,6 +375,7 @@ mod cases {
                 primary_pressed: pressed,
                 primary_down: pressed,
                 primary_released: !pressed,
+                click: Default::default(),
                 modifiers: Default::default(),
                 canvas_claimed: false,
                 on_chrome: false,
@@ -419,6 +420,7 @@ fn paper_report_composition_preserves_account_lifetime_and_tail_registration() {
         dir.write(format!("{symbol}/saved.csv"), &text);
         let (report, env) = paper.report_parts();
         report.open(&env);
+        paper.land_report();
     }
     first
         .report_state_mut()

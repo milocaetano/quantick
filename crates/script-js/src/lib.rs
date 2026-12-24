@@ -4,10 +4,16 @@
 //!
 //! - Each loaded script gets its own engine runtime, so its memory cap and its
 //!   fuel are its own.
-//! - The context is built without `Date`, `Performance`, `WeakRef` and
-//!   `Promise`, and `Math.random` and `queueMicrotask` are deleted before the source runs. QuickJS
-//!   itself has no timers and no I/O; those live in its libc layer, which is
-//!   not linked.
+//! - The context is built without `Date`, `Performance` and `WeakRef`.
+//! - **A script never has a promise.** QuickJS turns a spent limit inside
+//!   promise code into a rejection and runs on, and without the promise type an
+//!   `async` function ends the process. So a source with `async`, `await` or
+//!   `import` is refused at its line, `eval`, `Function` and the function
+//!   constructors are deleted so no code is built past that check, and every
+//!   builtin that answers a promise is deleted with `Math.random` and
+//!   `queueMicrotask`. The type itself stays, so a promise nobody foresaw is
+//!   an idle object, not an abort. QuickJS itself has no timers and no I/O;
+//!   those live in its libc layer, which is not linked.
 //! - Fuel is counted in the engine's interrupt polls. QuickJS polls once every
 //!   ten thousand branches and calls, so one unit is a fixed slice of work,
 //!   the same on every run. Spent fuel raises an exception the script cannot
@@ -37,16 +43,27 @@ use std::rc::Rc;
 
 use quantick_indicators::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 use rquickjs::allocator::{Allocator, RustAllocator};
-use rquickjs::context::intrinsic::{Eval, Json, MapSet, RegExp, RegExpCompiler, TypedArrays};
+use rquickjs::context::intrinsic::{
+    Eval, Json, MapSet, Promise, RegExp, RegExpCompiler, TypedArrays,
+};
 use rquickjs::{Context, Ctx, Function, Runtime, Value};
 
 /// The QuickJS-NG engine.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct QuickJs;
 
-/// Globals the base objects carry that would let a script read something other
-/// than its input. Deleted before the source runs.
-const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrotask;";
+/// What the base objects carry that a script must not have: a way to read
+/// something other than its input, to build code, or to make a promise. Taken
+/// away before the source runs: a builtin is deleted, and the `constructor` of
+/// each kind of function, which builds code from a string, is pinned undefined.
+const REMOVED_GLOBALS: &str = "delete Math.random; delete globalThis.queueMicrotask;
+    delete globalThis.Promise; delete globalThis.AsyncDisposableStack;
+    delete Array.fromAsync; delete Atomics.waitAsync;
+    delete globalThis.eval; delete globalThis.Function;
+    for (const kind of [() => {}, function* () {}, async () => {}, async function* () {}]) {
+        Object.defineProperty(Object.getPrototypeOf(kind), 'constructor',
+            { value: undefined, writable: false, configurable: false });
+    }";
 
 /// The message QuickJS throws when an allocation passes the memory limit.
 const OUT_OF_MEMORY: &str = "out of memory";
@@ -75,15 +92,30 @@ impl QuickJs {
         limits: ScriptLimits,
         stop: impl Fn() -> bool + 'static,
     ) -> Result<Box<dyn Script>, ScriptFault> {
+        // QuickJS turns a spent limit inside promise code into a rejection and
+        // runs on, for ever. So no source that could make a promise is run.
+        if let Some(found) = quantick_script_lint::first_promise(source) {
+            return Err(ScriptFault::Syntax {
+                message: found.message,
+                lines: vec![usize::try_from(found.line).unwrap_or(usize::MAX)],
+            });
+        }
         let fuel = Fuel::new(Rc::new(stop));
         let runtime = Runtime::new_with_alloc(Stoppable(fuel.clone()))
             .map_err(|_| ScriptFault::OutOfMemory)?;
         runtime.set_memory_limit(limits.memory_bytes);
         let polls = fuel.clone();
         runtime.set_interrupt_handler(Some(Box::new(move || polls.burn())));
-        let context =
-            Context::custom::<(Eval, RegExpCompiler, RegExp, Json, MapSet, TypedArrays)>(&runtime)
-                .map_err(|_| ScriptFault::OutOfMemory)?;
+        let context = Context::custom::<(
+            Eval,
+            RegExpCompiler,
+            RegExp,
+            Json,
+            MapSet,
+            TypedArrays,
+            Promise,
+        )>(&runtime)
+        .map_err(|_| ScriptFault::OutOfMemory)?;
         fuel.refill(limits.fuel);
         context.with(|ctx| {
             ctx.eval::<(), _>(REMOVED_GLOBALS)

@@ -25,7 +25,7 @@ Each case is a commit you can open with `git show`. A gate that stops serving a 
 | UI test ratchet | The UI crate's app-driven tests grow with every feature instead of moving to the owning headless crate. The total only goes down. | | `crates/guards/src/ui_test_lines.rs`, `crates/guards/manifest.txt` |
 | Panic rules | A bad input panics mid-session. Clippy denies `unwrap_used`, `expect_used`, `panic` and `unreachable`; `panic_hygiene` keeps out `Result<_, String>` and inline test modules. | `7a0417ee8` (#1961): an undeclared startup feed became a `StoreError`. | `Cargo.toml` `[workspace.lints.clippy]`, `crates/guards/src/panic_hygiene.rs` |
 | Warnings and `unsafe` denied | A lint ignored once becomes the norm; unchecked memory access in a trading app. | | `Cargo.toml` `[workspace.lints]` |
-| Fuzz targets | A malformed exchange message or Pine script crashes a decoder or the parser. PRs type-check them; every target runs daily. | | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
+| Fuzz targets | A malformed exchange message crashes a decoder. PRs type-check them; every target runs daily. | | `fuzz/fuzz_targets/`, `.github/workflows/ci.yml`, `.github/workflows/supply-chain.yml` |
 
 ## Why skills plus hooks
 

@@ -79,6 +79,7 @@ fn frame(pointer: Option<Point>, keys: HeldKeys) -> ChartFrame {
         primary_pressed: false,
         primary_down: false,
         primary_released: false,
+        click: Default::default(),
         keys,
         canvas_claimed: false,
         on_chrome: false,

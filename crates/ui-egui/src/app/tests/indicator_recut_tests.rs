@@ -36,8 +36,8 @@ fn a_spec_change_rebuilds_its_pane_when_only_the_neighbour_prefix_moves() {
 
     let flow = &mut app.active_tab_mut().flow_pane;
     flow.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
-        name: "Rows".to_owned(),
-        text: "indicator(\"Rows\")\nplot(close)".to_owned(),
+        name: "rows.js".to_owned(),
+        text: "indicator(\"Rows\");\nplot(close[0], \"close\");".to_owned(),
     });
     finish_indicator_commands(flow);
     let before = flow.indicators.all()[0].rows;
@@ -80,10 +80,8 @@ fn indicator_rows_cut_under_another_rule_heal_once_the_worker_settles() {
     app.active_tab_mut().drain_feed(tab_id);
     let flow = &mut app.active_tab_mut().flow_pane;
     flow.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
-        name: "Rows".to_owned(),
-        text: "indicator(\"Rows\")
-plot(close)"
-            .to_owned(),
+        name: "rows.js".to_owned(),
+        text: "indicator(\"Rows\");\nplot(close[0], \"close\");".to_owned(),
     });
     finish_indicator_commands(flow);
 
@@ -124,10 +122,8 @@ fn a_context_pane_spec_change_rebuilds_it_when_only_the_flow_prefix_moves() {
     // rows are read against what it holds once the worker has answered.
     let time = &mut app.active_tab_mut().time_panes[0];
     time.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
-        name: "Rows".to_owned(),
-        text: "indicator(\"Rows\")
-plot(close)"
-            .to_owned(),
+        name: "rows.js".to_owned(),
+        text: "indicator(\"Rows\");\nplot(close[0], \"close\");".to_owned(),
     });
     finish_indicator_commands(time);
     time.spec

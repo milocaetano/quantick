@@ -12,12 +12,12 @@ const OWNER: TabSlot = TabSlot {
     slot: SlotId(0),
 };
 
-/// A library over one watched `watched.pine` holding `bytes`, last seen at the epoch.
+/// A library over one watched `watched.js` holding `bytes`, last seen at the epoch.
 fn watched(dir: &crate::scratch::ScratchDir, bytes: &[u8]) -> (ScriptLibrary, IndicatorRegistry) {
-    std::fs::write(dir.join("watched.pine"), bytes).unwrap();
+    std::fs::write(dir.join("watched.js"), bytes).unwrap();
     let library = ScriptLibrary::open(dir.path());
     let mut registry = IndicatorRegistry::new(WorkspaceId(1));
-    let index = library.index_of("watched.pine").unwrap();
+    let index = library.index_of("watched.js").unwrap();
     registry.watch_script(OWNER, index, SystemTime::UNIX_EPOCH);
     (library, registry)
 }
@@ -37,7 +37,7 @@ fn a_changed_file_reloads_once_per_change() {
     assert_eq!(last_poll, start, "a poll inside the interval reads nothing");
     let due = start + SCRIPT_RELOAD_POLL_INTERVAL;
     let reloads = changed_scripts(&mut registry, &library, &mut last_poll, due);
-    let expected = (OWNER, "watched.pine".to_owned(), "plot(close)\n".to_owned());
+    let expected = (OWNER, "watched.js".to_owned(), "plot(close)\n".to_owned());
     assert_eq!(reloads, [expected]);
     assert_eq!(last_poll, due);
     let next = due + SCRIPT_RELOAD_POLL_INTERVAL;
@@ -58,7 +58,7 @@ fn an_unreadable_change_is_seen_and_skipped() {
     assert!(reloads.is_empty());
     let codes: Vec<&str> = logged.iter().map(|(code, _)| code.as_str()).collect();
     assert_eq!(codes, ["INDICATOR_SCRIPT_UNREADABLE"]);
-    let index = library.index_of("watched.pine").unwrap();
+    let index = library.index_of("watched.js").unwrap();
     assert_eq!(seen(&registry), library.file_info(index).unwrap().1);
 }
 
@@ -89,14 +89,14 @@ fn a_reload_past_the_size_cap_is_refused_and_logged_and_an_ordinary_edit_reloads
     assert_eq!(code, "INDICATOR_SCRIPT_UNREADABLE");
     assert!(reason.contains("256 KiB"), "{reason}");
 
-    let edited = dir.join("watched.pine");
+    let edited = dir.join("watched.js");
     std::fs::write(&edited, "plot(open)\n").unwrap();
     let later = SystemTime::UNIX_EPOCH + Duration::from_secs(86_400);
     let file = std::fs::File::options().write(true).open(&edited).unwrap();
     file.set_modified(later).unwrap();
     let next = due + SCRIPT_RELOAD_POLL_INTERVAL;
     let reloads = changed_scripts(&mut registry, &library, &mut last_poll, next);
-    let expected = (OWNER, "watched.pine".to_owned(), "plot(open)\n".to_owned());
+    let expected = (OWNER, "watched.js".to_owned(), "plot(open)\n".to_owned());
     assert_eq!(reloads, [expected], "the next ordinary edit reloads");
 }
 
