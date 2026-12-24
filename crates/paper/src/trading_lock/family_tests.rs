@@ -359,8 +359,10 @@ fn the_rules_a_family_was_given_follow_the_traders_edits() {
     std::fs::remove_file(&home.day).expect("no day yet");
     std::fs::write(&home.rules, toml::to_string(&set).expect("toml")).expect("written");
     let hosted = home.launch(20, &win);
-    let mut form = hosted.handle.report().wanted().clone();
-    assert!(form.for_asset("WIN*").max_size.enabled, "given");
+    let report = hosted.handle.report();
+    assert!(report.rules.for_asset("WIN*").max_size.enabled, "given");
+    let mut form = report.wanted().clone();
+    assert!(!form.assets.contains_key("WIN*"), "an edit starts without");
     form.daily_loss.limit_points = points(600);
     hosted.handle.set_rules(form).expect("a tighter limit");
     let rules = hosted.handle.report().rules;
