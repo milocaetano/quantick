@@ -15,7 +15,7 @@ use rust_decimal::Decimal;
 use super::heatmap::{FlowFrame, gap_marks, heatmap_background};
 use super::liquidity_events::{
     DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S, DEPTH_ONLY_SHOWN_FROM_PT_PER_S, DepthOnlyMarks,
-    DepthOnlyZoom, liquidity_events,
+    DepthOnlyZoom, liquidity_events, tape_pt_per_s,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -454,8 +454,9 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
     assert_eq!(ink(&neither), (0, 0), "both kinds off and something paints");
 }
 
-/// Reductions on both sides, at one pixel per point.
+/// Depth-only marks on both sides, at one pixel per point.
 const ZOOMED_IN: DepthOnlyMarks = DepthOnlyMarks {
+    tape_pt_per_s: Some(DEPTH_ONLY_SHOWN_FROM_PT_PER_S),
     on_candles: true,
     on_tape: true,
     pixels_per_point: 1.0,
@@ -516,60 +517,10 @@ fn depth_only_marks_show_only_zoomed_in_with_hysteresis() {
     );
 }
 
-/// Price walks up a row a second through a book at rest on every row, eating
-/// each level it meets. On a 30-minute tape no hole is painted over it; on a
-/// one-minute tape each row shows its own.
+/// A side its zoom hides drops every depth-only pull on it, never fading
+/// one; an aligned bite keeps its hole at every zoom of the candles.
 #[test]
-fn a_walking_price_paints_no_ground_over_a_long_tapes_book() {
-    const ROWS: u32 = 20;
-    let style = OrderflowRenderStyle {
-        depth_layer: true,
-        lane_depth_layer: true,
-        ..OrderflowRenderStyle::default()
-    };
-    let viewport = Viewport::new();
-    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1_600.0, 400.0), &viewport, 1, 0, 2, 800.0);
-    for (minutes, holes) in [(30, 0), (1, ROWS as usize)] {
-        let seconds = f64::from(minutes * 60);
-        let mut projection = projection();
-        let rows = (0..ROWS).map(|row| {
-            let y = |edge: u32| f64::from(edge) / f64::from(ROWS);
-            // The tape is the right half.
-            let x = 0.75 + 0.5 * f64::from(row) / seconds;
-            let eaten = LiquidityEventPrimitive {
-                y0: y(row),
-                y1: y(row + 1),
-                ..event(u64::from(row), x, LiquidityEvidence::AggressionAligned)
-            };
-            (cell([0.5, 1.0], [y(row), y(row + 1)], false), eaten)
-        });
-        let (cells, events): (Vec<_>, Vec<_>) = rows.unzip();
-        let edge = Some(LiveEdge::new(0, i64::from(minutes) * 60_000));
-        let (on_candles, on_tape) = DepthOnlyZoom::default().shows(8.0, 800.0, edge);
-        let marks = DepthOnlyMarks {
-            on_candles,
-            on_tape,
-            ..ZOOMED_IN
-        };
-        projection.liquidity_events = events.into();
-        let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
-        let ground = quad_rects(&scene);
-        let covered = (cells.iter())
-            .map(|cell| layout.heat_cell_rect(cell, 0.0, true))
-            .filter(|cell| {
-                ground.iter().any(|[left, top, right, bottom]| {
-                    let (x, y) = ((left + right) * 0.5, (top + bottom) * 0.5);
-                    (cell.left..cell.right).contains(&x) && (cell.top..cell.bottom).contains(&y)
-                })
-            })
-            .count();
-        assert_eq!(covered, holes, "{minutes} min: {ground:?}");
-    }
-}
-
-/// A side its zoom hides drops every reduction on it, never fading one.
-#[test]
-fn a_hidden_side_paints_no_reduction() {
+fn a_hidden_side_paints_no_depth_only_pull() {
     let style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
@@ -614,25 +565,11 @@ fn a_hidden_side_paints_no_reduction() {
             false,
         ),
         (
-            "aligned, candles hidden",
+            "aligned, hidden zoom",
             0.2,
             LiquidityEvidence::AggressionAligned,
             hidden,
-            false,
-        ),
-        (
-            "aligned, tape shown",
-            0.8,
-            LiquidityEvidence::AggressionAligned,
-            ZOOMED_IN,
             true,
-        ),
-        (
-            "aligned, tape hidden",
-            0.8,
-            LiquidityEvidence::AggressionAligned,
-            hidden,
-            false,
         ),
     ];
     for (row, x, evidence, marks, paints) in rows {
@@ -644,6 +581,130 @@ fn a_hidden_side_paints_no_reduction() {
             marks,
         ));
         assert_eq!(painted > 0, paints, "{row}: painted {painted}");
+    }
+}
+
+/// The marks of a tape `minutes` long and `lane_px` wide beside candles 8 px
+/// a bar.
+fn marks_on_a_tape(minutes: u32, lane_px: f32) -> DepthOnlyMarks {
+    let edge = Some(LiveEdge::new(0, i64::from(minutes) * 60_000));
+    let (on_candles, on_tape) = DepthOnlyZoom::default().shows(8.0, lane_px, edge);
+    DepthOnlyMarks {
+        tape_pt_per_s: tape_pt_per_s(lane_px, edge),
+        on_candles,
+        on_tape,
+        pixels_per_point: 1.0,
+    }
+}
+
+/// A hole `fraction` of a level leaves, at `x` of a chart whose right 600 px
+/// are the tape, as wide as painted; `None` for none.
+fn hole_width(x: f64, fraction: f32, marks: DepthOnlyMarks) -> Option<f32> {
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1_200.0, 400.0), &viewport, 1, 0, 2, 600.0);
+    let mut projection = projection();
+    projection.liquidity_events = vec![LiquidityEventPrimitive {
+        fraction,
+        full_removal: fraction >= 1.0,
+        ..event(1, x, LiquidityEvidence::AggressionAligned)
+    }]
+    .into();
+    let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
+    let [left, _, right, _] = *quad_rects(&scene).first()?;
+    Some(right - left)
+}
+
+fn assert_width(row: &str, painted: Option<f32>, expected: Option<f32>) {
+    let close = match (painted, expected) {
+        (Some(painted), Some(expected)) => (painted - expected).abs() < 0.01,
+        (painted, expected) => painted == expected,
+    };
+    assert!(close, "{row}: painted {painted:?}, expected {expected:?}");
+}
+
+/// An aligned bite on the Trail keeps its hole, 6 to 14 px wide, whatever
+/// the tape beside it shows.
+#[test]
+fn an_aligned_bite_on_the_trail_keeps_its_hole_at_every_zoom() {
+    for minutes in [1, 5, 14, 30] {
+        for (fraction, expected) in [(0.25, 8.0), (0.5, 10.0), (1.0, 14.0)] {
+            let painted = hole_width(0.2, fraction, marks_on_a_tape(minutes, 600.0));
+            let row = format!("{minutes} min, {fraction} eaten");
+            assert_width(&row, painted, Some(expected));
+        }
+    }
+}
+
+/// On the tape a hole covers at most 1.5 s of the market: whole on a one
+/// minute tape, narrower on a longer one, none where it would be a sliver.
+#[test]
+fn an_aligned_bite_on_the_tape_narrows_with_its_zoom() {
+    for (minutes, lane_px, fraction, expected) in [
+        (1, 600.0, 1.0, Some(14.0)),
+        (1, 560.0, 1.0, Some(14.0)),
+        (1, 600.0, 0.25, Some(8.0)),
+        (1, 400.0, 1.0, Some(10.0)),
+        (5, 600.0, 1.0, Some(3.0)),
+        (5, 600.0, 0.25, Some(3.0)),
+        (14, 600.0, 1.0, None),
+        (30, 600.0, 1.0, None),
+    ] {
+        let painted = hole_width(0.7, fraction, marks_on_a_tape(minutes, lane_px));
+        let row = format!("{minutes} min, {lane_px} px, {fraction} eaten");
+        assert_width(&row, painted, expected);
+    }
+    let unclocked = DepthOnlyMarks {
+        tape_pt_per_s: None,
+        ..ZOOMED_IN
+    };
+    assert_width("no clock", hole_width(0.7, 1.0, unclocked), Some(14.0));
+}
+
+/// Price walks up a row a second through a book at rest on every row, eating
+/// each level it meets: no ground is painted over a 30-minute tape, and at
+/// most 1.5 s of each row of a shorter one.
+#[test]
+fn a_walking_price_paints_no_band_of_ground_over_the_tape() {
+    const ROWS: u32 = 20;
+    const LANE_PX: f32 = 800.0;
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let viewport = Viewport::new();
+    let chart = rect(0.0, 0.0, 2.0 * LANE_PX, 400.0);
+    let layout = ProjectedLayout::new(chart, &viewport, 1, 0, 2, LANE_PX);
+    for (minutes, holes) in [(30, 0), (5, ROWS as usize), (1, ROWS as usize)] {
+        let seconds = f64::from(minutes * 60);
+        let mut projection = projection();
+        let rows = (0..ROWS).map(|row| {
+            let y = |edge: u32| f64::from(edge) / f64::from(ROWS);
+            LiquidityEventPrimitive {
+                y0: y(row),
+                y1: y(row + 1),
+                // The tape is the right half.
+                ..event(
+                    u64::from(row),
+                    0.75 + 0.5 * f64::from(row) / seconds,
+                    LiquidityEvidence::AggressionAligned,
+                )
+            }
+        });
+        projection.liquidity_events = rows.collect::<Vec<_>>().into();
+        let marks = marks_on_a_tape(minutes, LANE_PX);
+        let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
+        let ground = quad_rects(&scene);
+        assert_eq!(ground.len(), holes, "{minutes} min");
+        for [left, _, right, _] in ground {
+            let covered_s = f64::from((right - left) / LANE_PX) * seconds;
+            assert!(covered_s < 1.51, "{minutes} min: {covered_s} s of a row");
+        }
     }
 }
 
