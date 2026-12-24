@@ -420,7 +420,7 @@ pub(super) fn project_lane_heat_scaled(
         let observed_end_ms = carry.map_or(run.end_ms, |carry| run.end_ms.min(carry.from_ms));
         for (part, (from_ms, to_ms, carried)) in [
             (run.start_ms, observed_end_ms, false),
-            (observed_end_ms, run.end_ms, true),
+            (observed_end_ms.max(run.start_ms), run.end_ms, true),
         ]
         .into_iter()
         .enumerate()
