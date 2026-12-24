@@ -74,6 +74,8 @@ struct World {
     seen: Option<usize>,
     meant: Vec<usize>,
     first: bool,
+    /// The app shows an account.
+    shows: bool,
 }
 
 fn name(at: usize) -> Value {
@@ -98,6 +100,7 @@ impl World {
             seen: None,
             meant: Vec::new(),
             first: false,
+            shows: false,
         };
         if connected {
             world.act(Op::Up { same: true });
@@ -159,6 +162,7 @@ impl World {
         if self.up {
             self.state();
             self.venue.poll();
+            self.shows = self.on.is_some();
             if let Some(at) = self.on {
                 self.seen = Some(at);
                 if std::mem::take(&mut self.first) && !self.meant.contains(&at) {
@@ -235,7 +239,7 @@ impl World {
     /// The first broken rule, if any.
     fn judge(&mut self, ops: &[Op]) -> Result<(), String> {
         for op in ops {
-            let on_screen = self.up && self.seen.is_some() && self.seen == self.on;
+            let on_screen = self.up && self.shows && self.seen == self.on;
             let watched = self.on.filter(|_| on_screen);
             self.act(*op);
             if let (Op::Press, Some(at)) = (op, watched)
@@ -310,7 +314,19 @@ fn every_sequence(kind: Bridge) {
             }
         }
     }
-    let shown: Vec<_> = wrong.iter().take(25).cloned().collect();
+    let mut shown = Vec::new();
+    for class in [
+        "not closed",
+        "closed, meant",
+        "does not name",
+        "says",
+        "takes an entry",
+        "is not sent",
+    ] {
+        let of: Vec<_> = wrong.iter().filter(|why| why.contains(class)).collect();
+        shown.push(format!("== {} {class}", of.len()));
+        shown.extend(of.into_iter().take(12).cloned());
+    }
     assert!(
         wrong.is_empty(),
         "{} of {cases}:\n{}",
