@@ -7,7 +7,7 @@ use quantick_indicators::golden::{
     bars_from_bars_csv, describe, diff_library_case, library_cases, plot_csv,
 };
 use quantick_indicators::javascript::JsIndicator;
-use quantick_indicators::{Ctx, Indicator, IndicatorBar, PlotId};
+use quantick_indicators::{Ctx, Indicator, IndicatorBar, InputSpec, InputValue, PlotId};
 use quantick_stores::script_library::EMBEDDED_SCRIPTS;
 
 use crate::scripts::script_runtime;
@@ -122,4 +122,92 @@ plot(close[0] > 5000 ? ta.ema(close, 3) : NaN, "ema");
         "{}",
         error.message
     );
+}
+
+/// `source` run over the fixture tape with the named inputs replaced; `None`
+/// puts a whole-number input at its declared maximum.
+fn run_with(source: &str, inputs: &[(&str, Option<InputValue>)]) -> JsIndicator {
+    let bars = bars_from_bars_csv(&read("bars.csv"));
+    let base = JsIndicator::load(script_runtime(), source).expect("loads");
+    let mut values = base.input_values();
+    for (title, value) in inputs {
+        let (at, spec) = (base.descriptor().inputs.iter().enumerate())
+            .find(|(_, spec)| spec.title() == *title)
+            .unwrap_or_else(|| panic!("no input {title}"));
+        values[at] = value.clone().unwrap_or_else(|| match spec {
+            InputSpec::Int { max: Some(max), .. } => InputValue::Int(*max),
+            _ => panic!("{title} has no whole-number maximum"),
+        });
+    }
+    let mut indicator = base.with_inputs(values);
+    (indicator.on_close_many(&bars, 0, &cvd(&bars))).expect("runs");
+    indicator
+}
+
+/// A rule whose averages reach back to a length input's maximum still finds
+/// its bars: it never reads past the window and goes quiet.
+#[test]
+fn a_built_in_at_its_longest_length_still_reads_whole_history() {
+    let low = Some(InputValue::Float(0.1));
+    let off = Some(InputValue::Bool(false));
+    let rows = [
+        (
+            "force_bar",
+            vec![
+                ("2 Exhaustion: average body window (bars)", None),
+                ("2 Exhaustion: min body (×average)", low.clone()),
+                ("1 Force: paint force bars", off.clone()),
+                ("3 Biggest: paint the widest bar", off.clone()),
+            ],
+        ),
+        (
+            "exhaustion_reversal",
+            vec![
+                ("1 Force bar: body average window (bars)", None),
+                ("1 Force bar: min body (×average)", low),
+                (
+                    "5 Calibration: paint the bars that arm a push",
+                    Some(InputValue::Bool(true)),
+                ),
+            ],
+        ),
+    ];
+    for (script, inputs) in rows {
+        let indicator = run_with(source(script), &inputs);
+        let plots = indicator.plots();
+        assert!(
+            (500..plots.len()).any(|row| plots.bar_paint(row).is_some()),
+            "{script}: nothing painted past the window"
+        );
+    }
+    // The extreme reads one bar further back too: at its maximum it runs.
+    let extreme = [("1 Force bar: reaches the extreme of (bars)", None)];
+    run_with(source("exhaustion_reversal"), &extreme);
+}
+
+/// A helper asked for more bars than its source holds stops the script and
+/// says so.
+#[test]
+fn a_helper_longer_than_its_source_stops_the_script() {
+    let bars = bars_from_bars_csv(&read("bars.csv"));
+    let rows = [
+        ("highest", "ta.highest(high.slice(1), 500)", 499),
+        ("lowest", "ta.lowest(low.slice(1), 500)", 499),
+        ("sma", "ta.sma(close.slice(1), 500)", 499),
+        ("stdev", "ta.stdev(close.slice(1), 500)", 499),
+        ("change", "ta.change([close[0], close[1]], 2)", 1),
+    ];
+    for (helper, call, most) in rows {
+        let script = format!("indicator(\"short\");\nplot({call}, \"x\");\n");
+        let says = format!("ta.{helper}: the length must be a whole number from 1 to {most}");
+        let error = match JsIndicator::load(script_runtime(), &script) {
+            Err(error) => error.to_string(),
+            Ok(mut indicator) => {
+                (indicator.on_close_many(&bars, 0, &cvd(&bars)))
+                    .expect_err("the call is refused")
+                    .message
+            }
+        };
+        assert!(error.contains(&says), "{helper}: {error}");
+    }
 }

@@ -1366,6 +1366,27 @@ fn the_chosen_colours_outrank_the_profile_the_tab_states() {
     assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
 }
 
+/// One pick in, one pick out: Black and white and back to the colours before
+/// leaves every other setting of the pane as it was.
+#[test]
+fn a_colour_picked_and_picked_back_changes_nothing_else() {
+    use quantick_orderflow::HeatColours;
+    let mut view = pane_on("BTCUSDT");
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
+    let before = view.config.clone();
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::BlackAndWhite)));
+    let between = view.config.clone();
+    assert_eq!(between.heat_profile, HeatColours::BlackAndWhite.profile());
+    let other = quantick_orderflow::HeatmapConfig {
+        heat_colours: before.heat_colours,
+        heat_profile: before.heat_profile,
+        ..between
+    };
+    assert_eq!(other, before, "only the colours moved");
+    assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
+    assert_eq!(view.config, before);
+}
+
 /// A new market keeps no heat of the last one: bars of the same timeframe
 /// share their opens, so a kept tile would land on the new market's bar.
 #[test]

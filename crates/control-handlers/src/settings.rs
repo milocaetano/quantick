@@ -118,22 +118,18 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "history.progressive.toggle",
         title: "Build venue history backwards a week at a time, or in one request",
-        reach: "window menu",
         keys: &[(Source::MenuEntry, "Progressive venue history")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },
     UiBehaviour {
         id: "history.venue_lead_in.toggle",
         title: "Put venue minute candles in front of bars cut by trades",
-        reach: "window menu",
         keys: &[(Source::MenuEntry, "Venue candles on charts cut by trades")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },
     UiBehaviour {
         id: "settings.open",
         title: "Open the Settings window on a section",
-        reach: "window menu, Ctrl+Comma, the status-bar clock; the Agent on pill opens the \
-                section a call is refused",
         keys: &[
             (Source::Hotkey, "SETTINGS_SHORTCUT"),
             (Source::MenuEntry, "Settings…"),
@@ -143,7 +139,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "control.access.open",
         title: "Open the local agent access panel",
-        reach: "Settings, Agent access, Manage clients…",
         keys: &[
             (Source::MenuEntry, "Manage clients…"),
             (Source::MenuEntry, "Local agent access"),
@@ -158,14 +153,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "view.perf_readings.toggle",
         title: "Show fps, frame time and trade count on the status bar",
-        reach: "Settings window",
         keys: &[(Source::MenuEntry, "Perf readings")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },
     UiBehaviour {
         id: "view.timezone.set",
         title: "Change the timezone the time axis is labelled in",
-        reach: "Settings window, Timezone",
         keys: &[(Source::MenuEntry, "Timezone")],
         mapping: Mapping::Capabilities(&["settings.set"]),
     },

@@ -1055,30 +1055,27 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "strategy.script.action.set",
         title: "Switch an armed script between ringing an alarm and placing paper orders",
-        reach: "a script row's action chip in the Strategies tab: its order switch and Apply",
         keys: &[(
             Source::Authored,
-            "the Strategies tab action chip order switch",
+            "the order switch is a widget, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.protection",
         title: "Set how far a script order's stop and gain sit from its entry",
-        reach: "a script row's action chip in the Strategies tab: its stop and gain fields",
         keys: &[(
             Source::Authored,
-            "the Strategies tab action chip stop and gain fields",
+            "the stop and gain fields are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },
     UiBehaviour {
         id: "strategy.script.order.quantity",
         title: "Size a script's orders: a fixed contract count or the ticket's quantity",
-        reach: "a script row's action chip in the Strategies tab: its ticket switch and quantity",
         keys: &[(
             Source::Authored,
-            "the Strategies tab action chip quantity field",
+            "the quantity field is a widget, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&["strategy.script.action.set"]),
     },

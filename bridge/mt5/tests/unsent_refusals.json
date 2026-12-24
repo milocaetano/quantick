@@ -1,0 +1,14 @@
+[
+  {"request": {"type": "shout", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "1", "price": "125000", "deviation": 10, "magic": 7710001}, "terminal": {}, "error": "unknown request type 'shout'"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "1", "price": "125000", "deviation": 10, "magic": 7710001, "expires_ms": 999}, "terminal": {}, "error": "expired 1 ms ago: quantick stopped waiting for it - not executed"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "1", "price": "125000", "deviation": 10, "magic": 7710001, "expires_ms": "soon"}, "terminal": {}, "error": "expires_ms must be whole milliseconds"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "1", "price": "125000", "deviation": 10, "magic": 7710001}, "terminal": {"info": null}, "error": "the terminal has no symbol information for WINZ26: refusing rather than guessing its price digits"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "market", "volume": "1", "price": "125000", "deviation": 10, "magic": 7710001}, "terminal": {"tick": null}, "error": "no price for WINZ26: the terminal has no tick to send a market order at"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "none", "kind": "limit", "volume": "1", "price": "125000", "deviation": 10, "magic": 7710001}, "terminal": {}, "error": "side must be one of buy, sell"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "much", "price": "125000", "deviation": 10, "magic": 7710001}, "terminal": {}, "error": "volume is not a number"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "0", "price": "125000", "deviation": 10, "magic": 7710001}, "terminal": {}, "error": "volume must be greater than zero"},
+  {"request": {"type": "submit", "id": "u-1", "symbol": "WINZ26", "side": "buy", "kind": "limit", "volume": "1", "price": "125000", "deviation": 10, "magic": "mine"}, "terminal": {}, "error": "magic must be a whole number"},
+  {"request": {"type": "sltp", "id": "u-1", "position": 77, "magic": 7710001}, "terminal": {}, "error": "symbol is missing"},
+  {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001}, "terminal": {}, "error": "position 77 is not open: nothing to close"},
+  {"request": {"type": "close", "id": "u-1", "position": 77, "volume": "1", "deviation": 10, "magic": 7710001}, "terminal": {"held": true, "tick": null}, "error": "no price for WINZ26: the terminal has no tick to close at"}
+]

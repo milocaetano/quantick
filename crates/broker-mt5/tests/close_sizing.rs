@@ -8,7 +8,7 @@ mod support;
 use quantick_broker_mt5::machine::CLOSE_PENDING;
 use quantick_engine::Side;
 use quantick_trading::{
-    CloseAmount, FillRole, OrderIntent, RejectReason, TradingVenue, VenueEvent,
+    CloseAmount, FillRole, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
 };
 use serde_json::Value;
 use support::{MAGIC, Snapshot, connected, dec, order, position, reply};
@@ -78,7 +78,10 @@ fn a_flatten_during_a_close_cancels_the_orders_and_closes_nothing_more() {
     venue.poll();
     bridge.take_sent();
     assert!(venue.close(CloseAmount::All).is_empty());
-    assert!(venue.flatten().is_empty());
+    assert_eq!(
+        venue.flatten(),
+        [VenueEvent::Notice(VenueNotice::ExitWaits)]
+    );
     let sent = bridge.take_sent();
     assert_eq!(closes(&sent).len(), 1, "never a second close: {sent:?}");
     assert!(

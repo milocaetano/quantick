@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use quantick_control::error::ControlError;
 use quantick_drawings::DrawingId;
 use quantick_engine::Side;
-use quantick_indicators::script_runtime::ScriptLanguage;
+use quantick_indicators::script_runtime::script_stem;
 use quantick_session::script_strategies::{
     OrderQuantity, ScriptPlacement, SignalAction, SignalOrder,
 };
@@ -20,9 +20,11 @@ use quantick_session::strategy_desk::{
     StrategyDeskCommand as Command, StrategyDetail,
 };
 
-/// What the tab says with no instance armed.
-pub const EMPTY: &str =
-    "No strategy is armed. Arm one from a drawing's menu or the script library.";
+/// What the tab says over its instances: arming is never saved.
+const SESSION_ONLY: &str = "Armed until Quantick closes: arm again after a restart";
+/// What the tab says with no instance armed, as after every restart.
+const EMPTY: &str = "No strategy is armed. Arm one from a drawing's menu or the script library. \
+     Arming lasts until Quantick closes: arm again after a restart.";
 /// What the Code page says for a drawn instance.
 pub const NO_CODE: &str = "A strategy on a drawing runs a preset; it has no script.";
 
@@ -80,6 +82,16 @@ pub struct Line {
 pub struct Group {
     pub header: Header,
     pub lines: Vec<Line>,
+}
+
+/// The line the Strategies tab opens with over `groups`.
+#[must_use]
+pub const fn note(groups: &[Group]) -> &'static str {
+    if groups.is_empty() {
+        EMPTY
+    } else {
+        SESSION_ONLY
+    }
 }
 
 /// Every open tab's instances, as the desk lists them in `groups`, as the
@@ -346,10 +358,7 @@ impl StrategyWindow {
             id: row.id,
             asset,
             page,
-            save_name: format!(
-                "{} copy",
-                ScriptLanguage::stem(&row.name).unwrap_or(&row.name)
-            ),
+            save_name: format!("{} copy", script_stem(&row.name).unwrap_or(&row.name)),
             detail: None,
         }
     }

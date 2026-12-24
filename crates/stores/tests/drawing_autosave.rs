@@ -7,6 +7,7 @@ use quantick_workspace::layout_commit::LAYOUTS_SAVE_DEBOUNCE;
 use quantick_workspace::layout_document::{LayoutBook, LayoutId, SavedDrawing};
 use quantick_workspace::layout_store::LayoutStore;
 use quantick_workspace::market_settings::{DrawingKey, DrawingScope, MarketSettings};
+use quantick_workspace::workspace_document::Workspace;
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
@@ -99,7 +100,7 @@ fn cockpit_save_commits_manual_layout_choices_without_committing_drawings() {
         research.0
     ))
     .unwrap();
-    let document = ui_state::Workspace::new(false, None, 0, vec![tab], None);
+    let document = Workspace::new(false, None, 0, vec![tab], None);
     assert!(!document.auto_save && !document.save_on_exit);
     let desk = dir.join("ui-state.toml");
 
@@ -118,7 +119,7 @@ fn cockpit_save_commits_manual_layout_choices_without_committing_drawings() {
 fn cockpit_save_reports_layout_and_desk_failures_and_retries() {
     let (dir, mut store) = fixture("cockpit-save-retry");
     let desk = dir.join("ui-state.toml");
-    let before = ui_state::Workspace::default();
+    let before = Workspace::default();
     assert!(ui_state::save(&desk, &before).is_ok());
     let original = store.book().active_id();
     let original_name = store.book().active().name.clone();

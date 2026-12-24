@@ -161,13 +161,8 @@ fn a_shared_mark_reaches_a_neighbour_pane_lent_not_copied_and_leaves_when_unshar
             let owner = tab.pane_at(owner).expect("owner");
             owner.drawings.lent_to(viewer).count()
         });
-        let stored = tab
-            .core
-            .lent_marks
-            .source()
-            .drawings
-            .lent_to(viewer)
-            .count();
+        let stored = tab.core.lent_marks.source();
+        let stored = stored.drawings.lent_to(viewer).count();
         tab.pane(side).drawings.shown_count() + lent.sum::<usize>() + stored
     };
     let painted = |app: &QuantickApp| painted_on(app, PaneSide::Flow);
@@ -195,6 +190,19 @@ fn a_shared_mark_reaches_a_neighbour_pane_lent_not_copied_and_leaves_when_unshar
     );
     let flow = &h.state().active_tab().pane(PaneSide::Flow).drawings;
     assert_eq!(flow.shown_count(), 0, "lent, never copied");
+    // A press beside the lent mark whose own frame ends on it takes none of it.
+    let y = price_y(h.state(), PaneSide::Flow, 100.0);
+    let on = egui::pos2(pane_point(h.state(), PaneSide::Flow).x, y);
+    let onto = || vec![egui::Event::PointerMoved(on)];
+    let flick = [press_at(on - egui::vec2(60.0, 40.0), true), onto()].concat();
+    let taken = |app: &QuantickApp| app.active_tab().pane(time).drawings.selected();
+    (h.state_mut().active_tab_mut().pane_mut(time).drawings).select(None);
+    step_with(&mut h, [flick, onto(), press_at(on, false)]);
+    let after = (taken(h.state()), drawings_on(h.state(), time));
+    assert_eq!(after, (None, vec![100.0]), "neither selected nor moved");
+    // Past a double click, the hand is back on the mark's own pane.
+    h.run_steps(30);
+    click_at(&mut h, point);
 
     let tab = h.state().runtime.tabs.active_id();
     let switch = |app: &mut QuantickApp, to| {

@@ -11,7 +11,9 @@ use quantick_stores::config::{AppConfig, ProviderKind};
 use quantick_stores::ui_state;
 use quantick_ui_model::tab_record::SavedFocusExt;
 use quantick_workspace::arrangement::{RestoreEffect, RestoreMode, Transition};
+use quantick_workspace::arrangement_document::{SavedChrome, SavedTab};
 use quantick_workspace::canvas_layout::CanvasLayout;
+use quantick_workspace::workspace_document::Workspace;
 
 use crate::arrangement_adapter::{ArrangementAdapter, ArrangementChrome};
 use crate::metrics::instant_now;
@@ -64,7 +66,7 @@ where
     /// market on what `spawn` starts.
     pub fn restore_workspace(
         &mut self,
-        workspace: ui_state::Workspace,
+        workspace: Workspace,
         spawn: impl FnMut(&AppConfig, ProviderKind, &str, &str) -> S::Handle,
     ) {
         self.run_restore(
@@ -87,10 +89,10 @@ where
     fn run_restore(
         &mut self,
         mode: RestoreMode,
-        documents: &[ui_state::SavedTab],
+        documents: &[SavedTab],
         active: usize,
-        chrome: Option<&ui_state::SavedChrome>,
-        startup: Option<&ui_state::Workspace>,
+        chrome: Option<&SavedChrome>,
+        startup: Option<&Workspace>,
         mut spawn: impl FnMut(&AppConfig, ProviderKind, &str, &str) -> S::Handle,
     ) {
         if let Err(error) = self.tabs.begin_restore(
@@ -195,7 +197,7 @@ where
         self.workspace.files.prune_after_restore(documents, now);
     }
 
-    fn adopt_workspace_settings(&mut self, workspace: &ui_state::Workspace) {
+    fn adopt_workspace_settings(&mut self, workspace: &Workspace) {
         if let Some(note) = self.workspace.files.adopt_saved_settings(workspace) {
             self.chrome.note(note, instant_now());
         }

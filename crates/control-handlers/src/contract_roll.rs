@@ -140,7 +140,8 @@ fn resolve<H: MarketTabHost + ?Sized>(
     if !feed_offers(host.config(), feed_id, Some(&next)) {
         return Err(RollRefusal::TargetNotOffered);
     }
-    if host.open_tab(index).is_some_and(|tab| tab.paper_open()) {
+    let tab = host.open_tab(index);
+    if tab.is_some_and(|tab| tab.paper_open() || tab.leave_block().is_some()) {
         return Err(RollRefusal::PaperNotFlat);
     }
     if host.drawing_gesture_on(feed_id, symbol, &next) {
@@ -299,9 +300,6 @@ fn journal<A: JournalAccess>(access: &mut A, actor: &ActorContext, payload: Valu
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "tab.market.roll",
     title: "Roll the active tab to its next configured contract",
-    reach: "the toolbar's market button, then the roll row of the palette in switch mode; \
-                the feed notice popup's Roll button on a contract the venue no longer lists, \
-                and the same Roll beside the status word and on the empty chart",
     keys: &[
         (
             Source::Authored,

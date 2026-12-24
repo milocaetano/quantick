@@ -39,8 +39,10 @@ use crate::{HeatmapConfig, LiquidityHistory};
 mod growing;
 mod marks;
 mod reductions;
+mod standing;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
+use standing::Standing;
 pub(super) use tiles::ColourKey;
 
 /// Everything a block's content depends on besides its bar's span, compared
@@ -523,8 +525,10 @@ impl HeatBlocks {
         let mut rows = PriceRows::new(ask.grouping, ask.prices);
         let mut heat = SettledHeat::default();
         // Lane form: fresh summary bands, by slot, before the blocks' join.
+        let standing = lane_form.then(|| Standing::of(ask)).flatten();
         let fresh_summary = if lane_form {
-            fresh_lane_heat(ask, &fresh, (&grown, restarted), &mut rows)
+            let standing = standing.as_ref();
+            fresh_lane_heat(ask, &fresh, (&grown, restarted), standing, &mut rows)
         } else {
             Vec::new()
         };
@@ -578,6 +582,9 @@ impl HeatBlocks {
                     .filter(|(index, _)| !tiled_slots.contains(index))
                     .map(|(_, draft)| draft.clone()),
             );
+            if let Some(standing) = &standing {
+                (heat.drafts).extend(standing.bands(ask.timeline, &slots, &mut rows));
+            }
             for (slot, block) in &tiled {
                 let (tile, dropped) =
                     (self.tiles).summary_tile(slot, block, ask, restarted, &mut self.stats);
@@ -828,6 +835,7 @@ fn fresh_lane_heat(
     ask: &HeatAsk<'_>,
     fresh: &[Fresh],
     (grown, restarted): (&[growing::Grown<'_>], i64),
+    standing: Option<&Standing>,
     rows: &mut PriceRows,
 ) -> Vec<(usize, DraftCell)> {
     let timeline = ask.timeline;
@@ -844,26 +852,27 @@ fn fresh_lane_heat(
             summary.insert((slot.index, *price_bucket, *side), (heat, span_ms(slot)));
         }
     }
-    for part in fresh {
-        for piece in &part.pieces {
-            let run = &piece.run;
-            if rows.get(run.price_bucket).is_none() {
+    // A level still open stands through the rest of the bar the book's last
+    // update fell in: a print ahead of the next update is no time it was gone.
+    let unreached = standing.map_or_else(Vec::new, |standing| standing.through_its_bar(timeline));
+    for piece in (fresh.iter().flat_map(|part| &part.pieces)).chain(&unreached) {
+        let run = &piece.run;
+        if rows.get(run.price_bucket).is_none() {
+            continue;
+        }
+        for span in timeline.slots_between(run.start_ms, run.end_ms) {
+            let overlap = run
+                .end_ms
+                .min(span.end_ms)
+                .saturating_sub(run.start_ms.max(span.start_ms));
+            if overlap <= 0 {
                 continue;
             }
-            for span in timeline.slots_between(run.start_ms, run.end_ms) {
-                let overlap = run
-                    .end_ms
-                    .min(span.end_ms)
-                    .saturating_sub(run.start_ms.max(span.start_ms));
-                if overlap <= 0 {
-                    continue;
-                }
-                summary
-                    .entry((span.index, run.price_bucket, run.side))
-                    .or_insert_with(|| (SlotHeat::new(), span_ms(&span)))
-                    .0
-                    .add(piece, overlap);
-            }
+            summary
+                .entry((span.index, run.price_bucket, run.side))
+                .or_insert_with(|| (SlotHeat::new(), span_ms(&span)))
+                .0
+                .add(piece, overlap);
         }
     }
     summary
