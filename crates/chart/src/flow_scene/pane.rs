@@ -7,6 +7,9 @@
 //! about what is drawn where is made here; the window's scene painter only
 //! blits the layers.
 
+mod sides;
+pub use sides::{bubble_layers_apart, depth_layers_apart, painted_apart};
+
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::sync::Arc;
@@ -19,7 +22,7 @@ use quantick_orderflow::kept_screen::{KeptMarks, KeptScreen, MarksFade, retain_m
 use quantick_orderflow::projection::{
     CarriedTape, HeldHeat, PastTape, TapeDotMemory, TapeHorizontalGeometry, held_marks_at,
 };
-use quantick_orderflow::{DotRungMemory, LiveEdge};
+use quantick_orderflow::{DotRungMemory, LaneSide, LiveEdge};
 
 use super::bbo_lines::{BboFade, bbo_lines};
 use super::bubbles::{PaintedBubbles, aggression_bubbles};
@@ -96,6 +99,28 @@ pub(super) fn named_depth_layers(
     pass: &DepthPass<'_>,
     marks: &mut dyn StageMarks,
 ) -> Vec<(FrameStage, SceneLayer)> {
+    depth_half(pass, None, marks)
+}
+
+/// One half of a pane whose halves have a frame each ([`sides`]).
+#[derive(Clone, Copy)]
+struct Half {
+    side: LaneSide,
+    /// Whether the candles, then the tape, show depth-only marks: decided once
+    /// for the paint, each side on its own clock.
+    depth_only: (bool, bool),
+}
+
+/// [`named_depth_layers`], or with `half` only what that half is about: a
+/// memory of the other side is neither read nor moved on. Marks on either side
+/// of the divider still come out, and the caller cuts them at it.
+fn depth_half(
+    pass: &DepthPass<'_>,
+    half: Option<Half>,
+    marks: &mut dyn StageMarks,
+) -> Vec<(FrameStage, SceneLayer)> {
+    let draws = |side: LaneSide| half.is_none_or(|half| half.side == side);
+    let (trail, tape) = (draws(LaneSide::Trail), draws(LaneSide::Tape));
     let layout = pass.layout;
     let chart = layout.chart_rect;
     let held_lane = layout.lane_width_px * f32::from(!pass.tape_live);
@@ -108,12 +133,12 @@ pub(super) fn named_depth_layers(
     .with_clock(pass.kept.now_ms.filter(|_| pass.tape_live))
     .heat_frame();
     let book = FlowFrame {
-        strip: pass.kept.strip,
+        strip: pass.kept.strip.filter(|_| trail),
         ..book
     };
-    let bbo = (pass.kept.bbo_fade)
-        .unwrap_or(&BboFade::default())
-        .step(layout.lane_width_px, pass.frame.live_edge)
+    let first = BboFade::default();
+    let bbo = (tape.then(|| pass.kept.bbo_fade.unwrap_or(&first)))
+        .and_then(|fade| fade.step(layout.lane_width_px, pass.frame.live_edge))
         .filter(|_| pass.bbo_lines);
     let mut layers = Layers::default();
     layers.mark(
@@ -126,11 +151,13 @@ pub(super) fn named_depth_layers(
         screen: pass.kept.screen,
         axis: pass.price_range,
     };
-    let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
-    layers.mark(marks, FrameStage::Coverage, uncovered, depth);
-    let replaced = replaced_heat(layout, pass.frame, pass.style, kept);
-    layers.mark(marks, FrameStage::Coverage, replaced, depth);
-    if let Some(heat) = pass.kept.held {
+    if trail {
+        let uncovered = uncovered_depth(layout, pass.frame, pass.style, kept);
+        layers.mark(marks, FrameStage::Coverage, uncovered, depth);
+        let replaced = replaced_heat(layout, pass.frame, pass.style, kept);
+        layers.mark(marks, FrameStage::Coverage, replaced, depth);
+    }
+    if let Some(heat) = pass.kept.held.filter(|_| tape) {
         let tape = OrderflowRenderStyle {
             depth_layer: false,
             ..pass.style.clone()
@@ -185,9 +212,10 @@ pub(super) fn named_depth_layers(
         layout.lane_width_px,
         pass.frame.live_edge,
     );
-    let (on_candles, on_tape) = match pass.kept.depth_only_zoom {
-        Some(kept) => kept.shows(zoom.0, zoom.1, zoom.2),
-        None => DepthOnlyZoom::default().shows(zoom.0, zoom.1, zoom.2),
+    let (on_candles, on_tape) = match (half, pass.kept.depth_only_zoom) {
+        (Some(half), _) => half.depth_only,
+        (None, Some(kept)) => kept.shows(zoom.0, zoom.1, zoom.2),
+        (None, None) => DepthOnlyZoom::default().shows(zoom.0, zoom.1, zoom.2),
     };
     let depth_only = DepthOnlyMarks {
         tape_pt_per_s: tape_pt_per_s(zoom.1, zoom.2),
@@ -197,7 +225,8 @@ pub(super) fn named_depth_layers(
     };
     let events = Some(liquidity_events(book, cuts, depth_only));
     layers.mark(marks, FrameStage::LiquidityEvents, events, depth);
-    for run in kept_marks(pass.kept.screen, layout, pass.frame) {
+    let kept = trail.then(|| kept_marks(pass.kept.screen, layout, pass.frame));
+    for run in kept.into_iter().flatten() {
         let layout = marks_layout(&run, (layout, pass.price_range));
         let frame = RenderContext::new(&run.projection, layout, pass.style).heat_frame();
         let band = marks_band(&run, layout);
@@ -406,12 +435,23 @@ pub fn bubble_layers(
     measure: &dyn TextMeasure,
     fold_glyph: &str,
 ) -> Vec<SceneLayer> {
+    bubble_half(pass, painted, (measure, fold_glyph), None)
+}
+
+/// [`bubble_layers`], or only what the half `side` is about, as
+/// [`depth_half`] says.
+fn bubble_half(
+    pass: &BubblePass<'_>,
+    painted: &PaintedBubbles,
+    (measure, fold_glyph): (&dyn TextMeasure, &str),
+    side: Option<LaneSide>,
+) -> Vec<SceneLayer> {
     let held = !pass.tape_live && pass.native_tape;
     with_bubble_context(pass, Some(painted), |context, past| {
         // The bubbles that changed: those gone fade out, those new fade in,
         // and nothing else paints the new ones meanwhile.
-        let shown =
-            (pass.layout).slots_within(0..pass.layout.total_bars, pass.layout.history_rect());
+        let bars = (side != Some(LaneSide::Tape)).then_some(pass.layout.total_bars);
+        let shown = (pass.layout).slots_within(0..bars.unwrap_or(0), pass.layout.history_rect());
         let fades = pass.screen.fading_marks(shown);
         let arriving: BTreeSet<u64> = fades.iter().flat_map(MarksFade::arriving).collect();
         let settled = (!arriving.is_empty()).then(|| {
@@ -456,7 +496,8 @@ pub fn bubble_layers(
         };
         // Over the bars this frame was not built over, the bubbles earlier
         // frames drew there stay until one replaces them.
-        for mut run in kept_marks(pass.screen, pass.layout, pass.frame) {
+        let kept = bars.map(|_| kept_marks(pass.screen, pass.layout, pass.frame));
+        for mut run in kept.into_iter().flatten() {
             retain_marks(&mut run.projection, |name| !arriving.contains(&name));
             layers.extend(drawn_before(&run));
         }
@@ -467,6 +508,9 @@ pub fn bubble_layers(
                 prims.for_each(|prim| prim.fade(opacity));
                 layers.extend(part);
             }
+        }
+        if side == Some(LaneSide::Trail) {
+            return layers;
         }
         let edge = context.tape_time.map(|(edge, _)| edge);
         layers.extend(if held {

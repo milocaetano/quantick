@@ -104,6 +104,27 @@ fn each_half_stands_in_with_its_own_frame_and_another_market_drops_both() {
     assert_eq!(gone, [None, None], "another market keeps neither");
 }
 
+/// The tape a change of look replaces is the tape's frame, and the candles'
+/// bubbles FLOW still owes come from the candles'.
+#[test]
+fn a_replaced_look_keeps_a_frame_a_side() {
+    let mut pane = pane_on("WINV26");
+    let (trail, tape) = (frame(&BARS), frame(&BARS));
+    pane.published.trail_frame = Some(Arc::clone(&trail));
+    pane.published.frame = Some(Arc::clone(&tape));
+    let config = pane.config.clone();
+    let style = quantick_orderflow::config::theme::OrderflowRenderStyle::from_config(
+        &config,
+        [0, 0, 0, 255],
+    );
+    *pane.tape_style.get_mut() = Some(style);
+    pane.restart_tape(&config);
+    let outgoing = pane.shown_outgoing().expect("the old look");
+    assert!(Arc::ptr_eq(&outgoing.tape.frame, &tape));
+    let candles = pane.outgoing_candles().expect("the old look");
+    assert!(Arc::ptr_eq(&candles.tape.frame, &trail));
+}
+
 /// The pane asks the worker once per side shown at every paint, whichever
 /// halves show and whether or not they have a frame each.
 #[test]

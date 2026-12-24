@@ -86,7 +86,7 @@ impl OrderflowView {
     }
 
     /// Resolve the topmost displayed L2 heat cell under `position` from the frame the chart
-    /// most recently painted, the candles ending at `history_right` and the tape right of them
+    /// most recently painted there, the candles ending at `history_right` and the tape right of them
     /// and of the strip, as painted. Projection and hit testing share [`Self::projected`]; the
     /// lookup is O(visible cells), only for a cursor snapshot.
     #[allow(clippy::too_many_arguments)]
@@ -99,8 +99,8 @@ impl OrderflowView {
         inverted: bool,
         position: quantick_drawings::Px,
     ) -> Option<FlowCellHit> {
-        let frame = &**self.drawn_frame()?;
         let lane_px = (chart_rect.right - history_right - self.trail_strip_px).max(0.0);
+        let frame = &**self.drawn_frame_at(position.x, chart_rect.right - lane_px)?;
         let layout = self.projected((chart_rect.egui(), viewport, total_bars), frame, lane_px);
         let probe = CellProbe {
             layout: layout.with_inverted(inverted),

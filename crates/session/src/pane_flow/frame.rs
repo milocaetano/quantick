@@ -29,11 +29,11 @@ use super::{OrderflowPane, VisibleBarTimeline, sides};
 
 impl<T: WorkerThreads> OrderflowPane<T> {
     /// Request projection of the visible bar slice for each side shown and
-    /// return one already-built frame to paint the whole pane from. The two
-    /// sides share one price range today, so one frame answers both; once
-    /// their frames differ this is the trail's, and the tape's half must be
-    /// painted from its own published frame instead
-    /// ([`quantick_orderflow::engine::BookPublished::frame_of`]).
+    /// return an already-built frame to paint. The two sides share one price
+    /// range today, so one frame answers both; once their frames differ this
+    /// is the trail's, and the pane keeps the tape's own beside it for
+    /// [`Self::depth_layers`], [`Self::bubble_layers`] and the cursor
+    /// ([`Self::drawn_frame_at`]).
     ///
     /// Never blocks: a heavy projection only delays the next frame swap, not
     /// the UI. Marks where the request and the pending tape's frame end on
@@ -218,7 +218,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The dots a held tape carries onto `edge`'s clock in place of a
     /// projection; none once they leave most of the window bare, where the
     /// groups the pane keeps are drawn instead.
-    fn carried_dots(
+    pub(super) fn carried_dots(
         &self,
         edge: Option<LiveEdge>,
         price_range: (f64, f64),
@@ -266,7 +266,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// and keeps them: the tape never drops the dots it drew. A past tape
     /// folded over the whole window is believed when it holds none, a live one
     /// once no regroup runs.
-    fn project_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
+    pub(super) fn project_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
         *self.tape_style.borrow_mut() = Some(pass.style.clone());
         let painted = pane::painted_bubbles(pass);
         let landed = |painted: &PaintedBubbles| {
@@ -340,9 +340,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// depth pass, which carves around them, and kept for the bubble pass
     /// that paints them ([`Self::painted_bubbles`]).
     pub fn place_bubbles(&self, pass: &BubblePass<'_>) -> Option<Ref<'_, PaintedBubbles>> {
-        let placed = self.project_bubbles(pass);
+        let placed = self.project_halves(pass);
         self.painted_axis.set(Some(pass.price_range));
-        *self.placed.borrow_mut() = Some((frame_key(pass.frame), placed));
+        *self.placed.borrow_mut() = Some((self.halves_key(pass.frame), placed));
         Ref::filter_map(self.placed.borrow(), |placed| {
             placed.as_ref().map(|(_, painted)| painted)
         })
@@ -359,10 +359,10 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// The bubbles the bubble pass paints: those [`Self::place_bubbles`] placed
     /// for this frame, or placed now when no depth pass did.
     pub fn painted_bubbles(&self, pass: &BubblePass<'_>) -> PaintedBubbles {
-        let key = frame_key(pass.frame);
+        let key = self.halves_key(pass.frame);
         match self.placed.borrow_mut().take() {
             Some((placed_for, painted)) if placed_for == key => painted,
-            _ => self.project_bubbles(pass),
+            _ => self.project_halves(pass),
         }
     }
 
@@ -454,7 +454,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         bar_open_ms: Option<i64>,
         forming: Option<&BarFootprint>,
     ) -> Vec<HistogramRow> {
-        let frame = self.last_frame().map(|f| &*f.projection);
+        // The strip stands left of the divider: its rows are the trail's.
+        let trail = self.published.frame_of(LaneSide::Trail);
+        let frame = trail.or(self.last_frame()).map(|f| &*f.projection);
         let footprint = forming.filter(|_| self.config.native_tape());
         let grouping = self.published.base_price_grouping;
         forming_rows(frame, grouping, bar_open_ms, footprint)
@@ -516,13 +518,6 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             },
         );
     }
-}
-
-/// The address of the frame a pass paints, which the bubbles placed for it are
-/// kept under: the pane drops them at every projection, so one frame's
-/// bubbles never reach another's paint.
-fn frame_key(frame: &VisibleOrderflow) -> usize {
-    std::ptr::from_ref(frame) as usize
 }
 
 /// The market time `edge`'s clock shows.

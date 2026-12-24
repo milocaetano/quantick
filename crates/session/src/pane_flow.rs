@@ -159,8 +159,8 @@ macro_rules! orderflow_pane {
             /// The style the tape was last painted in.
             pub(crate) tape_style: RefCell<Option<quantick_orderflow::config::theme::OrderflowRenderStyle>>,
             /// This frame's bubbles as the depth pass placed them, kept for its
-            /// bubble pass, under the address of the frame they were placed for.
-            pub(crate) placed: RefCell<Option<(usize, quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
+            /// bubble pass, under the addresses of the frames they were placed for.
+            pub(crate) placed: RefCell<Option<([usize; 2], quantick_chart::flow_scene::bubbles::PaintedBubbles)>>,
             /// The price axis the last depth pass painted the book on, so the
             /// pointer reads its rows where they were painted.
             pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,

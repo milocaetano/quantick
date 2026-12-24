@@ -17,6 +17,9 @@ use super::OrderflowPane;
 /// The replaced tape and how far it has gone.
 pub(crate) struct Replaced {
     tape: OutgoingTape,
+    /// The candles' half as it was painted, when it had a frame of its own:
+    /// the bubbles FLOW still owes are drawn from it, never from the tape's.
+    candles: Option<OutgoingTape>,
     /// The settings FLOW drew the candles' executions by, when it did.
     flow: Option<Box<HeatmapConfig>>,
     /// The paints it still shows on, counted once its replacement is there.
@@ -68,15 +71,20 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             .get_mut()
             .last_carried((i64::MIN, i64::MAX));
         let flow = (self.flow_execution.replaces_history(before)).then(|| Box::new(before.clone()));
+        let of = |frame: Arc<VisibleOrderflow>| OutgoingTape {
+            frame,
+            style: style.clone(),
+            native: before.native_tape(),
+            until_ms: self.pane_tape.pending().latest_ms(),
+            past: past.clone(),
+            carried: carried.clone(),
+        };
+        let candles = (self.published.trail_frame.clone())
+            .filter(|trail| !Arc::ptr_eq(trail, &frame))
+            .map(&of);
         self.outgoing = Some(Replaced {
-            tape: OutgoingTape {
-                frame,
-                style,
-                native: before.native_tape(),
-                until_ms: self.pane_tape.pending().latest_ms(),
-                past,
-                carried,
-            },
+            tape: of(frame),
+            candles,
             flow_in: flow.is_some(),
             flow,
             left: HELD_CROSSFADE_FRAMES + 1,
@@ -143,6 +151,15 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     fn flow_owes_candles(&self) -> bool {
         self.flow_execution.replaces_history(&self.config)
             && (self.outgoing.as_ref()).is_some_and(|outgoing| !outgoing.flow_in)
+    }
+
+    /// The candles' half of [`Self::shown_outgoing`], for their own pass.
+    pub(super) fn outgoing_candles(&self) -> Option<Outgoing<'_>> {
+        let tape = (self.outgoing.as_ref()).and_then(|outgoing| outgoing.candles.as_ref());
+        self.shown_outgoing().map(|outgoing| Outgoing {
+            tape: tape.unwrap_or(outgoing.tape),
+            ..outgoing
+        })
     }
 
     /// The outgoing tape as the bubble pass takes it.

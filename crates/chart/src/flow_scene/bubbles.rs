@@ -72,6 +72,21 @@ impl PaintedBubbles {
         self.tape.as_ref()
     }
 
+    /// The tape's half of this one beside the candles' half of `candles`,
+    /// `lane` the pane that parts them: each half's cuts and full size are
+    /// its own frame's.
+    #[must_use]
+    pub(super) fn beside(mut self, candles: Self, lane: FlowRect) -> Self {
+        let on_tape = |cut: &BubbleCut| cut.pane.left >= lane.left;
+        self.cuts.retain(on_tape);
+        (self.cuts).extend(candles.cuts.into_iter().filter(|cut| !on_tape(cut)));
+        self.fulls = match (self.fulls, candles.fulls) {
+            (Some(own), Some(theirs)) => Some((own.0, theirs.1)),
+            (own, theirs) => own.or(theirs),
+        };
+        self
+    }
+
     /// No tape, and dots sized as this frame's: for the marks of bars this
     /// frame was not built over, drawn beside it.
     #[must_use]
