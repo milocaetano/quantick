@@ -190,16 +190,17 @@ impl BrokerCore {
         let watching = (self.requests.values()).any(|request| {
             matches!(request.pending, Pending::Watch) && !self.is_overdue(request.sent)
         });
-        let quiet = self.write_block().is_none()
-            && !self.torn
-            && !watching
-            && self.unsettled().next().is_none();
+        let quiet = self.write_block().is_none() && !watching && self.unsettled().next().is_none();
         let reads = self.state_reads;
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
         if !quiet {
             exit.quiet_at = None;
+            return Vec::new();
+        }
+        if self.torn {
+            // Not on this state; the next whole one still counts as later.
             return Vec::new();
         }
         let read_again = *exit.quiet_at.get_or_insert(reads) != reads;
@@ -391,9 +392,11 @@ impl BrokerCore {
             .collect();
     }
 
-    /// The link or the login is gone: absence is counted from its return.
+    /// The link or the login is gone: absence, and how long states are half
+    /// read, are counted from its return.
     pub(super) fn count_absent_anew(&mut self) {
         self.loose.absent.clear();
+        self.torn_since = None;
     }
 
     /// The view the exit was pressed on is gone: it is not finished, on this

@@ -815,3 +815,39 @@ fn a_close_without_a_ticket_that_never_fills_is_said() {
         assert_eq!(desk.venue.in_flight(), 0);
     }
 }
+
+/// A fill half read before an outage and another after it: the second is not
+/// taken for whole because the first is old.
+#[test]
+fn a_half_read_fill_after_an_outage_is_a_new_one() {
+    let mut desk = Desk::new(1);
+    desk.order(-2);
+    desk.order(-3);
+    desk.accept();
+    for outage in [true, false] {
+        let mut later = desk.exchange.queue.split_off(1);
+        let before = (desk.exchange.net, desk.exchange.position);
+        desk.exchange.fill();
+        let after = (desk.exchange.net, desk.exchange.position);
+        desk.exchange.queue.append(&mut later);
+        (desk.exchange.net, desk.exchange.position) = before;
+        desk.exchange.state();
+        desk.poll();
+        (desk.exchange.net, desk.exchange.position) = after;
+        let left = desk.exchange.queue.len();
+        assert_eq!(desk.venue.in_flight(), left + 1, "outage next: {outage}");
+        if outage {
+            desk.exchange.bridge.disconnect();
+            desk.poll();
+            desk.now += 10_000;
+            desk.poll();
+            desk.exchange.bridge.connect("bridge-1");
+            desk.poll();
+            desk.exchange.accept();
+        }
+    }
+    desk.exchange.state();
+    desk.poll();
+    assert_eq!(desk.venue.in_flight(), 0);
+    assert_eq!(desk.net(), -4);
+}
