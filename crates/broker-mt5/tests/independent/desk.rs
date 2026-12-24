@@ -4,6 +4,7 @@
 use quantick_broker_mt5::fake::FakeBridge;
 use quantick_broker_mt5::{BrokerConfig, Mt5Venue};
 use quantick_engine::Side;
+use quantick_trading::reconcile::Mismatch;
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
     VenueRequest,
@@ -29,6 +30,9 @@ pub enum Exit {
     Flatten,
 }
 
+/// As long as the app makes it.
+const TAG: &str = "q12345-1766570000000";
+
 pub struct Desk {
     pub venue: Mt5Venue,
     pub exchange: Exchange,
@@ -39,7 +43,7 @@ pub struct Desk {
 impl Desk {
     pub fn new(net: i64) -> Self {
         let (link, bridge) = FakeBridge::new();
-        let venue = Mt5Venue::new(venue_config("s1"), Box::new(link));
+        let venue = Mt5Venue::new(venue_config(TAG), Box::new(link));
         bridge.connect("bridge-1");
         let mut desk = Self {
             venue,
@@ -142,6 +146,23 @@ impl Desk {
         self.said.extend(events);
     }
 
+    /// The trader acknowledges what the panel shows.
+    pub fn ack(&mut self) -> Result<(), &'static str> {
+        let report = self.venue.reconcile();
+        if report.unacked().any(Mismatch::is_doubt) {
+            BrokerVenue::ack_doubts(&mut self.venue, report.revision)?;
+        }
+        let report = self.venue.reconcile();
+        if report.unacked().next().is_some() {
+            BrokerVenue::ack_reconcile(&mut self.venue, report.revision)?;
+        }
+        Ok(())
+    }
+
+    pub fn doubts(&self) -> usize {
+        self.venue.reconcile().unacked().count()
+    }
+
     pub fn part(&mut self, quantity: i64) {
         self.before_press();
         let events = self
@@ -186,11 +207,15 @@ impl Desk {
         ))
     }
 
+    /// An outcome was called unknown, or a close was said to have no clear
+    /// answer or never to have been sent.
     pub fn said_unknown(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
                 event,
-                VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+                VenueEvent::Notice(
+                    VenueNotice::OutcomeUnknown { .. } | VenueNotice::NotSent { .. }
+                )
             )
         })
     }
@@ -200,7 +225,7 @@ impl Desk {
     }
 
     /// The exit itself was said to be unfinished: its close was refused, not
-    /// sent or not clearly answered, or its cancel never arrived. An entry's
+    /// sent, dropped or not clearly answered, or its cancel never arrived. An entry's
     /// unclear answer says nothing about the exit.
     pub fn exit_said(&self) -> bool {
         let of_exit = |event: &VenueEvent| match event {
@@ -216,6 +241,7 @@ impl Desk {
         self.close_refused() || self.said_changing() || self.said.iter().any(of_exit)
     }
 
+    /// The broker refused a close.
     pub fn close_refused(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
