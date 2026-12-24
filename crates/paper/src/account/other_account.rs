@@ -9,7 +9,11 @@ use super::{LockCloseNotice, PaperAccount};
 impl PaperAccount {
     /// Keep what `event` says of an exit not sent. An entry stays a toast.
     pub(super) fn note_unsent_exit(&mut self, event: &VenueEvent) {
-        if let VenueEvent::Notice(notice @ VenueNotice::OtherAccount { exit: true, .. }) = event {
+        if let VenueEvent::Notice(
+            notice @ (VenueNotice::OtherAccount { exit: true, .. }
+            | VenueNotice::CancelNotSent { .. }),
+        ) = event
+        {
             let said = format!("{notice}.");
             let exits = &mut self.outbox.unsent_exits;
             if !exits.contains(&said) {
@@ -27,7 +31,8 @@ impl PaperAccount {
             return close;
         }
         said.push(
-            "It is not sent again: check the position and its stop on that account.".to_owned(),
+            "It is not sent again: check the position, its stop and its orders on that account."
+                .to_owned(),
         );
         said.extend(close.map(|close| close.message));
         Some(LockCloseNotice {

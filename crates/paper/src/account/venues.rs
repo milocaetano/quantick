@@ -665,6 +665,13 @@ impl PaperAccount {
             .map(|broker| broker.venue.as_ref())
     }
 
+    /// Whose book the chart shows: the simulator's is `None`, and a broker's
+    /// without an account it could read is no one's.
+    pub(crate) fn shown_account(&self) -> Option<Option<AccountKey>> {
+        let broker = self.broker().filter(|_| self.broker_shown())?;
+        Some(broker.account().map(AccountKey::of))
+    }
+
     /// Closes on their way at the venue shown, an exit that waits included.
     #[must_use]
     pub fn closes_in_flight(&self) -> usize {
@@ -854,6 +861,7 @@ impl PaperAccount {
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
                 self.note_broker(&event);
+                self.note_unsent_exit(&event);
                 if let VenueEvent::Closed {
                     trade,
                     broker_account: Some(mode),

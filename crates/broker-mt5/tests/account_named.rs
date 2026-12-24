@@ -218,6 +218,22 @@ fn an_exit_that_waits_is_never_sent_to_the_next_account() {
         let events = log_in(&mut venue, &bridge, &long(OTHER));
         assert!(notices(&events).contains(&VenueNotice::AccountChanged));
         assert!(!venue.core().exit_waits(), "{what} waits no more");
+        let forgotten = notices(&events)
+            .into_iter()
+            .filter_map(|notice| match notice {
+                VenueNotice::CancelNotSent { order, made_for } => Some((order, made_for)),
+                _ => None,
+            });
+        let forgotten: Vec<_> = forgotten.collect();
+        if what == "a cancel behind its ticket" {
+            let [(order, made_for)] = forgotten.as_slice() else {
+                panic!("said once: {forgotten:?}");
+            };
+            assert!(order.contains("(buy 1 WINZ26 @ 123000)"), "{order}");
+            assert_eq!(made_for, &format!("{LOGIN} at Broker-DEMO"));
+        } else {
+            assert!(forgotten.is_empty(), "{what}: {forgotten:?}");
+        }
         for (ticket, line) in (900..).zip(&sent) {
             // The first account's answers still arrive.
             bridge.push(&reply(line["id"].as_str().unwrap(), 10009, "done", ticket));

@@ -14,6 +14,7 @@ use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
     OwnElsewhere, Pending, Unanswered, accepted,
     exit::{Closing, is_whole, unsure},
+    kill::name_of,
     signed,
 };
 use crate::account::facts_from_line;
@@ -551,6 +552,7 @@ impl BrokerCore {
             .is_some_and(|known| !known.same_account(&facts));
         if changed {
             self.drop_exit(events);
+            events.extend(self.cancels_not_sent());
             self.forget_symbol_view();
             self.deals.baselined = false;
             self.recon.listed.clear();
@@ -566,6 +568,28 @@ impl BrokerCore {
         self.known_account = Some(facts.clone());
         self.account = Some(facts);
         changed
+    }
+
+    /// The cancels that still wait for a ticket, about to be forgotten with the
+    /// account they were asked on.
+    fn cancels_not_sent(&self) -> Vec<VenueEvent> {
+        let Some(facts) = &self.known_account else {
+            return Vec::new();
+        };
+        (self.working.iter())
+            .filter(|order| self.cancel_on_ack.contains_key(&order.id))
+            .map(|order| {
+                let (id, side, volume) = (order.id, order.side.as_str(), order.quantity);
+                let price = order
+                    .price
+                    .map_or(String::new(), |price| format!(" @ {price}"));
+                let symbol = &self.config.symbol;
+                VenueEvent::Notice(VenueNotice::CancelNotSent {
+                    order: format!("order {id} ({side} {volume} {symbol}{price})"),
+                    made_for: account_text(&name_of(facts)),
+                })
+            })
+            .collect()
     }
 
     pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
@@ -1080,15 +1104,18 @@ pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectRea
     }
 }
 
+fn account_text(account: &HaltedAccount) -> String {
+    format!("{} at {}", account.login, account.server)
+}
+
 /// Which account a request the bridge refused over it was made for, and which
 /// one is logged in.
 fn other_account(reply: &Reply, request: &Unanswered) -> Option<VenueEvent> {
     let refused = wire::ACCOUNT_REFUSED.contains(&reply.code.as_deref()?);
-    let name = |account: &HaltedAccount| format!("{} at {}", account.login, account.server);
     refused.then_some(VenueEvent::Notice(VenueNotice::OtherAccount {
         request: request.pending.request()?,
-        made_for: request.made_for.as_ref().map(name),
-        logged_in: reply.logged_in.as_ref().map(name),
+        made_for: request.made_for.as_ref().map(account_text),
+        logged_in: reply.logged_in.as_ref().map(account_text),
         exit: request.exit,
     }))
 }

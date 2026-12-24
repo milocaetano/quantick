@@ -421,6 +421,8 @@ pub enum VenueNotice {
         logged_in: Option<String>,
         exit: bool,
     },
+    /// The cancel of `order` still waited for its ticket when the login changed.
+    CancelNotSent { order: String, made_for: String },
     /// An exit was pressed while an order was still on its way: the rest of it
     /// waits for that order.
     ExitWaits,
@@ -498,6 +500,10 @@ impl std::fmt::Display for VenueNotice {
                     ),
                 }
             }
+            Self::CancelNotSent { order, made_for } => write!(
+                f,
+                "nothing was sent: the cancel of {order} never reached the broker - it was for account {made_for}, where the order may still be resting"
+            ),
             Self::ExitWaits => write!(
                 f,
                 "an order is still on its way - the exit closes what is left as soon as it is answered"

@@ -47,6 +47,32 @@ fn an_exit_not_sent_stays_up_after_the_account_change_is_said() {
     }
 }
 
+/// The login change parks the venue, and what is left there still takes exits.
+#[test]
+fn an_exit_not_sent_from_a_parked_broker_is_said_too() {
+    let cancel = VenueEvent::Notice(VenueNotice::CancelNotSent {
+        order: "order #3 (buy 1 LOCKX @ 9000)".into(),
+        made_for: "51234567 at XPMT5-PRD".into(),
+    });
+    for (said, part) in [
+        (not_sent(VenueRequest::Stops, true), "7 at OTHER-1"),
+        (cancel, "where the order may still be resting"),
+    ] {
+        for parked in [false, true] {
+            let dir = ScratchDir::new("account-exit-not-sent-parked");
+            let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+            if parked {
+                account.park_broker();
+            }
+            script.borrow_mut().said = vec![said.clone()];
+            let popup = frame(&mut account, 0).expect("said in the popup");
+            for part in [part, "never reached the broker", "51234567 at XPMT5-PRD"] {
+                assert!(popup.message.contains(part), "{part}: {popup:?}");
+            }
+        }
+    }
+}
+
 #[test]
 fn an_entry_not_sent_is_a_toast_with_both_accounts() {
     let dir = ScratchDir::new("account-entry-not-sent");

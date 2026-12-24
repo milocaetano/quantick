@@ -3,7 +3,7 @@
 //! sent. A 900 px pane over 1,380 points, as WING27 auto-fits.
 
 use quantick_engine::Side;
-use quantick_trading::{BracketTarget, EntryKind, TradeMode};
+use quantick_trading::{Bracket, BracketTarget, EntryKind, TradeMode};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
@@ -268,6 +268,58 @@ fn a_still_hand_sends_the_price_it_was_shown() {
             });
             assert!(rests || guards, "{what}: the venue holds {said}");
         }
+    }
+}
+
+/// The other account holds a position of its own at the same place: the line
+/// taken on the first is dropped, not let go on the second.
+#[test]
+fn a_line_taken_on_one_account_is_never_let_go_on_another() {
+    for (login, server, sends) in [
+        (None, None, true),
+        (Some(7), None, false),
+        (None, Some("OTHER-1"), false),
+    ] {
+        let dir = ScratchDir::new("still-hand-login");
+        let mut account = account(&dir, false);
+        let (venue, script) = crate::fake_broker::broker(TradeMode::Demo);
+        account.attach_broker(venue);
+        account.seed(&print(0, MARK));
+        let stop = Bracket::whole(Some(Decimal::from(187_500)), None);
+        let mark = Decimal::from(MARK);
+        let env = Desk::default().account_env(&account, Side::Buy, mark);
+        assert!(account.market(Side::Buy, mark, stop, &env));
+        account.on_trade(&print(1, MARK));
+        let mut line = Line {
+            what: "position stop",
+            account,
+            desk: Desk::default(),
+            press: Point::new(400.0, PRESSED.y(187_500.0) + 6.0),
+            pull: 40.0,
+            level: Some(187_500),
+        };
+        let hand = line.pull();
+        {
+            let mut script = script.borrow_mut();
+            (script.login, script.server) = (login, server);
+        }
+        let _ = line.account.poll_broker(1_000);
+        assert!(line.account.venue().position().is_some());
+        let let_go = |line: &mut Line, at| {
+            let frame = released(at);
+            (line.desk)
+                .handle_input(&line.account, &frame, Some(&PRESSED))
+                .command
+        };
+        let command = let_go(&mut line, hand);
+        assert_eq!(
+            command.is_some(),
+            sends,
+            "{login:?} {server:?}: {command:?}"
+        );
+        // The next one, taken on the account now shown, goes.
+        let hand = line.pull();
+        assert!(let_go(&mut line, hand).is_some());
     }
 }
 
