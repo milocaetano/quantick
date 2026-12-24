@@ -118,12 +118,15 @@ fn a_close_due_on_one_login_waits_while_another_is_in() {
         assert_eq!(day.closes(), 0, "{:?}", day.exchange.log);
         let other = day.at(WIN).take_lock_close().expect("said");
         assert!(other.message.contains("is not sent"), "{other:?}");
+        assert!(other.message.contains("still goes out once"), "{other:?}");
         day.exchange.bridge.disconnect();
         day.second(false);
         day.exchange.other_login = false;
         day.exchange.bridge.connect("bridge-1");
         day.second(state_with_the_link);
         day.second(true);
+        let tried = day.at(WIN).take_lock_close().expect("said too");
+        assert_eq!(tried.title, "REAL: the lock tried to close WINZ26");
         day.fill_the_one_close();
     }
 }

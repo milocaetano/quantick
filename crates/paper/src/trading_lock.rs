@@ -538,6 +538,8 @@ pub struct DueAccount {
     pub of: Option<AccountFacts>,
     /// The accounts on which the trader was told that nothing is sent.
     pub said_on: BTreeSet<Option<AccountKey>>,
+    /// The trader was told that it is not sent: its sending is said too.
+    pub told: bool,
 }
 
 /// The rules wanted, the day in force and the time told. See the module docs.

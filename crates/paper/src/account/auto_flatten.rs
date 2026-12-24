@@ -91,12 +91,27 @@ impl PaperAccount {
     /// The one broker venue is on another account, whose position says nothing
     /// about this close: said once, and no longer followed.
     fn leave_lock_close(&mut self) {
+        let asset = self.lock_at().asset.to_owned();
         for route in [Route::Demo, Route::Real] {
             let Some((lock, close)) = self.followed_close(route) else {
                 continue;
             };
             lock.follow_close(route, None);
             let symbol = close.symbol;
+            let at = RouteAsset {
+                route,
+                asset: &asset,
+            };
+            let due = lock.due_account(at).filter(|_| symbol == self.symbol);
+            let still = if due.as_ref().is_some_and(|due| due.of.is_some()) {
+                " It still goes out once if the first account is back today."
+            } else {
+                ""
+            };
+            if let Some(mut due) = due {
+                due.told = true;
+                lock.keep_due_account(at, due);
+            }
             // Never sent: its wait for a result has not begun.
             let how = if !close.on_its_way && close.told_ms.is_none() {
                 "not sent"
@@ -106,7 +121,7 @@ impl PaperAccount {
             self.say_lock_close(
                 format!("{}: close of {symbol} {how}", route.word()),
                 format!(
-                    "The lock's close of {symbol} is {how}: the broker account changed. Check that account in the terminal."
+                    "The lock's close of {symbol} is {how}: the broker account changed.{still} Check that account in the terminal."
                 ),
                 false,
             );
@@ -300,7 +315,7 @@ impl PaperAccount {
         let Some(fired) = lock.flatten_due(at) else {
             return;
         };
-        let told = (lock.due_account(at)).is_some_and(|due| !due.said_on.is_empty());
+        let told = (lock.due_account(at)).is_some_and(|due| due.told);
         if !self.due_here(&lock, at) || self.flattened_for == Some(fired) || self.is_flat() || waits
         {
             return;
@@ -366,7 +381,7 @@ impl PaperAccount {
         let message = match (&due.of, here) {
             (Some(of), Some(here)) if of.same_account(here) => return true,
             (Some(of), Some(_)) if !self.is_flat() => format!(
-                "The trading lock fired on {symbol} on account {} at {}. Another account is logged in, so nothing was sent. A close still due there goes out once if that account is back today. Check both in the terminal and close by hand, or press Flatten, what has to be closed.",
+                "The trading lock fired on {symbol} on account {} at {}. Another account is logged in, so nothing was sent. The lock closes nothing on this one today. A close still due there goes out once if that account is back today. Check both in the terminal and close by hand, or press Flatten, what has to be closed.",
                 of.login, of.server
             ),
             (Some(_), _) => return false,
@@ -376,6 +391,7 @@ impl PaperAccount {
         };
         if due.said_on.insert(here.map(AccountKey::of)) {
             let title = format!("{}: the lock sent no close for {symbol}", at.route.word());
+            due.told = true;
             lock.keep_due_account(at, due);
             self.say_lock_close(title, message, false);
         }
