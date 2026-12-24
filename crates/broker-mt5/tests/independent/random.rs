@@ -40,6 +40,18 @@ pub fn try_all<S: Strategy>(
         },
         |seed| seed.parse().unwrap(),
     );
+    try_from(first, name, batches, cases, strategy, run);
+}
+
+/// The same from the seed `first`.
+fn try_from<S: Strategy>(
+    first: u64,
+    name: &str,
+    batches: u64,
+    cases: u32,
+    strategy: &S,
+    run: impl Fn(&S::Value) -> Result<(), String>,
+) {
     let began = Instant::now();
     let mut failures = Vec::new();
     for seed in first..first + batches {
@@ -282,19 +294,7 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
         }
         let quiet = desk.venue.in_flight() == 0 && !desk.venue.exit_waits();
         if quiet && desk.forgotten_orders() > 0 && !desk.said_unknown() {
-            let case = format!("FORGOTTEN {start}, {steps:?}, {after:?}: {}", desk.log());
-            // Known, #2348: a fill whose deal the terminal lists late.
-            if !steps
-                .iter()
-                .any(|step| matches!(step, Step::Withhold(true)))
-            {
-                return Err(case);
-            }
-            if seen.forgotten.get() == 0 {
-                log(&case);
-            }
-            count(&seen.forgotten);
-            return Ok(());
+            return Err(format!("a forgotten order rests: {}", desk.log()));
         }
         desk.settle();
         let end = desk.flat();
@@ -323,14 +323,6 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             said = true;
         }
         let shown = desk.shown() == desk.exchange.net && !crossed;
-        // Known, #2348: the forgotten rest filled meanwhile.
-        let late_deals = steps
-            .iter()
-            .any(|step| matches!(step, Step::Withhold(true)));
-        if limits && late_deals && shown {
-            count(&seen.forgotten);
-            return Ok(());
-        }
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
         }
@@ -343,7 +335,6 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
 struct Seen {
     pressed_again: Cell<u32>,
     ghosts: Cell<u32>,
-    forgotten: Cell<u32>,
     limit_in_doubt: Cell<u32>,
 }
 
@@ -395,15 +386,45 @@ fn whatever_the_limits_do_the_last_flatten_ends_flat() {
 /// And the terminal lists their deals late.
 #[test]
 fn whatever_late_deals_do_to_limits_the_last_flatten_ends_flat() {
+    sessions("late limits", late_limits(), None);
+}
+
+fn late_limits() -> impl Strategy<Value = Step> {
     let late = any::<bool>().prop_map(Step::Withhold);
-    let step = prop_oneof![3 => press(), 3 => limit(), 5 => market(), 2 => late];
-    sessions("late limits", step, None);
+    prop_oneof![3 => press(), 3 => limit(), 5 => market(), 2 => late]
+}
+
+/// The seeds that once ended with an order forgotten, or with a part left open
+/// and not said.
+#[test]
+fn the_seeds_that_forgot_an_order_end_flat() {
+    let seen = Seen::default();
+    let strategy = (
+        -3_i64..=3,
+        prop::collection::vec(late_limits(), 1..18),
+        prop::collection::vec(Just(Step::Pump).boxed(), 0..1),
+    );
+    for first in [
+        1_798_100_640_632_664_893,
+        1_798_101_127_790_980_900,
+        1_798_101_741_813_867_501,
+    ] {
+        let name = format!("late limits again from {first}");
+        try_from(
+            first,
+            &name,
+            2,
+            CASES,
+            &strategy,
+            |(start, steps, after)| session(*start, steps, after, &seen),
+        );
+    }
 }
 
 /// A limit of 2 fills 1 and the terminal lists that deal one state late. What
 /// still rests at the broker, what the app shows of it and what Flatten does.
 #[test]
-fn a_limit_whose_first_deal_is_late_is_only_looked_at() {
+fn a_limit_whose_first_deal_is_late_is_not_forgotten() {
     use Step::{Fill, Limit, Pump, Withhold};
     for start in [0, 3] {
         let mut desk = Desk::new(start);
@@ -434,6 +455,18 @@ fn a_limit_whose_first_deal_is_late_is_only_looked_at() {
             desk.shown(),
             desk.said
         ));
+        assert_eq!(shown, resting, "from {start}: before the Flatten");
+        assert_eq!(desk.forgotten_orders(), 0, "from {start}: after it");
+        assert_eq!(
+            desk.exchange
+                .queue
+                .iter()
+                .filter(|o| o.kind == "limit")
+                .count(),
+            0
+        );
+        desk.settle();
+        assert_eq!(desk.flat(), Ok(()), "from {start}");
     }
 }
 
