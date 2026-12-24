@@ -66,7 +66,6 @@ use quantick_operability::{Mapping, Source, UiBehaviour};
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "orderflow.tape.opening_scale.set",
     title: "Choose whether the first recorded burst sets Tape or FLOW region size references",
-    reach: "Bubbles settings for Tape; tick FLOW chart layers, Bubbles, Ignore first recorded burst in regional scale for the independent pane preference",
     keys: &[(
         Source::Authored,
         "opening-scale preferences are checkboxes inside the volume-dot settings and the tick FLOW Bubbles layer menu",

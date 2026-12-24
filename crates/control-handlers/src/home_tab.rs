@@ -111,7 +111,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "home.show",
         title: "Show the Home tab",
-        reach: "first tab of the market title strip, Ctrl+1, Ctrl+Shift+H",
         keys: &[
             (Source::TabAction, "Home"),
             (Source::Hotkey, "HOME_SHORTCUT"),
@@ -122,7 +121,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "home.leave",
         title: "Leave the Home tab",
-        reach: "the active market's chip, Ctrl+Tab and Ctrl+Shift+Tab while Home shows",
         keys: &[(
             Source::Authored,
             "market chip click and tab cycling while Home shows",
