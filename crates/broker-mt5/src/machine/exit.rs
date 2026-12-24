@@ -27,6 +27,8 @@ pub(super) struct WaitingExit {
     doubt: bool,
     /// The state count when nothing was unsettled any more.
     quiet_at: Option<u64>,
+    /// A Flatten: a resting order that turns up meanwhile is cancelled too.
+    orders: bool,
 }
 
 /// One order or close that may still change the position by `left`.
@@ -97,9 +99,13 @@ impl BrokerCore {
             let vanished = absent.is_some_and(|at| at.is_none() || !self.is_overdue(*at));
             vanished || self.cancel_sent(order.id)
         });
-        let orders = (self.entries.iter())
-            .chain(resting)
-            .map(|order| Unsettled::order(order.side, order.quantity));
+        let orders = (self.entries.iter()).chain(resting).map(|order| {
+            // A fill whose deal is not read yet may not be in the
+            // position shown either: it still counts.
+            let left = self.ids.left.get(&order.id).copied();
+            let most = left.unwrap_or_default().max(order.quantity);
+            Unsettled::order(order.side, most)
+        });
         let sent = (self.requests.values()).filter_map(|request| match request.pending {
             Pending::Close { side, volume } if !volume.is_zero() => {
                 Some(Unsettled::close(side, volume))
@@ -153,6 +159,20 @@ impl BrokerCore {
             .filter(|id| !self.cancel_sent(*id))
             .collect();
         for id in ids {
+            self.cancel_working(id, CancelReason::Flatten);
+        }
+    }
+
+    /// The exit that waits is a Flatten.
+    pub(super) fn exit_takes_orders(&mut self) {
+        if let Some(exit) = &mut self.exit {
+            exit.orders = true;
+        }
+    }
+
+    /// Cancel `id`, which the broker just listed, if a Flatten waits.
+    pub(super) fn cancel_late(&mut self, id: OrderId) {
+        if self.exit.as_ref().is_some_and(|exit| exit.orders) {
             self.cancel_working(id, CancelReason::Flatten);
         }
     }
