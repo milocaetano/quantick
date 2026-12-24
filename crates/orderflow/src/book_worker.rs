@@ -530,4 +530,7 @@ mod unwatched_tests;
 mod held_fold_tests;
 
 #[cfg(test)]
+mod pieces_tests;
+
+#[cfg(test)]
 mod progress_tests;
