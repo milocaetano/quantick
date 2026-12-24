@@ -13,7 +13,8 @@
 //! simulator's is marked on its own account. A broker shown with no link or
 //! reconnecting gets it once it can take a write and sent a state, since
 //! nothing reached it; refused because another account is logged in or none
-//! could be read, it is due again (`other_account.rs`). It goes only to the
+//! could be read, it is due again (`other_account.rs`) until that account
+//! shows nothing open and nothing working. It goes only to the
 //! account it fired on: another, or any if none was known, gets nothing, and
 //! that is said.
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
@@ -24,11 +25,12 @@ use quantick_trading::{
 };
 
 use super::PaperAccount;
+use super::other_account::NOT_AFTER_A_RESTART;
 use crate::route::{AccountKey, Route};
 use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 
 /// What the lock's notice adds on a broker route.
-const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the position by hand";
+const IF_REFUSED: &str = " - if the broker refuses it, close the position by hand";
 
 /// What a refused close adds while the position is shown open.
 const NOT_RESENT: &str =
@@ -302,23 +304,24 @@ impl PaperAccount {
             if route.is_broker() && lock.flatten_due(at).is_some() {
                 let due = DueAccount {
                     of: self.broker().and_then(BrokerVenue::account).cloned(),
+                    symbol: (!self.is_flat()).then(|| self.symbol.clone()),
                     ..DueAccount::default()
                 };
                 lock.keep_due_account(at, due);
             }
-            let sent_once =
+            let if_refused =
                 if route.is_broker() && !self.is_flat() && lock.flatten_due(at).is_some() {
-                    SENT_ONCE
+                    IF_REFUSED
                 } else {
                     ""
                 };
-            self.set_toast(format!("{}: {sentence}{sent_once}", route.word()));
+            self.set_toast(format!("{}: {sentence}{if_refused}", route.word()));
             if held && lock.flatten_due(at).is_some() && waits {
                 let symbol = self.symbol.clone();
                 self.say_lock_close(
                     format!("{}: {symbol} is open, nothing was sent", route.word()),
                     format!(
-                        "The trading lock fired on {symbol}, but the broker link is down or only just back: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand."
+                        "The trading lock fired on {symbol}, but the broker link is down or only just back: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand.{NOT_AFTER_A_RESTART}"
                     ),
                     false,
                 );
@@ -336,10 +339,12 @@ impl PaperAccount {
         let told = (lock.due_account(at)).is_some_and(|due| due.told);
         if !self.due_here(&lock, at)
             || (!route.is_broker() && self.flattened_for == Some(fired))
-            || self.is_flat()
             || waits
         {
             return;
+        }
+        if self.is_flat() {
+            return self.drop_due(&lock, at);
         }
         if route.is_broker() && !lock.claim_flatten(at) {
             return;
@@ -347,9 +352,8 @@ impl PaperAccount {
         self.flattened_for = Some(fired);
         if held {
             let symbol = self.symbol.clone();
-            let said = told
-                || (lock.followed_close(route))
-                    .is_some_and(|waits| waits.said && waits.symbol == symbol);
+            let waited = (lock.followed_close(route)).filter(|waits| waits.symbol == symbol);
+            let said = told || waited.as_ref().is_some_and(|waits| waits.said);
             if said {
                 self.say_lock_close(
                     format!("{}: the lock tried to close {symbol}", route.word()),
@@ -363,6 +367,7 @@ impl PaperAccount {
                 symbol,
                 on_its_way: true,
                 said,
+                uncancelled: waited.map_or_else(Vec::new, |waits| waits.uncancelled),
                 ..FollowedClose::default()
             };
             lock.follow_close(route, Some(sent));

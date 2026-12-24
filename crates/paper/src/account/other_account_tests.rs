@@ -220,19 +220,116 @@ fn the_locks_close_refused_over_the_account_goes_to_no_other_account() {
     }
 }
 
+fn cancel_not_sent(order: u64) -> VenueEvent {
+    VenueEvent::Notice(VenueNotice::CancelNotSent {
+        order: format!("order #{order} (buy 1 LOCKX @ 9000)"),
+        made_for: "51234567 at XPMT5-PRD".into(),
+    })
+}
+
 /// The lock cancels an order first: refused, nothing of its flatten was sent.
 #[test]
 fn a_refused_cancel_of_the_locks_flatten_gives_it_back_too() {
     let dir = ScratchDir::new("account-lock-cancel-again");
     let (mut account, _lock, script) = lock_sent_its_close(&dir);
-    let cancel = VenueEvent::Notice(VenueNotice::CancelNotSent {
-        order: "order #3 (buy 1 LOCKX @ 9000)".into(),
-        made_for: "51234567 at XPMT5-PRD".into(),
-    });
-    script.borrow_mut().said = vec![cancel.clone(), cancel];
+    script.borrow_mut().said = vec![cancel_not_sent(3), cancel_not_sent(3)];
     let popup = frame(&mut account, 0).expect("said");
     assert!(popup.message.contains("tries to close LOCKX again"));
     assert!(!popup.message.contains("press again"), "{popup:?}");
     let _ = frame(&mut account, 1_000);
     assert_eq!(script.borrow().flattens, 2);
+}
+
+/// The order may still rest: said in the popup whatever the close does, beside
+/// one unanswered, one refused by the broker and one the lock has back.
+#[test]
+fn a_cancel_not_sent_always_reaches_the_popup_and_contradicts_nothing() {
+    for case in ["unanswered", "refused", "due again"] {
+        let dir = ScratchDir::new("account-lock-cancel-said");
+        let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+        script.borrow_mut().loses_flattens = case != "unanswered";
+        account.on_trade(&print(3, 8_900));
+        let first = match case {
+            "unanswered" => vec![],
+            "refused" => vec![close_refused()],
+            _ => refused_unread(),
+        };
+        script.borrow_mut().said = first;
+        script.borrow_mut().silent = true;
+        let _ = frame(&mut account, 0);
+        for order in [3, 4] {
+            script.borrow_mut().said = vec![cancel_not_sent(order)];
+            let popup = frame(&mut account, 100).expect("said");
+            assert_eq!(popup.title, EXIT_NOT_SENT, "kept beside the next one");
+            assert!(!popup.update, "{case}: raised");
+            let named = format!("order #{order} (buy 1");
+            for part in [named.as_str(), "cancel it there if it still rests"] {
+                assert!(popup.message.contains(part), "{case}, {part}: {popup:?}");
+            }
+            assert!(!popup.message.contains("is sent again"), "{popup:?}");
+            script.borrow_mut().said = vec![cancel_not_sent(order)];
+            assert_eq!(frame(&mut account, 200), None, "{case}: once");
+        }
+    }
+}
+
+/// The cancel's refusal comes one poll before the close's.
+#[test]
+fn a_cancel_refused_before_the_close_and_the_close_refused_say_the_same() {
+    let dir = ScratchDir::new("account-lock-cancel-then-close");
+    let (mut account, _lock, script) = lock_sent_its_close(&dir);
+    script.borrow_mut().silent = true;
+    script.borrow_mut().said = vec![cancel_not_sent(3)];
+    let first = frame(&mut account, 0).expect("the cancel");
+    script.borrow_mut().said = refused_unread();
+    let second = frame(&mut account, 100);
+    for popup in [Some(first), second].into_iter().flatten() {
+        assert!(!popup.message.contains("press again"), "{popup:?}");
+    }
+    script.borrow_mut().silent = false;
+    let _ = frame(&mut account, 1_000);
+    assert_eq!(script.borrow().flattens, 2);
+}
+
+#[test]
+fn a_position_closed_by_hand_before_the_second_try_leaves_nothing_due() {
+    let dir = ScratchDir::new("account-lock-closed-by-hand");
+    let (mut account, _lock, script) = lock_sent_its_close(&dir);
+    script.borrow_mut().said = refused_unread();
+    let popup = frame(&mut account, 0).expect("said");
+    assert!(popup.message.contains("If Quantick is closed"), "{popup:?}");
+    script.borrow_mut().flat = true;
+    let said: Vec<_> = (1..5)
+        .filter_map(|at| frame(&mut account, at * 1_000))
+        .collect();
+    let titles: Vec<_> = said.iter().map(|said| said.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        ["REAL: LOCKX is closed"],
+        "the popup is brought up to date"
+    );
+    script.borrow_mut().flat = false;
+    for at in 5..20 {
+        assert_eq!(frame(&mut account, at * 1_000), None);
+    }
+    assert_eq!(script.borrow().flattens, 1, "a later position is not its");
+}
+
+/// An order that still rests, or a state from before the refusal, ends nothing.
+#[test]
+fn a_close_stays_due_until_a_fresh_state_shows_nothing_open_or_working() {
+    let dir = ScratchDir::new("account-lock-due-kept");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().loses_flattens = true;
+    account.on_trade(&print(3, 8_900));
+    script.borrow_mut().said = refused_unread();
+    script.borrow_mut().silent = true;
+    script.borrow_mut().flat = true;
+    for at in 0..5 {
+        let _ = frame(&mut account, at * 1_000);
+    }
+    script.borrow_mut().flat = false;
+    script.borrow_mut().silent = false;
+    let _ = frame(&mut account, 6_000);
+    assert_eq!(script.borrow().flattens, 2, "still due: nothing was read");
 }

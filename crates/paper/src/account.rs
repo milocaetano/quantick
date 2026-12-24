@@ -119,6 +119,8 @@ pub struct AccountResponse {
     pub lock_close: Option<LockCloseNotice>,
     /// Exits not sent because another account is logged in, for the same popup.
     pub(crate) unsent_exits: Vec<String>,
+    /// Cancels not sent while the lock's close was followed, for it too.
+    pub(crate) unsent_cancels: Vec<String>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.

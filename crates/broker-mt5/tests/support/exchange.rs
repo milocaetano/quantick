@@ -25,6 +25,8 @@ pub const MAGIC: u64 = 7_710_001;
 pub enum Answer {
     Accept,
     Refuse,
+    /// The bridge cannot read the account: nothing is sent.
+    Unread,
     /// 10012: nobody knows. It goes out this many milliseconds later, or never.
     Timeout(Option<i64>),
 }
@@ -224,6 +226,10 @@ impl Exchange {
                 self.log.push(format!("{kind} {signed} refused"));
                 json!({"retcode": 10006, "comment": "Request rejected", "order": 0})
             }
+            Answer::Unread => json!({
+                "retcode": null, "code": "account.unread", "error": "the account could not be read",
+                "logged_in": null,
+            }),
             Answer::Timeout(goes_out) => {
                 self.log
                     .push(format!("{kind} {signed} timeout {goes_out:?}"));

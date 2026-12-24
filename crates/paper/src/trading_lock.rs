@@ -528,6 +528,8 @@ pub struct FollowedClose {
     /// The time told last, and how long the result was waited for.
     pub told_ms: Option<i64>,
     pub waited_ms: i64,
+    /// What the trader was told of the cancels that never reached the broker.
+    pub uncancelled: Vec<String>,
 }
 
 /// Whose a broker route's due flatten is, until it is sent.
@@ -536,6 +538,8 @@ pub struct DueAccount {
     /// The account the lock fired on: no other gets the close. `None` if none
     /// was known, and then none gets it.
     pub of: Option<AccountFacts>,
+    /// Where something was open or working when it fired.
+    pub symbol: Option<String>,
     /// The accounts on which the trader was told that nothing is sent.
     pub said_on: BTreeSet<Option<AccountKey>>,
     /// The trader was told that it is not sent: its sending is said too.
