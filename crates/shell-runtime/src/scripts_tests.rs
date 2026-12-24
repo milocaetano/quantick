@@ -722,3 +722,16 @@ fn measure_a_small_hook_call_through_its_thread() {
         times[times.len() - 1]
     );
 }
+
+#[test]
+fn a_detached_job_runs_off_the_calling_thread() {
+    let (sent, ran) = std::sync::mpsc::channel();
+    let caller = std::thread::current().id();
+    script_runtime().detach(Box::new(move || {
+        let _ = sent.send(std::thread::current().id());
+    }));
+    let on = ran
+        .recv_timeout(Duration::from_secs(10))
+        .expect("the job ran");
+    assert_ne!(on, caller, "the warm-up never holds the caller's frame");
+}

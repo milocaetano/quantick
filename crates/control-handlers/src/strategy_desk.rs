@@ -178,6 +178,9 @@ pub enum Link {
 #[serde(rename_all = "snake_case")]
 pub enum DeskState {
     Watching,
+    /// Armed, still running its warm-up: it judges no bar, so it rings and
+    /// places nothing yet; `status` says how far it got.
+    WarmingUp,
     /// Rings and places nothing, still reading closes.
     Paused,
     /// Stopped until `strategy.desk.arm`; `ended_reason` says why.
@@ -979,6 +982,7 @@ fn group(group: &desk::DeskGroup<DrawingId>) -> DeskGroup {
 fn row(row: &desk::DeskRow<DrawingId>) -> DeskRow {
     let (state, ended_reason) = match &row.state {
         desk::DeskState::Watching => (DeskState::Watching, None),
+        desk::DeskState::WarmingUp => (DeskState::WarmingUp, None),
         desk::DeskState::Paused => (DeskState::Paused, None),
         desk::DeskState::Ended { reason } => (DeskState::Ended, Some(reason.clone())),
     };

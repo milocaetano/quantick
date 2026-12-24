@@ -43,7 +43,7 @@ fn instances<D: Copy>(
                 repeat: input.repeat,
                 ..ArmSpec::alarm(side)
             };
-            ScriptInstance::arm(0, &script, spec, &[])
+            ScriptInstance::arm(0, &script, spec, Vec::new())
         })
         .collect();
     Ok((script, alarms))

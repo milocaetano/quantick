@@ -166,6 +166,9 @@ pub struct ScriptStrategy {
 #[serde(rename_all = "snake_case")]
 pub enum ScriptStrategyState {
     Watching,
+    /// Armed, still running its warm-up off the frame: it judges no bar, so
+    /// it rings and places nothing yet; `status` says how far it got.
+    WarmingUp,
     Disarmed,
 }
 
@@ -660,10 +663,12 @@ pub(crate) fn strategy(reading: &ScriptReading<DrawingId>) -> ScriptStrategy {
             Side::Sell => ActionSide::Sell,
         },
         placement: placement(reading.place),
-        state: if reading.disarm_reason.is_none() {
-            ScriptStrategyState::Watching
-        } else {
+        state: if reading.disarm_reason.is_some() {
             ScriptStrategyState::Disarmed
+        } else if reading.warming_up {
+            ScriptStrategyState::WarmingUp
+        } else {
+            ScriptStrategyState::Watching
         },
         disarm_reason: reading.disarm_reason.clone(),
         status: reading.status.clone(),
