@@ -598,7 +598,7 @@ fn colour_rows(heat: Heat) -> Vec<Row> {
             label,
             control: Control::Pictures {
                 pictures: pictures.collect(),
-                per_row: 4,
+                per_row: 3,
                 current: config.then(|| APP_CONFIG_COLOURS.to_owned()),
             },
             off: (white && heat.lights.is_none()).then_some(NO_WHITE_GROUND),

@@ -35,7 +35,7 @@ struct DefinedProfile {
 }
 
 /// The names no file ever could define.
-const TAKEN: [&str; 2] = ["calm", "default"];
+const TAKEN: [&str; 1] = ["calm"];
 
 /// `[heat_profiles]`, each profile checked as it is read: rising cuts
 /// inside the book, a ramp of nine colours, and no name in [`TAKEN`]. A name
