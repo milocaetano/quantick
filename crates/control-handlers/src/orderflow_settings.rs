@@ -289,14 +289,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.open",
         title: "Open the order-flow panel, on the L2 or the Bubbles section if one is named",
-        reach: "the flow pane's gear and its right-click menu; window menu, Panels; a capsule glyph's right-click; Ctrl+Shift+O",
         keys: &[(Source::Hotkey, "ORDERFLOW_SETTINGS_SHORTCUT")],
         mapping: Mapping::Capabilities(&["orderflow.settings.open"]),
     },
     UiBehaviour {
         id: "orderflow.settings.close",
         title: "Close the order-flow panel",
-        reach: "the panel's ×; the gear's left click; Ctrl+Shift+O",
         keys: &[(
             Source::Authored,
             "the panel's close button is drawn by the panel, not a pane header entry",
@@ -306,7 +304,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.section.set",
         title: "Fold or open a section of the order-flow panel, for the asset on screen",
-        reach: "a click on the section's header in the panel",
         keys: &[(
             Source::Authored,
             "the panel's collapsible headers are drawn by the panel, not a pane header entry",
@@ -316,7 +313,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.lights.set",
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        reach: "the lamp right of the gear on the flow pane's ORDER FLOW band; Order flow settings, the lamp and the On dark and On white colour rows; Light theme only",
         keys: &[(
             Source::Authored,
             "the colour rows are drawn by the order-flow settings page, not a registry entry",

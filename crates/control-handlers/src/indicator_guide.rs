@@ -53,7 +53,6 @@ impl<H: Lend<Indicators> + ?Sized> Call<H> for Set {
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "indicator.mouse_vertical_line.toggle",
     title: "Mirror price hover into one non-price indicator pane",
-    reach: "right-click menu on an indicator pane",
     keys: &[(
         Source::Authored,
         "the indicator pane's Mouse vertical line checkbox",

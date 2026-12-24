@@ -73,7 +73,7 @@ fn app_with_candles() -> (QuantickApp, mpsc::Receiver<FeedCommand>) {
 }
 
 /// The screen x of fractional bar `bar` on the flow pane.
-fn bar_x(app: &QuantickApp, bar: f32) -> f32 {
+pub(super) fn bar_x(app: &QuantickApp, bar: f32) -> f32 {
     let pane = &app.active_tab().flow_pane;
     let chart = pane
         .frame

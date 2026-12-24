@@ -702,7 +702,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "window.move",
         title: "Move or resize the native window",
-        reach: "free title-strip drag space and native window edges; scene tab_strip.drag names the drag surface",
         keys: &[(
             Source::Authored,
             "native title-strip drag and window-edge resize gestures",
@@ -712,7 +711,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.activate",
         title: "Switch to another market tab",
-        reach: "market title strip and its overflow menu; Ctrl+Tab and Ctrl+Shift+Tab",
         keys: &[
             (Source::TabAction, "Activate"),
             (Source::Hotkey, "NEXT_TAB_SHORTCUT"),
@@ -723,7 +721,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.transfer",
         title: "Reorder, detach or attach a market tab",
-        reach: "drag a market chip within its strip, outside it, or onto another exposed window strip",
         keys: &[(
             Source::Authored,
             "native market-tab drag and insertion marker",
@@ -737,7 +734,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "tab.market.drag.cancel",
         title: "Cancel a staged market-tab drag",
-        reach: "Escape while dragging a market chip",
         keys: &[(
             Source::Authored,
             "native market-tab staged gesture and Escape",
@@ -750,14 +746,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "window.close_preserving_tabs",
         title: "Close one native window and retain every market in a sibling",
-        reach: "native window close while sibling windows exist",
         keys: &[(Source::Authored, "native close-to-survivor lifecycle")],
         mapping: Mapping::Capabilities(&["layout.window.close"]),
     },
     UiBehaviour {
         id: "tab.market.close",
         title: "Close the active market tab",
-        reach: "tab strip chip, Ctrl+W",
         keys: &[
             (Source::TabAction, "Close"),
             (Source::Hotkey, "CLOSE_TAB_SHORTCUT"),

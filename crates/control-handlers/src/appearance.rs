@@ -151,7 +151,6 @@ fn refusal(error: AppearanceError) -> ControlError {
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "appearance.configuration",
     title: "Apply a complete appearance configuration",
-    reach: "⋮ › Settings › Display › Theme › Dark/Light; versioned TOML or builtin choice through the local control plane",
     keys: &[(Source::MenuEntry, "Theme")],
     mapping: Mapping::Capabilities(&["appearance.apply"]),
 }];
