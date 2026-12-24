@@ -921,7 +921,7 @@ impl BrokerCore {
     /// Everything unsettled ([`exit`]), and an exit still waiting.
     #[must_use]
     pub fn in_flight(&self) -> usize {
-        self.unsettled().count() + usize::from(self.exit_waits())
+        self.unsettled().count() + usize::from(self.exit_waits()) + usize::from(self.torn)
     }
 
     /// Closes the bridge has not answered, accepted ones not filled, and the

@@ -305,7 +305,7 @@ impl BrokerCore {
         }
         self.state_reads += 1;
         self.closing.retain(|_, close| !close.filled);
-        let booked = self.recon.booked;
+        let seen = self.deals.seen.len();
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
         let baseline = !self.deals.baselined;
@@ -327,7 +327,7 @@ impl BrokerCore {
         self.apply_orders(&state.orders);
         let unbooked = self.shown_net() - self.recon.booked;
         self.torn = !baseline
-            && self.recon.booked != booked
+            && self.deals.seen.len() != seen
             && !unbooked.is_zero()
             && unbooked != self.unbooked;
         if !self.torn {
