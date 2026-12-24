@@ -200,19 +200,29 @@ fn an_order_click_as_the_candles_come_or_go_rests_nothing() {
             assert_eq!(orders_of(&h), [(Buy, cents, Decimal::ONE)]);
         }
     }
-    // Pressed before the switch: it drops the press, however late the release.
-    for (alone, held) in [(false, 0), (false, 2), (true, 0), (true, 2)] {
-        let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
-        let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
-        let keys = egui::Event::ModifiersChanged(egui::Modifiers::SHIFT);
-        step_events(&mut h, vec![keys, egui::Event::PointerMoved(at)]);
-        step_events(&mut h, press_at(at, true));
-        let press = h.state().active_tab().paper.desk.gesture.entry_press;
-        assert!(press.is_some(), "the press aimed an order");
-        switch_layer(h.state_mut(), ChartLayer::TapeOnly, !alone);
-        h.run_steps(held);
-        step_events(&mut h, press_at(at, false));
-        assert_eq!(orders_of(&h), [], "alone {alone}, held {held}");
+    // Pressed before the switch, Shift down to the end: it drops the press,
+    // however late the release. Without the switch the same press rests one.
+    for (alone, wait) in [(false, 0), (false, 2), (true, 0), (true, 2)] {
+        for (switched, rested) in [(true, 0), (false, 1)] {
+            let mut h = tape_pane(TEST_WINDOW.y, alone, &[OPEN], true);
+            let at = chart_of(&h).center() + egui::vec2(300.0, 0.0);
+            let shift = egui::Modifiers::SHIFT;
+            step_with_modifiers(&mut h, [press_at(at, true)], shift);
+            let press = h.state().active_tab().paper.desk.gesture.entry_press;
+            assert!(press.is_some(), "the press aimed an order");
+            if switched {
+                switch_layer(h.state_mut(), ChartLayer::TapeOnly, !alone);
+            }
+            let mut frames = vec![vec![]; wait];
+            frames.push(press_at(at, false));
+            step_with_modifiers(&mut h, frames, shift);
+            let orders = orders_of(&h);
+            assert_eq!(
+                orders.len(),
+                rested,
+                "alone {alone}, wait {wait}: {orders:?}"
+            );
+        }
     }
 }
 
