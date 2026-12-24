@@ -181,7 +181,7 @@ impl TradeOutcome {
                 refusal: Some(TradeRefusal::Locked(refusal)),
                 ..Self::default()
             },
-            EntryRefusal::Risk(refusal) => Self::refused(refusal.sentence()),
+            EntryRefusal::Risk(_) | EntryRefusal::ReverseWaits => Self::refused(refusal.sentence()),
         }
     }
 }

@@ -32,12 +32,17 @@ use crate::trading_lock::{
 /// Why an armed strategy's entry is refused while the trading lock stands.
 pub const STRATEGY_ENTRY_LOCKED: &str = "the trading lock refuses new entries";
 
-/// Why an entry never reached the venue: the risk per trade or the
-/// trading lock.
+/// Why Reverse is off: it is sized on the position shown, which an order or a
+/// close still on its way is about to change.
+pub const REVERSE_WAITS: &str = "an order is still on its way - wait until it is answered, then press Reverse; Close and Flatten work now";
+
+/// Why an entry never reached the venue: the risk per trade, the trading
+/// lock, or a reverse pressed while something was on its way.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EntryRefusal {
     Risk(RiskRefusal),
     Lock(LockRefusal),
+    ReverseWaits,
 }
 
 impl EntryRefusal {
@@ -47,6 +52,7 @@ impl EntryRefusal {
         match self {
             Self::Risk(refusal) => refusal.sentence(),
             Self::Lock(refusal) => refusal.sentence.clone(),
+            Self::ReverseWaits => REVERSE_WAITS.to_owned(),
         }
     }
 }

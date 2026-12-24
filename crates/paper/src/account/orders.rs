@@ -90,8 +90,9 @@ impl PaperAccount {
     }
 
     /// [`Self::reverse_position`] for a caller that branches on a refusal:
-    /// what the venue did (nothing while flat), or the risk lock's or the
-    /// trading lock's typed answer with no acknowledgement posted.
+    /// what the venue did (nothing while flat), or the typed refusal with no
+    /// acknowledgement posted. Refused while anything is on its way: a second
+    /// one sized on the same position would open twice.
     pub fn try_reverse_position(
         &mut self,
         bracket: Bracket,
@@ -101,6 +102,9 @@ impl PaperAccount {
         else {
             return Ok(Vec::new());
         };
+        if self.venue.in_flight() > 0 {
+            return Err(super::EntryRefusal::ReverseWaits);
+        }
         let whole = position.quantity.saturating_add(position.quantity);
         let mark = self.venue.mark_price().unwrap_or_default();
         let admit =

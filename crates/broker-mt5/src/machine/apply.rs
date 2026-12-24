@@ -42,6 +42,7 @@ impl BrokerCore {
             // The link drops next; the transport reports that on its own.
             Inbound::Bye { .. } => Vec::new(),
         });
+        events.extend(self.finish_exit());
         events
     }
 
@@ -111,7 +112,11 @@ impl BrokerCore {
     }
 
     /// Stop waiting for one request whose outcome this side cannot know.
-    fn abandon(&mut self, pending: Pending, events: &mut Vec<VenueEvent>) {
+    pub(super) fn abandon(&mut self, pending: Pending, events: &mut Vec<VenueEvent>) {
+        if let (Pending::Submit(_) | Pending::Close { .. }, Some(exit)) = (&pending, &mut self.exit)
+        {
+            exit.doubt = true;
+        }
         let id = match pending {
             Pending::Watch | Pending::Halt | Pending::Resume => return,
             Pending::Submit(id) => {
@@ -401,6 +406,7 @@ impl BrokerCore {
             .as_ref()
             .is_some_and(|known| !known.same_account(&facts));
         if changed {
+            self.drop_exit(events);
             self.forget_symbol_view();
             self.deals.baselined = false;
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
@@ -476,6 +482,7 @@ impl BrokerCore {
     }
 
     fn apply_orders(&mut self, lines: &[OrderLine]) {
+        self.unclaimed.clear();
         for line in lines {
             let (Some(quantity), Some(price)) =
                 (wire::decimal(&line.volume), wire::decimal(&line.price))
@@ -498,7 +505,10 @@ impl BrokerCore {
                 "limit" => EntryKind::Limit,
                 "stop" | "stop_limit" => EntryKind::Stop,
                 // A market order or a close in flight: answered by its deal.
-                _ => continue,
+                _ => {
+                    self.note_market_order(line, side, quantity);
+                    continue;
+                }
             };
             let Some(side) = side else { continue };
             let bracket = Bracket::whole(

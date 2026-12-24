@@ -161,6 +161,12 @@ pub trait BrokerVenue: TradingVenue {
     /// Closes sent and not done: unanswered, or accepted and not filled.
     fn closes_in_flight(&self) -> usize;
 
+    /// Whether an exit still waits for an order on its way before it closes
+    /// the rest. It counts in [`Self::closes_in_flight`].
+    fn exit_waits(&self) -> bool {
+        false
+    }
+
     /// How many states of the watched symbol the broker sent so far: another
     /// number means that the position was read again.
     fn state_reads(&self) -> u64;

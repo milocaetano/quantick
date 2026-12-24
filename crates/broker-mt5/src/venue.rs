@@ -248,6 +248,10 @@ impl BrokerVenue for Mt5Venue {
         self.core.closes_in_flight()
     }
 
+    fn exit_waits(&self) -> bool {
+        self.core.exit_waits()
+    }
+
     fn state_reads(&self) -> u64 {
         self.core.state_reads()
     }

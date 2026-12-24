@@ -45,6 +45,8 @@ pub struct Script {
     /// The terminal is logged out, or gone: its states name no account and
     /// list nothing, over a link that is up.
     pub logged_out: bool,
+    /// An exit waits for an order on its way.
+    pub exit_waits: bool,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
@@ -192,6 +194,9 @@ impl BrokerVenue for FakeBroker {
         let mut entries = Vec::new();
         self.sim.in_flight_entries(&mut entries);
         self.sim.in_flight() - entries.len()
+    }
+    fn exit_waits(&self) -> bool {
+        self.script.borrow().exit_waits
     }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads

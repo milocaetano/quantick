@@ -371,6 +371,11 @@ pub enum VenueNotice {
     /// resending it could repeat it. Its outcome is whatever the venue's own
     /// state shows next, never assumed.
     OutcomeUnknown { id: Option<OrderId> },
+    /// An exit was pressed while an order was still on its way: the rest of it
+    /// waits for that order.
+    ExitWaits,
+    /// A waiting exit was given up with its symbol or account, unfinished.
+    ExitDropped,
     /// An own position the book no longer held, closed at the broker: no round trip.
     UnattributedClose {
         side: Side,
@@ -416,6 +421,14 @@ impl std::fmt::Display for VenueNotice {
             Self::OutcomeUnknown { id: None } => write!(
                 f,
                 "the answer for an action was lost with the link - check the broker's state before acting again"
+            ),
+            Self::ExitWaits => write!(
+                f,
+                "an order is still on its way - the exit closes what is left as soon as it is answered"
+            ),
+            Self::ExitDropped => write!(
+                f,
+                "the exit was still waiting and was not finished - check the position in the terminal and close it by hand"
             ),
             Self::UnattributedClose {
                 side,
