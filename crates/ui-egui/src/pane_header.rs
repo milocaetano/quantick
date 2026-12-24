@@ -6,23 +6,24 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_appearance::{FontRole, scene::TextMeasure};
+use quantick_appearance::{FontRole, Token, scene::TextMeasure};
 use quantick_chart::flow_band::{
     DOCKED_CAPSULE_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, FRAME_PX, SIDE_GAP_PX, SIDE_PAD_RIGHT_PX,
     SideWidths, WINDOW_SELECTOR_HINT, docked_capsule_corner, docked_slot_origin, side_fit,
 };
 use quantick_chart::pane_header::layer_glyph::{self, GLYPH_BOX};
 use quantick_chart::pane_header::{
-    CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FLOW_CONTROLS_PX, FlowHeaderState,
-    GEAR_END_PX, GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent,
-    HeaderWidths, INDICATORS_LABEL, LayerToggle, PaneHeader, SEGMENT_GAP_PX, SEGMENT_GLYPH_PX,
-    SEGMENT_HEIGHT_PX, SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment, flow_fit, mark_px,
-    sample_fraction, sample_value_text, section_layer, segment_px, side_word, side_words_px,
+    CAPSULE_HEIGHT_PX, Capsule, CapsuleItem, CapsuleSide, FlowHeaderState, GEAR_END_PX,
+    GEAR_KEY_PX, GLYPH_SLOT_PX, GROUP_GAP_PX, HeaderControl, HeaderIntent, HeaderWidths,
+    INDICATORS_LABEL, LAMP_END_PX, LAMP_KEY_PX, LayerToggle, PaneHeader, SEGMENT_GAP_PX,
+    SEGMENT_GLYPH_PX, SEGMENT_HEIGHT_PX, SIZE_DRAG_HINT, SLOT_GAP_PX, SideSegment,
+    flow_controls_px, flow_fit, mark_px, sample_fraction, sample_value_text, section_layer,
+    segment_px, side_word, side_words_px,
 };
 use quantick_engine::bar_selection::{BarInputAvailability, BarSelection};
 use quantick_orderflow::LaneSide;
 use quantick_ui_model::pane_header::{Intent, State, scene as header_scene};
-use quantick_workspace::orderflow_panel::{PanelControl, PanelSection};
+use quantick_workspace::orderflow_panel::{LIGHTS_NAME, PanelControl, PanelSection};
 use smallvec::SmallVec;
 
 use crate::chart_layers::shortcuts;
@@ -114,7 +115,9 @@ pub fn draw_marked(
     let inner = strip.shrink2(CONTENT_PADDING);
     let inner = inner.with_max_x(inner.right() - quantick_workspace::canvas::PANE_MENU_BUTTON_PX);
     let inner = inner.with_min_x((inner.left() + FRAME_PX).min(inner.right()));
-    let bare_controls_px = row.flow.map_or(0.0, |_| FLOW_CONTROLS_PX);
+    let lamp = palette.resolved.has_lit_flow().then_some(row.lights_on);
+    let lamp_px = lamp.map_or(0.0, |_| LAMP_END_PX);
+    let bare_controls_px = row.flow.map_or(0.0, |_| flow_controls_px(lamp.is_some()));
     let word_widths = [LaneSide::Trail, LaneSide::Tape].map(|side| {
         let word = row
             .flow
@@ -158,7 +161,7 @@ pub fn draw_marked(
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
         left += mark_px(size[0]) + GROUP_GAP_PX;
     }
-    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX);
+    let chip_right = inner.right() - row.flow.map_or(0.0, |_| GEAR_END_PX + lamp_px);
     if let Some(dots) = row.chip.as_ref().filter(|_| fit.chip) {
         let ink = palette.flow_ink();
         loading::draw_chip(ui, chip_right, strip, dots, fit.chip_words, ink);
@@ -176,8 +179,13 @@ pub fn draw_marked(
         let room = inner.with_min_x(left);
         side_control(&band, room, salt, segments, words, painted, &mut intent);
         let height = palette.layout(SEGMENT_HEIGHT_PX);
-        let gear = key_rect(inner.right() - GEAR_KEY_PX, GEAR_KEY_PX, inner, height);
+        let gear_left = inner.right() - lamp_px - GEAR_KEY_PX;
+        let gear = key_rect(gear_left, GEAR_KEY_PX, inner, height);
         settings_gear(&band, gear, salt, row.settings_open, painted, &mut intent);
+        if let Some(on) = lamp {
+            let rect = key_rect(inner.right() - LAMP_KEY_PX, LAMP_KEY_PX, inner, height);
+            ground_lamp(&band, rect, (salt, on), painted, &mut intent);
+        }
     }
     intent
 }
@@ -415,6 +423,24 @@ pub fn draw_docked_capsule(
     Some(rect)
 }
 
+/// The bare lamp right of the gear, lit while the flow pane is on its white ground.
+fn ground_lamp(
+    ui: &egui::Ui,
+    rect: egui::Rect,
+    (salt, on): (u64, bool),
+    painted: &mut PaintedControls,
+    intent: &mut Option<Intent>,
+) {
+    let id = ui.scope_id().with(("pane_ground_lamp", salt));
+    let glyph = [icons::LIGHTBULB, icons::LIGHTBULB_FILAMENT][usize::from(on)];
+    let lit = on.then_some(Token::FlowBulbLit);
+    let control = HeaderControl::Settings(PanelControl::Lights);
+    let response = bare_key(ui, (rect, id), (glyph, false, lit), control, painted);
+    if response.on_hover_text(LIGHTS_NAME).clicked() {
+        *intent = Some(Intent::Request(HeaderIntent::SetLights(!on)));
+    }
+}
+
 /// The bare gear, sunk into a well while the panel is open. Left click opens or
 /// closes; right click is the two-item menu.
 fn settings_gear(
@@ -427,7 +453,7 @@ fn settings_gear(
 ) {
     let id = ui.scope_id().with(("pane_settings_gear", salt));
     let control = HeaderControl::Settings(PanelControl::Gear);
-    let response = bare_key(ui, (rect, id), (icons::GEAR, open), control, painted);
+    let response = bare_key(ui, (rect, id), (icons::GEAR, open, None), control, painted);
     if response.clicked() {
         *intent = Some(Intent::Request(HeaderIntent::ToggleSettings));
     }
@@ -453,7 +479,7 @@ fn settings_gear(
 fn bare_key(
     ui: &egui::Ui,
     (rect, id): (egui::Rect, egui::Id),
-    (glyph, open): (&str, bool),
+    (glyph, open, lit): (&str, bool, Option<Token>),
     control: HeaderControl,
     painted: &mut PaintedControls,
 ) -> egui::Response {
@@ -461,7 +487,8 @@ fn bare_key(
     let response = ui.interact(rect, id, egui::Sense::click());
     let pressed = open || response.is_pointer_button_down_on();
     let font_scale = palette.body_font(SEGMENT_GLYPH_PX).size / SEGMENT_GLYPH_PX;
-    let prims = header_scene::bare_key(boxed(rect), glyph, pressed, response.hovered(), font_scale);
+    let hovered = response.hovered();
+    let prims = header_scene::bare_key(boxed(rect), glyph, pressed, hovered, lit, font_scale);
     scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &prims, &palette);
     record(ui, control, rect, painted);
     response

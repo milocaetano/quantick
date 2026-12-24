@@ -314,23 +314,25 @@ pub fn bars_control(
     prims
 }
 
-/// A bare key on the flow band (the settings gear): optional pressed well and
-/// top shade lip, and centred glyph.
+/// A bare key on the flow band (the settings gear or the ground's lamp):
+/// optional pressed well and top shade lip, a glow when `lit`, and centred glyph.
 #[must_use]
 pub fn bare_key(
     rect: [f32; 4],
     glyph: &str,
     pressed: bool,
     hovered: bool,
+    lit: Option<Token>,
     font_scale: f32,
 ) -> Vec<ScenePrim> {
-    let mut prims = Vec::with_capacity(3);
-    let ink: Ink = if pressed || hovered {
-        Token::FlowKeyUpInk
-    } else {
-        Token::FlowGearInk
-    }
-    .into();
+    let mut prims = Vec::with_capacity(5);
+    let ink: Ink = lit
+        .unwrap_or(if pressed || hovered {
+            Token::FlowKeyUpInk
+        } else {
+            Token::FlowGearInk
+        })
+        .into();
     if pressed {
         prims.push(ScenePrim::Rect(
             rect,
@@ -349,6 +351,15 @@ pub fn bare_key(
         ));
     }
     let center = [(rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0];
+    if let Some(lit_token) = lit {
+        for (past, strength) in DOT_GLOW {
+            prims.push(ScenePrim::Circle(
+                center,
+                SEGMENT_GLYPH_PX / 2.0 + past,
+                Ink::Token(lit_token, strength),
+            ));
+        }
+    }
     prims.push(ScenePrim::Text(TextRun {
         at: center,
         text: glyph.to_owned(),

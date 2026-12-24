@@ -155,6 +155,8 @@ pub enum HeaderIntent {
     ToggleSettings,
     /// The selector's pick, the same write as the tape menu's.
     SetLaneWindow(LaneWindow),
+    /// The lamp's click: the flow pane on its white ground, or its dark one.
+    SetLights(bool),
 }
 
 impl HeaderIntent {
@@ -538,6 +540,15 @@ pub struct HeaderFit {
 /// What the band always keeps at its barest: the two keys without their words,
 /// then the gear's end.
 pub const FLOW_CONTROLS_PX: f32 = 2.0 * SEGMENT_BARE_PX + SEGMENT_GAP_PX + GEAR_END_PX;
+/// The lamp's key, as bare as the gear's, standing right of it.
+pub const LAMP_KEY_PX: f32 = GEAR_KEY_PX;
+pub const LAMP_END_PX: f32 = SEGMENT_GAP_PX + LAMP_KEY_PX;
+
+/// The band's bare controls, the lamp's included where the theme offers it.
+#[must_use]
+pub fn flow_controls_px(lamp: bool) -> f32 {
+    FLOW_CONTROLS_PX + if lamp { LAMP_END_PX } else { 0.0 }
+}
 
 impl HeaderControl {
     /// A section's header, as the flow pane's line lists it, on screen or not.

@@ -1,5 +1,5 @@
 //! The flow pane's lights: the named call the settings page's colour rows
-//! send, and its place in the saved tab. The band carries no key for them.
+//! send, the lamp right of the band's gear, and its place in the saved tab.
 use super::*;
 use quantick_appearance::ChartSurface;
 use quantick_control_wire::orderflow_settings::LIGHTS_CAPABILITY_ID;
@@ -17,17 +17,20 @@ fn lit(app: &QuantickApp) -> bool {
     app.active_tab().flow_pane.surface() == ChartSurface::LitFlow
 }
 
-/// Light's band ends on the gear with no key between it and Tape; the call
-/// lights the pane, which then paints with the lit surface's palette.
+/// Light's band ends on the lamp, right of the gear; a click on it lights
+/// the pane, which then paints with the lit surface's palette.
 #[test]
-fn the_band_has_no_lights_key_and_the_call_lights_the_pane() {
+fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
     let band = &h.state().active_tab().flow_pane.frame.header_controls;
     let settings =
         |(control, _): &(HeaderControl, egui::Rect)| matches!(control, HeaderControl::Settings(_));
-    assert_eq!(band.iter().filter(|seen| settings(seen)).count(), 1);
+    let keys: Vec<_> = band.iter().filter(|seen| settings(seen)).collect();
+    assert_eq!(keys[1].0, HeaderControl::Settings(PanelControl::Lights));
+    assert!(keys[0].1.right() < keys[1].1.left(), "{keys:?}");
+    let lamp = keys[1].1.center();
     assert!(!lit(h.state()));
-    settings_call(h.state_mut(), LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
+    click_at(&mut h, lamp);
     h.step();
     assert!(lit(h.state()));
     let palette = h.state().active_tab().flow_pane.palette(&h.ctx);

@@ -112,7 +112,7 @@ fn bars_control_double_strikes_at_rest_and_single_strikes_while_rebuilding() {
 
 #[test]
 fn bare_key_emits_well_and_centred_glyph() {
-    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, 1.0);
+    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, None, 1.0);
     assert_golden(
         &prims,
         &[

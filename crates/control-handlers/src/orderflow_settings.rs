@@ -4,7 +4,9 @@
 
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelControl, PanelSection};
+use quantick_stores::ui_state::{
+    AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -12,9 +14,9 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_control_wire::orderflow_settings::{
-    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, OPEN, OPEN_CAPABILITY_ID, SECTION, SECTION_CAPABILITY_ID,
-    SettingsCloseInput, SettingsLightsInput, SettingsOpenInput, SettingsResult,
-    SettingsSectionInput,
+    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN, OPEN_CAPABILITY_ID, SECTION,
+    SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsLightsInput, SettingsOpenInput,
+    SettingsResult, SettingsSectionInput,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
@@ -119,6 +121,14 @@ pub fn scene_row(
             None,
             CLOSE_CAPABILITY_ID,
             None,
+        ),
+        PanelControl::Lights => (
+            LIGHTS_NAME,
+            SceneRoleDto::Toggle,
+            panel.lights_on(),
+            None,
+            LIGHTS_CAPABILITY_ID,
+            Some(LIGHTS_DESCRIPTION),
         ),
     }
 }
@@ -306,7 +316,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.lights.set",
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band; Order flow settings, the On dark and On white colour rows; Light theme only",
+        reach: "the lamp right of the gear on the flow pane's ORDER FLOW band; Order flow settings, the lamp and the On dark and On white colour rows; Light theme only",
         keys: &[(
             Source::Authored,
             "the colour rows are drawn by the order-flow settings page, not a registry entry",
