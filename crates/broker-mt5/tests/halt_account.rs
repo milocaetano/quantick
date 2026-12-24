@@ -336,3 +336,35 @@ fn login_zero_is_no_account_anywhere() {
     assert_eq!(accounts.len(), 1);
     assert_eq!(accounts[0].login, LOGIN);
 }
+
+/// The bridge closes every few seconds at most, but the terminal may answer
+/// nothing clear: then the trader has to look there.
+#[test]
+fn a_position_the_sweep_leaves_open_is_said_after_its_longest_wait() {
+    let elsewhere = |mut line: Value| {
+        line["positions"] = json!([]);
+        line["own_elsewhere"] =
+            json!([{"symbol": "WDOZ26", "net_volume": "1", "positions": 1, "orders": 0}]);
+        line
+    };
+    let here = |line: Value| line;
+    let shapes: [&dyn Fn(Value) -> Value; 2] = [&here, &elsewhere];
+    for shape in shapes {
+        for (on, late) in [(LOGIN, true), (OTHER, false)] {
+            let (mut venue, bridge) = read_on(LOGIN, true);
+            for second in 1..=20 {
+                bridge.push(&shape(state(LOGIN, Some(&[on]))));
+                venue.poll();
+                venue.tick(second * 1_000);
+                let said = note(&venue).contains("not closed yet, check the terminal");
+                assert_eq!(said, late && second >= 13, "{on} at {second} s");
+            }
+            let mut flat = state(LOGIN, Some(&[on]));
+            flat["positions"] = json!([]);
+            bridge.push(&flat);
+            venue.poll();
+            venue.tick(21_000);
+            assert!(!note(&venue).contains("not closed yet"), "closed");
+        }
+    }
+}

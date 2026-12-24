@@ -24,15 +24,17 @@ DEFAULT_DEVIATION = 10
 HALT_RETRY_S = 1.0
 CLOSE_RESTING_S = 3.0
 CANCEL_TRIES = 3
-#: How often at most the wait after an unclear close doubles: 96 seconds.
-MAX_DOUBLINGS = 5
+#: The longest wait after unclear closes in a row, each twice the one before.
+#: The slowest fill on record took 1.5 seconds.
+UNCLEAR_REST_S = 12.0
 
 #: The terminal's codes for a request it took, a part of it included, and
 #: every refusal's code here.
 TAKEN = (10008, 10009, 10010)
 #: Its codes for a request whose fate is not known yet.
 UNCLEAR = (10011, 10012, 10023, 10028, 10031)
-#: What the sweep's own closes say.
+#: What the sweep's own closes say, and with the magic nothing else does: a
+#: request of quantick says its id, and an order placed by hand has no magic.
 COMMENT = "quantick kill switch"
 HALTED = "kill.halted"
 
@@ -60,8 +62,9 @@ class KillSwitch:
         # The sweep's own closes, by position ticket: (order, since when, not
         # seen listed yet); the order is 0 while neither answer nor list named one.
         self.closing: dict[int, tuple[int, float, bool]] = {}
-        # Unclear closes in a row, by position ticket.
-        self.unclear: dict[int, int] = {}
+        # Unclear closes in a row of a position as it still is, by its ticket:
+        # (how many, its type, its volume).
+        self.unclear: dict[int, tuple[int, int, float]] = {}
         self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
@@ -233,7 +236,8 @@ class KillSwitch:
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
                 self.closing[ticket] = (order, time.monotonic(), True)
             if retcode is None or retcode in UNCLEAR or (retcode in TAKEN and not order):
-                self.unclear[ticket] = self.unclear.get(ticket, 0) + 1
+                again = self.unclear.get(ticket, (0,))[0] + 1
+                self.unclear[ticket] = (again, int(now[0].type), float(now[0].volume))
             else:
                 self.unclear.pop(ticket, None)
 
@@ -244,6 +248,8 @@ class KillSwitch:
         now, listed = time.monotonic(), {int(o.ticket) for o in orders}
         for position in positions:
             ticket = int(position.ticket)
+            if self.unclear.get(ticket, ())[1:] != (int(position.type), float(position.volume)):
+                self.unclear.pop(ticket, None)
             if ticket not in self.closing or self.closing[ticket][0] in listed:
                 continue
             for order in orders:
@@ -253,12 +259,16 @@ class KillSwitch:
         for ticket, (order, since, _) in self.closing.items():
             if order in listed:
                 # Known now: from here on it rests like any other.
-                since = now if self.unclear.pop(ticket, 0) else since
+                since = now if self.unclear.pop(ticket, None) else since
                 self.closing[ticket] = (order, since, False)
         self.closing = {
             p: c for p, c in self.closing.items()
-            if c[1] > now - CLOSE_RESTING_S * 2 ** min(self.unclear.get(p, 1) - 1, MAX_DOUBLINGS) and (c[2] or c[0] in listed)
+            if c[1] > now - self.rest_of(p) and (c[2] or c[0] in listed)
         }
+
+    def rest_of(self, ticket: int) -> float:
+        doublings = min(self.unclear.get(ticket, (1,))[0] - 1, 9)
+        return min(CLOSE_RESTING_S * 2**doublings, UNCLEAR_REST_S)
 
     def closes(self, order, position) -> bool:
         """Whether `order` is the sweep's close of `position`. A terminal may

@@ -763,6 +763,19 @@ def test_an_order_that_is_not_the_sweeps_close_is_still_cancelled():
         check(f"cancelled: {name}", [(t["action"], t.get("order")) for _, t in sent] == [(1, None), (8, 900)], sent)
 
 
+def test_an_order_placed_by_hand_is_never_the_sweeps_close_whatever_it_says():
+    broker = FakeBroker()
+    broker.result = unticketed()
+    broker.positions = [held(77)]
+    broker.orders = [ns(**vars(order(900, magic=0, kind=1)), position_id=77, comment="quantick kill switch")]
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+    s.kill.sweep(broker)
+    s.kill.follow_closes(broker.orders, broker.positions)
+    check("not taken for it", s.kill.closing[77][0] == 0, s.kill.closing)
+    check("nor touched", [t["action"] for t in broker.sent] == [1], broker.sent)
+
+
 def test_a_ticket_that_is_never_listed_is_held_as_long_as_any_other():
     broker = FakeBroker()
     broker.positions = [held(77)]
@@ -776,7 +789,7 @@ def test_unclear_closes_in_a_row_wait_longer_each_time_and_a_clear_answer_ends_t
         broker.result = answer
         broker.positions = [held(77, volume=2.0)]
         sent = swept_for(60, broker)
-        check(f"{name}: 2 contracts, five times in a minute", [(at, t["volume"]) for at, t in sent] == [(0, 2.0), (3, 2.0), (9, 2.0), (21, 2.0), (45, 2.0)], sent)
+        check(f"{name}: 2 contracts, each at least as long as the last", [(at, t["volume"]) for at, t in sent] == [(at, 2.0) for at in (0, 3, 9, 21, 33, 45, 57)], sent)
     clear = FakeBroker().result
     refused = ns(retcode=10018, comment="closed", order=0, deal=0, volume=0.0, price=0.0)
     for name, answer, after in (("taken", clear, [6, 9, 15]), ("refused", refused, [4, 7, 13])):
@@ -788,11 +801,16 @@ def test_unclear_closes_in_a_row_wait_longer_each_time_and_a_clear_answer_ends_t
 
         sent = swept_for(16, broker, answers)
         check(f"short again once {name}", [at for at, _ in sent] == [0, 3, *after], sent)
-    broker = FakeBroker()
-    broker.result = None
-    broker.positions = [held(77)]
-    at = [at for at, _ in swept_for(500, broker)]
-    check("never longer than 96 seconds", 90 < at[-1] - at[-2] <= 97, at)
+    for name, changed in (("side", held(77, side=1)), ("size", held(77, volume=1.0)), ("neither", held(77))):
+        broker = FakeBroker()
+        broker.result = None
+
+        def changes(second):
+            broker.positions = [held(77) if second < 5 else changed]
+
+        sent = swept_for(12, broker, changes)
+        after = [9] if name == "neither" else [6, 9]
+        check(f"short again once the {name} changed", [at for at, _ in sent] == [0, 3, *after], sent)
 
 
 def test_a_position_that_changed_while_earlier_sends_blocked_is_read_again():

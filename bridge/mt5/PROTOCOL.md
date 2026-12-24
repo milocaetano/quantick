@@ -748,8 +748,9 @@ While latched, on the bridge's own magic only and on every symbol, the bridge:
    every own position at market. Its own closes still working are left
    alone, known by their ticket, by the position they name or by their
    comment. One is sent again only once it was listed and is gone and the
-   position remains, or after 3 seconds. That wait doubles, up to 96 seconds,
-   with each close in a row the terminal gave no clear answer to. Right before
+   position remains, or after 3 seconds. That wait doubles, up to 12 seconds,
+   with each close in a row the terminal gave no clear answer to while the
+   position stays the same. Right before
    each close the position is read again: gone, it is skipped; smaller, the
    close is.
    A failed read is retried, never taken as flat. The account is read again

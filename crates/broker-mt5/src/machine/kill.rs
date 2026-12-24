@@ -12,6 +12,11 @@ use super::{BrokerCore, LinkState, Pending};
 use crate::account::facts_from_line;
 use crate::wire::{Request, State};
 
+/// How long the bridge's sweep may take before the trader is sent to the
+/// terminal: its longest wait between two closes (`UNCLEAR_REST_S` in
+/// `bridge/mt5/quantick_bridge_kill.py`).
+const SWEEP_LATE_MS: i64 = 12_000;
+
 pub(super) fn name_of(facts: &AccountFacts) -> HaltedAccount {
     HaltedAccount {
         login: facts.login,
@@ -95,16 +100,32 @@ impl BrokerCore {
         }
     }
 
-    /// What to say while the halt is for another account, or for none known.
+    /// At each told time: whether what the sweep closes is still open.
+    pub(super) fn note_unclosed(&mut self, now_ms: i64) {
+        let open = self.book.position().is_some()
+            || self.recon.elsewhere.iter().any(|line| line.positions > 0);
+        let left = open && self.kill.bridge && self.sweeps_here();
+        self.kill.open_since = left.then(|| self.kill.open_since.unwrap_or(now_ms));
+    }
+
+    /// What to say while the halt is for another account, or for none known,
+    /// or a position it closes stays open.
     pub(super) fn halt_note(&self) -> Option<String> {
         let here = self.account.as_ref().map(name_of);
         let others: Vec<String> = (self.kill.accounts.iter())
             .filter(|account| Some(*account) != here.as_ref())
             .map(|account| format!("{} at {}", account.login, account.server))
             .collect();
-        if !self.kill.latched || (others.is_empty() && self.halted_here()) {
+        if !self.kill.latched {
             return None;
         }
+        let late = (self.kill.open_since.zip(self.silence.clock))
+            .filter(|(since, now)| now.saturating_sub(*since) >= SWEEP_LATE_MS)
+            .map(|_| " A position on this account is not closed yet, check the terminal.");
+        if others.is_empty() && self.halted_here() {
+            return late.map(|late| format!("The kill switch is on.{late}"));
+        }
+        let late = late.unwrap_or_default();
         let whose = if self.kill.first_login {
             "the first account that logs in, as none was seen yet".to_owned()
         } else if others.is_empty() {
@@ -125,7 +146,7 @@ impl BrokerCore {
             (false, false) => "It closes nothing on this account.",
         };
         Some(format!(
-            "The kill switch is on for {whose}. Entries are refused. {closes}"
+            "The kill switch is on for {whose}. Entries are refused. {closes}{late}"
         ))
     }
 }
