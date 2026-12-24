@@ -100,3 +100,17 @@ fn a_close_due_on_one_login_waits_while_another_is_in() {
         day.fill_the_one_close();
     }
 }
+
+/// The position went during the outage: the lock sends nothing for it.
+#[test]
+fn a_position_gone_in_the_outage_is_not_closed_by_the_lock() {
+    let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+    day.exchange.stop();
+    day.second(false);
+    for _ in 0..5 {
+        day.second(true);
+        day.charts.print(WIN, PAST_THE_LIMIT);
+    }
+    assert_eq!(day.closes(), 0, "{:?}", day.exchange.log);
+    assert_eq!(day.exchange.net, 0);
+}
