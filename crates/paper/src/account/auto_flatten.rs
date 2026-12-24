@@ -11,7 +11,9 @@
 //! the venue refused is said, not resent. A broker route's flatten is
 //! claimed at the lock, since its one venue moves between tabs; a
 //! simulator's is marked on its own account. A broker shown with no link or
-//! reconnecting gets it once it can take a write, since nothing reached it.
+//! reconnecting gets it once it can take a write and sent a state, since
+//! nothing reached it. It goes only to the account it fired on: another, or
+//! any if none was known, gets nothing, and that is said.
 //! Warn mode only says so. Nothing but prints and polls reaches it; no
 //! control-plane call can fire it.
 
@@ -20,8 +22,8 @@ use quantick_trading::{
 };
 
 use super::PaperAccount;
-use crate::route::Route;
-use crate::trading_lock::{FollowedClose, LockHandle, RouteAsset};
+use crate::route::{AccountKey, Route};
+use crate::trading_lock::{DueAccount, FollowedClose, LockHandle, RouteAsset};
 
 /// What the lock's notice adds on a broker route.
 const SENT_ONCE: &str = " - the broker is asked once: if it refuses, close the position by hand";
@@ -77,6 +79,10 @@ impl PaperAccount {
                 | VenueNotice::ExitCut { .. }),
             ) => notice.to_string(),
             VenueEvent::Notice(VenueNotice::AccountChanged) => return self.leave_lock_close(),
+            VenueEvent::Notice(VenueNotice::LinkLost) => {
+                self.unread(true);
+                return;
+            }
             _ => return,
         };
         self.explain_lock_close(why, route);
@@ -91,10 +97,16 @@ impl PaperAccount {
             };
             lock.follow_close(route, None);
             let symbol = close.symbol;
+            // Never sent: its wait for a result has not begun.
+            let how = if !close.on_its_way && close.told_ms.is_none() {
+                "was not sent"
+            } else {
+                "is no longer followed"
+            };
             self.say_lock_close(
                 format!("{}: close of {symbol} no longer followed", route.word()),
                 format!(
-                    "The lock's close of {symbol} is no longer followed: the broker account changed. Check that account in the terminal."
+                    "The lock's close of {symbol} {how}: the broker account changed. Check that account in the terminal."
                 ),
                 false,
             );
@@ -241,6 +253,7 @@ impl PaperAccount {
             asset: &asset,
         };
         let held = route.is_broker() && self.position_summary().is_some();
+        let waits = self.cannot_write() || (route.is_broker() && self.unread(false));
         if let Some(sentence) = lock.check_flatten(at) {
             tracing::warn!(
                 target: "quantick::trading_lock",
@@ -249,6 +262,13 @@ impl PaperAccount {
                 route = route.id(),
                 "{sentence}"
             );
+            if route.is_broker() && lock.flatten_due(at).is_some() {
+                let due = DueAccount {
+                    of: self.broker().and_then(BrokerVenue::account).cloned(),
+                    ..DueAccount::default()
+                };
+                lock.keep_due_account(at, due);
+            }
             let sent_once =
                 if route.is_broker() && !self.is_flat() && lock.flatten_due(at).is_some() {
                     SENT_ONCE
@@ -256,7 +276,7 @@ impl PaperAccount {
                     ""
                 };
             self.set_toast(format!("{}: {sentence}{sent_once}", route.word()));
-            if held && lock.flatten_due(at).is_some() && self.cannot_write() {
+            if held && lock.flatten_due(at).is_some() && waits {
                 let symbol = self.symbol.clone();
                 self.say_lock_close(
                     format!("{}: {symbol} is open, nothing was sent", route.word()),
@@ -276,7 +296,9 @@ impl PaperAccount {
         let Some(fired) = lock.flatten_due(at) else {
             return;
         };
-        if self.flattened_for == Some(fired) || self.is_flat() || self.cannot_write() {
+        let told = (lock.due_account(at)).is_some_and(|due| !due.said_on.is_empty());
+        if !self.due_here(&lock, at) || self.flattened_for == Some(fired) || self.is_flat() || waits
+        {
             return;
         }
         if route.is_broker() && !lock.claim_flatten(at) {
@@ -285,8 +307,9 @@ impl PaperAccount {
         self.flattened_for = Some(fired);
         if held {
             let symbol = self.symbol.clone();
-            let said = (lock.followed_close(route))
-                .is_some_and(|waits| waits.said && waits.symbol == symbol);
+            let said = told
+                || (lock.followed_close(route))
+                    .is_some_and(|waits| waits.said && waits.symbol == symbol);
             if said {
                 self.say_lock_close(
                     format!("{}: the lock tried to close {symbol}", route.word()),
@@ -326,6 +349,43 @@ impl PaperAccount {
             route = route.id(),
             "the trading lock sent its flatten; the close is journaled when it fills"
         );
+    }
+
+    /// Whether the due flatten of `at` may go to the account on screen: the one
+    /// it fired on. On another, that nothing is sent is said once.
+    fn due_here(&mut self, lock: &LockHandle, at: RouteAsset<'_>) -> bool {
+        let Some(mut due) = lock.due_account(at) else {
+            return true;
+        };
+        let here = self.broker().and_then(BrokerVenue::account);
+        let symbol = &self.symbol;
+        let message = match (&due.of, here) {
+            (Some(of), Some(here)) if of.same_account(here) => return true,
+            (Some(of), Some(_)) if !self.is_flat() => format!(
+                "The trading lock's close of {symbol} is for account {} at {}. Another account is logged in, so nothing was sent. It goes out once if that account is back today. Check both in the terminal and close by hand, or press Flatten, what has to be closed.",
+                of.login, of.server
+            ),
+            (Some(_), _) => return false,
+            (None, _) => format!(
+                "The trading lock fired on {symbol}, but the account was not known: nothing was sent and nothing will be. If a position is open, close it by hand or press Flatten."
+            ),
+        };
+        if due.said_on.insert(here.map(AccountKey::of)) {
+            let title = format!("{}: the lock sent no close for {symbol}", at.route.word());
+            lock.keep_due_account(at, due);
+            self.say_lock_close(title, message, false);
+        }
+        false
+    }
+
+    /// Whether what the broker shows is from before its link was last down;
+    /// `lost` says that it just was.
+    fn unread(&self, lost: bool) -> bool {
+        let (Some(lock), Some(broker)) = (self.trading_lock(), self.broker()) else {
+            return false;
+        };
+        let down = lost || broker.link_state() == LinkState::Lost;
+        lock.unread(broker.state_reads(), down)
     }
 
     /// Whether the broker shown would refuse any write now: reconnecting,
