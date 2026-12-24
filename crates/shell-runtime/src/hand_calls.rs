@@ -9,6 +9,7 @@
 
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
+use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::desk;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
@@ -17,10 +18,12 @@ use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
+use quantick_control_handlers::workspace::WorkspaceScopeTab;
 use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::settings_sections::DeskAct;
+use quantick_control_wire::workspace::fold_context;
 use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::error::ModelError;
@@ -100,6 +103,18 @@ pub fn window_act<H: Hand + Lend<Surfaces> + ?Sized>(
             Ok(())
         }
     }
+}
+
+/// Put the active tab's context charts away or bring them back, by how its
+/// canvas stands: the call's refusal, and `None` when it ran or, with no
+/// docked flow pane beside them, when there was nothing to ask.
+pub fn toggle_context_charts<H>(host: &mut H) -> Option<ControlError>
+where
+    H: Hand + OpenTabs<Tab: WorkspaceScopeTab> + ?Sized,
+{
+    let tab = host.open_tab(host.active_tab_index())?;
+    let collapse = tab.workspace_reading().context_toggle?;
+    host.invoke(fold_context(collapse)).err()
 }
 
 /// The `layers.visibility.set` call that switches `layer` of pane `pane_id` on

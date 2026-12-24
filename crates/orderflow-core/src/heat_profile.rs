@@ -9,10 +9,8 @@
 mod black_and_white;
 mod bluish;
 mod classic;
-mod colourful;
 
 pub use bluish::BLUISH_HEAT_PROFILE;
-pub use colourful::COLOURFUL_HEAT_PROFILE;
 
 use serde::{Deserialize, Serialize};
 
@@ -124,23 +122,16 @@ struct HeatLook {
 pub enum HeatColours {
     #[default]
     Bluish,
-    Colourful,
     Classic,
     BlackAndWhite,
 }
 
 impl HeatColours {
-    pub const ALL: &[Self] = &[
-        Self::Bluish,
-        Self::Colourful,
-        Self::Classic,
-        Self::BlackAndWhite,
-    ];
+    pub const ALL: &[Self] = &[Self::Bluish, Self::Classic, Self::BlackAndWhite];
 
     const fn look(self) -> HeatLook {
         match self {
             Self::Bluish => bluish::LOOK,
-            Self::Colourful => colourful::LOOK,
             Self::Classic => classic::LOOK,
             Self::BlackAndWhite => black_and_white::LOOK,
         }
@@ -212,6 +203,19 @@ impl Default for HeatProfile {
         HeatColours::default().profile()
     }
 }
+
+/// A profile as a config defines one, for tests: plain cuts on the palette's
+/// own ramp, each row reading its largest level alone.
+#[cfg(any(test, feature = "test-support"))]
+pub const OWN_RAMP_HEAT_PROFILE: HeatProfile = HeatProfile {
+    band_ranks: BandRanks([
+        700, 1400, 2200, 2900, 3600, 4300, 5100, 5800, 6500, 7600, 8600, 9100, 9500, 9800, 9950,
+    ]),
+    once_per_level: false,
+    rank_rows: false,
+    ramp: None,
+    lit_ramp: None,
+};
 
 impl HeatProfile {
     /// The built-in profile a config calls `name`, if there is one.

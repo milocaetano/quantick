@@ -115,18 +115,18 @@ fn the_colours_and_the_model_are_set_kept_and_dropped() {
     assert_eq!(opened.colours_choice.as_deref(), Some("config"));
     assert_eq!(opened.model, Some(HeatModelChoice::Detailed));
 
-    let set = call(&mut pane, json!({"colours": "colourful"})).unwrap();
+    let set = call(&mut pane, json!({"colours": "classic"})).unwrap();
     assert_eq!(
         (&set["colours"], &set["model"], &set["changed"]),
-        (&json!("colourful"), &json!("detailed"), &json!(true))
+        (&json!("classic"), &json!("detailed"), &json!(true))
     );
     let set = call(&mut pane, json!({"model": "smoothed"})).unwrap();
     assert_eq!(
         (&set["colours"], &set["model"]),
-        (&json!("colourful"), &json!("smoothed"))
+        (&json!("classic"), &json!("smoothed"))
     );
     let kept = read_back(&mut pane);
-    assert_eq!(kept.colours_choice.as_deref(), Some("colourful"));
+    assert_eq!(kept.colours_choice.as_deref(), Some("classic"));
     assert_eq!(kept.model, Some(HeatModelChoice::Smoothed));
 
     let dropped = call(&mut pane, json!({"colours": "config"})).unwrap();
@@ -134,6 +134,15 @@ fn the_colours_and_the_model_are_set_kept_and_dropped() {
     assert_eq!(pane.door_mut().config.heat_colours, None);
     let refused = call(&mut pane, json!({"colours": "infrared"})).unwrap_err();
     assert!(format!("{refused:?}").contains("bluish"), "{refused:?}");
+    // The removed look is refused like any unknown name, with the ones left.
+    let removed = format!(
+        "{:?}",
+        call(&mut pane, json!({"colours": "colourful"})).unwrap_err()
+    );
+    assert!(
+        removed.contains("they are bluish, classic, black_and_white, or config"),
+        "{removed}"
+    );
 }
 
 /// A colour picked and the one before picked again leave the config as it was.
