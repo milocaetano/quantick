@@ -7,7 +7,7 @@
 //! gap, a disconnect or a resync, which leave no book. Only beside a tape:
 //! without one a bar draws its runs on their own clock.
 
-use super::{DraftCell, HeatAsk, PriceRows, run_draft};
+use super::{DraftCell, HeatAsk, Piece, PriceRows, run_draft};
 use crate::grouping::{GroupingWindow, VisualLiquidityRun, sweep_grouped_runs};
 use crate::timeline::{BarTimeline, SlotSpan};
 
@@ -42,17 +42,20 @@ impl Standing {
 
     /// Each level from the newest update to the end of the bar that update
     /// fell in; none when the update opened or closed a bar.
-    pub(super) fn through_its_bar(&self, timeline: &BarTimeline) -> Vec<VisualLiquidityRun> {
+    pub(super) fn through_its_bar(&self, timeline: &BarTimeline) -> Vec<Piece> {
         let book_ms = self.book_ms;
         let Some(bar) = (timeline.slots_between(book_ms, book_ms.saturating_add(1)))
             .find(|slot| slot.start_ms < book_ms && book_ms < slot.end_ms)
         else {
             return Vec::new();
         };
-        let rest = |run: &VisualLiquidityRun| VisualLiquidityRun {
-            start_ms: book_ms,
-            end_ms: bar.end_ms,
-            ..run.clone()
+        let rest = |run: &VisualLiquidityRun| Piece {
+            run: VisualLiquidityRun {
+                start_ms: book_ms,
+                end_ms: bar.end_ms,
+                ..run.clone()
+            },
+            continues: true,
         };
         self.runs.iter().map(rest).collect()
     }
