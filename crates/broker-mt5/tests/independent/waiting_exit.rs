@@ -210,7 +210,7 @@ fn words(desk: &Desk) -> Vec<String> {
 /// One waiting exit through one absence. Answers the case and its fault.
 fn one(beside: Beside, exit: Exit, how: Away, gap: i64, world: World) -> (String, Option<String>) {
     let case = format!("{beside:?}, {exit:?}, {how:?}, {gap} ms, {world:?}");
-    let mut desk = Desk::new(2);
+    let mut desk = Desk::commented(2);
     match beside {
         Beside::Limit => desk.limit(1),
         Beside::Reverse => desk.order(-4),
@@ -305,13 +305,14 @@ fn an_exit_read_again_too_late_never_closes_by_itself() {
 /// nor filled holds the exit back no longer than the wait for lost orders.
 #[test]
 fn an_exit_whose_order_is_never_heard_of_again_ends_by_itself() {
-    let mut desk = Desk::new(2);
+    let mut desk = Desk::commented(2);
     desk.order(-4);
     desk.pump(100);
     desk.exchange.queue.clear();
     desk.said.clear();
     desk.exit(Exit::Flatten);
     let pressed = desk.now;
+    assert!(desk.venue.exit_waits(), "{:?}", desk.said);
     while desk.venue.exit_waits() && desk.now - pressed < 30_000 {
         desk.pump(100);
     }
@@ -325,7 +326,7 @@ fn an_exit_whose_order_is_never_heard_of_again_ends_by_itself() {
 /// waits, and closes what that order leaves.
 #[test]
 fn an_exit_beside_an_order_still_listed_waits_and_then_ends_flat() {
-    let mut desk = Desk::new(2);
+    let mut desk = Desk::commented(2);
     desk.order(-4);
     desk.pump(100);
     desk.said.clear();
@@ -333,16 +334,13 @@ fn an_exit_beside_an_order_still_listed_waits_and_then_ends_flat() {
     for _ in 0..200 {
         desk.pump(100);
     }
+    assert!(desk.venue.exit_waits() && !told(&desk), "{:?}", desk.said);
     let before = desk.said.len();
     desk.exit(Exit::Flatten);
     assert!(desk.said.len() > before, "the second press says nothing");
-    assert!(desk.venue.exit_waits() || told(&desk), "{:?}", desk.said);
+    assert!(desk.venue.exit_waits() && !told(&desk), "{:?}", desk.said);
     desk.exchange.fill_all();
     desk.settle();
-    if told(&desk) {
-        desk.exit(Exit::Flatten);
-        desk.settle();
-    }
     assert_eq!(desk.flat(), Ok(()));
 }
 
@@ -360,7 +358,7 @@ fn a_reverse_never_read_is_not_sent_late() {
         }
         for gap in [3_000, 10_000] {
             for world in [World::Held, World::Other(5), World::Other(-3)] {
-                let mut desk = Desk::new(2);
+                let mut desk = Desk::commented(2);
                 desk.said.clear();
                 desk.order(-4);
                 away(&mut desk, how, gap, world);
@@ -371,6 +369,7 @@ fn a_reverse_never_read_is_not_sent_late() {
                 }
                 let sent = asked(&desk, from, "submit");
                 let said = desk.said_unknown()
+                    || desk.said_unsent()
                     || (desk.said.iter()).any(|event| matches!(event, VenueEvent::Rejected(_)));
                 let case = format!("{how:?}, {gap} ms, {world:?}, {net}: sent {sent:?}");
                 if gap > 6_000 && !sent.is_empty() || sent.is_empty() && !said {
@@ -399,7 +398,7 @@ fn an_exit_back_just_in_time_is_not_dropped_later() {
         }
         for gap in (3_000..7_000).step_by(500) {
             for offset in [0, 100, 200, 300, 400] {
-                let mut desk = Desk::new(2);
+                let mut desk = Desk::commented(2);
                 desk.order(-4);
                 desk.pump(100);
                 desk.said.clear();
@@ -438,7 +437,7 @@ fn a_cancel_the_broker_refuses_holds_no_flatten_back_in_silence() {
     let mut wrong = Vec::new();
     for code in [10_006, 10_018, 10_029, 10_012, 10_011] {
         for limit in [1, -1, -2] {
-            let mut desk = Desk::new(2);
+            let mut desk = Desk::commented(2);
             desk.limit(limit);
             desk.pump(100);
             desk.exchange.cancel_code = Some(code);

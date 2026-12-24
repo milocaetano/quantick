@@ -53,7 +53,7 @@ fn repeated_unclear_answers_never_hold_a_press_longer_than_the_wait() {
     let mut wrong = Vec::new();
     for code in [10011, 10012, 10023, 10028, 10031, 19_999] {
         for (start, order) in [(2, 0), (3, -1), (1, 1)] {
-            let mut desk = Desk::new(start);
+            let mut desk = Desk::commented(start);
             if order != 0 {
                 desk.order(order);
             }
@@ -93,7 +93,7 @@ fn while_in_doubt_entries_wait_and_exits_go() {
     for code in [10011, 10012, 10023, 10028, 10031, 19_999] {
         for comments in KEPT {
             let case = format!("{code}, {comments:?}");
-            let mut desk = Desk::new(1);
+            let mut desk = Desk::commented(1);
             desk.exchange.comments = comments;
             desk.exchange.answers.push_back(Answer::Code(code, None));
             desk.order(1);
@@ -139,7 +139,7 @@ fn an_order_that_was_live_is_found_and_counted_whole() {
                         let case = format!(
                             "{answer:?}, {comments:?}, {start}, {order}, parts of {parts}, restart {restart}"
                         );
-                        let mut desk = Desk::new(start);
+                        let mut desk = Desk::commented(start);
                         desk.exchange.comments = comments;
                         desk.exchange.answers.push_back(answer);
                         desk.order(order);
@@ -190,7 +190,7 @@ fn a_deal_before_the_unclear_answer_leaves_nobody_stuck() {
                 for held in [1, 3, 9] {
                     let case =
                         format!("{answer:?}, {comments:?}, {start}, {order}, {most}, {held} s");
-                    let mut desk = Desk::new(start);
+                    let mut desk = Desk::commented(start);
                     desk.exchange.comments = comments;
                     desk.exchange.answers.push_back(answer);
                     desk.exchange.hold_replies = true;
@@ -233,8 +233,7 @@ fn a_deal_before_the_unclear_answer_leaves_nobody_stuck() {
     none_wrong(&wrong);
 }
 
-/// Acknowledged, and it goes out after all, a limit or at market, whole or in
-/// part: shown at its true size, and the next exit closes all of it.
+/// Acknowledged, and it goes out after all, filled at once or in parts: shown at its true size, and the next exit closes all of it.
 #[test]
 fn an_acknowledged_order_that_turns_up_is_shown_and_closed_whole() {
     let mut wrong = Vec::new();
@@ -246,7 +245,7 @@ fn an_acknowledged_order_that_turns_up_is_shown_and_closed_whole() {
                         let case = format!(
                             "{comments:?}, {start}, {order}, {late} ms, {most}, more {more}"
                         );
-                        let mut desk = Desk::new(start);
+                        let mut desk = Desk::commented(start);
                         desk.exchange.comments = comments;
                         let answer = Answer::Code(10012, Some(late));
                         desk.exchange.answers.push_back(answer);
@@ -300,7 +299,7 @@ fn an_order_live_after_a_never_called_error_is_shown_and_can_be_closed() {
         for (start, order) in [(0, 1), (1, 1), (1, -2)] {
             for exit_first in [false, true] {
                 let case = format!("{code}, {start}, {order}, exit first {exit_first}");
-                let mut desk = Desk::new(start);
+                let mut desk = Desk::commented(start);
                 let answer = Answer::LastError(code, Some(1_500));
                 desk.exchange.answers.push_back(answer);
                 desk.order(order);
@@ -337,7 +336,7 @@ fn the_rest_of_an_unclear_order_is_waited_for_after_a_log_in() {
     ] {
         for (start, order) in [(0, 3), (1, -3)] {
             for log_out in [false, true] {
-                let mut desk = Desk::new(start);
+                let mut desk = Desk::commented(start);
                 desk.exchange.answers.push_back(answer);
                 desk.order(order);
                 for _ in 0..8 {
@@ -379,7 +378,7 @@ fn a_late_deal_of_an_acknowledged_order_beside_one_without_a_ticket() {
                             "{comments:?}, {start}, {doubted} then {second}, late {late}, \
                              {wait} frames, parts of {parts}, pressed between {press_between}"
                         );
-                        let mut desk = Desk::new(start);
+                        let mut desk = Desk::commented(start);
                         desk.exchange.comments = comments;
                         let answer = Answer::Code(10012, Some(late));
                         desk.exchange.answers.push_back(answer);
@@ -442,7 +441,7 @@ fn an_unacknowledged_mismatch_never_holds_an_exit() {
                     if stray != 0 && matches!(exit, Exit::Close) {
                         continue;
                     }
-                    let mut desk = Desk::new(start);
+                    let mut desk = Desk::commented(start);
                     if stray != 0 {
                         desk.exchange.stray(stray);
                     }
@@ -489,7 +488,7 @@ fn a_late_deal_of_an_order_in_doubt_does_not_hide_a_dropped_close() {
                 let case = format!(
                     "{comments:?}, acknowledged {acked}, {start}, order {doubted}, close {close}"
                 );
-                let mut desk = Desk::new(start);
+                let mut desk = Desk::commented(start);
                 desk.exchange.comments = comments;
                 let late = Answer::Code(10012, Some(11_000));
                 desk.exchange.answers.push_back(late);
@@ -510,10 +509,14 @@ fn a_late_deal_of_an_order_in_doubt_does_not_hide_a_dropped_close() {
                     desk.part(close);
                 }
                 desk.pump(100);
-                let sent = desk.exchange.queue.len();
-                if sent == 1 {
-                    desk.exchange.drop_rest(0);
+                if desk.exchange.queue.len() != 1 {
+                    wrong.push(format!(
+                        "{case}: no close to drop: {}",
+                        desk.exchange.log.join(", ")
+                    ));
+                    continue;
                 }
+                desk.exchange.drop_rest(0);
                 // The late order goes out, fills, and the wait for the close ends.
                 for _ in 0..120 {
                     desk.pump(100);
@@ -553,7 +556,7 @@ fn an_order_acknowledged_while_the_link_is_down_stays_known() {
                             let case = format!(
                                 "{start}, order {order}, executed {executed}, Flatten before {pressed}, same bridge {same}, fills after {late} ms"
                             );
-                            let mut desk = Desk::new(start);
+                            let mut desk = Desk::commented(start);
                             desk.order(order);
                             if pressed {
                                 desk.exit(Exit::Flatten);
@@ -565,6 +568,9 @@ fn an_order_acknowledged_while_the_link_is_down_stays_known() {
                             let _never_read = desk.exchange.bridge.take_sent();
                             desk.exchange.bridge.disconnect();
                             desk.poll();
+                            if desk.doubts() == 0 {
+                                wrong.push(format!("{case}: nothing to acknowledge"));
+                            }
                             if let Err(why) = desk.ack() {
                                 wrong.push(format!("{case}: no acknowledgement: {why}"));
                             }
@@ -602,7 +608,7 @@ fn an_order_acknowledged_while_the_link_is_down_stays_known() {
 /// still in doubt.
 #[test]
 fn a_doubt_waits_through_another_login() {
-    let mut desk = Desk::new(2);
+    let mut desk = Desk::commented(2);
     desk.exchange.answers.push_back(Answer::Code(10012, None));
     desk.order(1);
     desk.pump(100);

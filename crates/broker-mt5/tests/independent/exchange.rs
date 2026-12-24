@@ -145,7 +145,7 @@ impl Exchange {
             inbox: VecDeque::new(),
             late: Vec::new(),
             tag: String::new(),
-            comments: Comments::Kept,
+            comments: Comments::NoField,
             hold_replies: false,
             held: Vec::new(),
             cache: BTreeMap::new(),

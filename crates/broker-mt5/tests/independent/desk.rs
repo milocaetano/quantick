@@ -11,7 +11,7 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::exchange::{Exchange, MAGIC, SYMBOL};
+use super::exchange::{Comments, Exchange, MAGIC, SYMBOL};
 
 const START: i64 = 1_800_000_000_000;
 
@@ -57,6 +57,13 @@ impl Desk {
         }
         assert!(desk.venue.core().write_block().is_none(), "ready to trade");
         assert_eq!(desk.shown(), net);
+        desk
+    }
+
+    /// At a broker that keeps the comment of each order.
+    pub fn commented(net: i64) -> Self {
+        let mut desk = Self::new(net);
+        desk.exchange.comments = Comments::Kept;
         desk
     }
 
@@ -207,17 +214,20 @@ impl Desk {
         ))
     }
 
-    /// An outcome was called unknown, or a close was said to have no clear
-    /// answer or never to have been sent.
+    /// An outcome was called unknown.
     pub fn said_unknown(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
                 event,
-                VenueEvent::Notice(
-                    VenueNotice::OutcomeUnknown { .. } | VenueNotice::NotSent { .. }
-                )
+                VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
             )
         })
+    }
+
+    /// A request was said never to have been sent.
+    pub fn said_unsent(&self) -> bool {
+        (self.said.iter())
+            .any(|event| matches!(event, VenueEvent::Notice(VenueNotice::NotSent { .. })))
     }
 
     pub fn said_changing(&self) -> bool {
