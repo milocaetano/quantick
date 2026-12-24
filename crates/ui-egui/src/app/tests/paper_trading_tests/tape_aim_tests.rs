@@ -204,6 +204,86 @@ fn a_press_that_leaves_chrome_within_its_frame_sends_nothing() {
     }
 }
 
+/// A flick onto a ✕ within the press's own frame, from the plot or from the price axis,
+/// pressed no ✕: the order and the position stay, whatever the hand holds. A still
+/// press there cancels.
+#[test]
+fn a_flick_onto_a_close_within_the_press_frame_cancels_and_closes_nothing() {
+    use quantick_paper::desk::geometry::{clamp_tag_center, close_button_rect};
+    let mark = Decimal::new(10005, 2);
+    let live = |h: &mut AppHarness, id| {
+        let print = quantick_engine::Trade {
+            price: mark,
+            ..trade(id)
+        };
+        let tab = h.state_mut().active_tab_mut();
+        tab.ingest_live_trade_at(&print, print.timestamp_ms);
+    };
+    let bare = (egui::Modifiers::NONE, None);
+    let hands = HANDS.map(|(keys, side)| (keys, keys.is_none().then_some(side)));
+    for ((keys, armed), at_once) in
+        (hands.into_iter().chain([bare])).flat_map(|k| [(k, false), (k, true)])
+    {
+        let mut h = tape_app(TapeMode::Only);
+        let at = on_the_tape(h.state());
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let placed = the_order(h.state());
+        h.state_mut().apply_toolbar_action(ToolbarAction::PaperBuy);
+        live(&mut h, 202);
+        if let Some(side) = armed {
+            arm(h.state_mut(), side);
+        }
+        h.run_steps(2);
+        let close = |app: &QuantickApp, price| {
+            let (chart, y) = (plot(app), row_of(app, price));
+            let center = clamp_tag_center(y, chart.top(), chart.bottom());
+            let cross = close_button_rect(chart.right(), center).center();
+            egui::pos2(cross.x, cross.y)
+        };
+        for (price, on_axis) in [
+            (placed.1, false),
+            (placed.1, true),
+            (mark, false),
+            (mark, true),
+        ] {
+            let onto = close(h.state(), price);
+            let axis = egui::pos2(plot(h.state()).right() + 8.0, onto.y);
+            let from = if on_axis {
+                axis
+            } else {
+                onto - egui::vec2(60.0, 30.0)
+            };
+            let press = [press_at(from, true), vec![egui::Event::PointerMoved(onto)]].concat();
+            let flick = [press, press_at(onto, false)];
+            let frames = flick.chunks(1 + usize::from(at_once)).map(<[_]>::concat);
+            step_with_modifiers(
+                &mut h,
+                [vec![egui::Event::PointerMoved(from)]]
+                    .into_iter()
+                    .chain(frames),
+                keys,
+            );
+            let row =
+                format!("{keys:?} {armed:?}, at once {at_once}, {price} from the axis {on_axis}");
+            assert_eq!(resting(h.state()), [placed], "{row}");
+            assert!(!h.state().active_tab().paper.gesture_active(), "{row}");
+        }
+        live(&mut h, 203);
+        assert!(
+            !h.state().active_tab().paper.is_flat(),
+            "{keys:?} {armed:?}: closed"
+        );
+        h.run_steps(2);
+        let onto = close(h.state(), placed.1);
+        click_with(&mut h, onto, keys);
+        assert_eq!(
+            resting(h.state()),
+            [],
+            "{keys:?} {armed:?}: a still press cancels"
+        );
+    }
+}
+
 /// Both are back for the release, the key held all along: still nothing.
 #[test]
 fn a_press_that_lost_the_focus_or_the_screen_sends_nothing() {
