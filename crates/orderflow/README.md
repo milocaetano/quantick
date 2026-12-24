@@ -185,8 +185,9 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   more bands than its share of the cap is drawn coarser in time, its
   strongest run a column on every row; only a chunk with more rows than its
   share leaves any out, the farthest from the middle first. A band then
-  shows the largest size its row held there, which neither the tape
-  nor its cell reading says yet.
+  shows the largest size its row held there. The tape's top edge says so,
+  with the longest column; so do `tape_heat_column_ms` and
+  `HEATMAP_TAPE_MERGED`. A single cell's reading does not yet.
   `held_book_read_ms` is what the newest held read cost, its new chunks
   included.
 - **How busy the worker is.** `worker_duty` is the book worker's newest

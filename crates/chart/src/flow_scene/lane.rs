@@ -12,7 +12,8 @@ use quantick_orderflow::config::painting::{
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::tape_view::{
-    AVERAGED_BOOK_LABEL, PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, retained_edge_fraction,
+    AVERAGED_BOOK_LABEL, PAST_TAPE_LABEL, RETAINED_EDGE_LABEL, merged_book_label,
+    retained_edge_fraction,
 };
 
 use super::context::RenderContext;
@@ -187,14 +188,22 @@ fn corner_label(lane: FlowRect, text: &str) -> ScenePrim {
     tape_label([lane.left + x, lane.top + y], text, Align::TopLeft)
 }
 
-/// A live tape whose book is averaged over time says so on its top edge.
-/// `None` when it draws no averaged band.
+/// What a tape says of a book it merged in time, while it draws it.
+fn merged_book(frame: FlowFrame<'_>) -> Option<String> {
+    let column_ms = frame.projection.heat_column_ms?;
+    (frame.style.lane_depth_layer).then(|| merged_book_label(column_ms))
+}
+
+/// A live tape whose book is averaged over time, or merged in it, says so on
+/// its top edge. `None` when it draws no such band.
 #[must_use]
 pub fn averaged_book_label(frame: FlowFrame<'_>) -> Option<SceneLayer> {
     let (style, lane) = (frame.style, frame.layout.lane_rect());
     let averages = style.lane_depth_layer && style.live_lane.depth_time_averaging;
     (averages && (frame.projection.cells.iter()).any(|cell| cell.time_averaged))
-        .then(|| layer(lane, vec![corner_label(lane, AVERAGED_BOOK_LABEL)]))
+        .then(|| AVERAGED_BOOK_LABEL.to_owned())
+        .or_else(|| merged_book(frame))
+        .map(|text| layer(lane, vec![corner_label(lane, &text)]))
 }
 
 /// A held tape says so on its top edge; where the retained tape begins inside
@@ -210,7 +219,8 @@ pub fn past_tape_edge(
     let (retained_from_ms, edge) = (held?, tape_edge?);
     let lane = frame.layout.lane_rect();
     let color = Ink::Token(Token::TapeLabel, 1.0);
-    let mut prims = vec![corner_label(lane, PAST_TAPE_LABEL)];
+    let merged = merged_book(frame).map_or_else(String::new, |text| format!(" · {text}"));
+    let mut prims = vec![corner_label(lane, &format!("{PAST_TAPE_LABEL}{merged}"))];
     let edge_at = retained_edge_fraction(edge.now_ms, edge.window_ms, retained_from_ms);
     if let Some(fraction) = edge_at {
         let geometry =

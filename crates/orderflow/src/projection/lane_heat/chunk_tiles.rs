@@ -23,13 +23,13 @@
 //! whatever part of them the window shows: sealing a chunk or sliding the
 //! window changes no closed column. Only eviction, which takes runs out of a
 //! chunk or the one before it, and new price rows cut a chunk again.
-//! So the same window reads the same bands live or held, a pan builds only the chunks no read built before, and a vertical pan inside
-//! the band builds none. Tiles are a cache of at most [`MAX_KEPT_BANDS`],
-//! least recently read out first, so a price zoom left behind goes before
-//! time still read: the history's runs stay the store, and a tile read again
-//! after it went is built from them, on the scale they still hold. Owner:
-//! the live lane (`lane_heat`), which lends it to the held book
-//! (`tape/held/past_book.rs`).
+//! So the same window reads the same bands live or held, a pan builds only the
+//! chunks no read built before, and a vertical pan inside the band builds none.
+//! Tiles are a cache of at most [`MAX_KEPT_BANDS`], least recently read out
+//! first, so a price zoom left behind goes before time still read: the
+//! history's runs stay the store, and a tile read again after it went is built
+//! from them, on the scale they still hold. Owner: the live lane
+//! (`lane_heat`), which lends it to the held book (`tape/held/past_book.rs`).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -230,10 +230,21 @@ fn cut_to_fit(pieces: &[Piece], cap: usize, before: Fineness) -> (Fineness, Opti
     }
 }
 
+/// How long the columns are that `stretches` merged `pieces` in; `None` when
+/// they draw each piece as it was.
+fn merged_ms(pieces: &[Piece], stretches: &[Stretch], columns: Fineness) -> Option<i64> {
+    let as_it_was = |stretch: &Stretch| {
+        let piece = &pieces[stretch.index];
+        (piece.from, piece.to) == (stretch.from, stretch.to)
+    };
+    let merged = stretches.len() != pieces.len() || !stretches.iter().all(as_it_was);
+    merged.then(|| CHUNK_MS / i64::try_from(columns.0).unwrap_or(i64::MAX))
+}
+
 /// End each of `stretches` that reaches `edge`, where the book stands now,
 /// where the row's run standing there begins, and draw that run from there:
-/// at most one band more a row, for which the window keeps shares free
-/// ([`ChunkCut::tile_cap`]).
+/// at most one band more a row, past the chunk's share. The window's shares
+/// left free ([`ChunkCut::tile_cap`]) hold them unless every chunk is full.
 fn stand_at_edge(pieces: &[Piece], stretches: &mut Vec<Stretch>, edge: u16) {
     let standing: BTreeMap<(Decimal, bool, u64), usize> = (pieces.iter().enumerate())
         .filter(|(_, piece)| piece.to == edge)
@@ -305,6 +316,8 @@ struct Drawn {
     fits: Fineness,
     /// `None` when every band on the window's rows is drawn as it was.
     bands: Option<Vec<Band>>,
+    /// [`merged_ms`].
+    column_ms: Option<i64>,
     dropped: usize,
 }
 
@@ -344,6 +357,8 @@ impl Tile {
                 })
                 .collect();
             let (fits, stretches) = cut_to_fit(&pieces, cap, before);
+            let column_ms = (stretches.as_ref())
+                .and_then(|stretches| merged_ms(&pieces, stretches, fits.min(before)));
             let mut dropped = 0;
             let bands = stretches.map(|stretches| {
                 let mut bands: Vec<Band> = (stretches.into_iter())
@@ -361,6 +376,7 @@ impl Tile {
                 asked,
                 fits,
                 bands,
+                column_ms,
                 dropped,
             }
         });
@@ -427,15 +443,14 @@ impl<'a> ChunkCut<'a> {
     }
 
     /// The runs of the stretch `[from_ms, to_ms)` of one chunk, swept fresh
-    /// and cut as the chunk's tile is, no finer than `before`; adds how many
-    /// bands the cut saved to `dropped`.
+    /// and cut as the chunk's tile is, no finer than `before`, into `read`.
     fn sweep_fresh(
         &self,
         (from_ms, to_ms): (i64, i64),
         before: Fineness,
         rows: &mut PriceRows,
-        dropped: &mut usize,
-    ) -> Vec<VisualLiquidityRun> {
+        read: &mut ChunkRead,
+    ) {
         let window = GroupingWindow {
             start_ms: from_ms,
             end_ms: to_ms,
@@ -459,18 +474,18 @@ impl<'a> ChunkCut<'a> {
             })
             .collect();
         let cap = self.tile_cap();
-        if let (_, Some(mut stretches)) = cut_to_fit(&pieces, cap, before) {
+        if let (fits, Some(mut stretches)) = cut_to_fit(&pieces, cap, before) {
             let swept = runs.len();
+            let merged = merged_ms(&pieces, &stretches, fits.min(before));
+            read.column_ms = read.column_ms.max(merged);
             keep_middle(&mut stretches, cap, self.prices, |stretch| {
                 pieces[stretch.index].row.0
             });
-            // Only a chunk the book has not passed reaches where it stands.
-            if self.open_run_end_ms <= chunk_ms + CHUNK_MS {
-                stand_at_edge(
-                    &pieces,
-                    &mut stretches,
-                    offset_ms(self.open_run_end_ms - chunk_ms),
-                );
+            // A chunk the book has not passed ends where the book stands, or
+            // is carried past its end.
+            if (self.history.latest_book_ms()).is_some_and(|book| chunk_of(book) <= chunk_ms) {
+                let edge_ms = self.open_run_end_ms.min(chunk_ms + CHUNK_MS);
+                stand_at_edge(&pieces, &mut stretches, offset_ms(edge_ms - chunk_ms));
             }
             runs = (stretches.into_iter())
                 .map(|stretch| VisualLiquidityRun {
@@ -479,13 +494,13 @@ impl<'a> ChunkCut<'a> {
                     ..runs[stretch.index].clone()
                 })
                 .collect();
-            *dropped += swept.saturating_sub(runs.len());
+            read.dropped += swept.saturating_sub(runs.len());
         }
         for run in &mut runs {
             run.start_ms = run.start_ms.max(self.start_ms);
         }
         runs.retain(|run| run.end_ms > run.start_ms);
-        runs
+        read.fresh.extend(runs);
     }
 }
 
@@ -504,6 +519,9 @@ pub(in crate::projection) struct ChunkRead {
     pub(in crate::projection) fresh: Vec<VisualLiquidityRun>,
     /// Bands the chunks' share saved: the runs swept less the bands drawn.
     pub(in crate::projection) dropped: usize,
+    /// The longest column any chunk's runs were merged in
+    /// ([`HeatmapProjection::heat_column_ms`](crate::projection::HeatmapProjection::heat_column_ms)).
+    pub(in crate::projection) column_ms: Option<i64>,
 }
 
 /// The sealed chunks, by chunk start.
@@ -589,15 +607,16 @@ impl ChunkTiles {
         };
         for stretch in split(opens_ms, first).chain(split(last, ends_ms)) {
             let before = self.before(cut, chunk_of(stretch.0), &ask, floor, rows);
-            let fresh = cut.sweep_fresh(stretch, before, rows, &mut read.dropped);
-            read.fresh.extend(fresh);
+            cut.sweep_fresh(stretch, before, rows, &mut read);
         }
         // The cut at the window's start moved runs in the order.
         read.fresh.sort_by_key(order_of);
         for chunk_ms in (first..last).step_by(CHUNK_MS as usize) {
             let before = self.before(cut, chunk_ms, &ask, floor, rows);
             let tile = self.tile(cut, chunk_ms, &ask);
-            read.dropped += tile.draw(cut, before, rows).dropped;
+            let drawn = tile.draw(cut, before, rows);
+            read.dropped += drawn.dropped;
+            read.column_ms = read.column_ms.max(drawn.column_ms);
             let drawn = tile.drawn.as_ref().and_then(|drawn| drawn.bands.as_ref());
             let bands = drawn.unwrap_or(&tile.bands);
             place(bands, (chunk_ms, cut.start_ms), &x, rows, &mut read.cells);

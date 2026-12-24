@@ -426,11 +426,12 @@ fn a_tape_past_its_cap_leaves_no_row_out() {
         let cells: Vec<_> = (cells.into_iter())
             .filter(|cell| !cell.current_book)
             .collect();
-        (cells, dropped)
+        (cells, dropped, fold.column_ms)
     };
-    let (every, none) = read(1_000_000);
-    let (drawn, dropped) = read(400);
-    assert_eq!(none, 0);
+    let (every, none, as_it_was) = read(1_000_000);
+    let (drawn, dropped, column_ms) = read(400);
+    assert_eq!((none, as_it_was), (0, None));
+    assert!(column_ms.is_some_and(|ms| (468..=30_000).contains(&ms)));
     assert!(dropped > 0 && drawn.len() <= 400, "{} drawn", drawn.len());
     let same_row = |a: &HeatmapCell, b: &HeatmapCell| {
         (a.price_bucket, a.side, a.generation, a.y0, a.y1)
@@ -554,12 +555,13 @@ fn a_pulled_wall_does_not_stand_at_the_edge() {
         let delta = BookDelta::new(id, id, bids, vec![]);
         history.apply_delta(at_ms, &delta).unwrap();
     }
-    for now_ms in [131_500, 131_800] {
+    // Now at the last update, carried past it, and past the chunk's end.
+    for now_ms in [131_500, 131_800, 150_400] {
         let mut fold = LaneFold::default();
         let (cells, dropped) = lane(&history, &mut fold, now_ms, prices(0), grouping(1));
         assert!(dropped > 0);
         let edge = timeline(now_ms).locate_in_lane_clamped(131_500).unwrap();
-        let standing: Vec<Decimal> = (cells.iter())
+        let mut standing: Vec<Decimal> = (cells.iter())
             .filter(|cell| {
                 cell.price_bucket == Decimal::from(price)
                     && !cell.current_book
@@ -567,6 +569,7 @@ fn a_pulled_wall_does_not_stand_at_the_edge() {
             })
             .map(|cell| cell.quantity)
             .collect();
+        standing.dedup();
         let expected = if now_ms > 131_500 {
             vec![7.into()]
         } else {
@@ -580,6 +583,9 @@ fn a_pulled_wall_does_not_stand_at_the_edge() {
         piece(1, 1, 7, 11_000, 12_000),
     ];
     let mut drawn = cut_to_fit(&row, 100, Fineness(1)).1.unwrap();
+    assert_eq!(super::merged_ms(&row, &drawn, Fineness(1)), Some(30_000));
+    let alone = cut_to_fit(&row[..1], 100, Fineness(8)).1.unwrap();
+    assert_eq!(super::merged_ms(&row[..1], &alone, Fineness(8)), None);
     super::stand_at_edge(&row, &mut drawn, 12_000);
     let stretch = |index, from, to| Stretch { index, from, to };
     assert_eq!(drawn, [stretch(0, 0, 11_000), stretch(2, 11_000, 12_000)]);
