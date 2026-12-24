@@ -371,8 +371,19 @@ impl BrokerCore {
         if !self.torn {
             self.unbooked = unbooked;
         }
-        if baseline || back {
+        if baseline {
             self.ids.adopted.clear();
+        } else if back {
+            // A market order known by its first deal only: its rest still fills.
+            let rests = |ticket: &u64| {
+                (self.working.iter()).any(|order| self.ids.ticket(order.id) == Some(*ticket))
+            };
+            let known: Vec<u64> = (self.ids.adopted.iter().copied())
+                .filter(|ticket| rests(ticket))
+                .collect();
+            for ticket in known {
+                self.ids.adopted.remove(&ticket);
+            }
         }
         if baseline {
             self.recon.made = self.book.position().cloned();
