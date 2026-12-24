@@ -372,13 +372,20 @@ impl BrokerDesk {
             status,
             reconcile: venue.map(BrokerVenue::reconcile).and_then(|r| {
                 let open: Vec<_> = r.unacked().collect();
-                let (n, ack) = (open.len(), open.first().map(|_| r.revision));
+                let ack = open.first().map(|_| r.revision);
+                let (doubts, rest): (Vec<&Mismatch>, _) = (open.iter().copied())
+                    .partition(|m| matches!(m.kind, MismatchKind::OrderInDoubt { .. }));
+                let n = rest.len();
                 let line = |m| format!("broker and book disagree ({n}): {m}");
+                // One press acknowledges them all, so every order is named.
+                let mut lines: Vec<_> = doubts.iter().map(ToString::to_string).collect();
+                lines.extend(rest.first().map(line));
+                let open = (!lines.is_empty()).then(|| lines.join("; "));
                 let unread = r.account_unread.then(|| ACCOUNT_UNREAD.to_owned());
                 let own = |m: &&Mismatch| matches!(m.kind, MismatchKind::ExposureElsewhere(_));
                 let elsewhere = r.mismatches.iter().find(own).map(ToString::to_string);
                 let exit = exit_waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
-                let first = open.first().map(line).or(unread);
+                let first = open.or(unread);
                 Some((first.or(exit).or(elsewhere)?, ack))
             }),
         }

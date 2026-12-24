@@ -17,8 +17,8 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS};
-use crate::wire::{OrderLine, Reply, Request};
+use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted};
+use crate::wire::{KILL_HALTED, OrderLine, Reply, Request};
 
 /// What is left of an exit. See the module doc.
 #[derive(Debug, Default)]
@@ -402,9 +402,53 @@ impl BrokerCore {
     }
 }
 
-/// Whether the terminal could not say if the request went out: it returned
-/// nothing, timed out (`10012`) or lost the trade server (`10031`).
+/// The return codes that say the request was not carried out, from
+/// <https://www.mql5.com/en/docs/constants/errorswarnings/enum_trade_return_codes>.
+/// Every other one leaves it open, among them an error while processing
+/// (`10011`), a timeout (`10012`), a changed order state (`10023`), a request
+/// locked for processing (`10028`) and a lost trade server (`10031`).
+const REFUSED_RETCODES: [i64; 32] = [
+    10004, 10006, 10007, 10013, 10014, 10015, 10016, 10017, 10018, 10019, 10020, 10021, 10022,
+    10024, 10026, 10027, 10029, 10030, 10032, 10033, 10034, 10035, 10036, 10038, 10039, 10040,
+    10041, 10042, 10043, 10044, 10045, 10046,
+];
+
+/// How the bridge words an `order_send` with no result, before the code of
+/// the package's `last_error`.
+const NO_RESULT: &str = "order_send returned nothing (";
+
+/// The `last_error` codes that name a call never made: invalid arguments and
+/// auto-trading disabled. The others are failures on the way, or say nothing.
+/// <https://www.mql5.com/en/docs/python_metatrader5/mt5lasterror_py>
+const NEVER_CALLED: [&str; 2] = ["-2)", "-8)"];
+
+/// What the bridge says of a request it refused before `order_send`. The
+/// texts are pinned on both sides by `bridge/mt5/tests/unsent_refusals.json`.
+const UNSENT: [&str; 11] = [
+    "not executed",
+    "is not open: nothing to close",
+    "the terminal has no tick to",
+    "the terminal has no symbol information for",
+    "unknown request type",
+    " is missing",
+    " must be one of ",
+    " is not a number",
+    " must be greater than zero",
+    " must be a whole number",
+    " must be whole milliseconds",
+];
+
+/// Whether the answer leaves open if the request went out: neither carried
+/// out nor one of the refusals listed above.
 pub(super) fn unsure(reply: &Reply) -> bool {
-    let no_result = |error: &str| error.starts_with("order_send returned nothing");
-    matches!(reply.retcode, Some(10012 | 10031)) || reply.error.as_deref().is_some_and(no_result)
+    let error = reply.error.as_deref().unwrap_or_default();
+    let refused = match (reply.retcode, error.strip_prefix(NO_RESULT)) {
+        (Some(code), _) => REFUSED_RETCODES.contains(&code),
+        (None, Some(cause)) => NEVER_CALLED.iter().any(|code| cause.starts_with(code)),
+        (None, None) => {
+            reply.code.as_deref() == Some(KILL_HALTED)
+                || UNSENT.iter().any(|said| error.contains(said))
+        }
+    };
+    !refused && !accepted(reply.retcode)
 }

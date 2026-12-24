@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 /// Why entries wait: a persisting mismatch unacknowledged, or the account unread.
 pub const UNRECONCILED: &str = "the broker and the book disagree - the trader must acknowledge it in the Trading panel (trade.reconcile.ack)";
+/// Why entries wait: a new order got no clear answer, so it may be live.
+pub const ORDER_IN_DOUBT: &str = "an order got no clear answer and may be live - check the terminal, then acknowledge it in the Trading panel (trade.reconcile.ack)";
 pub const ACCOUNT_UNREAD: &str =
     "the broker's account could not be read - entries wait until it can";
 
@@ -94,6 +96,16 @@ pub enum MismatchKind {
     OrderUnknown(OrderLine),
     /// Own exposure on another symbol, which the local view never holds.
     ExposureElsewhere(SymbolSummary),
+    /// A new order the broker gave no clear answer to: it may be live. `tag`
+    /// is the comment it carries at the broker; no `price` is a market order.
+    OrderInDoubt {
+        tag: String,
+        #[serde(with = "SideDef")]
+        #[schemars(with = "SideDef")]
+        side: Side,
+        volume: Decimal,
+        price: Option<Decimal>,
+    },
 }
 
 impl Mismatch {
@@ -106,6 +118,7 @@ impl Mismatch {
             MismatchKind::OrderMissing(_) => 3,
             MismatchKind::OrderUnknown(_) => 4,
             MismatchKind::ExposureElsewhere(_) => 5,
+            MismatchKind::OrderInDoubt { .. } => 6,
         };
         MismatchKey(self.symbol.clone(), rank, self.ticket)
     }
@@ -137,6 +150,20 @@ impl std::fmt::Display for Mismatch {
             K::PositionMissing { local } => (z, *local),
             K::OrderMissing(o) => return write!(f, "order {} gone at the broker: {o}", o.ticket),
             K::OrderUnknown(o) => return write!(f, "order {} unknown to the book: {o}", o.ticket),
+            K::OrderInDoubt {
+                tag,
+                side,
+                volume,
+                price,
+            } => {
+                let side = side.as_str();
+                let at = price.map_or("at market".to_owned(), |price| format!("@ {price}"));
+                let ticket = (self.ticket).map_or(String::new(), |t| format!("ticket {t}, "));
+                return write!(
+                    f,
+                    "order may be live: {side} {volume} {s} {at} - check the terminal ({ticket}comment {tag})"
+                );
+            }
             K::ExposureElsewhere(e) => return write!(f, "own exposure on {s}: net {}", e.net),
         };
         write!(f, "{s} position: broker {broker}, book {book}")
