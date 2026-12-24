@@ -328,8 +328,16 @@ impl BrokerCore {
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
-        if baseline || back {
+        if baseline {
             self.ids.adopted.clear();
+        } else if back {
+            // The orders shown again are expected from here on; one known by a
+            // deal alone still has a rest of unknown size.
+            for order in &self.working {
+                if let Some(ticket) = self.ids.ticket(order.id) {
+                    self.ids.adopted.remove(&ticket);
+                }
+            }
         }
         if baseline {
             self.recon.made = self.book.position().cloned();

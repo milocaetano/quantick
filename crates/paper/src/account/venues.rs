@@ -3,23 +3,25 @@
 //! The simulator is always there. A broker venue is attached when a broker
 //! route is armed and stays *parked* after the route returns to the simulator
 //! while it still holds a position or orders. Everything that reads "the
-//! venue" reads the one orders go to, through `Deref`.
+//! venue" reads the one orders go to, through `Deref`. There is no `DerefMut`: an
+//! order reaches a venue through [`Venues::submit`] or [`Venues::act`] only, so
+//! none can skip the wait for a venue that is away.
 
 use std::collections::BTreeSet;
-use std::ops::{Deref, DerefMut};
+use std::ops::Deref;
 use std::path::PathBuf;
 
 use quantick_engine::Trade;
 use quantick_sim::history;
 use quantick_trading::{
-    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts, Order,
-    OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent,
-    VenueNotice,
+    Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts,
+    LinkState, Order, OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue,
+    VenueEvent, VenueNotice,
 };
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::route::{AccountKey, READING_BLOCK, Route, UNREAD_ENTRY_BLOCK};
+use crate::route::{AccountKey, READING_BLOCK, Route, UNREAD_BLOCK, UNREAD_ENTRY_BLOCK};
 use quantick_engine::civil::sanitize_symbol;
 
 /// The folder broker round trips are journaled under, beside the paper one:
@@ -35,8 +37,8 @@ pub(crate) struct Venues {
     /// The broker venue left this asset before the result of a close here was
     /// read.
     unread: bool,
-    /// The venue this chart waits for reads another's result; an exit pressed
-    /// here meanwhile is refused aloud and calls it back at once.
+    /// The venue this chart waits for reads another's result; anything but an
+    /// entry pressed here meanwhile is refused aloud and calls it back at once.
     reading: bool,
     exit_asked: bool,
 }
@@ -168,28 +170,45 @@ impl Venues {
         if let Some(why) = self.standing_by() {
             return standby_refusal(why);
         }
-        (**self).submit(intent)
+        self.shown_mut().submit(intent)
     }
 
-    /// Why an exit goes nowhere now: the venue is away for a moment.
-    fn exit_waits(&mut self) -> Option<Vec<VenueEvent>> {
-        let away = self.reading && self.standing_by().is_some();
-        self.exit_asked |= away;
-        away.then(|| standby_refusal(READING_BLOCK))
+    /// Why nothing but an entry goes out now: the venue is away for a moment,
+    /// or it is here with nothing to act on because it was not read yet. What
+    /// it shows as open or working, read or not, is its own to answer for.
+    fn waits(&mut self) -> Option<&'static str> {
+        if self.reading && self.standing_by().is_some() {
+            self.exit_asked = true;
+            return Some(READING_BLOCK);
+        }
+        let broker = self.broker.as_ref().filter(|broker| broker.routed)?;
+        let venue = &broker.venue;
+        let orders =
+            !venue.working_orders().is_empty() || venue.in_flight() > venue.closes_in_flight();
+        if venue.is_read() || venue.position().is_some() || orders {
+            return None;
+        }
+        if broker.held {
+            return Some(RECONNECTING_BLOCK);
+        }
+        let there = venue.link_state() == LinkState::Up && venue.account().is_some();
+        let own = venue.entry_block().filter(|_| !there);
+        Some(own.unwrap_or(UNREAD_BLOCK))
     }
 
-    /// Close on the venue on the chart, once it is there.
-    pub(crate) fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
-        (self.exit_waits()).unwrap_or_else(|| (**self).close(amount))
-    }
-
-    /// Flatten the venue on the chart, once it is there.
-    pub(crate) fn flatten(&mut self) -> Vec<VenueEvent> {
-        (self.exit_waits()).unwrap_or_else(|| (**self).flatten())
+    /// Do anything but an entry on the venue on the chart, once it is there.
+    pub(crate) fn act(
+        &mut self,
+        act: impl FnOnce(&mut dyn TradingVenue) -> Vec<VenueEvent>,
+    ) -> Vec<VenueEvent> {
+        match self.waits() {
+            Some(why) => standby_refusal(why),
+            None => act(self.shown_mut()),
+        }
     }
 
     /// Carry out `command`; an entry is held as [`Self::submit`] holds it, the
-    /// rest as [`Self::close`] does.
+    /// rest as [`Self::act`] does.
     pub(crate) fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
         let entry = matches!(
             command,
@@ -198,10 +217,23 @@ impl Venues {
         if let Some(why) = self.standing_by().filter(|_| entry) {
             return standby_refusal(why);
         }
-        if let Some(refused) = self.exit_waits() {
-            return refused;
+        if entry {
+            return command.dispatch(self.shown_mut());
         }
-        command.dispatch(self.active_mut())
+        self.act(|venue| command.dispatch(venue))
+    }
+
+    /// Show the venue a print; see [`TradingVenue::on_trade`].
+    pub(crate) fn on_trade(&mut self, trade: &Trade) -> Vec<VenueEvent> {
+        self.shown_mut().on_trade(trade)
+    }
+
+    pub(crate) fn seed(&mut self, trade: &Trade) {
+        self.shown_mut().seed(trade);
+    }
+
+    pub(crate) fn reset(&mut self) -> Vec<VenueEvent> {
+        self.shown_mut().reset()
     }
 
     /// The venue orders go to, read-only.
@@ -209,8 +241,14 @@ impl Venues {
         &**self
     }
 
-    pub(crate) fn active_mut(&mut self) -> &mut dyn TradingVenue {
-        &mut **self
+    /// The venue itself, past every wait: for this file and the tests' own hand.
+    pub(super) fn shown_mut(&mut self) -> &mut dyn TradingVenue {
+        if self.broker_shown()
+            && let Some(broker) = self.broker.as_mut()
+        {
+            return broker;
+        }
+        self.sim.as_mut()
     }
 
     /// Latch (`on`) or clear the simulator and the broker venue, routed or
@@ -238,17 +276,6 @@ impl Deref for Venues {
             Some(broker) if self.broker_shown() => broker,
             _ => self.sim.as_ref(),
         }
-    }
-}
-
-impl DerefMut for Venues {
-    fn deref_mut(&mut self) -> &mut Self::Target {
-        if self.broker_shown()
-            && let Some(broker) = self.broker.as_mut()
-        {
-            return broker;
-        }
-        self.sim.as_mut()
     }
 }
 
@@ -441,6 +468,16 @@ impl PaperAccount {
     /// Whether the venue this chart waits for reads another's result.
     pub(crate) fn wait_for_read(&mut self, reading: bool) {
         self.venue.reading = reading;
+    }
+
+    /// The refusal of anything but an entry while the venue is away or not
+    /// read, said on the chart; `None` when a press may go on. Asked before
+    /// what is open is read: nothing is to be seen then, and a press on nothing
+    /// is silent.
+    pub fn nothing_goes_out(&mut self) -> Option<Vec<VenueEvent>> {
+        let events = standby_refusal(self.venue.waits()?);
+        self.handle_events(events.clone());
+        Some(events)
     }
 
     /// Whether an exit was pressed here while the venue was away, once.

@@ -299,6 +299,17 @@ impl Desk {
         account: &mut PaperAccount,
         command: ChartCommand,
     ) -> Result<(), PaperError> {
+        // Whatever is not named here waits for the broker venue.
+        let waits = !matches!(
+            command,
+            ChartCommand::PlaceResting { .. }
+                | ChartCommand::PlaceArmed { .. }
+                | ChartCommand::Refuse(_)
+                | ChartCommand::FlipPnl
+        );
+        if waits && account.nothing_goes_out().is_some() {
+            return Ok(());
+        }
         match command {
             ChartCommand::ClosePosition => {
                 account.close_position();
