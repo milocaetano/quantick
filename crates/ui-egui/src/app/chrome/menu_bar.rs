@@ -157,7 +157,7 @@ fn settle(action: Action, tab: u64, commands: &mut Vec<MenuCommand>) {
         Action::RenameLayout(id) => MenuCommand::Strip(StripAction::BeginRename(id)),
         Action::DeleteLayout(id) => MenuCommand::Strip(StripAction::Delete(id)),
         Action::Preset(id) => MenuCommand::Invoke(workspace::apply_preset(id)),
-        Action::ContextCharts => MenuCommand::window(WindowAct::ToggleContextCharts),
+        Action::ContextCharts => MenuCommand::ToggleContextCharts,
         Action::MoveChart { from, to } => MenuCommand::Invoke(workspace::move_chart(from, to)),
         Action::Legend => MenuCommand::window(WindowAct::ToggleLegend),
         Action::Recent(path) => MenuCommand::window(WindowAct::OpenRecentDesk(path)),

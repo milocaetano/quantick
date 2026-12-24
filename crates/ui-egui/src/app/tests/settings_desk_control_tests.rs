@@ -4,7 +4,9 @@ use quantick_control_handlers::layout::LayoutOwner as _;
 
 use quantick_control::error::{ControlError, codes};
 use quantick_control_handlers::desk::{DESK_FORGOTTEN_EVENT_KIND, DESK_SAVED_EVENT_KIND};
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsSection};
+use quantick_stores::candle_settings::ChartSettingsTab::{Candles, Footprint};
+use quantick_ui_model::settings_window::Action;
 
 const DESK_SCOPES: &[&str] = &["cockpit", "cockpit.layout", "cockpit.desk"];
 
@@ -47,15 +49,14 @@ fn settings_open_needs_a_grant_shows_each_section_and_the_scene_says_which() {
     let section = SettingsSection::Recording;
     let input = json!({ "section": "recording" });
     unkeyed_call(&mut app, &mut client, CAPABILITY, input);
-    assert_eq!(
-        app.surfaces.settings_window.model_state.shown(),
-        Some(section)
-    );
+    let shown = app.surfaces.settings_window.model_state.shown();
+    assert_eq!(shown, Some(section));
     let scene = observer_scene(&app);
-    assert_eq!(
-        scene_control(&scene, section.control_id())["selected"],
-        true
-    );
+    let control = scene_control(&scene, section.control_id());
+    assert_eq!(control["selected"], true);
+    let agent = json!({ "section": "agent_access" });
+    let (refused, _) = unkeyed_call(&mut app, &mut client, CAPABILITY, agent);
+    assert_eq!(failure(&refused).code.as_str(), codes::PERMISSION_DENIED);
     disable_test_gateway(&mut app, &ctx);
 }
 
@@ -68,14 +69,10 @@ fn workspace_save_is_refused_by_a_code_naming_both_successors() {
         let (refused, _) = unkeyed_call(&mut app, &mut client, "workspace.save", json!({}));
         let error = failure(&refused);
         assert_eq!(error.code.as_str(), codes::CAPABILITY_RETIRED);
-        assert_eq!(
-            error.context.details.as_ref().unwrap()["successors"],
-            json!(["desk.save", "workspace.save_to"])
-        );
-        assert_eq!(
-            error.context.details.as_ref().unwrap()["planned"],
-            json!([])
-        );
+        let details = error.context.details.as_ref().unwrap();
+        let successors = json!(["desk.save", "workspace.save_to"]);
+        assert_eq!(details["successors"], successors);
+        assert_eq!(details["planned"], json!([]));
         assert!(error.message.contains("desk.save"));
         assert!(error.message.contains("workspace.save_to"));
         assert!(!error.message.contains("not built"));
@@ -291,32 +288,33 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
     disable_test_gateway(&mut app, &ctx);
 }
 
-/// The record row reaches its owner through the desk door; the Agent access
-/// rows only through the window's own settle.
+/// Agent access, the section no connection may open, opens by the trader's hand.
 #[test]
-fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
-    use crate::app::chrome::settings::settle;
-    use quantick_control_handlers::desk::desk_of;
-    use quantick_control_wire::settings_sections::SettingsAct;
-    use quantick_ui_model::settings_window::Action;
-    let (mut app, _evt, _cmd, _book) = test_app();
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    let record = !desk_of(app.as_window()).unwrap().readings().record_deals;
-    let act = SettingsAct::RecordDeals(record);
-    desk_of(app.as_window()).unwrap().settle(act).unwrap();
+fn the_agent_access_section_opens_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let ask = crate::app::menu_bar::MenuCommand::settings(SettingsSection::AgentAccess);
+    crate::app::menu_bar::apply_menu_command_on(&mut app, &egui::Context::default(), ask);
+    let shown = app.surfaces.settings_window.model_state.shown();
+    assert_eq!(shown, Some(SettingsSection::AgentAccess));
+}
+
+#[test]
+fn record_deals_by_default_flips_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let record = app.chrome.record_deals != Some(true);
+    press_settings(&mut app, Action::Row(SettingsAct::RecordDeals(record)));
     assert_eq!(app.chrome.record_deals, Some(record));
-    assert_eq!(
-        desk_of(app.as_window()).unwrap().readings().record_deals,
-        record
-    );
-    app.control.control_access = None;
-    settle(&mut app.workspace_calls(), &ctx, Action::OpenAgentAccess);
-    assert!(
-        !app.surfaces.access_panel.model_state.open,
-        "no gateway, no panel"
-    );
-    app.control.control_access = Some(crate::control::new_access());
-    settle(&mut app.workspace_calls(), &ctx, Action::OpenAgentAccess);
-    assert!(app.surfaces.access_panel.model_state.open);
+}
+
+#[test]
+fn the_appearance_row_opens_candles_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let mut layers = app.layers();
+    layers.settings_host().open_target_settings(Footprint, None);
+    press_settings(&mut app, Action::Row(SettingsAct::OpenAppearance));
+    let shown = app.surfaces.chart_settings.model_state.shown();
+    assert_eq!(shown, Some(Candles));
 }

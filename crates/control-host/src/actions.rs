@@ -56,7 +56,7 @@ pub enum ReplayTrace {
     Excluded,
     /// [`Self::Recorded`] when an agent calls it, never when the trader's
     /// hand does: his own trades on a replay are practice, which a rerun
-    /// must not place again.
+    /// must not place again, and how he folds or fills his chart is his view.
     AgentsOnly,
 }
 

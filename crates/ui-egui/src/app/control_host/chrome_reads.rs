@@ -1,6 +1,7 @@
 //! Chrome-and-layout read view: painted geometry and window-chrome state.
 
 use eframe::egui;
+use quantick_control_wire::settings_sections::SettingsShown;
 use quantick_engine::civil::TzOffset;
 use quantick_ui_model::cell_menu::CellRow;
 use quantick_ui_model::dock::State as Dock;
@@ -24,7 +25,7 @@ pub(crate) struct ChromeReads<'a> {
     drawn: ChromeDrawn,
     pub(super) title_bar: Option<&'a crate::app::title_bar::TitleBarState>,
     pub(super) window_menu: Option<&'a crate::app::menu_bar::WindowMenuState>,
-    pub(super) settings: Option<quantick_control_wire::settings_sections::SettingsSection>,
+    pub(crate) settings: SettingsShown,
     /// The toolbar's list door, capsule and layout popover, as drawn.
     pub(crate) toolbar: &'a [crate::toolbar::DrawnControl],
     /// The Trading panel's route block, while broker routes are offered.
@@ -45,13 +46,6 @@ pub(crate) struct ChromeDrawn {
 impl<'a> ChromeReads<'a> {
     pub(crate) fn title_bar(self) -> Option<&'a crate::app::title_bar::TitleBarState> {
         self.title_bar
-    }
-
-    /// The section Settings is showing, while it is up.
-    pub(crate) fn settings_section(
-        self,
-    ) -> Option<quantick_control_wire::settings_sections::SettingsSection> {
-        self.settings
     }
 
     /// The workspace cell menu's rows in view, as last drawn.
@@ -81,7 +75,7 @@ impl<'a> ChromeReads<'a> {
             alerts_open: false,
             title_bar: None,
             window_menu: None,
-            settings: None,
+            settings: SettingsShown::default(),
             toolbar: &[],
             route: None,
         }

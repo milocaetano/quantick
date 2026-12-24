@@ -788,11 +788,8 @@ fn a_tick_or_a_drag_over_read_time_builds_no_tile() {
 /// began on: its chunk is sealed, so it keeps the colour it was drawn with.
 #[test]
 fn a_truncation_before_the_held_window_recolours_nothing_drawn() {
-    // The looks whose cuts read the level above the lowest band.
-    use crate::config::HeatColours;
-    for colours in [HeatColours::Colourful, HeatColours::Classic] {
-        a_truncation_recolours_nothing(colours);
-    }
+    // A look whose cuts read the level above the lowest band.
+    a_truncation_recolours_nothing(crate::config::HeatColours::Classic);
 }
 
 fn a_truncation_recolours_nothing(colours: crate::config::HeatColours) {
@@ -1132,8 +1129,8 @@ fn a_drag_after_a_colour_switch_carries_no_edge() {
     }
     let drawn = drawn.expect("two reads");
     let mut look = engine.config.clone();
-    look.heat_colours = Some(HeatColours::Colourful);
-    look.heat_profile = HeatColours::Colourful.profile();
+    look.heat_colours = Some(HeatColours::Classic);
+    look.heat_profile = HeatColours::Classic.profile();
     engine.apply_visual_config(look);
     let (switched, slots) = panned(&mut engine, &trades, second);
     assert_ne!(drawn.heat.heat_profile, switched.heat.heat_profile);
@@ -1181,8 +1178,8 @@ fn a_book_read_in_new_colours_stays_while_the_market_goes_on() {
     };
     let before = read(&mut engine);
     let mut look = engine.config.clone();
-    look.heat_colours = Some(HeatColours::Colourful);
-    look.heat_profile = HeatColours::Colourful.profile();
+    look.heat_colours = Some(HeatColours::Classic);
+    look.heat_profile = HeatColours::Classic.profile();
     engine.apply_visual_config(look);
     let switched = read(&mut engine);
     assert!(switched.lead_ms > 0, "room beside live");

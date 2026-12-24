@@ -157,6 +157,15 @@ impl CanvasModel {
         self.state.flow_side_folds()
     }
 
+    /// What the context charts' toggle asks for: `true` puts them away,
+    /// `false` brings them back, and `None` with no docked flow pane beside
+    /// them to give the room to.
+    #[must_use]
+    pub fn context_toggle(&self) -> Option<bool> {
+        let beside_flow = self.state.has_flow_sides();
+        beside_flow.then(|| !self.folds().0 && self.column_painted())
+    }
+
     /// Whether the column painter draws this frame; anything else is painted
     /// from [`Self::state`]'s tree.
     #[must_use]

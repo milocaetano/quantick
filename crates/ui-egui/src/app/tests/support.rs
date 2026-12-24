@@ -8,12 +8,12 @@ pub(crate) struct WorkspaceState<'a> {
 }
 
 impl WorkspaceState<'_> {
-    pub(crate) fn capture_arrangement(&self) -> (Vec<ui_state::SavedTab>, ui_state::SavedChrome) {
+    pub(crate) fn capture_arrangement(&self) -> (Vec<SavedTab>, SavedChrome) {
         self.live
             .arrangement
             .capture_arrangement(self.files.book().book())
     }
-    pub(crate) fn capture_workspace(&self) -> ui_state::Workspace {
+    pub(crate) fn capture_workspace(&self) -> Workspace {
         self.files
             .session()
             .document(&self.live, self.files.book().book())
@@ -26,7 +26,7 @@ impl WorkspaceState<'_> {
 /// The window's test doors: its entry point and its read views.
 impl QuantickApp {
     /// Put `workspace`'s tabs and chrome on the window, as a launch does.
-    pub(crate) fn restore_workspace(&mut self, workspace: ui_state::Workspace) {
+    pub(crate) fn restore_workspace(&mut self, workspace: Workspace) {
         let spawn = arrangement_adapter::spawn_feed;
         self.arrangement_adapter()
             .restore_workspace(workspace, spawn);
@@ -85,7 +85,7 @@ impl QuantickApp {
             symbol,
             spec,
             feed,
-            ui_state::Workspace::default(),
+            Workspace::default(),
             with_control(AppLaunch::default()),
         )
     }
@@ -187,11 +187,11 @@ pub(super) fn test_app_with_launch(
     mpsc::Receiver<FeedCommand>,
     mpsc::Sender<DepthEvent>,
 ) {
-    test_app_with_workspace_and_launch(ui_state::Workspace::default(), launch)
+    test_app_with_workspace_and_launch(Workspace::default(), launch)
 }
 
 pub(super) fn test_app_with_workspace_and_launch(
-    workspace: ui_state::Workspace,
+    workspace: Workspace,
     launch: AppLaunch,
 ) -> (
     QuantickApp,

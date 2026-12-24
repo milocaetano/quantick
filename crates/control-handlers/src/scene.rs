@@ -29,10 +29,11 @@ use quantick_control_wire::scene::{
     SceneOwnerSnapshot, SceneParts, SceneRoleDto, SceneSnapshot, TAB_STRIP_OWNER_ID,
     TOOL_RAIL_OWNER_ID, pane_canvas_control_id, pane_header_controls, tab_control_id,
 };
-use quantick_control_wire::settings_sections::SettingsSection;
+use quantick_control_wire::settings_sections::{SettingsSection, SettingsShown};
 use quantick_orderflow::{LaneSide, LaneView};
 use quantick_paper::route::{Sheet, dock_title};
 use quantick_sources::recovery::Recovery;
+use quantick_stores::candle_settings::ChartSettingsTab;
 use quantick_workspace::dock::DockTab;
 
 /// A painted rectangle in window coordinates, in logical points, as the
@@ -179,8 +180,8 @@ pub trait SceneSource {
     fn magnet(&self) -> Option<bool>;
     /// `None` while the dock is hidden.
     fn dock(&self) -> Option<DockLend<'_>>;
-    /// The section Settings shows, while it is up.
-    fn settings_section(&self) -> Option<SettingsSection>;
+    /// What Settings and the chart settings show, each while it is up.
+    fn settings_shown(&self) -> SettingsShown;
     fn feed_drawn(&self) -> FeedDrawn;
     /// Read only when [`Self::feed_drawn`] drew something.
     fn feed_status(&self) -> FeedLend<'_>;
@@ -701,10 +702,32 @@ fn push_dock<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot>, 
     }
 }
 
-/// The Settings window's sections, while it is up; the one on screen is selected.
-/// `settings.open` operates all but Agent access, which only the trader opens.
+/// A chart settings tab's control in the scene.
+const fn chart_settings_tab_control_id(tab: ChartSettingsTab) -> &'static str {
+    match tab {
+        ChartSettingsTab::Candles => "chart_settings.tab.candles",
+        ChartSettingsTab::Footprint => "chart_settings.tab.footprint",
+    }
+}
+
+/// The Settings window's sections and the chart settings window's tabs, each
+/// while it is up; the one on screen is selected. `settings.open` operates all
+/// but Agent access, which only the trader opens.
 fn push_settings<S: SceneSource + ?Sized>(controls: &mut Vec<SceneControlSnapshot>, source: &S) {
-    let Some(shown) = source.settings_section() else {
+    let shown = source.settings_shown();
+    if let Some(on) = shown.chart_tab {
+        for tab in ChartSettingsTab::ALL {
+            controls.push(unbounded(
+                chart_settings_tab_control_id(tab).to_owned(),
+                tab.title(),
+                SceneRoleDto::Tab,
+                owner(SceneOwnerKindDto::TabStrip, "chart_settings"),
+                on == tab,
+                Some(quantick_control_wire::chart_settings::CHART_SETTINGS_CAPABILITY_ID),
+            ));
+        }
+    }
+    let Some(shown) = shown.section else {
         return;
     };
     for section in SettingsSection::ALL {

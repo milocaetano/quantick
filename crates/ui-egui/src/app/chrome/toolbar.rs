@@ -8,7 +8,6 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
-use quantick_session::window_act::WindowAct;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 
@@ -151,17 +150,13 @@ impl QuantickApp {
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
         if let Some(call) = action.invoke() {
             let answer = self.as_window().invoke(call);
-            // The desk toasts a refused trade itself; a refused lock, never.
-            if action == ToolbarAction::LockNow {
+            // The desk toasts a refused trade itself.
+            if action.toasts_refusal() {
                 _ = hand_calls::toast_refusal(self.as_window(), answer);
             }
             return;
         }
         match action {
-            // No call fetches older candles: this one reaches the tab's owner.
-            ToolbarAction::LoadOlderCandles => {
-                _ = hand_calls::window_act(self.as_window(), WindowAct::LoadOlderCandles);
-            }
             ToolbarAction::DealRecording(action) => deal_recording(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);

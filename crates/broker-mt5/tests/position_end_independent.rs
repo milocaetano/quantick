@@ -4,6 +4,8 @@
 
 #[path = "independent/desk.rs"]
 mod desk;
+#[path = "independent/doubt.rs"]
+mod doubt;
 #[path = "independent/exchange.rs"]
 mod exchange;
 #[path = "independent/exits.rs"]
@@ -12,3 +14,5 @@ mod exits;
 mod half_read;
 #[path = "independent/random.rs"]
 mod random;
+#[path = "independent/waiting_exit.rs"]
+mod waiting_exit;
