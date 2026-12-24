@@ -299,9 +299,13 @@ pub fn project_settled_grouped(
     // since the last build.
     let handed = match live_from_ms {
         Some(from) if reductions => {
-            events.truncate(events.partition_point(|event| event.timestamp_ms < from));
-            let after_ms = from.saturating_sub(1).max(retained_start);
-            blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
+            let live = events.split_off(events.partition_point(|event| event.timestamp_ms < from));
+            if heat.holds_last_bar {
+                Handed::holding(&heat_ask, live)
+            } else {
+                let after_ms = from.saturating_sub(1).max(retained_start);
+                blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
+            }
         }
         _ => Handed::default(),
     };
