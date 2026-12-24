@@ -1,6 +1,6 @@
 //! The live book on the tape: read from the history on every frame, on that
-//! frame's own clock, and carried from its last confirmation out to the
-//! lane's live edge while the book is still confirming.
+//! frame's own clock, and carried from its last update out to the lane's
+//! live edge until its generation closes.
 //! The exact lane draws the chunks of market time the book has passed from
 //! their sealed tiles ([`chunk_tiles`]) and sweeps only the open chunk. An
 //! averaged lane is folded once per closed run instead ([`LaneFold`]), on
@@ -39,28 +39,9 @@ mod edge_tests;
 #[path = "lane_heat/lead_tests.rs"]
 mod lead_tests;
 
-/// The longest stretch the live book is carried past its last confirmation.
-///
-/// A connected book confirms every 50 ms (MT5) or 100 ms (Binance), and its
-/// stamps can trail the tape clock (17-152 ms measured on WIN). Past half a
-/// second the book has stopped confirming and the empty stretch is honest.
-pub const BOOK_CARRY_MAX_MS: i64 = 500;
-
-/// Share of its observed alpha a carried band is drawn at: the same wall,
-/// visibly fainter, so carried depth never passes for observed depth.
+/// Share of its alpha a band is drawn at where it stands in for a read still
+/// on its way: the same wall, visibly fainter, until the read lands.
 pub const CARRIED_BOOK_ALPHA: f32 = 0.45;
-
-/// Whether a book confirmed at `confirmed_ms` is still the current book at
-/// `now_ms`: it confirmed no more than [`BOOK_CARRY_MAX_MS`] before, or at
-/// or after `now_ms`. A stamp ahead of a trade-anchored clock is the newest
-/// book there is, never an expired one; past the bound the book stopped
-/// confirming.
-/// The one staleness rule, shared by the worker and the pane: a current row is
-/// never drawn carried, so its alpha cannot flip between publications.
-#[must_use]
-pub const fn book_is_current(now_ms: i64, confirmed_ms: i64) -> bool {
-    now_ms.saturating_sub(confirmed_ms) <= BOOK_CARRY_MAX_MS
-}
 
 /// The stretch the live book is carried over: from its last confirmation to
 /// the lane's live edge.
@@ -74,27 +55,21 @@ pub struct BookCarry {
 
 /// Whether the live book is carried to `live_edge_ms`, and over what.
 ///
-/// Never across a gap, a disconnect or a resync (each of them closes the
-/// generation, and with it every open level), never before a book exists,
-/// and never past [`BOOK_CARRY_MAX_MS`] after the last confirmation: a book
-/// that stopped confirming is not the book any more.
+/// A level nobody changed still stands, so no clock ends the carry: a quiet
+/// book is the book, however long ago its last update. Never across a gap,
+/// a disconnect or a resync (each of them closes the generation, and with it
+/// every open level), and never before a book exists. How old the book is,
+/// the pane says beside it ([`super::book_age_caption`]).
 #[must_use]
 pub fn book_carry(history: &LiquidityHistory, live_edge_ms: i64) -> Option<BookCarry> {
     if !history.is_synchronized() {
         return None;
     }
     let from_ms = history.latest_book_ms()?;
-    let span_ms = live_edge_ms.checked_sub(from_ms)?;
-    (span_ms > 0 && book_is_current(live_edge_ms, from_ms)).then_some(BookCarry {
+    (live_edge_ms > from_ms).then_some(BookCarry {
         from_ms,
         until_ms: live_edge_ms,
     })
-}
-
-/// The synchronized book's generation and source, while it is still
-/// current at the lane's live edge ([`book_is_current`]).
-fn current_source(history: &LiquidityHistory, live_edge_ms: i64) -> Option<(u64, BookSource)> {
-    synced_source(history).filter(|(_, source)| book_is_current(live_edge_ms, source.event_ms))
 }
 
 /// The synchronized book's generation and source, however long ago it last
@@ -117,15 +92,11 @@ fn synced_source(history: &LiquidityHistory) -> Option<(u64, BookSource)> {
     ))
 }
 
-/// What the lane's live edge at `live_edge_ms` decides of the live book:
-/// where its carry starts, and whether its rows are current. Two edges with
-/// the same answer draw the same book, the later one carried further
-/// ([`super::MarketTransform::carrying_to_now`]).
-pub(crate) fn carry_state(history: &LiquidityHistory, live_edge_ms: i64) -> (Option<i64>, bool) {
-    (
-        book_carry(history, live_edge_ms).map(|carry| carry.from_ms),
-        current_source(history, live_edge_ms).is_some(),
-    )
+/// Where the live book's carry to the lane's live edge at `live_edge_ms`
+/// starts. Two edges with the same answer draw the same book, the later one
+/// carried further ([`super::MarketTransform::carrying_to_now`]).
+pub(crate) fn carry_state(history: &LiquidityHistory, live_edge_ms: i64) -> Option<i64> {
+    book_carry(history, live_edge_ms).map(|carry| carry.from_ms)
 }
 
 /// One book's rows over one price window: each row's exact quantity
@@ -449,7 +420,7 @@ pub(super) fn project_lane_heat_scaled(
         let observed_end_ms = carry.map_or(run.end_ms, |carry| run.end_ms.min(carry.from_ms));
         for (part, (from_ms, to_ms, carried)) in [
             (run.start_ms, observed_end_ms, false),
-            (observed_end_ms, run.end_ms, true),
+            (observed_end_ms.max(run.start_ms), run.end_ms, true),
         ]
         .into_iter()
         .enumerate()
@@ -486,19 +457,23 @@ pub(super) fn project_lane_heat_scaled(
     // book and their colour from the run history, as the bands beside them
     // do. With averaging they fill the lane from the confirmation to the
     // live edge; without it they claim no lane time and stand at the edge for the
-    // forward preview alone. They are never carried. A book with no update
-    // for a while is still the last known book: the preview keeps its rows,
-    // which then claim no lane time either.
-    let confirmed = current_source(history, lane_end_ms);
-    let source = if config.live_lane.forward_book_preview {
-        confirmed.or_else(|| synced_source(history))
-    } else {
-        confirmed.filter(|_| averaging)
-    };
+    // forward preview alone. A book with no update for a while is still the
+    // last known book: its rows stay.
+    let book = synced_source(history);
+    let source = book.filter(|_| averaging || config.live_lane.forward_book_preview);
     let mut current = Vec::new();
+    // The same rows over the inset left of the oldest dot, from the last
+    // update to the opening, when that update is older than the window: the
+    // lead's own bands stop at it.
+    let mut held_lead = Vec::new();
+    let lead_from_ms = source.and_then(|(_, source)| {
+        let lead_start_ms = lane_start_ms.saturating_sub(timeline.lane_lead_ms());
+        let from_ms = source.event_ms.max(lead_start_ms);
+        (averaging && from_ms < lane_start_ms).then_some(from_ms)
+    });
     if let Some((generation, source)) = source
         && let Some(x1) = x(lane_end_ms)
-        && let Some(x0) = if averaging && confirmed.is_some() {
+        && let Some(x0) = if averaging {
             x(source.event_ms)
         } else {
             Some(x1)
@@ -507,7 +482,7 @@ pub(super) fn project_lane_heat_scaled(
         let read = fold.current.read(history, source, prices, grouping);
         for &((side, price_bucket), (quantity, peak, since_ms)) in read {
             if let Some((y0, y1)) = rows.get(price_bucket) {
-                current.push(DraftCell {
+                let row = DraftCell {
                     generation,
                     side,
                     price_bucket,
@@ -522,7 +497,17 @@ pub(super) fn project_lane_heat_scaled(
                     time_averaged: false,
                     current_book: true,
                     lead_span: None,
-                });
+                };
+                if let (Some(from_ms), Some(opening)) = (lead_from_ms, x(lane_start_ms)) {
+                    held_lead.push(DraftCell {
+                        x0: opening,
+                        x1: opening,
+                        current_book: false,
+                        lead_span: Some((fraction(from_ms), 0.0)),
+                        ..row.clone()
+                    });
+                }
+                current.push(row);
             }
         }
     }
@@ -540,6 +525,7 @@ pub(super) fn project_lane_heat_scaled(
         .flat_map(|run| bands(run, true, &mut rows))
         .map(|band| band.2)
         .collect();
+    lead_drafts.extend(held_lead);
     let (mut cells, mut dropped) = if averaging {
         drafts.extend(current);
         finish_with_priority(drafts, heat_key, config, true)
@@ -569,7 +555,7 @@ pub(super) fn project_lane_heat_scaled(
     dropped += lead_drafts.len().saturating_sub(room);
     lead_drafts.truncate(room);
     cells.extend(finish_with_priority(lead_drafts, heat_key, config, false).0);
-    (cells, dropped, source.map(|(_, source)| source))
+    (cells, dropped, book.map(|(_, source)| source))
 }
 
 /// The sealed chunks' bands and the fresh ones, in the order one sweep of

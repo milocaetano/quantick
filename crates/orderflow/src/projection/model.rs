@@ -154,9 +154,10 @@ pub struct HeatmapCell {
     pub intensity: f32,
     /// Final alpha after applying configured opacity.
     pub alpha: f32,
-    /// The live book carried past its last confirmation to the lane's live
-    /// edge ([`BookCarry`](super::BookCarry)), not depth observed over this
-    /// stretch; drawn dimmer ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)).
+    /// The live book carried past its last update to the lane's live edge
+    /// ([`BookCarry`](super::BookCarry)): no update changed the level over
+    /// this stretch, so it is drawn as the level stands. Also a band standing
+    /// in for a read still on its way ([`Self::carried_over`]), drawn fainter.
     pub carried: bool,
     /// Quantity is a duration-weighted mean over this displayed interval.
     pub time_averaged: bool,
@@ -175,21 +176,17 @@ pub struct HeatmapCell {
 }
 
 impl HeatmapCell {
-    /// This band carried over `x0..x1`, a stretch it was not observed on:
-    /// marked carried and as faint as one
-    /// ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)).
+    /// This band standing in over `x0..x1` for a read still on its way:
+    /// marked carried and fainter
+    /// ([`CARRIED_BOOK_ALPHA`](super::CARRIED_BOOK_ALPHA)). Never applied to
+    /// its own answer, which would fade it twice.
     #[must_use]
     pub fn carried_over(&self, (x0, x1): (f64, f64)) -> Self {
-        let faint = if self.carried {
-            1.0
-        } else {
-            super::CARRIED_BOOK_ALPHA
-        };
         Self {
             x0,
             x1,
             carried: true,
-            alpha: self.alpha * faint,
+            alpha: self.alpha * super::CARRIED_BOOK_ALPHA,
             ..self.clone()
         }
     }
@@ -310,9 +307,8 @@ pub const BOOK_PENDING: &str = "book_pending_for_held_tape";
 /// not read this far out. Never an empty book.
 pub const BOOK_BEYOND_LEAD: &str = "book_not_read_beyond_tape_lead";
 
-/// Reason for the inset past NOW while the live tape's current book is no
-/// longer current ([`book_is_current`](crate::projection::book_is_current)):
-/// a stale book is never carried there.
+/// Reason for the stretch of a held tape past the book it read: the book
+/// went on, and the tape shows none there until it reads again.
 pub const BOOK_NOT_CURRENT: &str = "book_not_current_past_now";
 
 /// A visible interval that must not be filled or connected.
@@ -396,9 +392,9 @@ pub struct HeatmapProjection {
     /// ([`super::project_bbo_paths`]), set by the engine on a live tape;
     /// empty while their switch is off or the tape is held.
     pub bbo_lines: Arc<Vec<super::BboPath>>,
-    /// The one book every current row ([`HeatmapCell::current_book`]) was
-    /// read from, so a reader checks their freshness once, in O(1)
-    /// ([`super::book_is_current`]); `None` when the frame read none.
+    /// The synchronized book the lane was drawn from, with its last stamp:
+    /// what a pane counts the book's age from
+    /// ([`super::book_age_caption`]). `None` when the frame read none.
     pub current_book: Option<BookSource>,
     /// Normalized x the live edge has reached inside the lane, and the signal
     /// that this frame has a lane at all. `None` when it follows no live edge.

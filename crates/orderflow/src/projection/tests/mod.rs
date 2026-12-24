@@ -1368,7 +1368,7 @@ fn primitive_caps_report_what_they_dropped_and_what_they_folded() {
 }
 
 /// The book is drawn to the lane's live edge: observed up to its last
-/// confirmation, carried — labelled and dimmer — from there to the edge.
+/// confirmation, carried — labelled, as strong — from there to the edge.
 ///
 /// Pinned to the old contract until 2026-10-09, when the heat stopped at the
 /// last confirmation and left the stretch after it empty on a short tape. The
@@ -1418,10 +1418,7 @@ fn projection_uses_live_end_of_partial_timeline() {
             .iter()
             .find(|twin| twin.side == cell.side && twin.price_bucket == cell.price_bucket)
             .expect("a carried band continues an observed one");
-        assert!(
-            cell.alpha < twin.alpha,
-            "carried reads dimmer than observed"
-        );
+        assert_eq!(cell.alpha, twin.alpha, "carried reads as observed");
     }
 }
 
@@ -1553,10 +1550,10 @@ fn the_newest_bubble_trails_the_edge_by_the_distance_between_the_clocks() {
 /// book clock moves only when the feed confirms the unchanged image — an empty
 /// delta at the confirmation's instant. Measured on a live WINV26 feed with a
 /// 1 s tape: without those confirmations the edge ran 212 ms past the newest
-/// book event at the median and 549 ms at worst. A confirmed book is drawn
-/// out to its confirmation; an unconfirmed one stops where it was last seen.
+/// book event at the median and 549 ms at worst. Confirmed or not, a book
+/// nobody changed still stands: it is drawn out to the edge.
 #[test]
-fn a_confirmed_unchanged_book_reaches_the_edge_on_a_short_tape() {
+fn an_unchanged_book_reaches_the_edge_on_a_short_tape() {
     let closed = [bar(0, 1_000)];
     let prices = PriceWindow::new(dec("98"), dec("103")).unwrap();
     let frame_at = |print_ms: i64, confirmed_at: Option<i64>| {
@@ -1597,8 +1594,8 @@ fn a_confirmed_unchanged_book_reaches_the_edge_on_a_short_tape() {
         "a book confirmed at the newest print is drawn to the edge"
     );
     assert!(
-        !reaches_edge(&frame_at(3_000, None)),
-        "an unconfirmed book is not carried past its last observation"
+        reaches_edge(&frame_at(3_000, None)),
+        "a book with no confirmation since is carried to the edge all the same"
     );
 }
 

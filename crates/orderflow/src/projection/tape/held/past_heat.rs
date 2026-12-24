@@ -688,9 +688,11 @@ impl PlacedPastHeat {
                         .filter(|(_, (x0, x1))| x1 > x0)
                         .filter_map(|(cell, span)| {
                             Some(HeatmapCell {
+                                x0: span.0,
+                                x1: span.1,
                                 y0: -EDGE_CARRY_SPANS,
                                 y1: EDGE_CARRY_SPANS,
-                                ..cell?.carried_over(span)
+                                ..cell?.clone()
                             })
                         })
                         .collect();
