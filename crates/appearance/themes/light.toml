@@ -420,9 +420,8 @@ candle_bull_outline = "#0E3B22"
 candle_bear_outline = "#000000"
 casing = "#FFFFFFE6"
 
-# The ramp of every heat look with none of its own for white, Colourful
-# included: grey climbs with size and only the top tenth,
-# the wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
+# The ramp of every heat look with none of its own for white: grey climbs
+# with size and only the top tenth, the wall, turns plum. The 0.95 stop is the straight mix of its neighbours.
 # heat_gamma lifts each cell's intensity before the ramp reads it, and every
 # cell from heat_fade_below up paints its grey opaque, so weak and mid book
 # levels land on visible grey instead of washing out to the white ground.
