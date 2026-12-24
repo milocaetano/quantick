@@ -142,7 +142,7 @@ fn the_band_ends_on_the_gear_then_the_lamp_and_each_press_asks_for_its_flip() {
     assert_eq!(on[1].press, HeaderIntent::SetLights(false));
     assert_eq!(
         on[1].prims([0.0, 0.0, 20.0, 20.0], false, false, 1.0).len(),
-        3
+        1
     );
     // A one-ground theme has no lamp.
     assert_eq!(
@@ -155,17 +155,9 @@ fn the_band_ends_on_the_gear_then_the_lamp_and_each_press_asks_for_its_flip() {
 }
 
 #[test]
-fn a_lit_bare_key_wears_the_lamps_yellow_and_a_glow() {
-    let yellow = |alpha| Ink::Rgba(rgba_unmultiplied(0xff, 0xc8, 0x3d, alpha));
+fn a_lit_bare_key_is_its_glyph_alone_in_the_lamps_yellow() {
     let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, true, 1.0);
-    assert_eq!(
-        prims[..2],
-        [
-            ScenePrim::Circle([112.0, 15.0], 10.0, yellow(20)),
-            ScenePrim::Circle([112.0, 15.0], 8.5, yellow(51)),
-        ]
-    );
-    assert_golden(&prims[2..], &["text \"B\" 112,15 Centre Body@14 #ffc83dff"]);
+    assert_golden(&prims, &["text \"B\" 112,15 Centre Body@14 #ffc83dff"]);
     let unlit = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, false, 1.0);
     assert_golden(&unlit, &["text \"B\" 112,15 Centre Body@14 FlowGearInk*1"]);
 }

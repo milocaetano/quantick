@@ -2,7 +2,9 @@
 //! before/around the candle layer.
 //!
 //! `AggressionAligned` leaves a hole where an aggression met a resting wall;
-//! the bubble that took it wears the consumption mark. `DepthOnly` draws a
+//! the bubble that took it wears the consumption mark. On the tape the hole
+//! covers at most [`TAPE_HOLE_MAX_S`] of market time, so a price walking
+//! through a long tape never paints ground over the book. `DepthOnly` draws a
 //! faint violet front and fade, intentionally avoiding the word "cancel": depth
 //! alone does not reveal why displayed liquidity decreased. It is a detail for
 //! a zoomed-in chart: each side draws it only while a second of market time
@@ -44,6 +46,13 @@ pub const DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S: f32 = 9.0;
 /// no bar columns.
 const TAPE_TAIL_PX: f32 = 8.0;
 
+/// The most market time, in seconds, a hole covers on the tape: a one-minute
+/// tape 560 points wide keeps the widest one whole, a longer one narrows it.
+const TAPE_HOLE_MAX_S: f32 = 1.5;
+
+/// The narrowest hole drawn, in points.
+const MIN_HOLE_PX: f32 = 1.5;
+
 /// Whether each side shows depth-only marks at its zoom, with the hysteresis
 /// between [`DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S`] and
 /// [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`]. The pane keeps one across frames.
@@ -60,15 +69,22 @@ impl DepthOnlyZoom {
     /// edge; the tape spans its window, and shows none without an edge.
     #[must_use]
     pub fn shows(&self, px_per_bar: f32, lane_px: f32, edge: Option<LiveEdge>) -> (bool, bool) {
-        let seconds = |ms: i64| ms.max(1) as f32 / 1_000.0;
         let bar_s = edge.map_or(1.0, |edge| seconds(edge.reference_ms));
         let candles = gate(&self.candles, px_per_bar / bar_s);
-        let tape = gate(
-            &self.tape,
-            edge.map_or(0.0, |edge| lane_px / seconds(edge.window_ms)),
-        );
+        let tape = gate(&self.tape, tape_pt_per_s(lane_px, edge).unwrap_or(0.0));
         (candles, tape)
     }
+}
+
+fn seconds(ms: i64) -> f32 {
+    ms.max(1) as f32 / 1_000.0
+}
+
+/// The points a second of market time spans on a tape `lane_px` wide on the
+/// clock `edge`; `None` without one.
+#[must_use]
+pub fn tape_pt_per_s(lane_px: f32, edge: Option<LiveEdge>) -> Option<f32> {
+    edge.map(|edge| lane_px / seconds(edge.window_ms))
 }
 
 /// `shown`'s next state at `pt_per_s` points a second.
@@ -83,9 +99,11 @@ fn gate(shown: &Cell<bool>, pt_per_s: f32) -> bool {
     next
 }
 
-/// How the depth-only marks land this frame.
+/// How the depth-only marks and the tape's holes land this frame.
 #[derive(Debug, Clone, Copy)]
 pub struct DepthOnlyMarks {
+    /// [`tape_pt_per_s`], which narrows the tape's holes.
+    pub tape_pt_per_s: Option<f32>,
     /// Each side is zoomed in enough ([`DepthOnlyZoom::shows`]).
     pub on_candles: bool,
     pub on_tape: bool,
@@ -245,8 +263,13 @@ impl<'a> EventPass<'a> {
             // abuts the old one and looks continuous, hiding that it was
             // consumed. A depth-only pull carves none: its cause is unknown,
             // and a hole per pull riddled the map.
-            let hole_w = if full { 14.0 } else { 6.0 + 8.0 * reduction };
-            if !depth_only && !(on_tape && style.live_lane.depth_time_averaging) {
+            let widest = if full { 14.0 } else { 6.0 + 8.0 * reduction };
+            let hole_w = match self.depth_only.tape_pt_per_s {
+                Some(pt_per_s) if on_tape => (TAPE_HOLE_MAX_S * pt_per_s).min(widest),
+                _ => widest,
+            };
+            let carves = !depth_only && hole_w >= MIN_HOLE_PX;
+            if carves && !(on_tape && style.live_lane.depth_time_averaging) {
                 let hole = FlowRect {
                     left: band.x,
                     top: band.top,

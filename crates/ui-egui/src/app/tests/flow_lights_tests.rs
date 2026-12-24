@@ -17,8 +17,8 @@ fn lit(app: &QuantickApp) -> bool {
     app.active_tab().flow_pane.surface() == ChartSurface::LitFlow
 }
 
-/// Light's band ends on the lamp, right of the gear; a click on it lights
-/// the pane, which then paints with the lit surface's palette.
+/// Light's band ends on the lamp, right of the gear. Each press on it flips
+/// the pane's ground with no pointer move at all, slowly or as a double click.
 #[test]
 fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
@@ -30,18 +30,18 @@ fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     assert!(keys[0].1.right() < keys[1].1.left(), "{keys:?}");
     let lamp = keys[1].1.center();
     assert!(!lit(h.state()));
-    click_at(&mut h, lamp);
-    h.step();
-    assert!(lit(h.state()));
+    let press = [true, false].map(|down| vec![pointer_button(lamp, down)]);
+    for (frames, on) in [(1, true), (60, false), (1, true), (1, false), (1, true)] {
+        step_with(&mut h, press.clone());
+        h.run_steps(frames);
+        assert_eq!(lit(h.state()), on, "{frames}");
+    }
     let palette = h.state().active_tab().flow_pane.palette(&h.ctx);
     assert!(palette.resolved.orderflow.surface_bound);
     assert_eq!(
         palette.color(quantick_appearance::Token::ChartCanvas),
         egui::Color32::WHITE
     );
-    click_at(&mut h, lamp);
-    h.step();
-    assert!(!lit(h.state()));
 }
 
 /// Dark has no lit surface: its band has no lamp, and the call refuses

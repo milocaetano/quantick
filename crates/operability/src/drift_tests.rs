@@ -16,7 +16,6 @@ fn a_row_that_claims_and_declares_nothing_is_drift() {
     let rows = [UiBehaviour {
         id: "fixture.forgotten",
         title: "A row whose author forgot the key",
-        reach: "somewhere",
         keys: &[],
         mapping: Mapping::Excluded {
             class: ExclusionClass::PendingCapability,
@@ -41,7 +40,6 @@ fn an_authored_declaration_is_not_a_claim() {
     let rows = [UiBehaviour {
         id: "fixture.gesture",
         title: "A drag nothing registers",
-        reach: "the canvas",
         keys: &[(
             Source::Authored,
             "a pointer drag the canvas handles directly",
@@ -71,14 +69,12 @@ fn clean_fixture() -> ([UiBehaviour; 2], Interface) {
         UiBehaviour {
             id: "fixture.mark",
             title: "Mark the chart",
-            reach: "a hotkey",
             keys: &[(Source::Hotkey, "MARK_SHORTCUT")],
             mapping: Mapping::Capabilities(&["fixture.mark.create"]),
         },
         UiBehaviour {
             id: "fixture.brush",
             title: "Paint with the brush",
-            reach: "the tool rail",
             keys: &[(Source::DrawingTool, "brush")],
             mapping: Mapping::Excluded {
                 class: ExclusionClass::PendingCapability,

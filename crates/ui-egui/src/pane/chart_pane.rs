@@ -424,7 +424,12 @@ impl ChartPane {
             chrome,
         );
         self.handle_context_menu(&chart, &areas, &bands, chrome);
-        let pointer_position = gesture_input::hand(ui, None).at.map(egui::Pos2::from);
+        let hand = gesture_input::hand(ui, None);
+        // A press acts where the button went down, not where its frame left the hand, and
+        // chrome under either place keeps it.
+        let places = [hand.at, hand.pressed_at.or(hand.at)].map(|at| at.map(egui::Pos2::from));
+        let [pointer_position, acts_at] = places;
+        let on = |hit: &dyn Fn(egui::Pos2) -> bool| places.into_iter().flatten().any(hit);
         let modifiers = ui.input(|input| input.modifiers);
         let button = |read: fn(&egui::PointerState) -> bool| ui.input(|input| read(&input.pointer));
         let primary_pressed = button(egui::PointerState::primary_pressed);
@@ -432,8 +437,7 @@ impl ChartPane {
         let primary_released = button(egui::PointerState::primary_released);
         // Floating chrome is opaque to the pointer: over it the chart sets no cursor, selects
         // nothing and starts no drag. A drag begun on the canvas keeps running across it.
-        let over_chrome =
-            pointer_position.is_some_and(|position| gesture_input::over_chrome(ui, position));
+        let over_chrome = on(&|at| gesture_input::over_chrome(ui, at));
         let pointer = SharedPointer {
             position: pointer_position.map(drawings::px),
             area: drawings::px_rect(bands::drawing_area(areas.chart, self.frame.candles_right)),
@@ -446,7 +450,7 @@ impl ChartPane {
             magnet,
         };
         let paper_layer_visible = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
-        let under = pointer_position.and_then(|position| self.side_at(position));
+        let under = acts_at.and_then(|position| self.side_at(position));
         let side = (self.core).order_side(under, primary_pressed, primary_down || primary_released);
         (chrome.paper.desk).follow_pan(chrome.side.index(), self.core.take_pan(primary_pressed));
         let paper_gesture = primary_button::PaperArbitration {
@@ -472,9 +476,11 @@ impl ChartPane {
             gesture::PointerFrame {
                 bands: &bands,
                 cached_bands: &self.frame.bands,
-                pointer: &pointer,
-                on_pane_chrome: pointer_position
-                    .is_some_and(|position| primary_button::pane_chrome_hit(&areas, position)),
+                pointer: &SharedPointer {
+                    position: acts_at.map(drawings::px),
+                    ..pointer
+                },
+                on_pane_chrome: on(&|at| primary_button::pane_chrome_hit(&areas, at)),
                 alt: modifiers.alt,
                 shift: modifiers.shift,
                 double_clicked: chart.double_clicked(),
@@ -488,9 +494,7 @@ impl ChartPane {
         if let Some(cursor) = outcome.cursor {
             ui.ctx().set_cursor_icon(gesture_input::cursor_icon(cursor));
         }
-        if outcome.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= outcome.begin_text_edit;
         chrome.shared = outcome.shared;
         let drawing_drag_consumes_gesture = outcome.consumed;
         // Whether the primary button is still the chart's this frame. An armed tool, a drawing
@@ -571,9 +575,7 @@ impl ChartPane {
         if placement.completion.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }
-        if placement.completion.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= placement.completion.begin_text_edit;
         placement.tool_armed
     }
 
@@ -770,9 +772,7 @@ impl ChartPane {
         if outcome.arm_pointer {
             chrome.toolrail.arm(Tool::Pointer);
         }
-        if outcome.begin_text_edit {
-            *chrome.begin_text_edit = true;
-        }
+        *chrome.begin_text_edit |= outcome.begin_text_edit;
         if let Some(ask) = outcome.objects {
             chrome
                 .drawing_chrome

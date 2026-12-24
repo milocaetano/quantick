@@ -43,8 +43,6 @@ const SEGMENT_ROUNDING: f32 = 3.0;
 /// A lit dot's soft glow, outermost ring first: how far past the dot, how strong;
 /// at rest, then under the pointer.
 const DOT_GLOW: [(f32, f32); 2] = [(3.0, 0.08), (1.5, 0.2)];
-/// The lit lamp's glow: how far past its glyph, and how opaque of 255.
-const LAMP_GLOW: [(f32, u8); 2] = [(3.0, 20), (1.5, 51)];
 pub const DOT_GLOW_HOVERED: [(f32, f32); 2] = [(3.0, 0.2), (1.5, 0.45)];
 /// A key held down dims its dot and word this far: no body to sink.
 pub const KEY_PRESSED_OPACITY: f32 = 0.6;
@@ -377,8 +375,8 @@ pub fn band_keys(settings_open: bool, lamp: Option<bool>) -> impl Iterator<Item 
 }
 
 /// A bare key on the flow band (the settings gear or the ground's lamp):
-/// optional pressed well and top shade lip, the lamp's yellow and a glow when
-/// `lit`, and centred glyph.
+/// optional pressed well and top shade lip, and centred glyph, in the lamp's
+/// yellow when `lit`. No glow: at this size it would hide the bulb's shape.
 #[must_use]
 pub fn bare_key(
     rect: [f32; 4],
@@ -388,7 +386,7 @@ pub fn bare_key(
     lit: bool,
     font_scale: f32,
 ) -> Vec<ScenePrim> {
-    let mut prims = Vec::with_capacity(5);
+    let mut prims = Vec::with_capacity(3);
     let [r, g, b] = LAMP_LIT;
     let ink: Ink = if lit {
         Ink::Rgba(rgba_unmultiplied(r, g, b, u8::MAX))
@@ -415,15 +413,6 @@ pub fn bare_key(
         ));
     }
     let center = [(rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0];
-    if lit {
-        for (past, alpha) in LAMP_GLOW {
-            prims.push(ScenePrim::Circle(
-                center,
-                SEGMENT_GLYPH_PX / 2.0 + past,
-                Ink::Rgba(rgba_unmultiplied(r, g, b, alpha)),
-            ));
-        }
-    }
     prims.push(ScenePrim::Text(TextRun {
         at: center,
         text: glyph.to_owned(),

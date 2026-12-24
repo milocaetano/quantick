@@ -40,7 +40,7 @@ pub(super) struct DraftCell {
     /// Past the last confirmation, carried to the live edge.
     pub(super) carried: bool,
     pub(super) time_averaged: bool,
-    /// Read from the current book ([`super::lane_heat::book_is_current`]).
+    /// Read from the current book.
     pub(super) current_book: bool,
     /// [`HeatmapCell::lead_span`].
     pub(super) lead_span: Option<(f64, f64)>,
@@ -196,13 +196,7 @@ pub(super) fn coloured(draft: DraftCell, key: HeatKey<'_>, config: &HeatmapConfi
         lead_span: draft.lead_span,
     };
     cell.intensity = key.intensity(draft.at_ms, draft.quantity, draft.peak);
-    cell.alpha = cell.intensity
-        * config.opacity
-        * if cell.carried {
-            super::CARRIED_BOOK_ALPHA
-        } else {
-            1.0
-        };
+    cell.alpha = cell.intensity * config.opacity;
     cell
 }
 

@@ -147,7 +147,7 @@ impl LiquidityResponseSection<'_> {
                 .text("min unattributed pull"),
         )
         .on_hover_text(
-            "hide unattributed (depth-only) reductions smaller than this fraction of the level; aggression-aligned bites always show",
+            "hide unattributed (depth-only) reductions smaller than this fraction of the level; aggression-aligned bites are never filtered by size",
         );
         ui.add_enabled(
             config.show_unattributed_reductions,

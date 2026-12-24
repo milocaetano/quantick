@@ -10,7 +10,6 @@
 //! seeding the paper mark and never filling, the refill budget per frame and
 //! one arrival time per drain. Told the time, never reading it.
 
-use std::path::Path;
 use std::sync::Arc;
 
 use quantick_chart::history_publication::HISTORY_WORKER_TRADES;
@@ -43,8 +42,6 @@ pub struct DrainParts<'a, P, D> {
     pub quote: &'a mut VenueQuote,
     /// Market time of the newest print the chart holds.
     pub latest_trade_ms: &'a mut Option<i64>,
-    /// The file a replay plays, while one does; names the alarms' source.
-    pub replay: Option<&'a Path>,
     pub stack: PaneStackMut<'a, P>,
 }
 
@@ -149,7 +146,9 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
                     live |= ingest_resumed(owners, &trades);
                     continue;
                 }
-                owners.parts().core.history_trades += trades.len();
+                let DrainParts { core, quote, .. } = owners.parts();
+                core.history_trades += trades.len();
+                observe_prints(quote, &trades);
                 // History only seeds the simulator's mark — filling
                 // against the past would be look-ahead.
                 if let Some(last) = trades.last() {
@@ -257,12 +256,20 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
                 interval_ms,
                 bars,
                 slice,
-            } => owners.act(Act::CandleReply {
-                tab_id,
-                interval_ms,
-                bars,
-                slice,
-            }),
+            } => {
+                let quote = owners.parts().quote;
+                for bar in &bars {
+                    for price in [bar.open, bar.high, bar.low, bar.close] {
+                        quote.observe_price(price);
+                    }
+                }
+                owners.act(Act::CandleReply {
+                    tab_id,
+                    interval_ms,
+                    bars,
+                    slice,
+                });
+            }
         }
     }
     if printless
@@ -323,9 +330,18 @@ fn defer_history<O: DrainOwners>(owners: &mut O, count: usize) -> bool {
     })
 }
 
+/// Count the decimals of prints that arrived as history; a live print's are
+/// counted where the feed state books it.
+fn observe_prints(quote: &mut VenueQuote, trades: &[Trade]) {
+    for trade in trades {
+        quote.observe_price(trade.price);
+    }
+}
+
 /// Hand older `trades` to every pane; refold the venue prefix at once unless
 /// a pane holds them for a rebuild.
 fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bool) {
+    observe_prints(owners.parts().quote, &trades);
     let trades = Arc::new(trades);
     let mut pending = false;
     // Each pane cuts the older trades into its own bars, so each shifts its
@@ -372,26 +388,18 @@ fn ingest_unheard<O: DrainOwners>(owners: &mut O, trades: &[Trade], to_strategie
     let DrainParts {
         core,
         latest_trade_ms,
-        replay,
+        quote,
         stack,
         ..
     } = owners.parts();
+    observe_prints(quote, trades);
     core.history_trades += trades.len();
     *latest_trade_ms = Some(last.timestamp_ms);
-    let TabCore {
-        market,
-        alarm_labels,
-        active,
-        symbol,
-        ..
-    } = core;
-    let mut alarms = alarm_labels.on(TabCore::<O::Drawing>::alert_source(active, replay), symbol);
-    let strategies = &mut market.strategies;
+    let strategies = &mut core.market.strategies;
     for pane in stack.panes_mut() {
         let pane = pane.core_mut();
-        let tag = alarms.tag(*pane.series.state.spec());
         for trade in trades {
-            pane.ingest_live_trade_observed(trade, tag, &mut |pane, bar, poc, slot| {
+            pane.ingest_live_trade_observed(trade, &mut |pane, bar, poc, slot| {
                 strategies.queue_closed(pane.id, bar, poc, slot, to_strategies);
             });
         }
