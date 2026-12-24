@@ -213,7 +213,7 @@ fn evicted_history_is_labelled(
         assert_eq!(retained_ms, retained, "{case}");
     }
     let locate = |time_ms: i64| Some(time_ms as f64 / 10_000.0);
-    let gaps = book_gaps(&history, 0, 10_000, locate);
+    let gaps = book_gaps(&history, 0, 10_000, None, locate);
     let spans: Vec<_> = gaps
         .iter()
         .map(|gap| (gap.reason.as_str(), gap.x0, gap.x1))
@@ -227,4 +227,9 @@ fn evicted_history_is_labelled(
         "{case}"
     );
     assert!(gaps.iter().all(GapPrimitive::precedes_capture), "{case}");
+
+    // Heat a bar kept from before the cutoff is not marked as evicted.
+    let held = book_gaps(&history, 0, 10_000, Some(2_200), locate);
+    let spans: Vec<_> = held.iter().map(|gap| (gap.x0, gap.x1)).collect();
+    assert_eq!(spans, [(0.0, 0.2), (0.2, 0.22)], "{case}: held from 2200");
 }

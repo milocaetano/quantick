@@ -5,6 +5,7 @@
 //! [`WindowChrome`]'s to answer.
 
 use std::sync::mpsc::Receiver;
+use std::time::Instant;
 
 use quantick_chart::indicator_session::SlotId;
 use quantick_control_handlers::indicator_host::{
@@ -89,6 +90,25 @@ impl<S: TabShell + 'static> EditorHost for ScriptEditorHost<'_, S> {
     }
 }
 
+impl<S: TabShell + 'static> ScriptEditorHost<'_, S> {
+    /// One frame of the editor: `actions` in order, a finished check, then
+    /// the idle work, timed from the editor's `epoch`. Answers the refusals.
+    pub fn frame(
+        &mut self,
+        actions: Vec<ScriptEditorAction>,
+        epoch: Instant,
+        now: Instant,
+    ) -> Vec<ModelError> {
+        let refused = |action| host::apply(self, action).err();
+        let refusals = actions.into_iter().filter_map(refused).collect();
+        if let Some(intent) = host::completion(self.compilation) {
+            host::settle(self, intent);
+        }
+        host::tick(self, epoch, now);
+        refusals
+    }
+}
+
 impl<S: TabShell + 'static, C> WorkspaceOwners<'_, S, C> {
     fn editor(&mut self) -> ScriptEditorHost<'_, S> {
         let runtime = &mut *self.runtime;
@@ -162,7 +182,9 @@ where
         source: &str,
         replace: bool,
     ) -> Result<(), IndicatorRefusal> {
-        ops::write_library_script(self.runtime, id, source, replace)
+        ops::write_library_script(self.runtime, id, source, replace)?;
+        host::settle(&mut self.editor(), Intent::Look(None));
+        Ok(())
     }
     fn script_editor(
         &mut self,

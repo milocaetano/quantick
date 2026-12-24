@@ -29,11 +29,16 @@ struct FakeHost {
     book_writes_left: Option<usize>,
     /// The book as the workspaces file last took it.
     persisted: Option<WorkspaceBook>,
+    /// The script the script panel holds edits of.
+    unsaved_script: Option<String>,
 }
 
 crate::test_support::fake_tab_directory!(FakeHost, |host| host.tabs);
 
 impl WorkspaceOwner for FakeHost {
+    fn unsaved_script(&self) -> Option<String> {
+        self.unsaved_script.clone()
+    }
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {
         Some(&mut self.book)
     }
@@ -123,6 +128,7 @@ fn autosaving() -> (FakeHost, FakeAccess, ActorContext) {
         layout_fails: false,
         book_writes_left: None,
         persisted: None,
+        unsaved_script: None,
     };
     (host, FakeAccess::with_budget(0), FakeWindow::assistant())
 }
@@ -1311,6 +1317,74 @@ fn an_exit_asks_per_pending_tab_and_keeps_every_tab() {
     assert!(menu.close.take_exit());
     assert_eq!(host.writes, 1, "only the saved tab wrote");
     assert!(host.closed.is_empty(), "an exit closes no tab");
+}
+
+/// The script panel's edits are asked about after the tabs, workspace autosave
+/// on or off; a refused save shows its reason and keeps the tabs unsettled.
+#[test]
+fn an_exit_asks_about_the_script_panel_s_edits() {
+    for autosaves in [false, true] {
+        let (mut host, mut access, actor) = if autosaves { autosaving() } else { parts() };
+        host.unsaved_script = Some("line.js".into());
+        let mut menu = WorkspaceMenuState::default();
+        let tab = WorkspaceCommand::Close(CloseScope::Tabs, vec![2]);
+        row(&mut host, &mut access, &actor, &mut menu, tab);
+        assert!(close_prompt(&menu.close).is_none(), "a tab leaves it open");
+        let exit = WorkspaceCommand::Close(CloseScope::App, vec![1, 2]);
+        row(&mut host, &mut access, &actor, &mut menu, exit);
+        let prompt = close_prompt(&menu.close).unwrap();
+        assert_eq!(
+            (prompt.title.as_str(), prompt.note),
+            ("Close quantick", None)
+        );
+        // True of an indicator, checked first, and of a strategy, which is not.
+        let body = "line.js has edits that are not saved. \
+                    If saving them fails, quantick stays open and says why.";
+        assert_eq!(prompt.body, body);
+        assert!(menu.asking(), "the window's keys stand down for it");
+        let answers = ["Cancel", "Close without saving", "Save and close"];
+        assert_eq!(prompt.buttons, answers);
+        assert_eq!((prompt.enter, prompt.escape), (2, 0));
+
+        let save = || WorkspaceCommand::AnswerClose(CloseAnswer::Save);
+        row(&mut host, &mut access, &actor, &mut menu, save());
+        assert!(menu.close.owes_script_save() && close_prompt(&menu.close).is_none());
+        let refused = WorkspaceCommand::ScriptSaved(Some("line 2 throws".into()));
+        row(&mut host, &mut access, &actor, &mut menu, refused);
+        assert!(!menu.close.take_exit(), "the app stays open");
+        let note = close_prompt(&menu.close).unwrap().note;
+        assert_eq!(note.as_deref(), Some("Not saved: line 2 throws"));
+
+        row(&mut host, &mut access, &actor, &mut menu, save());
+        let saved = WorkspaceCommand::ScriptSaved(None);
+        row(&mut host, &mut access, &actor, &mut menu, saved);
+        assert!(menu.close.take_exit());
+    }
+}
+
+/// Script edits made while a tab's question is up are asked about in turn, and
+/// ones saved by then are not.
+#[test]
+fn an_exit_looks_at_the_script_once_the_tabs_are_answered() {
+    for (at_first, by_then) in [(None, Some("line.js")), (Some("line.js"), None)] {
+        let (mut host, mut access, actor) = parts();
+        edit(&mut host, 1);
+        host.unsaved_script = at_first.map(str::to_owned);
+        let mut menu = WorkspaceMenuState::default();
+        let exit = WorkspaceCommand::Close(CloseScope::App, vec![1, 2]);
+        row(&mut host, &mut access, &actor, &mut menu, exit);
+        assert_eq!(close_prompt(&menu.close).unwrap().title, "Close SYM1");
+        host.unsaved_script = by_then.map(str::to_owned);
+        let discard = || WorkspaceCommand::AnswerClose(CloseAnswer::CloseWithoutSaving);
+        row(&mut host, &mut access, &actor, &mut menu, discard());
+        let asked = menu.close.script_question().map(|asked| &*asked.name);
+        assert_eq!(asked, by_then);
+        assert_eq!(menu.close.take_exit(), by_then.is_none());
+        if by_then.is_some() {
+            row(&mut host, &mut access, &actor, &mut menu, discard());
+            assert!(menu.close.take_exit(), "asked once");
+        }
+    }
 }
 
 /// Autosave on: an exit asks nothing and writes the pending edit first.

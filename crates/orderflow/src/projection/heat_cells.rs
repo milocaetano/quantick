@@ -276,11 +276,13 @@ fn total_key(value: f64) -> i64 {
 
 /// Where the book is missing over `[start_ms, end_ms)`, located by `locate`:
 /// the coverage gaps inside it, and the stretch before the first book this
-/// session captured — all of it when none was. Sorted left to right.
+/// session captured — all of it when none was. Sorted left to right. Heat kept
+/// from `held_from_ms` on, book evicted since, is not marked as evicted.
 pub(super) fn book_gaps(
     history: &LiquidityHistory,
     start_ms: i64,
     end_ms: i64,
+    held_from_ms: Option<i64>,
     locate: impl Fn(i64) -> Option<f64>,
 ) -> Vec<GapPrimitive> {
     let mut gaps: Vec<GapPrimitive> = history
@@ -315,9 +317,10 @@ pub(super) fn book_gaps(
             .book_eviction()
             .filter(|eviction| to_generation.is_none() || eviction.retained_from_ms >= kept_from)
             .map_or(kept_from, |eviction| eviction.captured_from_ms);
+        let evicted_to = held_from_ms.map_or(kept_from, |held| held.min(kept_from));
         for (from, to, reason) in [
             (start_ms, evicted_from, BEFORE_CAPTURE),
-            (evicted_from.max(start_ms), kept_from, HISTORY_EVICTED),
+            (evicted_from.max(start_ms), evicted_to, HISTORY_EVICTED),
         ] {
             let (from, to) = (from.max(start_ms), to.min(end_ms));
             if to <= from {

@@ -245,6 +245,8 @@ pub fn project_settled_grouped(
         SettledHeat::default()
     };
 
+    let held_from_ms = heat.held_from_ms;
+
     // Hidden heat is gated before the drop accounting, so the health counters
     // never blame the cap for hidden cells. The cap keeps the strongest walls.
     let heat_scale = depth_enabled
@@ -362,7 +364,7 @@ pub fn project_settled_grouped(
     // Paint order once here, so each frame merges rather than sorts this half.
     model::order_marks(&mut aggressions, dots.is_some());
     let gaps = if depth_enabled && config.show_gaps {
-        book_gaps(history, time_start, time_end, |time_ms| {
+        book_gaps(history, time_start, time_end, held_from_ms, |time_ms| {
             timeline.locate_clamped(time_ms).map(|x| x.normalized)
         })
     } else {
