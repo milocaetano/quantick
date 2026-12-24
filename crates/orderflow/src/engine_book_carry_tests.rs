@@ -50,9 +50,13 @@ fn print() -> Trade {
 
 /// A bid wall at 95 and an ask wall at 108, then one print.
 fn engine() -> BookEngine {
+    engine_with(config())
+}
+
+fn engine_with(config: HeatmapConfig) -> BookEngine {
     let mut engine = BookEngine::new("WINV26");
     engine.set_enabled(true, GENERATION);
-    engine.apply_visual_config(config());
+    engine.apply_visual_config(config);
     engine.handle_depth_event(DepthEvent::Snapshot {
         symbol: "WINV26".to_owned(),
         generation: GENERATION,
@@ -723,3 +727,147 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
 
 #[path = "engine_live_strip_tests.rs"]
 mod live_strip_tests;
+
+/// How far right the pane paints the walls at 95 and 108 with its clock at
+/// `painted_ms`, `1.0` being the live edge: the frame moved onto that clock
+/// as the painter moves it, the shorter of the two walls.
+fn painted_reach(visible: &VisibleOrderflow, painted_ms: i64) -> f64 {
+    let own = visible.live_edge.expect("a lane");
+    let edge = crate::LiveEdge::new(painted_ms, own.window_ms);
+    let map = crate::projection::MarketTransform::on_clock(
+        &visible.projection,
+        Some(edge),
+        visible.slot_count,
+    )
+    .carrying_to_now(&visible.projection);
+    let wall = |price: i64| {
+        (visible.projection.cells.iter())
+            .filter(|cell| cell.price_bucket == Decimal::from(price))
+            .filter_map(|cell| map.cell_on(cell, false))
+            .map(|cell| cell.x1)
+            .fold(f64::NEG_INFINITY, f64::max)
+    };
+    wall(95).min(wall(108))
+}
+
+/// What a quiet symbol's pane is set up with, beyond the plain tape.
+#[derive(Debug, Clone, Copy, Default)]
+struct Quiet {
+    averaging: bool,
+    window_ms: Option<i64>,
+    lead_share: f64,
+    /// The quiet-tape hold: the lane stops at 45% of its window past the print.
+    hold: bool,
+}
+
+/// The frames, of 800 at 60 fps with no print after the first, on which a
+/// wall stops short of the live edge, and the first of them. The book
+/// confirms every 0.6 s, is silent for 2 s, confirms again and is silent for
+/// 5 s: past the second the engine slides a built frame for.
+fn bare_frames(quiet: Quiet) -> (usize, Option<String>) {
+    let mut config = config();
+    config.live_lane.depth_time_averaging = quiet.averaging;
+    if let Some(ms) = quiet.window_ms {
+        config.live_lane.window = crate::LaneWindow::Fixed { ms };
+    }
+    let window_ms = quiet.window_ms.unwrap_or(WINDOW_MS);
+    let cap_ms = quiet.hold.then(|| PRINT_MS + window_ms * 45 / 100);
+    let mut engine = engine_with(config);
+    let started = Instant::now();
+    let mut cadence = crate::book_worker::SettledCadence::default();
+    let gaps_ms = [600, 600, 600, 600, 600, 600, 2_000, 600, 600, 5_000, 600];
+    let mut book_ms = PRINT_MS;
+    let mut confirms = gaps_ms.into_iter().map(move |gap_ms| {
+        book_ms += gap_ms;
+        book_ms
+    });
+    let mut next_confirm = confirms.next();
+    let mut update_id = 11;
+    let (mut bare, mut first) = (0, None);
+    for frame in 0..800_i64 {
+        let now_ms = PRINT_MS + FRAME_MS + frame * FRAME_MS;
+        while let Some(at_ms) = next_confirm.filter(|at_ms| *at_ms <= now_ms) {
+            confirm(&mut engine, update_id, at_ms);
+            update_id += 1;
+            next_confirm = confirms.next();
+        }
+        let mut ask = ProjectionRequest {
+            lane_end_cap_ms: cap_ms,
+            ..request(now_ms)
+        };
+        if let Some(zoom) = ask.dot_zoom.as_mut() {
+            zoom.tape_lead_share = quiet.lead_share;
+        }
+        let cache_now = started + Duration::from_millis(u64::try_from(frame * FRAME_MS).unwrap());
+        let visible = cadence
+            .project(&mut engine, &ask, cache_now, || cache_now)
+            .expect("the tape projects");
+        let painted_ms = cap_ms.map_or(now_ms, |cap_ms| now_ms.min(cap_ms));
+        let reach = painted_reach(&visible, painted_ms);
+        if reach < 1.0 - 1e-6 {
+            bare += 1;
+            let book_ms = engine.history.latest_book_ms();
+            first.get_or_insert_with(|| {
+                format!("frame {frame}, clock {now_ms}, book {book_ms:?}: reach {reach}")
+            });
+        }
+    }
+    (bare, first)
+}
+
+/// Trader 2026-12-23, CAKEUSDT at rest: the book updated every 0.6 s, then
+/// once not for 2 s, and the tape's heat stopped 1.4 s short of the live
+/// edge over its full height until the next update.
+#[test]
+fn a_book_silent_past_a_second_stays_at_the_live_edge() {
+    assert_eq!(bare_frames(Quiet::default()), (0, None));
+}
+
+#[test]
+fn an_averaged_book_silent_past_a_second_stays_at_the_live_edge() {
+    let quiet = Quiet {
+        averaging: true,
+        ..Quiet::default()
+    };
+    assert_eq!(bare_frames(quiet), (0, None));
+}
+
+#[test]
+fn a_long_tape_with_a_book_silent_past_a_second_stays_at_the_live_edge() {
+    let quiet = Quiet {
+        window_ms: Some(20_000),
+        ..Quiet::default()
+    };
+    assert_eq!(bare_frames(quiet), (0, None));
+}
+
+#[test]
+fn a_tape_with_an_inset_and_a_book_silent_past_a_second_stays_at_the_live_edge() {
+    let quiet = Quiet {
+        window_ms: Some(20_000),
+        lead_share: 0.25,
+        ..Quiet::default()
+    };
+    assert_eq!(bare_frames(quiet), (0, None));
+}
+
+#[test]
+fn a_held_tape_with_a_book_silent_past_a_second_stays_at_its_edge() {
+    let quiet = Quiet {
+        window_ms: Some(20_000),
+        hold: true,
+        ..Quiet::default()
+    };
+    assert_eq!(bare_frames(quiet), (0, None));
+}
+
+#[test]
+fn an_averaged_long_tape_with_an_inset_stays_at_the_live_edge_through_a_silence() {
+    let quiet = Quiet {
+        averaging: true,
+        window_ms: Some(20_000),
+        lead_share: 0.25,
+        hold: false,
+    };
+    assert_eq!(bare_frames(quiet), (0, None));
+}
