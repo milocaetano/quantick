@@ -234,7 +234,7 @@ impl<'a> Stage<'a> {
 
     /// Wait until the newest position is `net`.
     fn net(&mut self, net: Decimal) -> Outcome {
-        self.core.position(net)
+        self.core.position(&self.market.symbol, net)
     }
 
     /// The first report on `id` since the last send.

@@ -248,17 +248,19 @@ impl FakeCore {
         })
     }
 
-    /// Wait until the newest reported position is `net`.
+    /// Wait until the newest position reported on `symbol` is `net`.
     ///
     /// # Errors
     ///
     /// Returns [`Failure::Timeout`] when the deadline passes.
-    pub fn position(&mut self, net: Decimal) -> Result<(), Failure> {
+    pub fn position(&mut self, symbol: &str, net: Decimal) -> Result<(), Failure> {
         let deadline = self.deadline();
         let what = format!("a position of {net}");
         loop {
             let newest = self.log.iter().rev().find_map(|message| match message {
-                PluginToHostMsg::PositionReport(position) => Some(position.net),
+                PluginToHostMsg::PositionReport(position) if position.symbol == symbol => {
+                    Some(position.net)
+                }
                 _ => None,
             });
             if newest == Some(net) {

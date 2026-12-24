@@ -75,24 +75,63 @@ fn check<T: Sync>(rows: &[T], verdict: impl Fn(&T) -> Result<(), String> + Sync)
     assert!(failed.is_empty(), "{}", failed.join("\n"));
 }
 
-#[test]
-fn the_fake_plugin_passes_every_scenario_as_declared() {
+/// One scenario against the healthy fake, as each kind of plugin it can declare.
+fn passes(name: &str) {
+    let scenario = ALL.iter().find(|scenario| scenario.name == name);
+    let scenario = scenario.expect("a scenario of this name");
     let (own, all) = (FlattenCancels::Own, FlattenCancels::All);
     let other = json!({"stops": "market", "linked_exits": false, "flatten_cancels": "all"});
-    let rows: Vec<_> = ALL
-        .iter()
-        .flat_map(|scenario| {
-            [
-                (scenario, json!({}), own),
-                (scenario, json!({"one_at_a_time": true}), own),
-                (scenario, other.clone(), all),
-            ]
-        })
-        .collect();
-    check(&rows, |(scenario, config, flatten_cancels)| {
-        run(scenario, config.clone(), *flatten_cancels, PATIENT)
-            .map_err(|failure| format!("{} with {config}: {failure}", scenario.name))
-    });
+    for (config, flatten_cancels) in [
+        (json!({}), own),
+        (json!({"one_at_a_time": true}), own),
+        (other, all),
+    ] {
+        if let Err(failure) = run(scenario, config.clone(), flatten_cancels, PATIENT) {
+            panic!("{name} with {config}: {failure}");
+        }
+    }
+}
+
+/// A test per scenario, so a run says by name which rules the fake keeps.
+macro_rules! healthy {
+    ($($name:ident,)*) => {
+        mod healthy {
+            $(#[test]
+            fn $name() {
+                super::passes(stringify!($name));
+            })*
+        }
+
+        #[test]
+        fn every_scenario_has_a_healthy_test() {
+            let named = [$(stringify!($name)),*];
+            let all: Vec<_> = ALL.iter().map(|scenario| scenario.name).collect();
+            assert_eq!(named.as_slice(), all);
+        }
+    };
+}
+
+healthy! {
+    repeated_order_is_sent_once,
+    unanswered_order_is_never_rejected,
+    repeated_set_is_a_repeat_as_a_whole,
+    second_set_waits_for_the_first,
+    cancel_passes_waiting_entries,
+    flatten_passes_waiting_entries,
+    cancel_drops_a_queued_order,
+    flatten_drops_queued_orders,
+    blocked_entries_keep_exits,
+    end_of_file_sends_nothing,
+    shutdown_sends_nothing,
+    restart_keeps_ids,
+    request_numbers_start_again,
+    snapshot_lists_final_orders,
+    foreign_order_is_left_alone,
+    flatten_runs_once_per_request,
+    flatten_order_is_marked,
+    amend_keeps_omitted_prices,
+    linked_exits_match_the_declaration,
+    lost_link_is_said,
 }
 
 /// Each row: the scenario, the fault, and words of the failure it must cause.
