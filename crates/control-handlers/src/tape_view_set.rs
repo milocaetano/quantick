@@ -51,7 +51,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.tape.view.set",
         title: "Show the trail and tape, the trail alone or the tape alone",
-        reach: "pane header's Trail and Tape switches; Order flow settings, Show Trail; Ctrl+Shift+R and Ctrl+Shift+T on a focused flow pane",
         keys: &[
             (Source::Hotkey, "TAPE_VIEW_SHORTCUT"),
             (Source::Hotkey, "TRAIL_VIEW_SHORTCUT"),
@@ -61,7 +60,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.tape.pan",
         title: "Drag the tape beside the candles through time and price",
-        reach: "primary or middle drag over the native tape; double-click it, or click the \"» live\" chip on its time strip, to return to live",
         keys: &[(
             Source::Authored,
             "a pointer drag over the tape the canvas handles directly; no registry names it",
@@ -71,7 +69,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.tape.zoom",
         title: "Zoom the tape's time window in or out",
-        reach: "wheel over the native tape; drag or wheel on its time strip; its window menu",
         keys: &[(
             Source::Authored,
             "a wheel over the tape and its time strip the canvas handles directly",
@@ -81,7 +78,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.tape.window",
         title: "Choose how much market time the tape shows",
-        reach: "the window selector in the tape's header and its window menu, both the call with `file` set",
         keys: &[(
             Source::Authored,
             "a selector in the tape's header the canvas handles directly; no key names it. A pick files the window as the asset's, which is `chart.tape_view.set` with `file`; without `file` the call navigates as the wheel does",

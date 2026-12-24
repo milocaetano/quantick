@@ -334,8 +334,7 @@ pub struct Evaluation {
     /// The alarm sounds the drawn instances raised, oldest first.
     pub alarms: Vec<Cue>,
     /// What the armed scripts rang, oldest first, each with its pane's id:
-    /// script alarms like an indicator's, which sound through the alert
-    /// history, so they raise no sound here.
+    /// they sound through the alert history, so they raise no sound here.
     pub rings: Vec<(u64, ScriptAlarm)>,
     /// How many instances that place orders are still watching — every drawn
     /// one, and each script placing orders; zero lets the account stop
