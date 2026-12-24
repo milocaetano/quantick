@@ -105,6 +105,104 @@ fn clicking_a_tag_close_cancels_its_order_alone_beside_an_open_and_a_closed_axis
     }
 }
 
+/// Open or closed, the axis's tags and the corner button share no pixel, whatever row the
+/// pointer is on; an armed press in the corner rests nothing, and one on the cancel mark of
+/// an order at the plot's foot cancels it and leaves the chart its size.
+#[test]
+fn the_corner_button_shares_no_pixel_with_a_tag_beside_a_closed_axis() {
+    use quantick_workspace::canvas::{PaneKind, PaneMode};
+    for open in [true, false] {
+        let (mut app, _cmd_rx) = app_with_history(50);
+        let ctx = egui::Context::default();
+        let view = &mut app.active_tab_mut().flow_pane.price_view;
+        view.set_axis_open(open);
+        assert!(view.set_manual_range(98.995, 102.0));
+        for _ in 0..3 {
+            run_frame(&mut app, &ctx);
+        }
+        let panes = app.active_tab().canvas.state.panes();
+        let slot = panes
+            .iter()
+            .find(|pane| pane.1 == PaneKind::Flow)
+            .unwrap()
+            .0;
+        let id = format!("pane_corner.{slot}");
+        let frame = &app.active_tab().flow_pane.frame;
+        let area = frame.area.unwrap().egui();
+        let plot = frame.chart_area.unwrap().egui();
+        let (mut stood, mut gave_way) = (0, 0);
+        for up in 0..40 {
+            let at = egui::pos2(plot.center().x, plot.bottom() - up as f32);
+            let onto = vec![egui::Event::PointerMoved(at)];
+            run_frame_with_events(&mut app, &ctx, onto);
+            let out = run_frame(&mut app, &ctx);
+            let Some(button) = drawn(&app, &id) else {
+                gave_way += 1;
+                continue;
+            };
+            stood += 1;
+            assert_eq!(button.max, area.max, "{open}: the corner");
+            for shape in &out.shapes {
+                let seen = shape
+                    .shape
+                    .visual_bounding_rect()
+                    .intersect(shape.clip_rect);
+                let near = button.intersect(seen);
+                let words = match &shape.shape {
+                    egui::Shape::Text(text) => {
+                        text.galley.text().parse::<f64>().is_ok()
+                            || text.galley.text().contains(':')
+                    }
+                    egui::Shape::Rect(_) => seen.height() < 40.0 && seen.width() < 120.0,
+                    _ => false,
+                };
+                assert!(
+                    !words || !near.is_positive(),
+                    "{open} {up}: {seen:?} {button:?}"
+                );
+            }
+        }
+        assert!(stood > 20 && gave_way > 0, "{open}: {stood} {gave_way}");
+
+        let orders = |app: &QuantickApp| app.active_tab().paper.working_orders().len();
+        let mode = |app: &QuantickApp| app.active_tab().canvas.state.mode(slot);
+        let (side, kind) = (
+            quantick_engine::Side::Buy,
+            quantick_trading::EntryKind::Limit,
+        );
+        let paper = &mut app.active_tab_mut().paper;
+        paper.arm_for_tests(side, kind);
+        let corner = area.max - egui::vec2(9.0, 9.0);
+        run_frame_with_events(&mut app, &ctx, press_at(corner, true));
+        run_frame_with_events(&mut app, &ctx, vec![egui::Event::PointerGone]);
+        run_frame(&mut app, &ctx);
+        assert_eq!((orders(&app), mode(&app)), (0, Some(PaneMode::Docked)));
+
+        app.active_tab_mut().paper.desk.armed = None;
+        buy_limit(&mut app, 990);
+        run_frame(&mut app, &ctx);
+        let cancel = close_of(&app, 99.0);
+        assert!((plot.bottom() - cancel.bottom()).abs() < 1.0, "{cancel:?}");
+        let over = vec![egui::Event::PointerMoved(cancel.center())];
+        run_frame_with_events(&mut app, &ctx, over);
+        let button = drawn(&app, &id);
+        assert!(
+            button.is_none_or(|button| !button.intersects(cancel)),
+            "{open}"
+        );
+        for _ in 0..30 {
+            run_frame(&mut app, &ctx);
+        }
+        click_chart(&mut app, &ctx, cancel.center());
+        run_frame(&mut app, &ctx);
+        assert_eq!(
+            (orders(&app), mode(&app)),
+            (0, Some(PaneMode::Docked)),
+            "{open}"
+        );
+    }
+}
+
 /// The same ✕, with a drawing tool armed: the button is the tool's, so one click
 /// never drops an anchor *and* cancels a working order (audit S2).
 #[test]
