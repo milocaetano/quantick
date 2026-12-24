@@ -3,6 +3,7 @@ use super::*;
 use crate::arrangement_adapter::arrangement_adapter_tests::Desk;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_engine::{BarSpec, DEFAULT_TIME_INTERVAL_MS};
+use quantick_session::pane_stack::TabPane;
 use quantick_session::tab::test_support::TestPane;
 use quantick_workspace::canvas_layout::CanvasLayout;
 
