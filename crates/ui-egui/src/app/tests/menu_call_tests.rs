@@ -117,6 +117,22 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
     }
 }
 
+/// The trader's own click needs no agent access: it is off, and the charts still fold.
+#[test]
+fn the_context_charts_fold_by_hand_with_agent_access_off() {
+    let ctx = egui::Context::default();
+    let (mut app, _, _, _) = test_app();
+    pick(app.active_tab_mut(), &LAYOUT_PRESETS[3]);
+    run_frame(&mut app, &ctx);
+    let access = app.gateway_slot().as_ref().unwrap().panel_facts();
+    assert_eq!(
+        access.phase,
+        quantick_ui_model::access_panel::Phase::Disabled
+    );
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleContextCharts);
+    assert!(app.active_tab().canvas.folds().0, "the charts are away");
+}
+
 /// The toast once `act` ran by hand with no control access, where every call is
 /// refused. A refused indicator add leaves a folded legend folded.
 fn refused(act: impl FnOnce(&mut QuantickApp)) -> Option<String> {
@@ -134,11 +150,11 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
     use ToolbarAction::{CancelHistory, LoadHistory, OpenDiscipline, OpenIndicatorSettings};
-    use ToolbarAction::{LoadOlderCandles, SetLayout, SwitchMarket, ToggleDock};
+    use ToolbarAction::{SetLayout, SwitchMarket, ToggleDock};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
     let load = LoadHistory(Hours(2));
-    let calls = [preset, load, LoadOlderCandles, CancelHistory, SwitchMarket];
+    let calls = [preset, load, CancelHistory, SwitchMarket];
     let windows = [ToggleDock, OpenIndicatorSettings(7), OpenDiscipline];
     for action in calls.into_iter().chain(windows) {
         let toast = refused(|a| a.apply_toolbar_action(action));
@@ -156,13 +172,13 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     assert_eq!(refused(|a| a.take_mark(None)), None);
 }
 
-/// The menu's acts, the dock's bell, the recording and an indicator add do tell
-/// the trader, in the refusal's own words.
+/// The menu's acts, the dock's bell, the recording, older candles and an
+/// indicator add do tell the trader, in the refusal's own words.
 #[test]
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
     use MenuCommand::{SwitchLayoutIndex, ToggleLayer};
-    use ToolbarAction::{AddNative, DealRecording, LockNow};
+    use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles, LockNow};
     use quantick_replay::recorder::DealRecordingAction::Start;
     let words = Some("control access is not installed");
     let ctx = egui::Context::default();
@@ -175,7 +191,12 @@ fn acts_that_toast_a_refusal_say_its_words() {
         let toast = refused(|a| apply_menu_command_on(a, &ctx, ask));
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
-    for action in [DealRecording(Start), AddNative("native.ema"), LockNow] {
+    for action in [
+        DealRecording(Start),
+        AddNative("native.ema"),
+        LockNow,
+        LoadOlderCandles,
+    ] {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
     }

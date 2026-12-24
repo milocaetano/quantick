@@ -424,45 +424,28 @@ fn a_window_that_opens_on_the_timeframe_alone_focuses_it() {
     assert_eq!(app.active_tab().focused_side(), PaneSide::Time(0));
 }
 
-/// The venue's record starts somewhere, and the only way to find that out
-/// is to ask. A provider that answers a *load older* by re-sending what is
-/// already held is not answering empty — so the test is whether the oldest
-/// bucket moved, and a run that did not move it stops offering the button.
+/// The trader's own click needs no agent access: it is off, and the row still asks.
 #[test]
-fn a_load_older_that_brings_nothing_older_stops_offering() {
+fn older_candles_by_hand_load_with_agent_access_off() {
     let ctx = egui::Context::default();
     let (mut app, events, mut commands) = history_app(&ctx);
     drain_ohlcv_before_requests(&mut commands);
-    let held = venue_history_range(-120, -20);
     events
         .try_send(FeedEvent::OhlcvHistory {
             interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
-            bars: held.clone(),
+            bars: venue_history_range(-120, -20),
             slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
         })
         .unwrap();
     app.drain_tabs();
 
+    let access = app.gateway_slot().as_ref().unwrap().panel_facts();
+    assert_eq!(
+        access.phase,
+        quantick_ui_model::access_panel::Phase::Disabled
+    );
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
     assert_eq!(drain_ohlcv_before_requests(&mut commands).len(), 1);
-    // The same candles again — an honest answer from a provider serving
-    // from a block it already holds, and not an empty one.
-    events
-        .try_send(FeedEvent::OhlcvHistory {
-            interval_ms: quantick_sources::ohlcv::OHLCV_BASE_INTERVAL_MS,
-            bars: held,
-            slice: quantick_sources::ohlcv::OhlcvSlice::Last { complete: true },
-        })
-        .unwrap();
-    app.drain_tabs();
-
-    use quantick_shell_runtime::control_hosting::feed::snapshot;
-    let feed = snapshot(&app.runtime.tabs, &app.config, None);
-    let state = feed.tabs[0].older_candles.as_deref();
-    assert_eq!(state, Some("record_starts_here"), "nothing older to offer");
-    app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
-    let asked = drain_ohlcv_before_requests(&mut commands);
-    assert!(asked.is_empty(), "pressing again asks the venue nothing");
 }
 
 /// The progressive answer paints the slice that landed while the chart

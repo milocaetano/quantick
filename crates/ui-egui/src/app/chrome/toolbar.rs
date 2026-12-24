@@ -150,8 +150,7 @@ impl QuantickApp {
     pub(in crate::app) fn apply_toolbar_action(&mut self, action: ToolbarAction) {
         if let Some(call) = action.invoke() {
             let answer = self.as_window().invoke(call);
-            // The desk toasts a refused trade itself; a refused lock, never.
-            if action == ToolbarAction::LockNow {
+            if action.toasts_refusal() {
                 _ = hand_calls::toast_refusal(self.as_window(), answer);
             }
             return;

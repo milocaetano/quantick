@@ -117,6 +117,13 @@ impl ToolbarAction {
             _ => None,
         }
     }
+
+    /// Whether the window toasts why the call of [`Self::invoke`] was refused.
+    /// The desk toasts a refused trade itself; a refused lock, never.
+    #[must_use]
+    pub fn toasts_refusal(self) -> bool {
+        matches!(self, Self::LockNow | Self::LoadOlderCandles)
+    }
 }
 
 /// The capsule's revert slot, left of the +: empty, a revert while the tab
