@@ -417,6 +417,11 @@ fn a_run_of_a_strategy_script_is_never_sent_as_an_indicator() {
     };
     let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
     assert_eq!(ids, ["indicator.library.edit"; 3]);
+
+    // An agent's open of a script that is not there changes nothing here.
+    let id = "gone.js".to_owned();
+    editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap_err();
+    assert_eq!(host.update(run()), asked);
 }
 
 /// The script panel's Run on a script two charts run, with the draft still
@@ -491,6 +496,86 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
         let (_, values) = edited.expect("the editor knows the version it ran");
         assert_eq!(values, [4, 1000, 7].map(InputValue::Int));
     }
+}
+
+/// The editor holds text read before the file changed: neither a Save of it,
+/// unedited, nor the end of its check puts it back over the newer version, and
+/// the input edits it knows are refused until the script is opened again.
+#[test]
+fn an_older_text_in_the_editor_never_replaces_the_newer_file() {
+    let mut desk = desk_running();
+    let path = desk.dir.join("indicators").join("line.js");
+    let (mut state, mut compilation) = (EditorState::default(), None);
+    let open = || ScriptEditorAction::Open {
+        id: "line.js".to_owned(),
+    };
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    editor_host::apply(&mut host, open()).unwrap();
+    std::fs::write(&path, REORDERED).unwrap();
+    let outside = std::fs::File::options().write(true).open(&path).unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    outside.set_modified(later).unwrap();
+    editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), REORDERED);
+
+    let runtime = &mut desk.runtime;
+    quantick_ui_model::script_reload::reload_changed(
+        &mut runtime.indicators,
+        &mut quantick_ui_model::tab_layout::Tabs(&mut runtime.tabs),
+        runtime.workspace.files.layouts(),
+        Instant::now() + Duration::from_secs(5),
+    );
+    let newer = [1025.0, 1045.0, 1065.0];
+    assert_eq!(
+        drawn(&mut desk, FLOW),
+        newer,
+        "the watcher still reloads it"
+    );
+    assert_eq!(drawn(&mut desk, CONTEXT), [2405.0, 2605.0]);
+
+    let (revision, opened) = (state.editor().revision, state.editor().document.clone());
+    let engine = crate::scripts::script_runtime();
+    let checked = editor_host::validation(revision, opened.unwrap(), engine);
+    assert_eq!(checked.2, None);
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    sender.send(checked).unwrap();
+    compilation = Some((revision, receiver));
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    let ended = editor_host::completion(host.compilation).unwrap();
+    editor_host::settle(&mut host, ended);
+    assert_eq!(drawn(&mut desk, FLOW), newer);
+    let (scale, epoch) = (NumericValue::Int(4), Instant::now());
+    let edit = |desk: &Desk, state: &EditorState| {
+        let focused = focused_editor_pane(&desk.runtime);
+        let edited = focused.numeric_input(state.editor(), false, "line.js", "Scale", &scale);
+        edited.map(|(_, values)| values)
+    };
+    let refused = quantick_control_wire::indicator_host::IndicatorRefusal::NotValidated;
+    assert_eq!(edit(&desk, &state), Err(refused));
+
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    editor_host::apply(&mut host, open()).unwrap();
+    check(&mut host, epoch, 0);
+    let values = [4, 1000, 5].map(InputValue::Int);
+    assert_eq!(edit(&desk, &state).unwrap(), values);
 }
 
 /// The settings window is open with `Length` 9 only previewed when an agent

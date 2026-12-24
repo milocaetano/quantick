@@ -260,7 +260,9 @@ impl QuantickApp {
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
         let chart_shown = !self.chrome.title_bar.surface.is_home();
-        commands::read_shortcuts(ctx, context_column, chart_shown, &mut commands);
+        if !self.chrome.window_menu.tab_workspace.asking() {
+            commands::read_shortcuts(ctx, context_column, chart_shown, &mut commands);
+        }
         for command in commands.drain(..) {
             apply_menu_command_on(self, ctx, command);
         }

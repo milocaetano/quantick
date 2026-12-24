@@ -148,9 +148,10 @@ where
     S::Flow: ConfigDoor,
 {
     /// A workspace row, carried out by the trader's hand on what the active
-    /// tab shows now. Answers the calls an exit owes before it goes on, for
-    /// [`crate::hand_calls::workspace_row`] to make.
-    pub fn workspace_row(&mut self, command: WorkspaceCommand) -> Vec<Invoke> {
+    /// tab shows now. Answers the calls an exit waits for, for
+    /// [`crate::hand_calls::workspace_row`] to make: `None` when it waits for no
+    /// save, no call when what it asked to save is on file by now.
+    pub fn workspace_row(&mut self, command: WorkspaceCommand) -> Option<Vec<Invoke>> {
         let tab = self.runtime.tabs.active_id();
         book_upkeep::watch_tab(self, tab, instant_now());
         let symbol = self.runtime.active_tab().core.symbol.clone();
@@ -160,11 +161,7 @@ where
         });
         let owed = menu.close.owes_script_save();
         *self.chrome.workspace_menu() = menu;
-        if owed {
-            self.script_editor.save_to_quit()
-        } else {
-            Vec::new()
-        }
+        owed.then(|| self.script_editor.save_to_quit())
     }
 
     /// What the frame owes the book; autosave writes quiet edits as the hand.

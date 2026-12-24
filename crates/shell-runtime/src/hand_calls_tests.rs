@@ -41,21 +41,28 @@ fn a_refusal_ends_the_run_and_is_toasted() {
     assert_eq!(window.toasts, ["refused"]);
 }
 
-/// The save an exit owes goes back to it with its outcome; a row that owes
-/// none asks nothing more.
+/// The save an exit owes goes back to it with its outcome, and so does one
+/// something else made first, which leaves no call. A row that owes none asks
+/// nothing more.
 #[test]
 fn an_exit_hears_how_the_save_it_owed_went() {
     use std::cell::RefCell;
     let call = quantick_control_wire::alerts::open;
-    for (owed, refusal) in [(0, None), (1, None), (2, Some("refused"))] {
+    for (owed, refusal) in [
+        (None, None),
+        (Some(0), None),
+        (Some(1), None),
+        (Some(2), Some("refused")),
+    ] {
         let (mut window, rows) = (Window::default(), RefCell::new(Vec::new()));
         workspace_row(&mut window, WorkspaceCommand::BeginNew, |_, row| {
             let first = rows.borrow().is_empty();
             rows.borrow_mut().push(row);
-            (0..if first { owed } else { 0 }).map(|_| call()).collect()
+            let owed = owed.filter(|_| first)?;
+            Some((0..owed).map(|_| call()).collect())
         });
         let mut expected = vec![WorkspaceCommand::BeginNew];
-        if owed > 0 {
+        if owed.is_some() {
             let refusal = refusal.map(str::to_owned);
             expected.push(WorkspaceCommand::ScriptSaved(refusal));
         }

@@ -107,39 +107,32 @@ impl View {
                 ui.label(egui::RichText::new(&document.id).color(palette.text_muted()));
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
                     let close = ui.small_button("×").on_hover_text("close the script panel");
-                    if close.clicked() {
-                        intents.push(Intent::Close);
-                    }
+                    intents.extend(close.clicked().then_some(Intent::Close));
                     let (glyph, hover) = if state.maximized {
                         (icons::CORNERS_IN, "give the chart its width back")
                     } else {
                         (icons::CORNERS_OUT, "widen the panel over the chart")
                     };
-                    if ui.small_button(glyph).on_hover_text(hover).clicked() {
-                        intents.push(Intent::ToggleMaximized);
-                    }
+                    let toggle = ui.small_button(glyph).on_hover_text(hover);
+                    intents.extend(toggle.clicked().then_some(Intent::ToggleMaximized));
                     let run = (ui.button(format!("{} Run", icons::PLAY)))
                         .on_hover_text("save and apply to the chart (Ctrl+Enter)");
-                    if run.clicked() || run_key || state.run_due() {
-                        let source = self.source.clone();
-                        intents.push(Intent::Run { source });
-                    }
+                    let run = run.clicked() || run_key || state.run_due();
+                    let source = run.then(|| self.source.clone());
+                    intents.extend(source.map(|source| Intent::Run { source }));
                 });
             });
             ui.separator();
             ui.horizontal_wrapped(|ui| {
                 if let Some((note, discard)) = state.notice() {
                     ui.label(egui::RichText::new(note).color(palette.amber()));
-                    if discard.is_some_and(|label| ui.button(label).clicked()) {
-                        intents.push(Intent::Discard);
-                    }
+                    let discard = discard.filter(|label| ui.button(*label).clicked());
+                    intents.extend(discard.map(|_| Intent::Discard));
                 }
                 let copy =
                     (ui.button("Make a copy")).on_hover_text("an editable copy in your library");
-                if copy.clicked() {
-                    let new_id = copy_id(&document.id, entries);
-                    intents.push(Intent::MakeCopy { new_id });
-                }
+                let new_id = copy.clicked().then(|| copy_id(&document.id, entries));
+                intents.extend(new_id.map(|new_id| Intent::MakeCopy { new_id }));
             });
             ui.separator();
             let footer = editor.diagnostics.as_ref().map_or(28.0, |_| 110.0);
@@ -221,8 +214,7 @@ impl View {
                 *coloured = LayoutJob::default();
                 coloured.wrap.max_width = width;
                 for (range, [r, g, b]) in colours.pieces().iter().cloned() {
-                    let colour = egui::Color32::from_rgb(r, g, b);
-                    let format = TextFormat::simple(font.clone(), colour);
+                    let format = TextFormat::simple(font.clone(), egui::Color32::from_rgb(r, g, b));
                     coloured.append(&text.as_str()[range], 0.0, format);
                 }
             }
