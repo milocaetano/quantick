@@ -237,12 +237,13 @@ increasing within it, and a new session may start again at 1. The plugin sends
     flatten may cancel, and no closing order, can still trade. Any other order left
     on the symbol is reported.
 12. While a flatten's closing order may still trade, a new flatten request sends
-    nothing to the broker and gets the running one's result, under its own number.
+    nothing to the broker and gets the running one's result, under the new `request`.
     The plugin reports a closing order `"unknown"` only after its own wait for the
     broker's answer has ended. That order counts as able to trade until a complete
-    snapshot, requested after it became `"unknown"`, shows the position open and the
-    order absent or still `"unknown"`. It is then released: it no longer holds back
-    a new flatten, and its own flatten ends with `ok: false`.
+    snapshot, requested after it became `"unknown"`, shows the position open,
+    inferred or not, and the order absent or still `"unknown"`. It is then released:
+    it no longer holds back a new flatten or, under rule 11, the result of its own,
+    which is `ok: false`.
 
 ### What the Core Does
 
@@ -259,13 +260,13 @@ increasing within it, and a new session may start again at 1. The plugin sends
   the previous flatten, shows the position still open and nothing closing it. A
   closing order that is `"queued"`, or `"unknown"` and not released by rule 12,
   counts as closing it.
-- A released order stays unknown, and blocks entries, until it is settled or
+- An unknown closing order blocks entries, released or not, until it is settled or
   acknowledged. Before the trader's press can send a second close, the core tells
   the trader that the released order may still execute.
 - A flatten without a result when its session ends counts as a closing order that
   became `"unknown"` at that moment, released the same way.
-- An `inferred: true` position counts as open here, so that an exit is never held,
-  but the core first tells the trader that the position may already be closed.
+- An open position marked `inferred: true` still counts as open, so that an exit is
+  never held, but the core first tells the trader that the position may already be closed.
 
 ### Examples
 
