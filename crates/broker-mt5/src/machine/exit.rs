@@ -234,8 +234,12 @@ impl BrokerCore {
         events
     }
 
-    /// Which accepted tickets the state just read does not list.
+    /// Which accepted tickets the state just read does not list. A terminal
+    /// logged out lists nothing, which says nothing.
     pub(super) fn note_absent(&mut self, listed: &[OrderLine]) {
+        if self.account.is_none() {
+            return self.absent.clear();
+        }
         let entries = (self.entries.iter()).filter_map(|order| self.ids.ticket(order.id));
         self.absent = (entries.chain(self.closing.keys().copied()))
             .filter(|ticket| listed.iter().all(|line| line.ticket != *ticket))

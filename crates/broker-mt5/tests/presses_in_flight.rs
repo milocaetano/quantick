@@ -30,6 +30,8 @@ struct Exchange {
     closed: Vec<Value>,
     /// The bridge never answers a submit: the order is executed or it is not.
     mute: Option<bool>,
+    /// The terminal is logged out: it names no account and lists nothing.
+    logged_out: bool,
     /// What was asked, in short.
     log: Vec<String>,
 }
@@ -124,6 +126,12 @@ impl Exchange {
 
     /// The state as the bridge sends it, with the market orders not filled.
     fn state(&mut self) {
+        if self.logged_out {
+            return self.bridge.push(&json!({
+                "type": "state", "symbol": "WINZ26", "account": null, "positions": [],
+                "orders": [], "deals": [], "closed_orders": [],
+            }));
+        }
         let resting: Vec<Value> = (self.queue.iter())
             .map(|(ticket, signed)| {
                 json!({
@@ -182,6 +190,7 @@ impl Desk {
                 deals: Vec::new(),
                 closed: Vec::new(),
                 mute: None,
+                logged_out: false,
                 log: Vec::new(),
             },
             now: START,
@@ -500,6 +509,29 @@ fn an_order_that_ended_unreported_does_not_hold_the_exit() {
         assert_eq!(desk.net(), 0);
         assert!(desk.venue.is_idle());
     }
+}
+
+/// A terminal logged out lists nothing: the order is still waited for.
+#[test]
+fn a_log_out_during_the_wait_gives_up_nothing() {
+    let mut desk = Desk::new(1);
+    desk.order(-2);
+    desk.accept();
+    desk.exit(Exit::Flatten);
+    desk.exchange.logged_out = true;
+    for _ in 0..9 {
+        desk.now += 1_000;
+        desk.exchange.state();
+        desk.poll();
+    }
+    desk.exchange.logged_out = false;
+    for _ in 0..3 {
+        desk.accept();
+    }
+    assert_eq!(desk.log(), "submit -2", "it still waits");
+    desk.settle();
+    assert_eq!(desk.log(), "submit -2, close 1");
+    assert_eq!(desk.net(), 0);
 }
 
 /// An order whose answer was lost fills in parts: the exit waits for all.
