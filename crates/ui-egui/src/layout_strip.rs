@@ -40,16 +40,16 @@ fn label_id((tab, side): PaneAt) -> egui::Id {
     egui::Id::unique(("layout_label", tab, side.index()))
 }
 
-/// Draw `strip` at its chart's foot, on a layer over the canvas and under every
-/// floating chart, so no press on it reaches the chart: the label saying `name`
-/// at rest, the tabs while `open`. Answers what the tabs asked for and where.
+/// Draw `strip` at its chart's foot, on a layer under every floating chart, so no press on it
+/// reaches this one: the label `name` in the pane's `palette`, or while `open` the tabs.
 pub fn draw_foot(
     ui: &egui::Ui,
     (strip, name, open): (&PaneStrip, &str, bool),
+    palette: &theme::Palette,
     model: StripModel<'_>,
     session: &mut quantick_ui_model::UpdateSession<'_, quantick_ui_model::layout_dialogs::Model>,
 ) -> (Vec<StripAction>, egui::Rect) {
-    let (ctx, palette) = (ui.ctx(), theme::get(ui.ctx()));
+    let ctx = ui.ctx();
     let text = format!("{} {name}", icons::LAYOUT);
     let font = egui::FontId::proportional(LABEL_SIZE_PX);
     let text = (ui.painter()).layout_no_wrap(text, font, egui::Color32::PLACEHOLDER);

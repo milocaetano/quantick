@@ -46,8 +46,7 @@ pub(in crate::app) fn draw_layout_delete_confirm(
     }
 }
 
-/// Compose the shared catalogue into each visible pane without making the
-/// root application implementation own the per-frame walk.
+/// One frame of the shared catalogue, composed into each visible pane.
 fn pane_strip_actions(
     app: &mut LayoutAdapter<'_>,
     ui: &eframe::egui::Ui,
@@ -61,6 +60,7 @@ fn pane_strip_actions(
         Some((side, pane.id, strip_rect(pane.frame.chart_rect?)))
     });
     let strips = app.reads().strips(footers);
+    let palettes = Vec::from_iter(strips.iter().map(|s| tab.pane(s.at.1).palette(&ctx)));
     let (dialogs, book) = (&mut app.chrome.dialogs, app.store.book());
     let frames = tab.panes().map(|(pane, _)| &pane.frame);
     let axes = frames.flat_map(|f| [f.price_gutter, f.time_strip, f.lane_time_strip]);
@@ -77,14 +77,14 @@ fn pane_strip_actions(
     dialogs.update(Intent::StripFrame(frame));
     let menus = &mut app.tabs.runtime_mut(app.active).ui.menus;
     let (mut addressed, mut requests) = (Vec::new(), Vec::new());
-    for strip in strips {
+    for (strip, palette) in strips.into_iter().zip(&palettes) {
         let open = dialogs.model_state.strip_open(strip.at);
         let name = (book.get(strip.active)).map_or("", |layout| layout.name.as_str());
         let (actions, rect) = dialogs.with_updates(
             |response| requests.extend(dialog_requests(response.model_effects)),
             |_, session| {
                 let model = StripModel::of(book, session.state(), &strip);
-                crate::layout_strip::draw_foot(ui, (&strip, name, open), model, session)
+                crate::layout_strip::draw_foot(ui, (&strip, name, open), palette, model, session)
             },
         );
         let actions = dialogs.model_state.take_strip(actions);
