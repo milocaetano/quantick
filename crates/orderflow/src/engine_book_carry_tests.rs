@@ -921,7 +921,7 @@ fn a_book_silent_across_a_chunks_end_stays_at_the_live_edge() {
 }
 
 #[test]
-fn a_wall_held_across_a_chunks_end_is_drawn_once() {
+fn a_wall_held_across_a_chunks_end_is_drawn_once_and_whole() {
     let mut engine = engine_with(config());
     confirm(&mut engine, 11, CHUNK_MS - 100);
     let now = Instant::now();
@@ -938,9 +938,8 @@ fn a_wall_held_across_a_chunks_end_is_drawn_once() {
         "a band each side of the chunk's end: {wall:?}"
     );
     for pair in wall.windows(2) {
-        assert!(
-            pair[1].0 >= pair[0].1 - EPSILON,
-            "one band over another: {wall:?}"
-        );
+        let seam = pair[1].0 - pair[0].1;
+        assert!(seam >= -EPSILON, "one band over another: {wall:?}");
+        assert!(seam <= EPSILON, "a hole between two bands: {wall:?}");
     }
 }
