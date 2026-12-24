@@ -227,7 +227,7 @@ impl Exchange {
                 json!({"retcode": 10006, "comment": "Request rejected", "order": 0})
             }
             Answer::Unread => json!({
-                "retcode": null, "code": "account.unread", "error": "the account could not be read",
+                "retcode": null, "code": "account.unread", "error": "not executed: the account could not be read",
                 "logged_in": null,
             }),
             Answer::Timeout(goes_out) => {

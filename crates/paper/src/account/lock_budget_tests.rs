@@ -195,7 +195,7 @@ fn a_broker_route_sends_exactly_one_flatten() {
     assert!(!waits.update && sent.update, "one popup, its text changed");
     let toast = account.take_toast().unwrap_or_default();
     assert!(
-        toast.contains("if it refuses, close the position by hand"),
+        toast.contains("if the broker refuses it, close the position by hand"),
         "{toast}"
     );
     for now_ms in 0..3 {
