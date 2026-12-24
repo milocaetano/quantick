@@ -31,6 +31,8 @@ const SECRET: &str = "secret.txt";
 const ARGUMENTS: &str = "arguments.txt";
 /// An account the plugin names where it should not.
 const LOGIN: &str = "5550123";
+/// The request the plugin answers when it is told to end.
+const LAST_WORD: u64 = 999;
 
 /// Not a test: the plugin process. It passes at once in a normal run.
 #[test]
@@ -46,12 +48,12 @@ fn small_plugin() {
     let mode = after("--").unwrap();
     let alive_port: u16 = after(&mode).unwrap().parse().unwrap();
     let _alive = std::net::TcpStream::connect(("127.0.0.1", alive_port)).unwrap();
+    let secret = std::fs::read_to_string(secret_file).unwrap();
+    std::fs::write(SECRET, &secret).unwrap();
     if mode == "never_connects" {
         std::thread::sleep(Duration::from_secs(60));
         return;
     }
-    let secret = std::fs::read_to_string(secret_file).unwrap();
-    std::fs::write(SECRET, &secret).unwrap();
     std::fs::write(ARGUMENTS, args.join("\n")).unwrap();
 
     let port: u16 = after("--port").unwrap().parse().unwrap();
@@ -82,11 +84,6 @@ fn small_plugin() {
             std::thread::sleep(Duration::from_secs(60));
             return;
         }
-        "flood" => {
-            for seq in 0..EVENT_CAPACITY + 1_000 {
-                say(json!({"type": "pong", "seq": seq}).to_string());
-            }
-        }
         "bad_lines" => {
             say(json!({"type": "exec_account", "login": LOGIN}).to_string());
             say(json!({"type": "quote_reference", "symbol": "X", "last": 168050.5}).to_string());
@@ -103,12 +100,26 @@ fn small_plugin() {
         writeln!(received, "{line}").unwrap();
         let msg: serde_json::Value = serde_json::from_str(&line).unwrap();
         let answer = match msg["type"].as_str().unwrap() {
+            "ping" if mode == "flood" => continue,
+            "exec_watch" if mode == "flood" => {
+                for seq in 0..EVENT_CAPACITY + 1_000 {
+                    let pong = json!({"type": "pong", "seq": seq});
+                    if host.write_all(format!("{pong}\n").as_bytes()).is_err() {
+                        return;
+                    }
+                }
+                continue;
+            }
             "ping" => json!({"type": "pong", "seq": msg["seq"]}),
             "order_cancel" => {
                 json!({"type": "request_result", "request": msg["request"], "ok": true})
             }
             "exec_watch" if mode == "dies" => return,
-            "shutdown" => return,
+            "shutdown" => {
+                let last = json!({"type": "request_result", "request": LAST_WORD, "ok": true});
+                let _ = host.write_all(format!("{last}\n").as_bytes());
+                return;
+            }
             _ => continue,
         };
         if host.write_all(format!("{answer}\n").as_bytes()).is_err() {
@@ -363,8 +374,21 @@ async fn a_full_channel_to_the_plugin_ends_the_session() {
     }
     assert_eq!(session.send(number, cancel(900)), Err(SendRefused::Full));
     assert_eq!(session.send(number, cancel(901)), Err(SendRefused::Ended));
-    let (_, reason) = until_end(&mut session).await;
+    let (events, reason) = until_end(&mut session).await;
     assert!(reason.contains("full"), "{reason}");
+    let last_word = |event: &ExecEvent| {
+        matches!(
+            event,
+            ExecEvent::Message(PluginToHostMsg::RequestResult {
+                request: LAST_WORD,
+                ..
+            })
+        )
+    };
+    assert!(
+        events.iter().any(last_word),
+        "said while ending: {events:?}"
+    );
     assert_gone(process, "full channel").await;
     assert!(bench.cancels().is_empty(), "what waited is not sent late");
 }
@@ -373,7 +397,8 @@ async fn a_full_channel_to_the_plugin_ends_the_session() {
 async fn a_full_channel_from_the_plugin_ends_the_session() {
     let bench = Bench::new().await;
     let (mut session, work) = bench.start("flood");
-    connected(&mut session).await;
+    let number = connected(&mut session).await;
+    session.send(number, watch()).unwrap();
     // Nobody polls until the session has ended by itself.
     timeout(PATIENCE, work).await.unwrap().unwrap();
     let (events, reason) = until_end(&mut session).await;
@@ -393,6 +418,7 @@ async fn a_start_that_fails_a_check_says_why_and_leaves_no_process() {
         ("wrong_version", "unsupported execution version 2"),
         ("unreadable_hello", "no message of the protocol"),
         ("account_first", "hello first"),
+        ("never_connects", "timed out waiting"),
     ] {
         let bench = Bench::new().await;
         let (mut session, _work) = bench.start(mode);
@@ -415,6 +441,14 @@ async fn a_launch_that_fails_a_check_starts_no_process() {
     no_capability.capabilities = vec![quantick_feed_plugin::PluginCapabilityKind::MarketData];
     let mut from_path = good.clone();
     from_path.command[0] = "not-in-the-folder".to_owned();
+    let mut bare_name = good.clone();
+    bare_name.command[0] = bench.dir.0.join("bare").to_str().unwrap().to_owned();
+    // Asked for `bare`, Windows would start `bare.exe`, another file.
+    let bare_why = if cfg!(windows) {
+        "cannot be checked"
+    } else {
+        "could not read"
+    };
     let hash = |hash: &str| LaunchOptions {
         binary_sha256: Some(hash.to_owned()),
         ..LaunchOptions::default()
@@ -423,6 +457,7 @@ async fn a_launch_that_fails_a_check_starts_no_process() {
     for (row, manifest, options, why) in [
         ("hash", good, hash(&wrong), "expected SHA-256"),
         ("path", from_path, hash(&wrong), "cannot be checked"),
+        ("bare name", bare_name, hash(&wrong), bare_why),
         (
             "capability",
             no_capability,

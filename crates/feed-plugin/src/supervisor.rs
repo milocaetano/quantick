@@ -472,6 +472,7 @@ impl SupervisedProcess {
                     Ok(Ok((stream, _addr))) => stream,
                     Ok(Err(e)) => {
                         let _ = child.start_kill();
+                        let _ = child.wait().await;
                         return Err(PluginError::Accept {
                             plugin_id: manifest.id.clone(),
                             source: e,
@@ -479,6 +480,7 @@ impl SupervisedProcess {
                     }
                     Err(_) => {
                         let _ = child.start_kill();
+                        let _ = child.wait().await;
                         return Err(PluginError::ConnectTimeout {
                             plugin_id: manifest.id.clone(),
                             port,

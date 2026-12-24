@@ -41,6 +41,9 @@ pub const PING_INTERVAL: Duration = Duration::from_secs(2);
 /// How long a plugin that stopped reading may hold back its `shutdown`.
 const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 
+/// How long an ending plugin is still heard: longer than [`end`] lets it live.
+const LAST_WORDS_TIMEOUT: Duration = Duration::from_secs(4);
+
 const CALLER_ENDED: &str = "the app ended the session";
 const OUTGOING_FULL: &str = "the plugin does not read its messages: the channel to it is full";
 const EVENTS_FULL: &str = "the app does not read the plugin's messages: their channel is full";
@@ -80,7 +83,9 @@ pub enum SendRefused {
 /// The caller's end of one session. Dropping it ends the session: what is
 /// queued is sent within the grace time, then `shutdown`. That lets a queued
 /// flatten or cancel out, and a queued entry too: nobody is left to hear what
-/// became of it.
+/// became of it. A plugin sends nothing to the broker after `shutdown`, so a
+/// flatten may cancel and not yet close: the caller keeps this until
+/// `flatten_result` or 6 s, as the protocol asks.
 #[derive(Debug)]
 pub struct ExecSession {
     session: u64,
@@ -142,9 +147,11 @@ impl ExecSession {
 /// Prepare a session with the plugin of `manifest`, installed in `install_dir`.
 ///
 /// Nothing starts until the future runs. It finishes when the process has ended;
-/// dropping it instead kills the process without a `shutdown`. A caller that
-/// starts the plugin again waits for [`ExecEvent::Disconnected`] first, so that
-/// two processes never run side by side.
+/// dropping it instead kills the process without a `shutdown`, and so does
+/// dropping the [`ExecSession`] before the plugin connected: neither waits for
+/// the process to be gone. A caller that starts the plugin again waits for
+/// [`ExecEvent::Disconnected`] first, so that two processes never run side by
+/// side.
 pub fn exec_session(
     manifest: PluginManifest,
     install_dir: PathBuf,
@@ -214,7 +221,15 @@ async fn run(
     // From here `send` refuses, and what was still queued is gone with it.
     drop(to_send);
     let reason = ended.unwrap_or_else(|| stop.try_recv().unwrap_or(CALLER_ENDED).to_owned());
-    end(&mut process, writer).await;
+    // A plugin may still say what became of an order. After a full channel
+    // dropped a line, a later one would hide the hole.
+    let last_words = async {
+        if reason != EVENTS_FULL {
+            let last = read(&manifest.id, session, &mut reader, events);
+            let _ = timeout(LAST_WORDS_TIMEOUT, last).await;
+        }
+    };
+    tokio::join!(end(&mut process, writer), last_words);
     reason
 }
 
