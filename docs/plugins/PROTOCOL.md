@@ -277,8 +277,8 @@ its `hello`, and again when the link changes.
   flatten still goes, for its cancels. A waiting reverse loses its entry half, and
   the trader is told.
 - When a position not `inferred` is flat, however it was closed, or the reported
-  fills of exits have closed all of it, the core cancels what is left of the
-  protective set.
+  fills of exits have closed the whole position, the core cancels what is left of
+  the protective set.
 - When a close order has closed a part, the core cancels the set and, once that is
   final, sends one for what is then open. A fill of the stop or the target itself is
   no close order and does not start this.
