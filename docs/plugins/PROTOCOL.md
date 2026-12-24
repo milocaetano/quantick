@@ -179,7 +179,7 @@ increasing within it, and a new session may start again at 1. The plugin sends
 | `exec_account` | `login: u64`, `server: String`, `company: String`, `trade_mode: TradeMode`, `margin_mode: MarginMode`, `balance?: Decimal`, `currency: String` | The broker account. |
 | `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
 | `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
-| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id` that is not blank. The order a flatten creates to close the position is reported `own: false`, `role: "close"`. |
+| `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id` that is not blank. The order a flatten creates to close the position is reported `own: false`, `role: "close"`, with a unique `id` the plugin chooses and keeps in every report of it. |
 | `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. Without a link to the broker it is `inferred: true`. |
 | `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the message that carried `request`. |
 | `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core. After a plugin restart, an order it never sent to the broker may be missing. The `position` of a complete snapshot includes every fill reported before it; a plugin that cannot assure that marks it `inferred: true`. |
@@ -233,15 +233,16 @@ increasing within it, and a new session may start again at 1. The plugin sends
     never dropped this way.
 11. A `flatten` that repeats a `request` of the session does nothing at the broker.
     The plugin repeats the `request_result` it gave, or gives none while the first
-    is still running. The result is final only when no order the flatten may cancel,
-    and no closing order, can still trade; any other order left on the symbol is
-    reported.
+    is still running. The result is final: it is given only when no order the
+    flatten may cancel, and no closing order, can still trade. Any other order left
+    on the symbol is reported.
 12. While a flatten's closing order may still trade, a new flatten request sends
-    nothing to the broker and gets the running one's result. The plugin reports a
-    closing order `"unknown"` only after its own wait for the broker's answer has
-    ended. That order counts as able to trade until a complete snapshot, requested
-    after it became `"unknown"`, shows the position open and the order absent or
-    still `"unknown"`. It is then released: it no longer holds back a new flatten.
+    nothing to the broker and gets the running one's result, under its own number.
+    The plugin reports a closing order `"unknown"` only after its own wait for the
+    broker's answer has ended. That order counts as able to trade until a complete
+    snapshot, requested after it became `"unknown"`, shows the position open and the
+    order absent or still `"unknown"`. It is then released: it no longer holds back
+    a new flatten, and its own flatten ends with `ok: false`.
 
 ### What the Core Does
 
@@ -261,6 +262,10 @@ increasing within it, and a new session may start again at 1. The plugin sends
 - A released order stays unknown, and blocks entries, until it is settled or
   acknowledged. Before the trader's press can send a second close, the core tells
   the trader that the released order may still execute.
+- A flatten without a result when its session ends counts as a closing order that
+  became `"unknown"` at that moment, released the same way.
+- An `inferred: true` position counts as open here, so that an exit is never held,
+  but the core first tells the trader that the position may already be closed.
 
 ### Examples
 

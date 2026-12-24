@@ -318,7 +318,16 @@ fn a_price_that_is_not_above_zero_and_a_blank_symbol_or_id_are_refused() {
             for value in values {
                 let mut broken = message.clone();
                 broken[*field] = json!(value);
-                assert!(verdict(&broken).is_err(), "{field} '{value}' in {message}");
+                let error = verdict(&broken).expect_err(field).to_string();
+                let reason = match *field {
+                    "symbol" => "symbol must not be empty",
+                    "id" | "stop_id" | "target_id" => "id must not be empty",
+                    _ => "price that is not above zero",
+                };
+                assert!(
+                    error.contains(reason),
+                    "{field} '{value}' in {message}: {error}"
+                );
             }
         }
     }

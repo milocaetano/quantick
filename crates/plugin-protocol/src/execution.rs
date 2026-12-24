@@ -164,8 +164,8 @@ pub struct OrderPlace {
 }
 
 impl OrderPlace {
-    /// Check the role, the quantity and that the prices are exactly those
-    /// `kind` needs at a plugin that declared `execution`.
+    /// Check the names, the role, the quantity and that the prices are above zero
+    /// and exactly those `kind` needs at a plugin that declared `execution`.
     ///
     /// # Errors
     ///
@@ -229,8 +229,8 @@ pub struct ProtectPlace {
 }
 
 impl ProtectPlace {
-    /// Check that each id has its prices and that the plugin that declared
-    /// `execution` can link the two.
+    /// Check the names, that each id has its prices, above zero, and that the
+    /// plugin that declared `execution` can link the two.
     ///
     /// # Errors
     ///
