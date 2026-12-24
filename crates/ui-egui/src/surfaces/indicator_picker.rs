@@ -174,9 +174,8 @@ fn keyboard_intents(ctx: &egui::Context) -> Vec<Intent> {
     ctx.input_mut(|input| {
         let mut intents = Vec::new();
         for (key, step) in [(egui::Key::ArrowUp, -1), (egui::Key::ArrowDown, 1)] {
-            while input.consume_key(egui::Modifiers::NONE, key) {
-                intents.push(Intent::MoveSelection(step));
-            }
+            let presses = input.count_and_consume_key(egui::Modifiers::NONE, key);
+            intents.extend((0..presses).map(|_| Intent::MoveSelection(step)));
         }
         if input.consume_key(egui::Modifiers::COMMAND, egui::Key::Enter) {
             intents.push(Intent::EditSelected);
@@ -211,9 +210,10 @@ fn draw_entry(ui: &mut egui::Ui, entry: &Entry, selected: bool, scroll: bool) ->
     if let Choice::Script(index) = entry.choice
         && (selected || hovered)
     {
-        let icon = rect.with_min_x(rect.max.x - 40.0).shrink(2.0);
         let code = egui::Button::new(icons::BRACKETS_CURLY).frame_when_inactive(false);
-        if ui.put(icon, code).on_hover_text("Source code").clicked() {
+        let code = ui.put(rect.with_min_x(rect.max.x - 40.0).shrink(2.0), code);
+        code.widget_info(|| egui::WidgetInfo::labeled(egui::Role::Button, true, "Open source"));
+        if code.on_hover_text("Source code").clicked() {
             return Some(Intent::ViewSource(index));
         }
     }

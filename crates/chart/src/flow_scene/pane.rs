@@ -28,7 +28,7 @@ use super::heatmap::{arriving_veil, fading_bands, gap_layer, heatmap_background}
 use super::kept_bars::{marks_band, marks_layout};
 use super::lane::{averaged_book_label, feed_gap_marks, live_lane_marks, past_tape_edge};
 use super::legend::compact_legend;
-use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events};
+use super::liquidity_events::{DepthOnlyMarks, DepthOnlyZoom, liquidity_events, tape_pt_per_s};
 use super::uncovered::{KeptHeat, replaced_heat, uncovered_depth, uncovered_slots};
 use crate::flow_execution::FlowRegionVisual;
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
@@ -183,6 +183,7 @@ pub(super) fn named_depth_layers(
         None => DepthOnlyZoom::default().shows(zoom.0, zoom.1, zoom.2),
     };
     let depth_only = DepthOnlyMarks {
+        tape_pt_per_s: tape_pt_per_s(zoom.1, zoom.2),
         on_candles,
         on_tape,
         pixels_per_point: pass.pixels_per_point,
