@@ -774,7 +774,11 @@ impl BrokerCore {
     /// side; a link that is down is asked when it is back.
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         self.kill.latched = true;
-        self.kill.resume_answered = false;
+        if std::mem::take(&mut self.kill.resume_answered) {
+            // Cleared, only no state said so yet: those accounts are not meant.
+            self.kill.accounts.clear();
+            self.kill.first_login = false;
+        }
         self.kill.halted_from = self.next_request;
         match self.known_account.as_ref().map(kill::name_of) {
             Some(on_screen) => self.halt_covers(on_screen),

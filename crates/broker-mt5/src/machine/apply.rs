@@ -393,8 +393,8 @@ impl BrokerCore {
                 (self.closing)
                     .retain(|ticket, close| !(is_whole(close.left) && filled.contains_key(ticket)));
             }
+            self.apply_orders(&state.orders, &state.deals);
         }
-        self.apply_orders(&state.orders, &state.deals);
         if baseline {
             self.ids.adopted.clear();
         } else if back {

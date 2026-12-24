@@ -133,16 +133,19 @@ impl BrokerCore {
             return late.map(|late| format!("The kill switch is on.{late}"));
         }
         let late = late.unwrap_or_default();
-        let whose = if self.kill.first_login {
-            "the first account that logs in, as none was seen yet".to_owned()
-        } else if others.is_empty() {
-            "an account that is not known. Press it again on the account to close, or clear it"
-                .into()
-        } else {
-            format!(
-                "{}, not confirmed flat. Clearing it clears it for every account",
-                others.join(" and ")
-            )
+        let first = "the first account that logs in, as none was seen yet";
+        let named = format!(
+            "{}, not confirmed flat. Clearing it clears it for every account",
+            others.join(" and ")
+        );
+        let whose = match (self.kill.first_login, others.is_empty()) {
+            (true, true) => first.to_owned(),
+            (true, false) => format!("{first}, and for {named}"),
+            (false, true) => {
+                "an account that is not known. Press it again on the account to close, or clear it"
+                    .to_owned()
+            }
+            (false, false) => named,
         };
         let closes = match (
             self.kill.bridge && !self.kill.by_account,
