@@ -76,10 +76,11 @@ asset_families = []
   `[[feeds]]` entry for the plugin that declares its own families wins; one
   with none, or an empty list, takes these. Entries follow the rule of
   `default_symbols`. A Quantick that predates the key ignores it.
-  **Warning:** when a plugin first declares a family for a symbol already in
-  use, the drawings and market settings saved under the dated contract stay in
-  the file but are no longer shown or applied. Alarms set on those drawings do
-  not ring.
+  When a plugin first declares a family, drawings saved under a dated contract
+  such as `WINZ26` stay in the settings file unchanged, but charts of that
+  market now show the family's drawings (`WIN*`), so the old ones are no longer
+  visible. Alarms set on those old drawings cannot ring, because no chart shows
+  the drawing they watch; alarms set on a fixed price keep working.
 
 ## Message Framing
 
