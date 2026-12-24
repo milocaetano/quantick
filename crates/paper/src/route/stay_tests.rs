@@ -333,7 +333,9 @@ const PRESSES: [Press; 8] = [
     |account| (account.try_reverse_position(Bracket::none())).expect("no lock"),
     |account| {
         let quantity = Decimal::ONE;
-        account.dispatch(quantick_trading::Command::ClosePartial { quantity })
+        let events = account.dispatch(quantick_trading::Command::ClosePartial { quantity });
+        account.handle_events(events.clone());
+        events
     },
 ];
 
