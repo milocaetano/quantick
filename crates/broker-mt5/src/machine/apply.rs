@@ -373,8 +373,7 @@ impl BrokerCore {
         }
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
-        self.apply_orders(&state.orders);
-        self.note_torn(!baseline && self.deals.seen.len() != seen);
+        self.apply_orders(&state.orders, &state.deals);
         if baseline {
             self.ids.adopted.clear();
         } else if back {
@@ -402,6 +401,7 @@ impl BrokerCore {
         }
         self.settle_doubts(state);
         self.note_absent(&state.orders);
+        self.note_torn(!baseline && self.deals.seen.len() != seen);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
         let before = std::mem::take(&mut self.recon.elsewhere);
         self.recon.elsewhere = (state.own_elsewhere.iter())
@@ -589,7 +589,7 @@ impl BrokerCore {
         self.recon.held.insert(line.ticket, avg_price);
     }
 
-    pub(super) fn apply_orders(&mut self, lines: &[OrderLine]) {
+    pub(super) fn apply_orders(&mut self, lines: &[OrderLine], deals: &[DealLine]) {
         self.forget_unclaimed();
         for line in lines {
             let (Some(quantity), Some(price)) =
@@ -643,8 +643,14 @@ impl BrokerCore {
             order.side = side;
             order.kind = kind;
             order.price = Some(price);
-            // The list may be from before a fill already booked.
-            order.quantity = order.quantity.min(quantity);
+            // The bridge lists the orders first: beside a deal of this one, the
+            // line may be from before that fill.
+            let filling = deals.iter().any(|deal| deal.order == line.ticket);
+            order.quantity = if filling {
+                order.quantity.min(quantity)
+            } else {
+                quantity
+            };
             order.bracket = bracket;
         }
     }

@@ -415,6 +415,9 @@ pub enum VenueNotice {
     /// An exit was pressed while an order was still on its way: the rest of it
     /// waits for that order.
     ExitWaits,
+    /// A close was sized while the venue's reads of the position kept
+    /// changing under it: it may leave some open.
+    CloseWhileChanging,
     /// A waiting exit was given up with its symbol or account, unfinished.
     ExitDropped,
     /// An own position the book no longer held, closed at the broker: no round trip.
@@ -467,6 +470,10 @@ impl std::fmt::Display for VenueNotice {
             Self::ExitWaits => write!(
                 f,
                 "an order is still on its way - the exit closes what is left as soon as it is answered"
+            ),
+            Self::CloseWhileChanging => write!(
+                f,
+                "the position was still changing when it was closed - check what is left"
             ),
             Self::ExitDropped => write!(
                 f,

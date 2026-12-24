@@ -210,6 +210,10 @@ impl Desk {
         })
     }
 
+    pub fn said_changing(&self) -> bool {
+        (self.said).contains(&VenueEvent::Notice(VenueNotice::CloseWhileChanging))
+    }
+
     /// The exit itself was said to be unfinished: its close was refused, not
     /// sent or not clearly answered, or its cancel never arrived. An entry's
     /// unclear answer says nothing about the exit.
@@ -223,7 +227,7 @@ impl Desk {
             }
             _ => false,
         };
-        self.close_refused() || self.said.iter().any(of_exit)
+        self.close_refused() || self.said_changing() || self.said.iter().any(of_exit)
     }
 
     /// A close was refused, or its answer said nothing sure.
