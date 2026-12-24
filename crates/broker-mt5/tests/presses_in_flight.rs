@@ -463,3 +463,142 @@ fn a_partial_close_never_crosses_an_order_on_its_way() {
         assert!(!desk.venue.exit_waits());
     }
 }
+
+/// Dropped while the link was down, an accepted order or close is never
+/// reported again: it is given up as unknown, and the exit is not lost.
+#[test]
+fn an_order_that_ended_unreported_does_not_hold_the_exit() {
+    for close in [false, true] {
+        let mut desk = Desk::new(1);
+        if close {
+            desk.exit(Exit::Close);
+        } else {
+            desk.order(-1);
+        }
+        desk.accept();
+        desk.exchange.queue.clear();
+        desk.exchange.log.clear();
+        desk.exchange.bridge.disconnect();
+        desk.poll();
+        desk.exchange.bridge.connect("bridge-1");
+        desk.exchange.accept();
+        desk.exchange.state();
+        desk.poll();
+        if !close {
+            desk.exit(Exit::Flatten);
+        }
+        for _ in 0..8 {
+            desk.now += 1_000;
+            desk.accept();
+        }
+        assert_eq!(desk.venue.in_flight(), usize::from(!close), "{close}");
+        if close {
+            desk.exit(Exit::Flatten);
+        }
+        desk.settle();
+        assert_eq!(desk.log(), "close -1", "{close}");
+        assert_eq!(desk.net(), 0);
+        assert!(desk.venue.is_idle());
+    }
+}
+
+/// An order whose answer was lost fills in parts: the exit waits for all.
+#[test]
+fn an_unknown_order_filled_in_parts_holds_the_exit_until_it_is_done() {
+    let mut desk = Desk::new(0);
+    desk.exchange.mute = Some(true);
+    desk.order(3);
+    desk.exchange.accept();
+    desk.exchange.bridge.disconnect();
+    desk.poll();
+    desk.exchange.bridge.connect("bridge-2");
+    desk.accept();
+    desk.exit(Exit::Flatten);
+    let ticket = desk.exchange.queue[0].0;
+    for left in [2, 1] {
+        desk.exchange.queue[0].1 = 1;
+        desk.exchange.fill();
+        desk.exchange.closed.clear();
+        desk.exchange.queue.push((ticket, left));
+        desk.exchange.state();
+        desk.poll();
+        desk.exchange.bridge.take_sent();
+        assert!(desk.venue.exit_waits(), "{left} left");
+    }
+    desk.settle();
+    assert_eq!(desk.log(), "submit 3, close -3");
+    assert_eq!(desk.net(), 0);
+}
+
+/// The terminal timed out: the order may still show up, so the exit does not
+/// finish on that answer.
+#[test]
+fn a_timeout_is_not_read_as_a_refusal() {
+    let mut desk = Desk::new(1);
+    desk.order(-1);
+    desk.exit(Exit::Flatten);
+    let sent = desk.exchange.bridge.take_sent();
+    let submit = sent.iter().find(|line| line["type"] == "submit").unwrap();
+    desk.exchange.reply(submit, 10012, 0);
+    desk.poll();
+    desk.accept();
+    desk.accept();
+    assert_eq!(desk.log(), "", "it waits");
+    // It did go out.
+    desk.exchange.queue.push((950, -1));
+    desk.settle();
+    assert_eq!(desk.log(), "");
+    assert_eq!(desk.net(), 0);
+    for _ in 0..8 {
+        desk.now += 1_000;
+        desk.accept();
+    }
+    assert!(desk.venue.is_idle());
+}
+
+/// A close partly filled beside the position from before it: the next one is
+/// sized on the fill.
+#[test]
+fn a_close_beside_a_partly_filled_one_never_takes_more_than_is_held() {
+    let mut desk = Desk::new(10);
+    desk.said
+        .extend(desk.venue.close(CloseAmount::Partial(Decimal::from(5))));
+    desk.accept();
+    let ticket = desk.exchange.queue[0].0;
+    desk.exchange.queue[0].1 = -3;
+    desk.exchange.fill();
+    desk.exchange.closed.clear();
+    desk.exchange.queue.push((ticket, -2));
+    desk.exchange.net = 10;
+    desk.exchange.state();
+    desk.poll();
+    desk.exchange.net = 7;
+    desk.exit(Exit::Close);
+    desk.exchange.accept();
+    assert_eq!(desk.log(), "close -5, close -5");
+    desk.settle();
+    assert_eq!(desk.net(), 0);
+}
+
+/// A close answered after the symbol changed is not the new symbol's.
+#[test]
+fn a_close_answered_after_a_symbol_change_holds_nothing() {
+    let mut desk = Desk::new(1);
+    desk.exit(Exit::Close);
+    let _ = Mt5Venue::set_symbol(&mut desk.venue, "WDOF27");
+    desk.exchange.accept();
+    desk.poll();
+    assert_eq!(desk.venue.in_flight(), 0);
+}
+
+/// A limit the bridge has not answered yet may fill at once: it counts too.
+#[test]
+fn an_unanswered_limit_is_on_its_way() {
+    let mut desk = Desk::new(1);
+    let limit = OrderIntent::limit(Side::Sell, Decimal::ONE, Decimal::from(10_000));
+    desk.said.extend(desk.venue.submit(limit));
+    desk.exit(Exit::Flatten);
+    let sent = desk.exchange.bridge.take_sent();
+    assert!(desk.venue.exit_waits());
+    assert!(sent.iter().all(|line| line["type"] != "close"));
+}

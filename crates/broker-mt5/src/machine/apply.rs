@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 
 use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
-    OwnElsewhere, Pending, accepted,
+    OwnElsewhere, Pending, accepted, unsure,
 };
 use crate::account::facts_from_line;
 use crate::wire::{
@@ -23,6 +23,7 @@ impl BrokerCore {
     /// Fold one line from the bridge into the venue.
     pub fn on_line(&mut self, line: &str) -> Vec<VenueEvent> {
         self.silence.heard = true;
+        let reads = self.state_reads;
         let Some(inbound) = wire::decode(line) else {
             self.malformed_lines = self.malformed_lines.saturating_add(1);
             return Vec::new();
@@ -42,13 +43,14 @@ impl BrokerCore {
             // The link drops next; the transport reports that on its own.
             Inbound::Bye { .. } => Vec::new(),
         });
-        events.extend(self.finish_exit());
+        events.extend(self.finish_exit(self.state_reads != reads));
         events
     }
 
     /// The bridge's socket closed. Reads stay as they were, stale.
     pub fn on_disconnected(&mut self) -> Vec<VenueEvent> {
         self.has_state = false;
+        self.absent.clear();
         self.silence.stalled = false;
         if self.link != LinkState::Up {
             return Vec::new();
@@ -187,6 +189,9 @@ impl BrokerCore {
             }
         };
         let ok = accepted(reply.retcode);
+        if unsure(reply) && matches!(request.pending, Pending::Submit(_) | Pending::Close { .. }) {
+            self.doubt_answer();
+        }
         let mut events = Vec::new();
         match request.pending {
             Pending::Watch => {}
@@ -250,7 +255,8 @@ impl BrokerCore {
                 }
             }
             Pending::Close { volume } if ok => {
-                if reply.order != 0 {
+                // Zero: sent on a symbol or account no longer shown.
+                if reply.order != 0 && !volume.is_zero() {
                     self.closing.insert(reply.order, volume);
                     self.close_tickets.insert(reply.order);
                 }
@@ -301,6 +307,7 @@ impl BrokerCore {
             events.extend((!net.is_zero() || orders > 0).then_some(adopted));
         }
         self.apply_closed_orders(&state.closed_orders, &mut events);
+        self.note_absent(&state.orders);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
         let before = std::mem::take(&mut self.recon.elsewhere);
         self.recon.elsewhere = (state.own_elsewhere.iter())

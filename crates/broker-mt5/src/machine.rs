@@ -92,6 +92,13 @@ fn accepted(retcode: Option<i64>) -> bool {
     retcode.is_some_and(|code| ACCEPTED_RETCODES.contains(&code))
 }
 
+/// Whether the terminal could not say if the request went out: it returned
+/// nothing, or timed out (`10012`).
+fn unsure(reply: &crate::wire::Reply) -> bool {
+    let no_result = |error: &str| error.starts_with("order_send returned nothing");
+    reply.retcode == Some(10012) || reply.error.as_deref().is_some_and(no_result)
+}
+
 /// What the venue is told once, at construction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrokerConfig {
@@ -248,6 +255,8 @@ pub struct BrokerCore {
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
     unclaimed: Vec<exit::Unclaimed>,
+    /// Accepted tickets the last state did not list, and since when.
+    absent: BTreeMap<u64, Option<i64>>,
     deals: DealCursor,
     malformed_lines: usize,
     silence: Silence,
@@ -382,6 +391,7 @@ impl BrokerCore {
             close_tickets: BTreeSet::new(),
             exit: None,
             unclaimed: Vec::new(),
+            absent: BTreeMap::new(),
             deals: DealCursor::default(),
             malformed_lines: 0,
             silence: Silence::default(),
@@ -794,6 +804,12 @@ impl BrokerCore {
         self.closing.clear();
         self.close_tickets.clear();
         self.unclaimed.clear();
+        self.absent.clear();
+        for request in self.requests.values_mut() {
+            if let Pending::Close { volume } = &mut request.pending {
+                *volume = Decimal::ZERO;
+            }
+        }
         self.deals = DealCursor::default();
         self.has_state = false;
         // `booked` restarts at the next first state; `elsewhere` is account-wide.
@@ -819,14 +835,15 @@ impl BrokerCore {
             Some(at) if !heard => at,
             _ => {
                 self.silence.alive_at = Some(now_ms);
-                return self.give_up_entries(now_ms);
+                return self.give_up(now_ms);
             }
         };
         if now_ms.saturating_sub(alive_at) < STALE_AFTER_MS {
-            return self.give_up_entries(now_ms);
+            return self.give_up(now_ms);
         }
         self.link = LinkState::Lost;
         self.has_state = false;
+        self.absent.clear();
         self.silence = Silence {
             stalled: true,
             clock: Some(now_ms),
@@ -932,7 +949,9 @@ impl BrokerCore {
         let closes = self
             .requests
             .values()
-            .filter(|request| matches!(request.pending, Pending::Close { .. }))
+            .filter(
+                |request| matches!(request.pending, Pending::Close { volume } if !volume.is_zero()),
+            )
             .count();
         closes + self.closing.len()
     }
