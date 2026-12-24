@@ -562,3 +562,24 @@ fn a_kill_switch_during_the_wait_ends_flat() {
     }
     all_flat(cases);
 }
+
+/// Two of his orders fill in one read, one before and one after the position
+/// was read, and their sizes cancel out: the venue shows no position and the
+/// broker has one. Flatten closes it or says something.
+#[test]
+fn a_flatten_after_two_fills_that_cancel_out_in_one_read_is_not_silent() {
+    let mut desk = Desk::new(-1);
+    desk.order(-1);
+    desk.order(1);
+    desk.pump(100);
+    desk.torn(|exchange| {
+        exchange.fill(1, 1);
+        exchange.torn_state(0, 1, false);
+    });
+    assert_eq!((desk.exchange.net, desk.shown()), (-1, 0));
+    desk.said.clear();
+    desk.exit(Exit::Flatten);
+    let said = !desk.said.is_empty();
+    desk.settle();
+    assert!(said || desk.flat().is_ok(), "{:?}", desk.flat());
+}

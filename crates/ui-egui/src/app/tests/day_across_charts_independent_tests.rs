@@ -5,7 +5,7 @@
 #[path = "../../../../broker-mt5/tests/independent/day_loss.rs"]
 mod day_loss;
 #[path = "../../../../broker-mt5/tests/independent/desk.rs"]
-mod desk;
+pub(super) mod desk;
 #[path = "../../../../broker-mt5/tests/independent/exchange.rs"]
 pub(super) mod exchange;
 

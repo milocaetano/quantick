@@ -2,10 +2,6 @@
 //! the real MetaTrader venue with an order still on its way. Here because
 //! only this crate may link both the venue and the paper account.
 
-#[path = "../../../../broker-mt5/tests/independent/desk.rs"]
-mod desk;
-#[path = "../../../../broker-mt5/tests/independent/exchange.rs"]
-mod exchange;
 #[path = "../../../../broker-mt5/tests/independent/exits.rs"]
 mod exits;
 #[path = "../../../../broker-mt5/tests/independent/random.rs"]
@@ -24,6 +20,7 @@ use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock
 use quantick_trading::{Bracket, OrderIntent};
 use rust_decimal::Decimal;
 
+use super::day_across_charts_independent_tests::{desk, exchange};
 use crate::scratch::ScratchDir;
 use exchange::{Answer, Exchange, MAGIC, SYMBOL};
 
