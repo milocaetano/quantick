@@ -1,0 +1,328 @@
+//! Thousands of random sessions, each ended by one Flatten. Every property
+//! prints its seeds past the test harness's capture: set
+//! `QUANTICK_TEST_SEED` to the first of them to take the same cases again.
+#![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
+
+use std::cell::Cell;
+use std::io::Write as _;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
+
+use proptest::prelude::*;
+use proptest::test_runner::{Config, RngSeed, TestError, TestRunner};
+use quantick_broker_mt5::machine::{CLOSE_PENDING, EXIT_WAITS};
+use quantick_trading::{BrokerVenue, RejectReason, TradingVenue, VenueEvent};
+
+use super::desk::{Desk, Exit};
+use super::exchange::{Answer, Exchange};
+
+const BATCHES: u64 = 4;
+const CASES: u32 = 2_000;
+
+/// To the job's log even when the test passes.
+pub fn log(line: &str) {
+    let _ = writeln!(std::io::stderr().lock(), "{line}");
+}
+
+/// Take `batches` runs of `cases`, each on its own printed seed, and report
+/// the smallest failure of every one of them.
+pub fn try_all<S: Strategy>(
+    name: &str,
+    batches: u64,
+    cases: u32,
+    strategy: &S,
+    run: impl Fn(&S::Value) -> Result<(), String>,
+) {
+    let given = std::env::var("QUANTICK_TEST_SEED").ok();
+    let first: u64 = given.map_or_else(
+        || {
+            let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
+            u64::from(now.subsec_nanos()) + now.as_secs() * 1_000_000_000
+        },
+        |seed| seed.parse().unwrap(),
+    );
+    let began = Instant::now();
+    let mut failures = Vec::new();
+    for seed in first..first + batches {
+        let mut runner = TestRunner::new(Config {
+            cases,
+            failure_persistence: None,
+            rng_seed: RngSeed::Fixed(seed),
+            max_shrink_iters: 4_000,
+            ..Config::default()
+        });
+        match runner.run(strategy, |value| run(&value).map_err(TestCaseError::fail)) {
+            Ok(()) => {}
+            Err(TestError::Fail(why, value)) => {
+                failures.push(format!("seed {seed}: {value:?}\n  {why}"));
+            }
+            Err(abort) => failures.push(format!("seed {seed}: {abort}")),
+        }
+    }
+    log(&format!(
+        "RANDOM {name}: seeds {first} to {}, {cases} cases each, {} failed, {} s",
+        first + batches - 1,
+        failures.len(),
+        began.elapsed().as_secs(),
+    ));
+    assert!(failures.is_empty(), "\n{}", failures.join("\n"));
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Step {
+    Order(i64),
+    Limit(i64),
+    Press(Exit),
+    Part(i64),
+    Pump,
+    /// The next order or close to arrive is answered like this.
+    Arm(Answer),
+    Fill(usize, i64),
+    Swift(i64),
+    DropRest(usize),
+    Torn(usize, i64, bool),
+    TornStop,
+    Stop,
+    Wait,
+    LogOut,
+    LogIn,
+    Link {
+        executed: bool,
+        filled: bool,
+        same: bool,
+    },
+    Hang(usize),
+    Withhold(bool),
+    Kill(bool),
+}
+
+fn press() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        3 => prop::sample::select(vec![-3_i64, -2, -1, 1, 2, 3]).prop_map(Step::Order),
+        2 => Just(Step::Press(Exit::Close)),
+        2 => Just(Step::Press(Exit::Flatten)),
+        1 => (1_i64..=3).prop_map(Step::Part),
+    ]
+}
+
+fn limit() -> impl Strategy<Value = Step> {
+    prop::sample::select(vec![-2_i64, -1, 1, 2]).prop_map(Step::Limit)
+}
+
+fn market() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        4 => Just(Step::Pump),
+        1 => Just(Step::Arm(Answer::Refuse)),
+        3 => (0_usize..4, 1_i64..=3).prop_map(|(at, most)| Step::Fill(at, most)),
+        2 => (1_i64..=3).prop_map(Step::Swift),
+        1 => (0_usize..4).prop_map(Step::DropRest),
+        2 => (0_usize..4, 1_i64..=3, any::<bool>())
+            .prop_map(|(at, most, before)| Step::Torn(at, most, before)),
+    ]
+}
+
+fn link() -> impl Strategy<Value = Step> {
+    prop_oneof![
+        1 => Just(Step::Wait),
+        1 => Just(Step::LogOut),
+        1 => Just(Step::LogIn),
+        3 => any::<(bool, bool, bool)>()
+            .prop_map(|(executed, filled, same)| Step::Link { executed, filled, same }),
+        1 => (0_usize..3).prop_map(Step::Hang),
+    ]
+}
+
+/// Late by less than the six seconds the exit waits for.
+fn unsure() -> impl Strategy<Value = Step> {
+    let goes_out = prop::sample::select(vec![None, Some(100), Some(500), Some(3_000), Some(5_000)]);
+    let how = (0_usize..4, goes_out);
+    how.prop_map(|(which, goes_out)| {
+        Step::Arm(match which {
+            0 => Answer::Timeout(goes_out),
+            1 => Answer::ServerLost(goes_out),
+            2 => Answer::Nothing(goes_out),
+            _ => Answer::NoTicket,
+        })
+    })
+}
+
+fn stops() -> impl Strategy<Value = Step> {
+    prop_oneof![Just(Step::Stop), Just(Step::TornStop)]
+}
+
+fn take(desk: &mut Desk, step: Step) {
+    let queued = desk.exchange.queue.len();
+    match step {
+        Step::Order(signed) => desk.order(signed),
+        Step::Limit(signed) => desk.limit(signed),
+        Step::Press(exit) => desk.exit(exit),
+        Step::Part(quantity) => desk.part(quantity),
+        Step::Pump => desk.pump(100),
+        Step::Arm(answer) => desk.exchange.answers.push_back(answer),
+        Step::Fill(at, most) if queued > 0 => desk.exchange.fill(at % queued, most),
+        Step::Swift(most) => desk.swift(most),
+        Step::DropRest(at) if queued > 0 => desk.exchange.drop_rest(at % queued),
+        Step::Torn(at, most, before) if queued > 0 => {
+            desk.torn(|exchange| exchange.torn_state(at % queued, most, before));
+        }
+        Step::Fill(..) | Step::DropRest(_) | Step::Torn(..) => {}
+        Step::TornStop => desk.torn(Exchange::torn_stop),
+        Step::Stop => desk.exchange.stop(),
+        Step::Wait => {
+            for _ in 0..8 {
+                desk.pump(1_000);
+            }
+        }
+        Step::LogOut | Step::LogIn => {
+            desk.exchange.logged_out = matches!(step, Step::LogOut);
+            desk.pump(100);
+        }
+        Step::Link {
+            executed,
+            filled,
+            same,
+        } => desk.drop_link(executed, filled, same),
+        Step::Hang(reached) => desk.hang(reached),
+        Step::Withhold(on) => desk.exchange.withhold = on,
+        Step::Kill(on) => {
+            // A sweep beside a close already there may cross it.
+            desk.exchange.excused = true;
+            let events = if on {
+                desk.venue.halt()
+            } else {
+                desk.venue.resume()
+            };
+            desk.said.extend(events);
+        }
+    }
+}
+
+/// Press Flatten until the venue takes it: with the link or the login gone it
+/// says why it does not.
+fn flatten(desk: &mut Desk) -> Result<(), String> {
+    for _ in 0..30 {
+        desk.said.clear();
+        desk.exit(Exit::Flatten);
+        let taken = desk.said.iter().all(|event| match event {
+            VenueEvent::Rejected(RejectReason::Blocked(why)) => {
+                *why == EXIT_WAITS || *why == CLOSE_PENDING
+            }
+            _ => true,
+        });
+        if taken {
+            return Ok(());
+        }
+        desk.pump(500);
+    }
+    Err(format!("never taken: {:?}", desk.said))
+}
+
+/// Take the steps, press Flatten, take what happens after it, and let
+/// everything end. One left open has to be said, and one more press at a time
+/// has to end it. `presses` counts how many it took.
+fn session(start: i64, steps: &[Step], after: &[Step], presses: &Cell<u32>) -> Result<(), String> {
+    let mut desk = Desk::new(start);
+    for step in steps {
+        take(&mut desk, *step);
+    }
+    desk.exchange.logged_out = false;
+    for press in 0..8 {
+        presses.set(press + 1);
+        if press == 4 {
+            desk.exchange.answers.clear();
+        }
+        flatten(&mut desk)?;
+        if press == 0 {
+            for step in after {
+                // A stop beside the last close is a race at the exchange.
+                let stop = matches!(step, Step::Stop | Step::TornStop);
+                if !stop || desk.venue.exit_waits() {
+                    take(&mut desk, *step);
+                }
+            }
+            desk.exchange.logged_out = false;
+        }
+        desk.exchange.withhold = false;
+        desk.settle();
+        let end = desk.flat();
+        if end.is_ok() {
+            return Ok(());
+        }
+        let said = desk.close_refused() || desk.said_unknown();
+        let shown = desk.shown() == desk.exchange.net && desk.exchange.crossed.is_empty();
+        let settled = desk.venue.in_flight() == 0 && !desk.venue.exit_waits();
+        if !(said && shown && settled) {
+            return end.map_err(|why| format!("press {}: {why}", press + 1));
+        }
+    }
+    Err(format!("still open after 8 presses: {:?}", desk.flat()))
+}
+
+fn sessions(name: &str, step: impl Strategy<Value = Step>, after: Option<BoxedStrategy<Step>>) {
+    let most = if after.is_some() { 8 } else { 1 };
+    let after = after.unwrap_or_else(|| Just(Step::Pump).boxed());
+    let strategy = (
+        -3_i64..=3,
+        prop::collection::vec(step, 1..18),
+        prop::collection::vec(after, 0..most),
+    );
+    let again = Cell::new(0_u32);
+    try_all(name, BATCHES, CASES, &strategy, |(start, steps, after)| {
+        let presses = Cell::new(0);
+        let end = session(*start, steps, after, &presses);
+        if presses.get() > 1 {
+            again.set(again.get() + 1);
+        }
+        end
+    });
+    log(&format!(
+        "RANDOM {name}: {} cases were left open, said, and ended by another press",
+        again.get()
+    ));
+}
+
+/// Presses, refusals, fills in parts, orders dropped, reads torn by a fill.
+#[test]
+fn whatever_the_market_does_the_last_flatten_ends_flat() {
+    sessions("market", prop_oneof![press(), market()], None);
+}
+
+/// And the link, the bridge and the terminal's login come and go.
+#[test]
+fn whatever_the_link_does_the_last_flatten_ends_flat() {
+    sessions("link", prop_oneof![press(), market(), link()], None);
+}
+
+/// And stops fill and answers say nothing, before an exit as during it.
+#[test]
+fn whatever_the_answers_say_the_last_flatten_ends_flat() {
+    let step = prop_oneof![4 => press(), 4 => market(), 3 => unsure(), 1 => stops()];
+    sessions("answers", step, None);
+}
+
+/// And limit orders rest, fill and are cancelled.
+#[test]
+fn whatever_the_limits_do_the_last_flatten_ends_flat() {
+    let step = prop_oneof![3 => press(), 2 => limit(), 5 => market()];
+    sessions("limits", step, None);
+}
+
+/// Everything above, before the Flatten and after it.
+#[test]
+fn whatever_happens_after_the_flatten_it_ends_flat() {
+    let step = prop_oneof![
+        4 => press(), 1 => limit(), 4 => market(), 2 => link(), 2 => unsure(), 1 => stops()
+    ];
+    let after = prop_oneof![4 => market(), 2 => link(), 2 => unsure(), 1 => stops()].boxed();
+    sessions("after", step, Some(after));
+}
+
+/// Deals the terminal lists late, and the kill switch with its own sweep.
+#[test]
+fn whatever_the_kill_switch_does_the_last_flatten_ends_flat() {
+    let kill = prop_oneof![
+        1 => any::<bool>().prop_map(Step::Withhold),
+        2 => any::<bool>().prop_map(Step::Kill),
+    ];
+    let step = prop_oneof![4 => press(), 4 => market(), 2 => kill];
+    sessions("kill", step, None);
+}

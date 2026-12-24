@@ -327,16 +327,13 @@ fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
         "XP 51234567 · REAL · armed on another chart - orders refused here"
     );
     let away = tabs.active();
-    assert_eq!(
-        away.entry_block(),
-        Some(crate::account::STANDBY_ENTRY_BLOCK)
-    );
+    assert_eq!(away.entry_block(), Some(STANDBY_ENTRY_BLOCK));
     away.seed(&print(0, 100));
     let sent = away.place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
     assert_eq!(
         sent,
         [VenueEvent::Rejected(RejectReason::Blocked(
-            crate::account::STANDBY_ENTRY_BLOCK
+            STANDBY_ENTRY_BLOCK
         ))],
         "the simulator never fills an entry meant for the broker"
     );
@@ -352,7 +349,7 @@ fn a_chart_that_cannot_route_keeps_the_route_armed_and_sends_nothing() {
     assert_eq!(
         rested,
         [VenueEvent::Rejected(RejectReason::Blocked(
-            crate::account::STANDBY_ENTRY_BLOCK
+            STANDBY_ENTRY_BLOCK
         ))],
         "a resting entry stands by too"
     );

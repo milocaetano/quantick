@@ -86,6 +86,7 @@ egui = { workspace = true }
 egui-phosphor = { workspace = true }
 
 [dev-dependencies]
+proptest = { workspace = true }
 # The recording alert sink, the wall-clock pin and the layouts redirect.
 quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support", "scenario-harness", "drawing-harness"] }
 tokio = { workspace = true }

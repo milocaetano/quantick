@@ -62,7 +62,9 @@ impl Mt5Venue {
     /// [`crate::machine::STALE_AFTER_MS`] is declared lost.
     pub fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.link.clock(now_ms);
-        self.core.on_clock(now_ms)
+        let mut events = self.core.on_clock(now_ms);
+        events.extend(self.core.read_overdue());
+        events
     }
 
     fn flush(&mut self) {
@@ -254,6 +256,22 @@ impl BrokerVenue for Mt5Venue {
 
     fn state_reads(&self) -> u64 {
         self.core.state_reads()
+    }
+
+    fn is_read(&self) -> bool {
+        self.core.is_read()
+    }
+
+    fn own_open_on(&self, symbol: &str) -> bool {
+        self.core.own_open_on(symbol)
+    }
+
+    fn exit_unread_on(&self, symbol: &str) -> bool {
+        self.core.exit_unread_on(symbol)
+    }
+
+    fn unread_fill_on(&self, symbol: &str) -> bool {
+        self.core.unread_fill_on(symbol)
     }
 
     fn position_ref(&self) -> Option<u64> {

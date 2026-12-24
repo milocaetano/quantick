@@ -344,6 +344,7 @@ pub fn apply_header<F: PaneMenuFlow>(
         return;
     };
     match intent {
+        HeaderIntent::SetLights(on) => _ = flow.pane_mut().settings_panel.set_lights(on),
         HeaderIntent::SetLaneWindow(window) => flow.pane_mut().set_live_lane_window(window),
         HeaderIntent::SetView(view) => _ = flow.pane_mut().set_lane_view(view),
         // A refused gain changes nothing, so it never marks the asset dirty.

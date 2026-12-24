@@ -795,7 +795,11 @@ every reply, and at least every two seconds.
 - `deals` — trade deals on the symbol not yet pushed on this connection
   (`entry` `in`/`out`/`inout`/`out_by`; `reason` `client`, `expert`, `sl`,
   `tp`, ...). A new connection pushes the recent history again; quantick dedups
-  by ticket, and the first state of a session is history, not news. A deal the
+  by ticket. So does a `watch` of another symbol: after a log-in quantick
+  watches `-`, a name no broker lists, and then its symbol again, and reads
+  no state before the second answer. The first state of a login and symbol is
+  history, not news; read again later in the run, only deals not seen by then
+  are news. A deal the
   terminal writes late, stamped older than the newest one already pushed, is
   pushed when the bridge next reads the whole history window (every ten
   seconds), once.
