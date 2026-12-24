@@ -76,7 +76,7 @@ fn arm_script(
             ..ArmSpec::alarm(Side::Buy)
         },
     };
-    let armed = strategies.arm_script(request, |_| Vec::new());
+    let armed = strategies.arm_script(request, Vec::new);
     armed.expect("the fixture arms").id
 }
 
@@ -717,7 +717,7 @@ fn the_desk_never_turns_a_javascript_alarm_into_orders() {
         spec: ArmSpec::alarm(Side::Buy),
     };
     let id = strategies
-        .arm_script(request, |_| Vec::new())
+        .arm_script(request, Vec::new)
         .expect("the alarm arms")
         .id;
     let order = SignalAction::Order(SignalOrder {

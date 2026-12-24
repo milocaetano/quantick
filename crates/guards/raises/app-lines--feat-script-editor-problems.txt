@@ -1,0 +1,3 @@
+# The script editor problems list paints the rows ui-model owns: list, underline,
+# hover and caret jump. Approved up to +40 for this feature.
+crates/ui-egui +37

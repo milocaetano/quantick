@@ -560,6 +560,34 @@ fn a_price_move_without_a_tape_reads_the_open_bar_once() {
     assert_eq!(settled.live_events, whole.live_events);
 }
 
+/// Without a tape, a view that goes back to closed bars takes the last
+/// one's reductions from its block: no book between is swept, near or far.
+#[test]
+fn a_view_back_in_the_past_sweeps_no_book_again() {
+    let mut book = Book::new(20_000, 83, config(false, 15_000));
+    book.advance(400_000, 100);
+    let ask = |book: &Book, to: usize| ProjectionRequest {
+        lane: false,
+        ..book.ask((to - 3, to), MID, 100)
+    };
+    let bars = book.session.bars.len();
+    // Every bar is read once.
+    for to in 3..=bars {
+        let ask = ask(&book, to);
+        book.build(&ask);
+    }
+    for to in [bars - 1, bars - 2, 4, bars - 6, bars, 5] {
+        let ask = ask(&book, to);
+        let swept = book.work(&ask).runs_swept;
+        let (settled, cold) = settled_against_cold(&mut book.session, &ask);
+        assert_eq!(settled.live_events, cold.live_events, "bars to {to}");
+        assert_eq!(settled.live_unmatched, cold.live_unmatched, "bars to {to}");
+        let few = settled.live_events.iter().count() < 50;
+        assert!(to == bars || !few, "bars to {to}");
+        assert!(swept < 200, "bars to {to}: {swept} runs");
+    }
+}
+
 /// The open bar left on far rows hands an older slice beside the tape none
 /// of its reductions: it never read theirs.
 #[test]

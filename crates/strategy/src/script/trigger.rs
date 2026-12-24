@@ -3,18 +3,13 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use quantick_engine::Side;
+use quantick_engine::{Bar, Side};
 use quantick_trading::Fill;
 use rust_decimal::Decimal;
 
 use super::compiled::{Script, ScriptFault};
 use super::js::JsRun;
 use crate::{Signal, Trigger, TriggerContext};
-
-/// How many closed bars re-warm a script at arm time: the series window the
-/// host keeps, so its series stand where a chart that loaded those bars has
-/// them.
-pub const WARMUP_BARS: usize = quantick_indicators::javascript::WINDOW_BARS;
 
 /// The stable refusal name of a trigger whose script failed: it judges
 /// nothing more until the instance is armed again.
@@ -104,6 +99,15 @@ impl ScriptRun {
         }
     }
 
+    /// Run the script over every bar closed before the arm; a fault is kept.
+    pub(crate) fn warm(&mut self, bars: &[(Bar, Option<Decimal>)]) {
+        if let Some(run) = &mut self.engine
+            && let Err(fault) = run.warm(bars)
+        {
+            self.fault = Some(fault);
+        }
+    }
+
     /// Run the script over one closed bar, answering the side of the alert
     /// or intent that held, if any.
     fn judge(&mut self, cx: &TriggerContext<'_>) -> Option<Side> {
@@ -173,9 +177,5 @@ impl Trigger for ScriptTrigger {
         }
         run.poc = None;
         run.last = Last::Nothing;
-    }
-
-    fn warmup_bars(&self) -> usize {
-        WARMUP_BARS
     }
 }

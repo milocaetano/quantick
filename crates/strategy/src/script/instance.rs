@@ -89,8 +89,9 @@ impl<D> std::fmt::Debug for ScriptInstance<D> {
 }
 
 impl<D: Copy> ScriptInstance<D> {
-    /// Arm `script` as `spec` asks, its run warmed on `warmup` — closed bars
-    /// with their footprint POC, oldest first, that ring and place nothing. A script that fails while warming
+    /// Arm `script` as `spec` asks, its run warmed on `warmup` — every closed
+    /// bar the chart's copy of it has run over, with its footprint POC, oldest
+    /// first; they ring and place nothing. A script that fails while warming
     /// is armed already disarmed, with the reason.
     ///
     /// An order sized by the ticket places nothing until
@@ -116,14 +117,8 @@ impl<D: Copy> ScriptInstance<D> {
             on_break: BreakPolicy::Ignore,
             execution,
         };
-        let mut armed = ArmedStrategy::new(params, Box::new(trigger));
-        for (bar, poc) in warmup {
-            run.borrow_mut().poc = *poc;
-            armed.warm(std::slice::from_ref(bar));
-        }
-        // A flip among the warmup bars rang nothing; the badge must not
-        // narrate it as the last bar's.
-        run.borrow_mut().forget_last();
+        let armed = ArmedStrategy::new(params, Box::new(trigger));
+        run.borrow_mut().warm(warmup);
         Self {
             id,
             script: script.name().to_owned(),

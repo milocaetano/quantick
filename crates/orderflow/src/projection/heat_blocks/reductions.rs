@@ -48,6 +48,13 @@ pub(in crate::projection) struct Handed {
 }
 
 impl Handed {
+    /// `events`, every one of them a bar's.
+    pub(in crate::projection) fn holding(ask: &HeatAsk<'_>, events: Vec<LiquidityEvent>) -> Self {
+        let mut handed = Self::default();
+        handed.extend(ask, events);
+        handed
+    }
+
     fn of(ask: &HeatAsk<'_>, all: Vec<LiquidityEvent>) -> [Vec<LiquidityEvent>; 2] {
         let mut floor = ReductionFloor::new(ask.history);
         let shown = all.iter().filter(|event| floor.shows(event));
