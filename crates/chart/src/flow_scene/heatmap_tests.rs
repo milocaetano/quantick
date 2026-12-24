@@ -454,7 +454,7 @@ fn a_reduction_leaves_the_canvas_with_the_book_that_explains_it() {
     assert_eq!(ink(&neither), (0, 0), "both kinds off and something paints");
 }
 
-/// Depth-only marks on both sides, at one pixel per point.
+/// Reductions on both sides, at one pixel per point.
 const ZOOMED_IN: DepthOnlyMarks = DepthOnlyMarks {
     on_candles: true,
     on_tape: true,
@@ -516,10 +516,60 @@ fn depth_only_marks_show_only_zoomed_in_with_hysteresis() {
     );
 }
 
-/// A side its zoom hides drops every depth-only pull on it, never fading
-/// one; an aligned bite keeps its hole at every zoom.
+/// Price walks up a row a second through a book at rest on every row, eating
+/// each level it meets. On a 30-minute tape no hole is painted over it; on a
+/// one-minute tape each row shows its own.
 #[test]
-fn a_hidden_side_paints_no_depth_only_pull() {
+fn a_walking_price_paints_no_ground_over_a_long_tapes_book() {
+    const ROWS: u32 = 20;
+    let style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let viewport = Viewport::new();
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1_600.0, 400.0), &viewport, 1, 0, 2, 800.0);
+    for (minutes, holes) in [(30, 0), (1, ROWS as usize)] {
+        let seconds = f64::from(minutes * 60);
+        let mut projection = projection();
+        let rows = (0..ROWS).map(|row| {
+            let y = |edge: u32| f64::from(edge) / f64::from(ROWS);
+            // The tape is the right half.
+            let x = 0.75 + 0.5 * f64::from(row) / seconds;
+            let eaten = LiquidityEventPrimitive {
+                y0: y(row),
+                y1: y(row + 1),
+                ..event(u64::from(row), x, LiquidityEvidence::AggressionAligned)
+            };
+            (cell([0.5, 1.0], [y(row), y(row + 1)], false), eaten)
+        });
+        let (cells, events): (Vec<_>, Vec<_>) = rows.unzip();
+        let edge = Some(LiveEdge::new(0, i64::from(minutes) * 60_000));
+        let (on_candles, on_tape) = DepthOnlyZoom::default().shows(8.0, 800.0, edge);
+        let marks = DepthOnlyMarks {
+            on_candles,
+            on_tape,
+            ..ZOOMED_IN
+        };
+        projection.liquidity_events = events.into();
+        let scene = liquidity_events(frame(&projection, layout, &style, true), &[], marks);
+        let ground = quad_rects(&scene);
+        let covered = (cells.iter())
+            .map(|cell| layout.heat_cell_rect(cell, 0.0, true))
+            .filter(|cell| {
+                ground.iter().any(|[left, top, right, bottom]| {
+                    let (x, y) = ((left + right) * 0.5, (top + bottom) * 0.5);
+                    (cell.left..cell.right).contains(&x) && (cell.top..cell.bottom).contains(&y)
+                })
+            })
+            .count();
+        assert_eq!(covered, holes, "{minutes} min: {ground:?}");
+    }
+}
+
+/// A side its zoom hides drops every reduction on it, never fading one.
+#[test]
+fn a_hidden_side_paints_no_reduction() {
     let style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
@@ -564,11 +614,25 @@ fn a_hidden_side_paints_no_depth_only_pull() {
             false,
         ),
         (
-            "aligned, hidden zoom",
+            "aligned, candles hidden",
             0.2,
             LiquidityEvidence::AggressionAligned,
             hidden,
+            false,
+        ),
+        (
+            "aligned, tape shown",
+            0.8,
+            LiquidityEvidence::AggressionAligned,
+            ZOOMED_IN,
             true,
+        ),
+        (
+            "aligned, tape hidden",
+            0.8,
+            LiquidityEvidence::AggressionAligned,
+            hidden,
+            false,
         ),
     ];
     for (row, x, evidence, marks, paints) in rows {

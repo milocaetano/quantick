@@ -4,10 +4,11 @@
 //! `AggressionAligned` leaves a hole where an aggression met a resting wall;
 //! the bubble that took it wears the consumption mark. `DepthOnly` draws a
 //! faint violet front and fade, intentionally avoiding the word "cancel": depth
-//! alone does not reveal why displayed liquidity decreased. It is a detail for
-//! a zoomed-in chart: each side draws it only while a second of market time
-//! is at least [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] wide ([`DepthOnlyZoom`]).
-//! It lands on whole device pixels, so a mark the clock slides keeps its size
+//! alone does not reveal why displayed liquidity decreased. Both are details
+//! for a zoomed-in chart: each side draws them only while a second of market
+//! time is at least [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`] wide
+//! ([`DepthOnlyZoom`]). A bubble's own carve stays at every zoom.
+//! The violet lands on whole device pixels, so a mark the clock slides keeps its size
 //! every frame.
 //!
 //! Three passes, painted in this order: the holes (every reduction's, then
@@ -31,8 +32,9 @@ use crate::flow_geometry::FlowRect;
 use crate::indicator_scene::SceneLayer;
 
 /// Points a second of market time must span, on the candles or the tape,
-/// for depth-only marks to show there: zoomed out, a violet line per pull
-/// buries the map, so none is drawn. A 30-minute tape or a Tick·50 trail
+/// for reductions to show there: zoomed out, a violet line per pull buries
+/// the map, and a hole as wide as many seconds paints ground over liquidity
+/// that rested, so none is drawn. A 30-minute tape or a Tick·50 trail
 /// two minutes wide is far below it; a one-minute tape is above it.
 pub const DEPTH_ONLY_SHOWN_FROM_PT_PER_S: f32 = 12.0;
 
@@ -44,7 +46,7 @@ pub const DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S: f32 = 9.0;
 /// no bar columns.
 const TAPE_TAIL_PX: f32 = 8.0;
 
-/// Whether each side shows depth-only marks at its zoom, with the hysteresis
+/// Whether each side shows reductions at its zoom, with the hysteresis
 /// between [`DEPTH_ONLY_HIDDEN_BELOW_PT_PER_S`] and
 /// [`DEPTH_ONLY_SHOWN_FROM_PT_PER_S`]. The pane keeps one across frames.
 #[derive(Debug, Default)]
@@ -83,7 +85,7 @@ fn gate(shown: &Cell<bool>, pt_per_s: f32) -> bool {
     next
 }
 
-/// How the depth-only marks land this frame.
+/// Where reductions show this frame, and how the depth-only marks land.
 #[derive(Debug, Clone, Copy)]
 pub struct DepthOnlyMarks {
     /// Each side is zoomed in enough ([`DepthOnlyZoom::shows`]).
@@ -211,8 +213,6 @@ impl<'a> EventPass<'a> {
             if !pane_draws_book || !kind_shown {
                 continue;
             }
-            // A depth-only pull is a detail of a zoomed-in chart: the
-            // candles' zoom decides whether it draws at all.
             let column_px = if on_tape {
                 TAPE_TAIL_PX
             } else {
@@ -223,7 +223,7 @@ impl<'a> EventPass<'a> {
             } else {
                 self.depth_only.on_candles
             };
-            if depth_only && !side_shows {
+            if !side_shows {
                 continue;
             }
             let band = layout.event_band(x, event.y0, event.y1, style.min_cell_height);
