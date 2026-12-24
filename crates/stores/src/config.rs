@@ -37,7 +37,7 @@ pub use loading::{
 pub use sections::{load_with_private_section, parse_with_private_section};
 pub use widgets::{DEFAULT_BIG_TRADE_PRESETS, NotionalKind, WidgetSetup};
 
-use crate::symbols_file::AddedSymbols;
+use crate::symbols_file::{self, AddedSymbols};
 use quantick_sources::history_reach;
 
 // The feed-shaped config lives in `quantick-sources`; re-exported under its old
@@ -244,6 +244,15 @@ pub struct AppConfig {
     pub heat_profiles: BTreeMap<String, quantick_orderflow::HeatProfile>,
 }
 
+/// `symbols` after the feed's own, without repeats.
+fn append_symbols(feed: &mut FeedConfig, symbols: &[String]) {
+    for symbol in symbols {
+        if !feed.symbols.contains(symbol) {
+            feed.symbols.push(symbol.clone());
+        }
+    }
+}
+
 impl AppConfig {
     /// A config opening on `default_feed`/`default_symbol` over `feeds`, every
     /// optional section at its default, as an absent TOML section reads.
@@ -350,11 +359,22 @@ impl AppConfig {
     /// Fold the user's added symbols into the catalog, in place.
     ///
     /// Config order first, additions appended, no duplicates. Run *before*
-    /// [`Self::validate`] so added symbols pass the same checks. An entry for an
-    /// unknown feed is dropped with a log line.
+    /// [`Self::validate`] so added symbols pass the same checks. An entry for a
+    /// feed not here yet waits for [`Self::load_installed_plugins_from_home`].
     pub fn merge_added_symbols(&mut self, added: &AddedSymbols) {
         for (feed_id, symbols) in added.entries() {
-            let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) else {
+            if let Some(feed) = self.feeds.iter_mut().find(|feed| feed.id == feed_id) {
+                append_symbols(feed, symbols);
+            }
+        }
+    }
+
+    /// Fold `added` into the feeds from index `declared` on, which the plugins
+    /// brought after the config was read. Symbols that do not validate cost
+    /// their own feed's additions and a log line, never the launch.
+    fn merge_plugin_additions(&mut self, declared: usize, added: &AddedSymbols) {
+        for (feed_id, symbols) in added.entries() {
+            let Some(at) = self.feeds.iter().position(|feed| feed.id == feed_id) else {
                 tracing::warn!(
                     target: "quantick::app",
                     schema_version = 1_u8,
@@ -366,10 +386,23 @@ impl AppConfig {
                 );
                 continue;
             };
-            for symbol in symbols {
-                if !feed.symbols.iter().any(|existing| existing == symbol) {
-                    feed.symbols.push(symbol.clone());
-                }
+            if at < declared {
+                continue;
+            }
+            let mut merged = self.clone();
+            append_symbols(&mut merged.feeds[at], symbols);
+            match merged.validate() {
+                Ok(()) => *self = merged,
+                Err(reason) => tracing::warn!(
+                    target: "quantick::app",
+                    schema_version = 1_u8,
+                    event_code = "SYMBOL_CATALOG_REJECTED",
+                    feed = %feed_id,
+                    entries = symbols.len(),
+                    %reason,
+                    action = "start_without_added_symbols",
+                    "the symbols added to a plugin's feed do not fit; ignoring them"
+                ),
             }
         }
     }
@@ -502,8 +535,8 @@ impl AppConfig {
     }
 
     /// Discover enabled plugins under `<home>/plugins`, register them into
-    /// [`Self::feeds`], and return their `(manifest, install_dir)` pairs for
-    /// the feed host.
+    /// [`Self::feeds`] with the symbols the user added to them, and return
+    /// their `(manifest, install_dir)` pairs for the feed host.
     #[must_use]
     pub fn load_installed_plugins_from_home(
         &mut self,
@@ -513,7 +546,10 @@ impl AppConfig {
             return Vec::new();
         };
         let registry = crate::plugins::PluginRegistry::discover(&home.join("plugins"));
+        let declared = self.feeds.len();
         self.register_installed_plugins(&registry);
+        let added = symbols_file::load(&home.join(symbols_file::SYMBOLS_FILE));
+        self.merge_plugin_additions(declared, &added);
         registry.enabled_manifests()
     }
 

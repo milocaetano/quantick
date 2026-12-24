@@ -351,6 +351,9 @@ impl SavedChrome {
     }
 }
 
+/// The [`SavedTab::context_layouts`] entry for a pane whose layout the file does
+/// not state. Zero names no layout (ids start at `1`), so the pane opens on the
+/// book's active one, as for an absent entry.
 pub const LAYOUT_UNRECORDED: u64 = 0;
 const fn yes() -> bool {
     true
