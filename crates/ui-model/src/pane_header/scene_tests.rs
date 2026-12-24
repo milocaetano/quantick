@@ -124,6 +124,37 @@ fn bare_key_emits_well_and_centred_glyph() {
 }
 
 #[test]
+fn the_band_ends_on_the_lamp_then_the_gear_and_each_press_asks_for_its_flip() {
+    let keys: Vec<BandKey> = band_keys(true, Some(false)).collect();
+    assert_eq!(keys.len(), 2);
+    let (lamp, gear) = (keys[0], keys[1]);
+    assert_eq!(lamp.control, PanelControl::Lights);
+    assert_eq!(
+        (lamp.name, lamp.lit, lamp.sunk),
+        (LIGHTS_NAME, false, false)
+    );
+    assert_eq!(lamp.press, HeaderIntent::SetLights(true));
+    assert_eq!(gear.control, PanelControl::Gear);
+    assert_eq!((gear.name, gear.lit, gear.sunk), (GEAR_NAME, false, true));
+    assert_eq!(gear.press, HeaderIntent::ToggleSettings);
+    let on: Vec<BandKey> = band_keys(false, Some(true)).collect();
+    assert!(on[0].lit && on[0].glyph != lamp.glyph);
+    assert_eq!(on[0].press, HeaderIntent::SetLights(false));
+    assert_eq!(
+        on[0].prims([0.0, 0.0, 20.0, 20.0], false, false, 1.0).len(),
+        3
+    );
+    // A one-ground theme has no lamp.
+    assert_eq!(
+        band_keys(false, None).collect::<Vec<_>>(),
+        [BandKey {
+            sunk: false,
+            ..gear
+        }]
+    );
+}
+
+#[test]
 fn a_lit_bare_key_wears_the_lamps_yellow_and_a_glow() {
     let yellow = |alpha| Ink::Rgba(rgba_unmultiplied(0xff, 0xc8, 0x3d, alpha));
     let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, true, 1.0);

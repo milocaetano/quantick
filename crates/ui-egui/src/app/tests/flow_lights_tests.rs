@@ -58,10 +58,10 @@ fn dark_has_no_lamp_and_refuses_the_call() {
     assert!(!app.active_tab().tape().settings_panel.lights_on());
 }
 
-/// The call sets, reads back, repeats without effect and refuses bad input;
-/// the settings scope reports the same value.
+/// The call sets and reads back, and the settings scope reports the same
+/// value. Its retry and its refusals are tested with the call.
 #[test]
-fn the_lights_call_reads_back_retries_safely_and_refuses_bad_input() {
+fn the_lights_call_reads_back_and_the_settings_scope_agrees() {
     let (mut h, _ends) = in_theme(quantick_appearance::LIGHT);
     let app = h.state_mut();
     let first = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
@@ -69,18 +69,6 @@ fn the_lights_call_reads_back_retries_safely_and_refuses_bad_input() {
         (first["lights_on"].clone(), first["changed"].clone()),
         (json!(true), json!(true))
     );
-    let again = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true })).unwrap();
-    assert_eq!(
-        (again["lights_on"].clone(), again["changed"].clone()),
-        (json!(true), json!(false))
-    );
-    for bad in [
-        json!({}),
-        json!({ "on": 1 }),
-        json!({ "on": true, "pane_id": "1" }),
-    ] {
-        assert!(settings_call(app, LIGHTS_CAPABILITY_ID, bad).is_err());
-    }
     assert!(lit(app));
     let scope = observer_scope("orderflow.settings");
     let capture = crate::control::standard_registry()
