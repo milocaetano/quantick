@@ -263,11 +263,12 @@ impl View {
         let (response, galley) = (&shown.response.response, &shown.galley);
         // The character under the pointer: the one left of the nearest cursor
         // when the pointer is left of that cursor.
-        let under = |p: egui::Vec2| {
+        let under = |p: egui::Pos2| {
+            let p = p - shown.galley_pos;
             let at = galley.cursor_from_pos(p);
-            (at.index.0).saturating_sub(usize::from(galley.pos_from_cursor(at).min.x > p.x))
+            (at.index.0).checked_sub(usize::from(galley.pos_from_cursor(at).min.x > p.x))
         };
-        let at = response.hover_pos().map(|p| under(p - shown.galley_pos));
+        let at = response.hover_pos().and_then(under);
         if let Some(message) = at.and_then(|at| problems.hover(galley.text(), at)) {
             response.clone().on_hover_text_at_pointer(message);
         }

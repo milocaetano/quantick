@@ -48,12 +48,10 @@ impl Problems {
     #[must_use]
     pub fn new(text: &str, found: Found, error: Option<&str>) -> Self {
         let lines = Lines::new(text);
-        // A lint error at the load error's line, or any for a syntax error,
-        // is the same mistake: it is listed once.
-        let syntax = error.is_some_and(|error| error.starts_with("JS_SYNTAX"));
+        // A lint error at the load error's line is the same mistake: it is
+        // listed once.
         let repeated = (found.lint.iter()).any(|finding| {
-            finding.severity == Severity::Error
-                && (syntax || Some(finding.line) == found.error_line)
+            finding.severity == Severity::Error && Some(finding.line) == found.error_line
         });
         let mut problems = Self {
             text: text.to_owned(),

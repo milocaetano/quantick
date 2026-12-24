@@ -174,6 +174,16 @@ fn a_load_error_the_lint_already_lists_is_listed_once() {
             .all(|row| !row.text.starts_with("JS_SYNTAX"))
     );
     assert_eq!(problems.summary().as_deref(), Some("1 error."));
+    let elsewhere = Found {
+        lint: vec![finding((1, 1), (1, 2), Severity::Error, "too long")],
+        error_line: Some(2),
+    };
+    let problems = Problems::new(text, elsewhere, Some("JS_SYNTAX line 2: x"));
+    assert_eq!(
+        problems.rows().len(),
+        2,
+        "another line keeps the engine's row"
+    );
 }
 
 #[test]
