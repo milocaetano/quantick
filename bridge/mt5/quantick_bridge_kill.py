@@ -2,10 +2,12 @@
 
 The latch is a sentinel file (``--halt-file``), checked every pass, written on
 ``halt`` and removed only on ``resume``, so a halt survives a restart of either
-side. What it refuses and sweeps is the "Kill switch" section of PROTOCOL.md.
+side. It holds the accounts it stands for and sweeps no other. What it refuses
+and sweeps is the "Kill switch" section of PROTOCOL.md.
 """
 from __future__ import annotations
 
+import json
 import os
 import time
 from decimal import Decimal
@@ -25,6 +27,8 @@ CANCEL_TRIES = 3
 
 #: The terminal's codes for a request it took, and every refusal's code here.
 TAKEN = (10008, 10009)
+#: Its codes for a request whose fate is not known yet.
+UNCLEAR = (10010, 10011, 10012, 10023, 10028, 10031)
 HALTED = "kill.halted"
 
 
@@ -36,13 +40,39 @@ class KillSwitch:
         self.magic = magic
         self.deviation = deviation
         self.latched = False
+        # The accounts halted. None while latched: not known, so nothing is swept.
+        self.accounts: list[dict] = []
+        # The quantick connected is older and names no account; `None` until it
+        # says. If it halted since it connected, any account is swept, as it expects.
+        self.older_app: bool | None = None
+        self.older_halt = False
+        # It halted while logged out: the next account to log in is meant.
+        self.owed = False
+        # The file is there and could not be read: read again, never replaced.
+        # The file lacks something held here: written again until it does not.
+        self.unread = self.unsaved = False
         self.next_sweep_at = 0.0
-        # The sweep's own closes, by position ticket: (order, sent at).
-        self.closing: dict[int, tuple[int, float]] = {}
+        # The sweep's own closes, by position ticket: (order, sent at); the
+        # order is 0 while no answer named one.
+        self.closing: dict[int, tuple[int, float, bool]] = {}
         self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
-        if not self.latched and self.path and os.path.exists(self.path):
+        if (self.latched and not self.unread) or not self.path or not (self.unread or os.path.exists(self.path)):
+            return
+        try:
+            with open(self.path, encoding="utf-8-sig") as file:
+                text = file.read()
+            self.unread = False
+            self.accounts += [a for a in accounts_in(json.loads(text.partition("\n")[2])) if a not in self.accounts]
+        except FileNotFoundError:
+            self.unread = False
+            return
+        except (OSError, ValueError) as error:
+            self.unread = isinstance(error, OSError)
+            if not self.latched:
+                log("EXEC_KILL_SWITCH_ACCOUNT_UNKNOWN", halt_file=self.path, reason=str(error), action="sweep_nothing")
+        if not self.latched:
             self.trip("halt_file")
 
     def trip(self, cause: str) -> None:
@@ -50,18 +80,41 @@ class KillSwitch:
         self.next_sweep_at = 0.0
         log("EXEC_KILL_SWITCH_LATCHED", cause=cause, halt_file=self.path, magic=self.magic)
 
-    def halt(self) -> bool:
-        """Latch and sweep at once; whether the latch reached its file."""
-        durable = bool(self.path)
-        if self.path:
+    def halt(self, terminal, named: object = None) -> bool:
+        """Latch for the accounts `named` and sweep at once; whether the latch
+        reached its file. An older quantick names none: the account logged in
+        is meant. Its press and its repeat on a new link read the same."""
+        self.refresh()
+        self.older_app = named is None
+        if named is None:
+            self.older_halt = True
+            named = [account_of(terminal)]
+            self.owed = self.owed or named == [None]
+        self.accounts += [a for a in accounts_in(named) if a not in self.accounts]
+        durable = self.save()
+        self.trip("halt_request")
+        return durable
+
+    def app_left(self) -> None:
+        self.older_app, self.older_halt = None, False
+
+    def covers(self, here: dict | None) -> bool:
+        """Whether the account logged in is swept."""
+        return here in self.accounts or (self.older_app is True and (self.older_halt or not self.accounts))
+
+    def save(self) -> bool:
+        """Write the latch and its accounts, whole or not at all."""
+        durable = bool(self.path) and not self.unread
+        if durable:
             try:
                 os.makedirs(os.path.dirname(os.path.abspath(self.path)), exist_ok=True)
-                with open(self.path, "w", encoding="ascii") as file:
-                    file.write("halted\n")
+                with open(f"{self.path}.new", "w", encoding="ascii") as file:
+                    file.write("halted\n" + json.dumps(self.accounts) + "\n")
+                os.replace(f"{self.path}.new", self.path)
             except OSError as error:
                 durable = False
                 log("EXEC_KILL_SWITCH_FILE_UNWRITTEN", halt_file=self.path, reason=str(error))
-        self.trip("halt_request")
+        self.unsaved = not durable
         return durable
 
     def resume(self) -> str | None:
@@ -72,7 +125,8 @@ class KillSwitch:
             except OSError as error:
                 log("EXEC_KILL_SWITCH_FILE_KEPT", halt_file=self.path, reason=str(error), action="stay_latched")
                 return f"the halt file could not be removed ({error}): still halted"
-        self.latched = False
+        self.latched = self.older_halt = self.owed = self.unread = self.unsaved = False
+        self.accounts = []
         self.closing.clear()
         self.cancel_fails.clear()
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
@@ -105,28 +159,44 @@ class KillSwitch:
     def sweep(self, terminal) -> None:
         """While latched, once a second: cancel own working orders (a close
         resting too long among them), and on a symbol with none left, or
-        whose cancels keep failing, close own positions not already closing."""
+        whose cancels keep failing, close own positions not already closing.
+        Only on an account the halt is for: looked at again before each send.
+        What is left then waits for the next pass, which reads it afresh."""
         if not self.latched or time.monotonic() < self.next_sweep_at:
             return
         self.next_sweep_at = time.monotonic() + HALT_RETRY_S
+        if self.unsaved:
+            self.save()
+        here = account_of(terminal)
         all_orders, all_positions = terminal.orders_get(), terminal.positions_get()
         if all_orders is None or all_positions is None:
             log("EXEC_KILL_SWITCH_READ_FAILED", mt5_error=str(terminal.last_error()), action="retry")
             return
+        if here is None or account_of(terminal) != here:
+            return  # logged out, or the lists may be another account's
+        if self.owed:
+            self.owed = False
+            self.accounts += [here] if here not in self.accounts else []
+            self.save()
+        if not self.covers(here):
+            return
         working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
-        self.closing = {p: (t, at) for p, (t, at) in self.closing.items() if t in working and at > fresh}
-        mine = {t for t, _ in self.closing.values()}
+        self.closing = {p: c for p, c in self.closing.items() if c[1] > fresh and (c[2] or c[0] in working)}
+        mine = {t for t, *_ in self.closing.values()}
         orders = [o for o in all_orders if int(o.magic) == self.magic and int(o.ticket) not in mine]
+        own = [p for p in all_positions if int(p.magic) == self.magic and int(p.ticket) not in self.closing]
         failed = set()
-        for order in orders:
+        for at, order in enumerate(orders):
+            if not self.still(terminal, here, orders[at:], own):
+                return
             retcode, _ = self.send(terminal, {"action": const(terminal, "TRADE_ACTION_REMOVE", 8), "order": int(order.ticket)}, "cancel")
             if retcode not in TAKEN:
                 failed.add(order.symbol)
         self.cancel_fails = {s: self.cancel_fails.get(s, 0) + 1 for s in failed}
         waiting = {o.symbol for o in orders if self.cancel_fails.get(o.symbol, 0) < CANCEL_TRIES}
-        for position in all_positions:
+        for at, position in enumerate(own):
             ticket = int(position.ticket)
-            if int(position.magic) != self.magic or position.symbol in waiting or ticket in self.closing:
+            if position.symbol in waiting:
                 continue
             tick = terminal.symbol_info_tick(position.symbol)
             if tick is None:
@@ -145,9 +215,23 @@ class KillSwitch:
                 "comment": "quantick kill switch",
                 "type_filling": filling(terminal, terminal.symbol_info(position.symbol)),
             }
-            _, order = self.send(terminal, trade, "close")
-            if order:
-                self.closing[ticket] = (order, time.monotonic())
+            if not self.still(terminal, here, [], own[at:]):
+                return
+            retcode, order = self.send(terminal, trade, "close")
+            if order or retcode is None or retcode in TAKEN + UNCLEAR:
+                # Unclear, it is held even if the order it names is not listed.
+                unclear = not order or retcode is None or retcode in UNCLEAR
+                self.closing[ticket] = (order, time.monotonic(), unclear)
+
+    @staticmethod
+    def still(terminal, here: dict, orders: list, positions: list) -> bool:
+        """Whether the account swept is still the one logged in. One that
+        cannot be read is not: nothing is sent on a guess."""
+        now = account_of(terminal)
+        if now != here:
+            left = {"orders": [int(o.ticket) for o in orders], "positions": [int(p.ticket) for p in positions]}
+            log("EXEC_KILL_SWITCH_PAUSED", reason="account_unread" if now is None else "account_changed", left=left, action="retry")
+        return now == here
 
     @staticmethod
     def send(terminal, trade: dict, what: str) -> tuple[int | None, int]:
@@ -178,6 +262,23 @@ class KillSwitch:
             {"symbol": symbol, "net_volume": format(net.normalize(), "f"), "positions": count, "orders": pending}
             for symbol, (net, count, pending) in sorted(by_symbol.items())
         ]
+
+
+def account_of(terminal) -> dict | None:
+    """The account logged in, as a halt names it."""
+    info = terminal.account_info()
+    return None if info is None or not int(info.login) else {"login": int(info.login), "server": str(info.server)}
+
+
+def accounts_in(value: object) -> list[dict]:
+    """The accounts a request or the file names; anything else names none."""
+    lines = value if isinstance(value, list) else []
+    return [
+        {"login": line["login"], "server": line["server"]}
+        for line in lines
+        if isinstance(line, dict) and type(line.get("login")) is int and 0 < line["login"] < 2**64
+        and isinstance(line.get("server"), str)
+    ]
 
 
 def filling(terminal, info) -> int:

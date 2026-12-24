@@ -21,6 +21,8 @@ mod live_reuse_tests;
 mod live_strip_paced_tests;
 #[path = "engine_mark_blocks_tests.rs"]
 mod mark_blocks_tests;
+#[path = "engine_open_bar_tests.rs"]
+mod open_bar_tests;
 #[path = "engine_price_pan_tests.rs"]
 mod price_pan_tests;
 #[path = "engine_reduction_hold_tests.rs"]

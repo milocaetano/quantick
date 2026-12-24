@@ -30,7 +30,7 @@ struct Fake {
     rail: Vec<RailControl>,
     magnet: Option<bool>,
     dock_visible: bool,
-    settings: Option<SettingsSection>,
+    settings: SettingsShown,
 }
 
 impl SceneSource for Fake {
@@ -79,7 +79,7 @@ impl SceneSource for Fake {
             route: None,
         })
     }
-    fn settings_section(&self) -> Option<SettingsSection> {
+    fn settings_shown(&self) -> SettingsShown {
         self.settings
     }
     fn feed_drawn(&self) -> FeedDrawn {
@@ -365,7 +365,10 @@ fn a_hidden_dock_lists_nothing_and_a_shown_one_its_alerts_door_and_tabs() {
 #[test]
 fn settings_lists_every_section_and_agent_access_names_no_call() {
     let fake = Fake {
-        settings: Some(SettingsSection::AgentAccess),
+        settings: SettingsShown {
+            section: Some(SettingsSection::AgentAccess),
+            chart_tab: None,
+        },
         ..Fake::default()
     };
     let scene = scene_snapshot(&fake);
@@ -381,6 +384,28 @@ fn settings_lists_every_section_and_agent_access_names_no_call() {
             section.control_id()
         );
     }
+}
+
+#[test]
+fn the_chart_settings_window_lists_its_tabs_only_while_it_is_up() {
+    let fake = Fake {
+        settings: SettingsShown {
+            section: None,
+            chart_tab: Some(ChartSettingsTab::Footprint),
+        },
+        ..Fake::default()
+    };
+    let scene = scene_snapshot(&fake);
+    let listed: Vec<_> = (scene.controls.iter())
+        .map(|control| (control.control_id.as_str(), control.selected))
+        .collect();
+    assert_eq!(
+        listed,
+        [
+            ("chart_settings.tab.candles", false),
+            ("chart_settings.tab.footprint", true),
+        ]
+    );
 }
 
 #[test]

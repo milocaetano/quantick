@@ -1,10 +1,14 @@
 use super::*;
+use crate::app::chrome::settings::settle;
 pub(super) use crate::event_test_support::{
     key_press, key_press_with, key_release_with, middle_button, pointer_button, press_at,
     secondary_button,
 };
 pub(super) use crate::paint_test_support::{painted_text, painted_text_center, painted_texts_at};
 use crate::panel_test_support::TestPass as _;
+use quantick_shell_runtime::hand_calls::settings_call;
+use quantick_ui_model::access_panel::Phase;
+use quantick_ui_model::settings_window::Action as SettingsAction;
 
 /// The slot a stored fractional anchor sits on, asked of the one owner.
 ///
@@ -515,6 +519,20 @@ pub(super) fn journal_kinds(app: &QuantickApp) -> Vec<String> {
     let events = access.journal().read(1, 256, 1 << 20).events;
     let kinds = events.iter().map(|event| event.kind.as_str().to_owned());
     kinds.collect()
+}
+
+/// Carry out what a Settings row asks, as the window does once it has drawn.
+pub(super) fn press_settings(app: &mut QuantickApp, action: SettingsAction) {
+    match action.invoke() {
+        Some(call) => _ = settings_call(app.as_window(), call),
+        None => settle(&mut app.workspace_calls(), &Default::default(), action),
+    }
+}
+
+/// The Agent access switch is off, so only the trader's hand makes a call.
+pub(super) fn assert_agent_access_off(app: &QuantickApp) {
+    let access = app.control.control_access.as_ref().unwrap().panel_facts();
+    assert_eq!(access.phase, Phase::Disabled);
 }
 
 /// `open_second_tab` under kittest: the `+`'s bookkeeping, then one frame.

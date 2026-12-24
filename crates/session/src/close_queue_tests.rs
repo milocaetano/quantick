@@ -11,12 +11,22 @@ fn question(tab: u64) -> CloseQuestion {
 }
 
 /// Run the queue to its next wait, as the caller does, answering `held`
-/// tabs as pending. Answers the settled steps.
+/// tabs as pending and no script edits. Answers the settled steps.
 fn drive(queue: &mut CloseQueue, held: &[u64]) -> (Vec<(u64, Option<bool>)>, CloseStep) {
+    drive_with(queue, held, None)
+}
+
+/// [`drive`], the script panel holding unsaved edits of `script`.
+fn drive_with(
+    queue: &mut CloseQueue,
+    held: &[u64],
+    script: Option<&str>,
+) -> (Vec<(u64, Option<bool>)>, CloseStep) {
     let mut settled = Vec::new();
     loop {
         match queue.next(|tab| held.contains(&tab).then(|| question(tab))) {
             CloseStep::Settle { tab, save, .. } => settled.push((tab, save)),
+            CloseStep::ReadScript => queue.script_read(script.map(str::to_owned)),
             stop => return (settled, stop),
         }
     }
@@ -122,4 +132,69 @@ fn a_second_close_waits_for_the_first() {
     queue.answer(CloseAnswer::Save);
     queue.abort();
     assert_eq!(queue.next(|_| None), CloseStep::Idle);
+}
+
+/// Every tab is asked about first, then the script, and no tab settles before
+/// its save went through; a refused save asks again with the reason.
+#[test]
+fn an_exit_saves_the_script_before_any_tab_settles() {
+    let mut queue = CloseQueue::default();
+    queue.request(CloseScope::App, [1, 2]);
+    assert_eq!(drive(&mut queue, &[1]), (vec![], CloseStep::Ask));
+    assert!(queue.question().is_some() && queue.script_question().is_none());
+    queue.answer(CloseAnswer::Save);
+    assert_eq!(
+        drive_with(&mut queue, &[1], Some("line.js")),
+        (vec![], CloseStep::Ask)
+    );
+    assert!(queue.question().is_none());
+    for refusal in [None, Some("line 2 throws".to_owned())] {
+        let asked = ScriptQuestion {
+            name: "line.js".into(),
+            refusal,
+        };
+        assert_eq!(queue.script_question(), Some(&asked));
+        queue.answer(CloseAnswer::Save);
+        assert_eq!(drive(&mut queue, &[1]), (vec![], CloseStep::SaveScript));
+        assert!(queue.owes_script_save() && queue.script_question().is_none());
+        queue.answer(CloseAnswer::Cancel);
+        assert!(queue.owes_script_save(), "no question is up");
+        if asked.refusal.is_none() {
+            queue.script_saved(Some("line 2 throws".into()));
+            assert_eq!(drive(&mut queue, &[1]), (vec![], CloseStep::Ask));
+        }
+    }
+    queue.script_saved(None);
+    let done = (
+        vec![(1, Some(true)), (2, None)],
+        CloseStep::Done(CloseScope::App),
+    );
+    assert_eq!(drive(&mut queue, &[1]), done);
+    assert!(queue.take_exit());
+}
+
+#[test]
+fn a_script_s_edits_are_let_go_or_kept_with_the_app() {
+    for (answer, exits) in [
+        (CloseAnswer::CloseWithoutSaving, true),
+        (CloseAnswer::Cancel, false),
+    ] {
+        let mut queue = CloseQueue::default();
+        queue.request(CloseScope::App, [1]);
+        assert_eq!(
+            drive_with(&mut queue, &[], Some("line.js")).1,
+            CloseStep::Ask
+        );
+        queue.answer(answer);
+        drive_with(&mut queue, &[], Some("line.js"));
+        assert_eq!((queue.take_exit(), queue.scope()), (exits, None));
+    }
+    let mut queue = CloseQueue::default();
+    queue.request(CloseScope::Tabs, [1]);
+    let done = CloseStep::Done(CloseScope::Tabs);
+    assert_eq!(
+        drive_with(&mut queue, &[], Some("line.js")).1,
+        done,
+        "a tab's close leaves the script open"
+    );
 }

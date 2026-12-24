@@ -28,6 +28,7 @@ use quantick_control_handlers::tab_doors::TabHooks;
 use quantick_control_handlers::tab_views::TabsMut;
 use quantick_control_handlers::workspace_book::{self as ops, PersistError, WorkspaceOwner};
 use quantick_control_handlers::{TabDirectory, tab_index};
+use quantick_control_wire::command::Invoke;
 use quantick_drawings::presets::PresetStore;
 use quantick_drawings::{DrawingTool, NewDrawing, PresetHost};
 use quantick_layers::LayerRegistry;
@@ -148,8 +149,10 @@ where
     S::Flow: ConfigDoor,
 {
     /// A workspace row, carried out by the trader's hand on what the active
-    /// tab shows now.
-    pub fn workspace_row(&mut self, command: WorkspaceCommand) {
+    /// tab shows now. Answers the calls an exit waits for, for
+    /// [`crate::hand_calls::workspace_row`] to make: `None` when it waits for no
+    /// save, no call when what it asked to save is on file by now.
+    pub fn workspace_row(&mut self, command: WorkspaceCommand) -> Option<Vec<Invoke>> {
         let tab = self.runtime.tabs.active_id();
         book_upkeep::watch_tab(self, tab, instant_now());
         let symbol = self.runtime.active_tab().core.symbol.clone();
@@ -157,7 +160,9 @@ where
         self.as_hand(|owners, to| {
             ops::apply_row_command(owners, to, &mut menu, tab, &symbol, command)
         });
+        let owed = menu.close.owes_script_save();
         *self.chrome.workspace_menu() = menu;
+        owed.then(|| self.script_editor.save_to_quit())
     }
 
     /// What the frame owes the book; autosave writes quiet edits as the hand.
@@ -338,6 +343,10 @@ where
         let layouts = self.runtime.workspace.files.layouts_mut();
         quantick_stores::market_settings::commit_layouts(layouts)
             .map_err(|error| PersistError::failed(error.to_string()))
+    }
+    fn unsaved_script(&self) -> Option<String> {
+        let script = self.script_editor.editor().unsaved()?;
+        Some(script.id.clone())
     }
     fn focused_bar_spec(&self, tab: u64) -> Option<BarConfiguration> {
         let pane = self.runtime.tabs.by_id(tab)?.focused_pane();
