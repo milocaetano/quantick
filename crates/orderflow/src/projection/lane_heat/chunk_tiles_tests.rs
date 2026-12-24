@@ -1,3 +1,5 @@
+use std::collections::BTreeMap;
+
 use rust_decimal::Decimal;
 
 use quantick_orderbook::{BookDelta, BookLevel};
@@ -537,6 +539,35 @@ fn rows_drawn_before_keep_their_columns_while_they_fit() {
     assert_eq!((of(1, &all), of(2, &all)), (3, 1));
     assert_eq!(merged, first.map(|rows| CHUNK_MS / rows.columns.0 as i64));
     assert!(cut(3).is_none(), "no room for the second row");
+}
+
+/// A sealed chunk whose rows do not fit as first drawn is cut whole: no row
+/// bare, the same at each read, and as at first once its rows fit again.
+#[test]
+fn a_sealed_chunk_past_its_share_is_coarser_only_while_it_is() {
+    let row = |row| [0, 10_000, 20_000].map(|at| piece(row, 1, 5, at, at + 10_000));
+    let first = row(1);
+    let both: Vec<Piece> = row(1).into_iter().chain(row(2)).collect();
+    let mut lengths = super::Lengths {
+        asked: (3, Fineness::EXACT, grouping(1)),
+        height: 400.into(),
+        began: 1,
+        sealed: BTreeMap::new(),
+        coarsest: Fineness::EXACT,
+        newest_ms: i64::MIN,
+        open_ms: CHUNK_MS,
+    };
+    assert_eq!(lengths.cut(0, &first, 3), (None, None));
+    for _ in 0..2 {
+        let (drawn, merged) = lengths.cut(0, &both, 3);
+        let rows: Vec<_> = (drawn.unwrap().iter())
+            .map(|stretch| both[stretch.index].row.0)
+            .collect();
+        assert_eq!(rows, [Decimal::ONE, Decimal::TWO]);
+        assert_eq!(merged, Some(CHUNK_MS));
+        assert_eq!(lengths.coarsest, Fineness::EXACT);
+    }
+    assert_eq!(lengths.cut(0, &first, 3), (None, None));
 }
 
 /// A long tape starts in columns of at least its span over 128, a short one

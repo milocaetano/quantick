@@ -586,7 +586,7 @@ impl<'a> ChunkCut<'a> {
 /// stays, and no chunk after is cut finer, until the tape's span or cap moves
 /// the chunks' share, or the rows are grouped again or zoomed past
 /// [`Self::ZOOM`].
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 struct Lengths {
     asked: (usize, Fineness, EffectiveGrouping),
     /// The height of the prices read when these began.
@@ -638,7 +638,7 @@ impl Lengths {
                 drawn.extend(first);
                 return cut;
             }
-            let (columns, stretches) = cut_to_fit(pieces, cap, self.coarsest);
+            let (columns, stretches) = cut_to_fit(pieces, cap, self.asked.1);
             let merged = (stretches.as_ref()).and_then(|cut| merged_ms(pieces, cut, columns));
             return (stretches, merged);
         }
@@ -697,6 +697,12 @@ impl ChunkTiles {
     /// How many tiles were ever built.
     pub(crate) fn built(&self) -> u64 {
         self.built
+    }
+
+    /// Take over what `other` drew its chunks with, but none of its tiles.
+    #[cfg(test)]
+    pub(crate) fn keep_lengths_of(&mut self, other: &Self) {
+        self.lengths.clone_from(&other.lengths);
     }
 
     /// How many tiles are kept, and their approximate bytes.

@@ -8,7 +8,7 @@ use rust_decimal::Decimal;
 
 use super::CHUNK_MS;
 use super::tests::{grouping, timeline_over};
-use crate::config::LaneWindow;
+use crate::config::{IntensityMode, LaneWindow};
 use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
 use crate::projection::lane_heat::{LaneFold, project_lane_heat_scaled};
 use crate::projection::{HeatmapCell, PriceWindow};
@@ -18,7 +18,8 @@ const SEEDS: std::ops::RangeInclusive<u64> = 1..=6;
 const STEP_MS: i64 = 100;
 /// The rows a side holds, one side of the prices read or the other.
 const ROWS: u64 = 80;
-/// The bands a chunk may place: four columns of every row read, not eight.
+/// The bands a chunk may place: too few for every run of a busy book, and
+/// more than twice as many as the rows read.
 const SHARE: usize = 360;
 
 /// A book whose rows change at random, the asks `ask_changes` for one bid.
@@ -163,9 +164,9 @@ fn a_price_move_past_the_rows_read_changes_no_sealed_chunk() {
 fn chunks_drawn_on_quiet_rows_leave_none_bare_on_busy_ones() {
     let at = (240_000, 240_000);
     // The chunks sealed; the open one is cut for the rows it is read on.
-    let edge = (timeline_over(at.0, at.1).locate_in_lane_clamped(210_000)).unwrap();
-    let sealed =
-        |cells: &[HeatmapCell]| shown((cells.iter()).filter(|cell| cell.x1 <= edge.normalized));
+    let timeline = timeline_over(at.0, at.1);
+    let x = |time_ms: i64| timeline.locate_in_lane_clamped(time_ms).unwrap().normalized;
+    let sealed = |cells: &[HeatmapCell]| shown(cells.iter().filter(|cell| cell.x1 <= x(210_000)));
     for seed in SEEDS {
         let mut session = Session::new(seed, 16, 7_200_000);
         session.run(215_000, 8);
@@ -175,10 +176,13 @@ fn chunks_drawn_on_quiet_rows_leave_none_bare_on_busy_ones() {
         assert_eq!(fold.column_ms, None, "seed {seed}: inside its share");
         let mut every = LaneFold::default();
         let centre = (prices(0), grouping(1));
-        let rows = |cells: &[HeatmapCell]| -> BTreeSet<(Decimal, bool)> {
+        let rows = |cells: &[HeatmapCell]| -> BTreeSet<(usize, Decimal, bool)> {
             (cells.iter())
                 .filter(|cell| !cell.current_book)
-                .map(|cell| (cell.price_bucket, cell.side == RestingSide::Ask))
+                .map(|cell| {
+                    let chunk = (1..8).filter(|&at| x(at * CHUNK_MS) <= cell.x0).count();
+                    (chunk, cell.price_bucket, cell.side == RestingSide::Ask)
+                })
                 .collect()
         };
         let fresh = rows(&read(&session, &mut every, at, centre));
@@ -271,6 +275,11 @@ fn a_lull_then_a_busy_book_then_a_lull_change_nothing_drawn() {
 fn a_chunk_at_the_retention_start_changes_nothing_drawn_after_it() {
     for seed in SEEDS {
         let mut session = Session::new(seed, 16, 90_000);
+        // Not measured: a wall older than the floor is coloured on the scale
+        // in force at the floor, whatever its columns.
+        let mut config = session.history.config().clone();
+        config.intensity_mode = IntensityMode::Fixed(2_000.into());
+        session.history.update_config(config).unwrap();
         let rates = [(60_000, 8), (90_000, 1), (150_000, 0), (235_000, 1)];
         nothing_drawn_changes(&mut session, rates, 60_000, 90_000);
     }
@@ -298,7 +307,8 @@ fn quiet_after_busy(seed: u64) -> (i64, Session, LaneFold) {
 }
 
 /// A price move, a book synchronized again and time going by keep the
-/// length; another span, grouping, cap or price zoom starts it over, and the quiet book is drawn as it was.
+/// length. Another span, grouping, cap or price zoom starts it over, and the
+/// quiet book is drawn as it was.
 #[test]
 fn only_the_traders_hand_starts_the_length_over() {
     let column = |session: &Session, fold: &mut LaneFold, at, prices, multiple| {
