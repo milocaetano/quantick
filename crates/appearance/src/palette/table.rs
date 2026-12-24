@@ -224,7 +224,7 @@ tokens! {
     FlowKeyUnlitInk => "flow_key_unlit_ink",
     /// The band's settings gear at rest.
     FlowGearInk => "flow_gear_ink",
-    /// No longer painted: the band's light bulb moved to the settings page.
+    /// No longer painted: the band's lamp lights in the page lamp's fixed yellow.
     /// Kept so a theme that authors it still reads.
     FlowBulbLit => "flow_bulb_lit",
     /// A light chart's price-axis chip, filled, under a buy or take-profit

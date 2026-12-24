@@ -151,7 +151,7 @@ fn no_switch_on_the_page_empties_the_screen() {
             let mut calls = turns.act(!on).calls(AT, view);
             let call = calls.pop();
             match turns {
-                Turn::Layer(_) | Turn::Smooth | Turn::WhiteGround => {
+                Turn::Layer(_) | Turn::Smooth => {
                     assert!(call.is_some_and(|call| call.input.get("view").is_none()))
                 }
                 Turn::Trail if view == LaneView::CandlesOnly => {
@@ -305,8 +305,10 @@ fn a_blocked_layer_is_told_in_its_own_reason_never_as_the_feeds() {
 
 const COLOURS: &str = "L2 COLOURS · Tape and Trail together";
 
-fn colour_pictures(page: &Page) -> Vec<Picture> {
-    match &find(page, COLOURS, "Colours").control {
+/// The pictures of the colours on the dark ground or, `white`, the white.
+fn colour_pictures(page: &Page, white: bool) -> Vec<Picture> {
+    let label = if white { "On white" } else { "On dark" };
+    match &find(page, COLOURS, label).control {
         Control::Pictures { pictures, .. } => pictures.clone(),
         other => panic!("{other:?}"),
     }
@@ -319,55 +321,116 @@ fn the_l2_colours_are_one_block_for_both_sides_and_smoothing_is_the_tapes() {
     let turns = Turn::Smooth;
     assert_eq!(smooth.control, Control::Switch { on: true, turns });
     assert!(rows(&page).all(|(title, row)| title == "TAPE" || row.label != "Smooth live L2"));
-    let offered = colour_pictures(&page);
-    let worn: Vec<_> = offered.iter().filter(|it| it.worn).collect();
-    assert_eq!(offered.len(), HeatColours::ALL.len());
-    assert_eq!(worn.len(), 1);
-    assert_eq!(worn[0].what, Pictured::Colours(HeatColours::Bluish));
-    for it in &offered {
-        let white = it.what == Pictured::Colours(HeatColours::BlackAndWhite);
-        assert!(
-            matches!(it.act, Act::Colours(_, ground) if ground == white.then_some(true)),
-            "{}",
-            it.label
-        );
-    }
-    assert_eq!(find(&page, COLOURS, "White ground").off, None);
+    assert!(rows(&page).all(|(_, row)| row.label != "White ground"));
 }
 
+/// Every look is offered on the dark ground and on the white, each picture
+/// on its own ground whatever the pane wears, and one picture is marked: the
+/// colours worn on the ground worn.
 #[test]
-fn a_theme_without_a_white_ground_greys_its_switch_and_a_pick_leaves_the_lights() {
+fn every_look_is_offered_on_each_ground_and_the_pair_worn_is_the_one_marked() {
+    for lights in [Some(false), Some(true), None] {
+        let mut facts = facts(true, LaneView::Beside);
+        facts.heat.lights = lights;
+        let page = page(&facts);
+        let mut worn = Vec::new();
+        for white in [false, true] {
+            let offered = colour_pictures(&page, white);
+            let looks: Vec<_> = offered.iter().map(|it| it.what.clone()).collect();
+            let all = HeatColours::ALL.iter();
+            let every: Vec<_> = all.map(|&look| Pictured::Colours(look, white)).collect();
+            assert_eq!(looks, every);
+            for it in offered {
+                assert_eq!((it.what.lit(false), it.what.lit(true)), (white, white));
+                worn.extend(it.worn.then_some(it.what));
+            }
+        }
+        let on_white = lights == Some(true);
+        assert_eq!(worn, [Pictured::Colours(HeatColours::Bluish, on_white)]);
+        assert_eq!(find(&page, COLOURS, "On dark").off, None);
+        let greyed = find(&page, COLOURS, "On white").off;
+        assert_eq!(greyed.is_some(), lights.is_none(), "{lights:?}");
+    }
+    let style = Pictured::Style(LaneSide::Tape, None);
+    assert_eq!((style.lit(false), style.lit(true)), (false, true));
+}
+
+/// The lamp beside the colours; no other block has a picture beside it.
+fn lamp_of(page: &Page) -> Option<Picture> {
+    let mut beside = page.blocks.iter().filter_map(|block| {
+        let aside = block.aside.clone()?;
+        assert_eq!(block.title, COLOURS);
+        Some(aside)
+    });
+    beside.next()
+}
+
+/// The lamp shows the ground worn and a press flips the ground alone: twice
+/// is back at the start, and the colours framed stay the colours.
+#[test]
+fn the_lamp_flips_the_ground_and_keeps_the_colours() {
     let mut facts = facts(true, LaneView::Beside);
-    facts.heat.lights = None;
-    let page = page(&facts);
-    assert!(find(&page, COLOURS, "White ground").off.is_some());
-    for it in colour_pictures(&page) {
-        assert!(matches!(it.act, Act::Colours(_, None)), "{}", it.label);
+    for colours in HeatColours::ALL {
+        facts.heat.colours = Some(*colours);
+        let start = facts.heat.lights;
+        for _ in 0..2 {
+            let on = facts.heat.lights == Some(true);
+            let page = page(&facts);
+            let lamp = lamp_of(&page).expect("a lamp");
+            assert_eq!((&lamp.what, lamp.worn), (&Pictured::Lamp(on), on));
+            assert_eq!(lamp.label, if on { "Light on" } else { "Light off" });
+            let framed: Vec<_> = [false, true]
+                .into_iter()
+                .flat_map(|white| colour_pictures(&page, white))
+                .filter(|it| it.worn)
+                .map(|it| it.what)
+                .collect();
+            assert_eq!(framed, [Pictured::Colours(*colours, on)]);
+            let calls = lamp.act.clone().calls(AT, LaneView::Beside);
+            assert_eq!(calls.len(), 1, "the ground alone");
+            assert_eq!(calls[0].id, "orderflow.settings.lights.set");
+            assert_eq!(calls[0].input["on"], !on);
+            facts.heat.lights = Some(!on);
+        }
+        assert_eq!(facts.heat.lights, start, "two presses are none");
     }
-    let calls = Act::Colours(HeatColours::BlackAndWhite, None).calls(AT, LaneView::Beside);
-    assert_eq!(calls.len(), 1, "only the colours are set");
+    // One ground, no lamp: the On white row says why.
+    facts.heat.lights = None;
+    assert_eq!(lamp_of(&page(&facts)), None);
 }
 
+/// A press sends the colours and its picture's ground, and nothing else; in
+/// a theme with one ground, the colours alone.
 #[test]
-fn black_and_white_turns_the_white_ground_on_and_other_colours_leave_it() {
-    let ids = |act: Act| -> Vec<&'static str> {
-        let calls = act.calls(AT, LaneView::Beside);
-        calls.iter().map(|call| call.id).collect()
-    };
-    let (look, lights) = (
+fn a_press_sends_the_colours_and_the_ground_of_its_picture() {
+    let (look, ground) = (
         "orderflow.heatmap.look.set",
         "orderflow.settings.lights.set",
     );
-    let white = Act::Colours(HeatColours::BlackAndWhite, Some(true));
-    let calls = white.clone().calls(AT, LaneView::Beside);
-    assert_eq!(ids(white), [look, lights]);
-    assert_eq!(calls[0].input["colours"], HeatColours::BlackAndWhite.name());
-    assert_eq!(calls[0].input["model"], json!(null), "the model is kept");
-    assert_eq!(calls[1].input["on"], true);
-    let other = Act::Colours(HeatColours::Bluish, None);
-    assert_eq!(ids(other), [look], "the ground stays where it was put");
-    assert_eq!(ids(Act::Smooth(false)), [look]);
-    assert_eq!(ids(Act::WhiteGround(true)), [lights]);
+    for lights in [Some(false), Some(true), None] {
+        let mut facts = facts(true, LaneView::Beside);
+        facts.heat.lights = lights;
+        let page = page(&facts);
+        for white in [false, true] {
+            for it in colour_pictures(&page, white) {
+                let Pictured::Colours(colours, _) = it.what else {
+                    panic!("{:?}", it.what);
+                };
+                let calls = it.act.calls(AT, LaneView::Beside);
+                assert_eq!(calls[0].id, look);
+                assert_eq!(calls[0].input["colours"], colours.name());
+                assert_eq!(calls[0].input["model"], json!(null), "the model is kept");
+                assert_eq!(calls.len(), 1 + usize::from(lights.is_some()));
+                if let Some(call) = calls.get(1) {
+                    assert_eq!(call.id, ground);
+                    assert_eq!(call.input["on"], white);
+                }
+            }
+        }
+    }
+    let calls = Act::Smooth(false).calls(AT, LaneView::Beside);
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0].id, look);
 }
 
 #[test]
@@ -375,11 +438,17 @@ fn colours_the_app_config_defines_are_named_when_no_picture_is_them() {
     let mut facts = facts(true, LaneView::Beside);
     facts.heat.colours = None;
     let page = page(&facts);
-    assert!(colour_pictures(&page).iter().all(|it| !it.worn));
-    let Control::Pictures { current, .. } = &find(&page, COLOURS, "Colours").control else {
-        panic!("pictures");
-    };
-    assert_eq!(current.as_deref(), Some(APP_CONFIG_COLOURS));
+    // Named on the row of the ground worn, and no picture is framed.
+    for (label, named) in [("On dark", Some(APP_CONFIG_COLOURS)), ("On white", None)] {
+        let Control::Pictures {
+            current, pictures, ..
+        } = &find(&page, COLOURS, label).control
+        else {
+            panic!("pictures");
+        };
+        assert_eq!(current.as_deref(), named, "{label}");
+        assert!(pictures.iter().all(|it| !it.worn), "{label}");
+    }
 }
 
 #[test]

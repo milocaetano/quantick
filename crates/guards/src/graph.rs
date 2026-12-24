@@ -112,6 +112,7 @@ pub const RANK: &[(&str, u8)] = &[
     ("operability", 0),
     ("orderbook", 0),
     ("platform", 0),
+    ("plugin-protocol", 0),
     ("test-support", 0),
 ];
 
