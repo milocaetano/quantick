@@ -197,6 +197,7 @@ fn protect_place_pairs_each_id_with_its_prices() {
     let (market, limit) = (StopStyle::Market, StopStyle::Limit);
     let (s, t) = (Some("s"), Some("t"));
     for (stops, linked, stop_id, target_id, prices, accepted) in [
+        (market, true, Some("flatten-1"), None, "stop", false),
         (limit, true, s, t, "stop stop_limit target", true),
         (limit, false, s, t, "stop stop_limit target", false),
         (limit, true, s, s, "stop stop_limit target", false),
@@ -417,6 +418,24 @@ fn an_execution_session_never_rounds_the_last_price() {
                 Some(text)
             );
         }
+    }
+}
+
+#[test]
+fn a_new_order_never_takes_the_id_of_a_flatten() {
+    for (id, accepted) in [
+        ("flatten-4", false),
+        ("flatten-", false),
+        ("flatten", true),
+        ("k-flatten-4", true),
+    ] {
+        let order = HostToPluginMsg::deserialize(json!({
+            "type": "order_place", "id": id, "symbol": "X", "side": "buy", "kind": "market",
+            "role": "entry", "quantity": "1",
+        }))
+        .expect("an order");
+        let verdict = order.validate(&declared(StopStyle::Limit, true));
+        assert_eq!(verdict.is_ok(), accepted, "{id}: {verdict:?}");
     }
 }
 

@@ -11,6 +11,9 @@ use crate::ProtocolError;
 /// Supported version of the execution extension.
 pub const PLUGIN_EXECUTION_VERSION_V1: u32 = 1;
 
+/// The ids of a flatten's closing orders: this, then the `request`.
+pub const FLATTEN_ID_PREFIX: &str = "flatten-";
+
 /// The `execution` object of `hello`. Its presence alone turns execution on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PluginExecution {
@@ -301,6 +304,11 @@ pub(crate) fn validate_prices(id: &str, prices: &[Option<Decimal>]) -> Result<()
 
 fn validate_order(id: &str, quantity: Decimal) -> Result<(), ProtocolError> {
     validate_id(id)?;
+    if id.starts_with(FLATTEN_ID_PREFIX) {
+        return Err(ProtocolError::new(format!(
+            "order '{id}' has an id kept for the orders of a flatten"
+        )));
+    }
     if quantity <= Decimal::ZERO {
         return Err(ProtocolError::new(format!(
             "order '{id}' has a quantity that is not above zero"

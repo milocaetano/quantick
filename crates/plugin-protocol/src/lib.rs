@@ -14,9 +14,9 @@ use serde::{Deserialize, Serialize};
 pub mod execution;
 
 pub use execution::{
-    EntryGate, ExecutionQuote, FlattenCancels, MarginMode, OrderKind, OrderPlace, OrderReport,
-    OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1, PluginExecution,
-    PositionReport, ProtectPlace, StopStyle, TradeMode,
+    EntryGate, ExecutionQuote, FLATTEN_ID_PREFIX, FlattenCancels, MarginMode, OrderKind,
+    OrderPlace, OrderReport, OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1,
+    PluginExecution, PositionReport, ProtectPlace, StopStyle, TradeMode,
 };
 
 /// A manifest, plugin id or order that breaks a rule of the protocol. Display is
@@ -579,7 +579,7 @@ pub enum PluginToHostMsg {
     /// Answers `flatten`. It never says that the position is flat.
     FlattenResult {
         request: u64,
-        /// `false` when part of the open position got no close.
+        /// `false` when part of the position may have got no close.
         sent: bool,
         /// Every order of the symbol still working or unknown.
         orders: Vec<OrderReport>,
