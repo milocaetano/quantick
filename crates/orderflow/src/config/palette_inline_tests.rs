@@ -3,7 +3,7 @@ use super::*;
 /// A style whose heat reads the palette's own ramp.
 fn on_the_palettes_ramp() -> OrderflowRenderStyle {
     OrderflowRenderStyle {
-        heat_profile: crate::heat_profile::COLOURFUL_HEAT_PROFILE,
+        heat_profile: crate::heat_profile::OWN_RAMP_HEAT_PROFILE,
         ..Default::default()
     }
 }

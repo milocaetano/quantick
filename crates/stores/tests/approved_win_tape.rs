@@ -50,14 +50,15 @@ use quantick_orderbook::DepthEvent;
 use quantick_orderflow::book_worker::SettledCadence;
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::{BookEngine, BookPublished, ProjectionRequest, VisibleOrderflow};
+use quantick_orderflow::heat_profile::OWN_RAMP_HEAT_PROFILE;
 use quantick_orderflow::pane_tape::PaneTape;
 use quantick_orderflow::projection::{
     AggressionPrimitive, TapeDotFrame, TapeDotGeometry, TapeDotMemory, TapeHorizontalGeometry,
     draws_bubble, project_tape_frame, project_tape_frame_with_overlay,
 };
 use quantick_orderflow::{
-    DotRungMemory, HeatColours, HeatmapConfig, LiveEdge, PaneGeometry, PriceWindow, lane_bars,
-    lane_time_ticks, reserved_span_ms,
+    DotRungMemory, HeatmapConfig, LiveEdge, PaneGeometry, PriceWindow, lane_bars, lane_time_ticks,
+    reserved_span_ms,
 };
 use quantick_stores::bubble_asset_store::{AssetBinding, AssetBubblesStore};
 use quantick_stores::bubble_assets::{AssetBubbles, AssetSource};
@@ -342,11 +343,10 @@ impl View {
     /// A chart opens on the presets file's active preset.
     fn new() -> Self {
         let presets = bubble_presets::embedded();
-        // The approved depth is the colourful look, which the trader still
-        // has as a choice; what an asset opens on is another test's.
+        // The approved depth was measured in plain cuts on the palette's own
+        // ramp; what an asset opens on is another test's.
         let mut config = HeatmapConfig {
-            heat_colours: Some(HeatColours::Colourful),
-            heat_profile: HeatColours::Colourful.profile(),
+            heat_profile: OWN_RAMP_HEAT_PROFILE,
             ..HeatmapConfig::default()
         };
         presets

@@ -347,6 +347,19 @@ impl OlderCandles {
         matches!(self, Self::Available)
     }
 
+    /// The word `feed.status` and `feed.candles.load_older` answer.
+    #[must_use]
+    pub const fn word(self) -> &'static str {
+        match self {
+            Self::Available => "available",
+            Self::FeedServesNone => "feed_serves_none",
+            Self::NoChartCutByTime => "no_chart_cut_by_time",
+            Self::Fetching => "fetching",
+            Self::NotArrivedYet => "not_arrived_yet",
+            Self::RecordStartsHere => "record_starts_here",
+        }
+    }
+
     /// What to tell the trader hovering a control this state disabled.
     /// `None` when it is not disabled.
     #[must_use]
