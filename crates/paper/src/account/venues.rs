@@ -550,7 +550,9 @@ impl PaperAccount {
     }
 
     /// Why the tab may not close or leave its asset now, if it may not: the
-    /// broker venue would lose sight of what is open there.
+    /// broker venue would lose sight of what is open there. An order in doubt
+    /// is known to the venue alone, so it keeps the tab after Simulated too;
+    /// with nothing open there the venue goes back to the desk, doubt and all.
     #[must_use]
     pub fn leave_block(&self) -> Option<String> {
         let symbol = &self.symbol;
@@ -560,7 +562,15 @@ impl PaperAccount {
             });
         };
         if broker.let_go || !self.broker_exposed() {
-            return None;
+            let on = broker.venue.doubt_on()?;
+            let way = if broker.routed {
+                " or go back to Simulated"
+            } else {
+                ""
+            };
+            return Some(format!(
+                "{on} has an order that may be live: check the terminal and acknowledge it in the Trading panel of its chart{way}"
+            ));
         }
         let (open, wait) = if broker.venue.position().is_some() {
             ("has an open position", "close it first")

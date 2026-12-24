@@ -221,6 +221,12 @@ pub trait BrokerVenue: TradingVenue {
         Ok(())
     }
 
+    /// The symbol, watched or not, of an order that may be live and is known
+    /// nowhere but here: this venue must not be dropped.
+    fn doubt_on(&self) -> Option<String> {
+        None
+    }
+
     /// The trader checked the terminal for the orders in doubt reported at
     /// `revision`: refused only when that list moved.
     fn ack_doubts(&mut self, _revision: u64) -> Result<(), &'static str> {

@@ -224,7 +224,7 @@ fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
         if settled && !crossed && desk.exchange.net == 0 && desk.shown() == 0 {
             return Ok(());
         }
-        let said = desk.close_refused() || desk.said_unknown();
+        let said = desk.exit_said();
         let shown = desk.shown() == desk.exchange.net && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));

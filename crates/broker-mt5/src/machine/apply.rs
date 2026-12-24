@@ -21,6 +21,11 @@ use crate::wire::{
     Request, State,
 };
 
+/// A cancel waited for the ticket of an order whose answer named none.
+const CANCEL_NOT_SENT: VenueEvent = VenueEvent::Notice(VenueNotice::NotSent {
+    request: VenueRequest::Cancel,
+});
+
 impl BrokerCore {
     /// Fold one line from the bridge into the venue.
     pub fn on_line(&mut self, line: &str) -> Vec<VenueEvent> {
@@ -137,12 +142,13 @@ impl BrokerCore {
     pub(super) fn abandon(&mut self, pending: Pending, events: &mut Vec<VenueEvent>) {
         self.doubt_exit();
         let request = pending.request();
+        let mut uncancelled = false;
         let id = match pending {
             Pending::Watch | Pending::Halt | Pending::Resume => return,
             Pending::Submit(id) => {
                 self.doubt_order(id, 0);
                 self.remove_own(id);
-                self.cancel_on_ack.remove(&id);
+                uncancelled = self.cancel_on_ack.remove(&id).is_some();
                 Some(id)
             }
             Pending::Cancel { id, .. } => Some(id),
@@ -159,6 +165,7 @@ impl BrokerCore {
         events.extend(
             request.map(|request| VenueEvent::Notice(VenueNotice::OutcomeUnknown { request, id })),
         );
+        events.extend(uncancelled.then_some(CANCEL_NOT_SENT));
     }
 
     /// Take an own order out of the working list or the in-flight entries.
@@ -254,7 +261,8 @@ impl BrokerCore {
                     VenueEvent::Rejected(refusal)
                 });
                 self.remove_own(id);
-                self.cancel_on_ack.remove(&id);
+                let uncancelled = self.cancel_on_ack.remove(&id).is_some();
+                events.extend((unsure && uncancelled).then_some(CANCEL_NOT_SENT));
             }
             Pending::Cancel { id, reason } if ok => {
                 if let Some(order) = self.remove_own(id) {

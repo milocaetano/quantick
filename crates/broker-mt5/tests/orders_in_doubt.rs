@@ -574,3 +574,79 @@ fn the_kill_switch_is_never_held_by_an_order_in_doubt() {
     never_refused(&venue.resume(), "resume");
     only(&bridge.take_sent(), "resume");
 }
+
+/// Its deal is read before the unclear answer: the order is shown already.
+/// Nothing else is taken for it: not a deal that does not name it.
+#[test]
+fn an_unclear_answer_after_the_deal_of_its_order_raises_no_doubt() {
+    for named in [true, false] {
+        for quantity in [1, 3] {
+            let (mut venue, bridge) = connected();
+            venue.submit(OrderIntent::market(Side::Buy, dec(quantity)));
+            let id = only(&bridge.take_sent(), "submit")["id"].clone();
+            let mut fill = deal(901, 501, 501, "buy", "in", "expert", 1, 125_000);
+            if named {
+                fill["comment"] = id.clone();
+            }
+            let long = Snapshot::new().position(position(501, "buy", 1, 125_000, MAGIC));
+            push(&mut venue, &bridge, &long.clone().deal(fill).line());
+            let mut answer = code(10012);
+            (answer["type"], answer["id"]) = (json!("reply"), id);
+            push(&mut venue, &bridge, &answer);
+            push(&mut venue, &bridge, &long.line());
+            let case = format!("named {named}, {quantity}");
+            assert_eq!(doubts(&venue), usize::from(!named), "{case}");
+            assert_eq!(venue.core().doubt_on().is_some(), !named, "{case}");
+            assert!(venue.position().is_some(), "{case}");
+        }
+    }
+}
+
+/// An order that may be live is reported from the moment it is sent until it
+/// is answered, shown or acknowledged, also from another symbol.
+#[test]
+fn an_order_not_answered_or_in_doubt_is_known_from_any_symbol() {
+    let (mut venue, bridge) = connected();
+    assert_eq!(venue.core().doubt_on(), None);
+    venue.submit(limit());
+    bridge.take_sent();
+    assert_eq!(venue.core().doubt_on(), Some(SYMBOL), "not answered yet");
+    let _ = Mt5Venue::set_symbol(&mut venue, "WDOF27");
+    assert_eq!(venue.core().doubt_on(), Some(SYMBOL), "from another symbol");
+
+    let (mut venue, bridge) = connected();
+    answered(&mut venue, &bridge, limit(), reply("", 10009, "done", 501));
+    assert_eq!(venue.core().doubt_on(), None, "taken");
+}
+
+/// A limit has no ticket to cancel it by until it is answered. If the answer
+/// never says one, Flatten did not cancel it, and that is said.
+#[test]
+fn a_flatten_that_could_not_cancel_a_limit_in_doubt_says_so() {
+    let not_cancelled = VenueEvent::Notice(VenueNotice::NotSent {
+        request: VenueRequest::Cancel,
+    });
+    for flatten in [true, false] {
+        for answer in [true, false] {
+            let (mut venue, bridge) = connected();
+            venue.submit(limit());
+            let id = only(&bridge.take_sent(), "submit")["id"].clone();
+            if flatten {
+                venue.flatten();
+            }
+            let mut said = Vec::new();
+            if answer {
+                let mut line = code(10012);
+                (line["type"], line["id"]) = (json!("reply"), id);
+                said.extend(push(&mut venue, &bridge, &line));
+            }
+            for now in 1..9 {
+                said.extend(push(&mut venue, &bridge, &Snapshot::new().line()));
+                said.extend(venue.tick(now * 1_000));
+            }
+            assert_eq!(doubts(&venue), 1);
+            let times = said.iter().filter(|event| **event == not_cancelled).count();
+            assert_eq!(times, usize::from(flatten), "answered {answer}: {said:?}");
+        }
+    }
+}

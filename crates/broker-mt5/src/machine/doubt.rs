@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use quantick_trading::reconcile::{Mismatch, MismatchKind};
 use quantick_trading::{Order, OrderId, VenueEvent, VenueNotice, VenueRequest};
 
-use super::{BrokerCore, accepted, apply::refusal, exit::unsure};
+use super::{BrokerCore, Pending, accepted, apply::refusal, exit::unsure};
 use crate::account::AccountFacts;
 use crate::wire::{Reply, State};
 
@@ -91,6 +91,19 @@ impl BrokerCore {
             .map(|doubt| &doubt.order)
     }
 
+    /// The symbol of an order only this venue knows may be live: in doubt, or
+    /// not answered yet. One on the symbol shown first, any other after it.
+    #[must_use]
+    pub fn doubt_on(&self) -> Option<&str> {
+        let unanswered = (self.requests.values()).filter_map(|request| match request.pending {
+            Pending::Submit(id) => self.doubts.sent.get(&id),
+            _ => None,
+        });
+        let any = (self.doubts.open.iter().chain(unanswered)).map(|doubt| &doubt.order);
+        let order = self.in_doubt().chain(any).next()?;
+        Some(&order.symbol)
+    }
+
     /// Whether `comment` names an order in doubt, acknowledged or not: its
     /// deal is no other order's.
     pub(super) fn is_doubted(&self, comment: Option<&str>) -> bool {
@@ -133,6 +146,16 @@ impl BrokerCore {
                 .any(|c| doubt.is(c.ticket, None) && ENDINGS.contains(&c.state.as_str()));
             listed.is_none() && !dealt && !ended
         });
+        // A deal read before the answer to its order: whatever that says, the
+        // order is shown.
+        for request in self.requests.values() {
+            if let Pending::Submit(id) = request.pending
+                && let Some(sent) = self.doubts.sent.get(&id)
+                && (state.deals.iter()).any(|d| sent.is(d.order, d.comment.as_deref()))
+            {
+                self.doubts.sent.remove(&id);
+            }
+        }
         self.recon.revision += u64::from(self.doubts.open.len() != before);
         // It rests after all and was sent from here: no order unknown to the
         // book, which would ask for an acknowledgement of its own.

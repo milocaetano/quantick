@@ -239,6 +239,11 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow_mut().reconcile.acked.extend(fresh);
         Ok(())
     }
+    fn doubt_on(&self) -> Option<String> {
+        let report = self.reconcile();
+        let doubt = report.unacked().find(|m| m.is_doubt());
+        doubt.map(|doubt| doubt.symbol.clone())
+    }
     fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
         let report = &mut self.script.borrow_mut().reconcile;
         report.doubt_ack_block(revision).map_or(Ok(()), Err)?;

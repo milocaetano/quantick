@@ -401,3 +401,31 @@ fn a_line_let_go_before_the_asset_is_read_is_refused_aloud() {
     let toast = tabs.active().take_toast().expect("said");
     assert!(toast.contains(UNREAD_BLOCK), "{toast}");
 }
+
+/// Simulated alone does not free a tab that also has a position: closed, it
+/// would take the order in doubt with it. The acknowledgement does.
+#[test]
+fn an_order_in_doubt_keeps_a_tab_with_a_position_after_simulated_too() {
+    use quantick_trading::reconcile::{Mismatch, MismatchKind};
+    let (mut desk, mut tabs, script) = win_and_wdo();
+    go_long(tabs.active());
+    desk.frame(&mut tabs, LIVE, 2_000);
+    script.borrow_mut().reconcile.mismatches = vec![Mismatch {
+        symbol: "WINZ26".to_owned(),
+        ticket: None,
+        kind: MismatchKind::OrderInDoubt {
+            tag: "q-1".to_owned(),
+            side: Side::Buy,
+            volume: Decimal::ONE,
+            price: None,
+        },
+    }];
+    let leave = Some(Leave::LeaveAtBroker);
+    to_simulated(&mut desk, &mut tabs, Actor::Trader, leave);
+    desk.frame(&mut tabs, LIVE, 3_000);
+    let why = "WINZ26 has an order that may be live: check the terminal and acknowledge it in the Trading panel of its chart";
+    assert_eq!(tabs.active().leave_block().as_deref(), Some(why));
+    script.borrow_mut().link = Some(LinkState::Lost);
+    assert_eq!(desk.ack(&mut tabs, Actor::Trader, 0, 4_000), Ok(()));
+    assert_eq!(tabs.active().leave_block(), None);
+}
