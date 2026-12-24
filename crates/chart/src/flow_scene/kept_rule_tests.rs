@@ -95,11 +95,9 @@ impl Look {
 /// its colours.
 type Heat = (bool, HeatProfile);
 
-const HEATS: [Heat; 7] = [
-    (false, HeatColours::Colourful.profile()),
+const HEATS: [Heat; 5] = [
     (false, HeatColours::Bluish.profile()),
     (false, HeatColours::BlackAndWhite.profile()),
-    (true, HeatColours::Colourful.profile()),
     (true, HeatColours::Bluish.profile()),
     (true, HeatColours::Classic.profile()),
     (false, HeatColours::Classic.profile()),

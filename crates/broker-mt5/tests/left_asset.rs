@@ -6,7 +6,7 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_broker_mt5::machine::{EXIT_WAITS_MS, NO_STATE, READING_AGAIN};
+use quantick_broker_mt5::machine::{EXIT_WAITS_MS, NO_ACCOUNT, NO_STATE, READING_AGAIN};
 use quantick_engine::Side;
 use quantick_trading::{
     BrokerVenue, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
@@ -403,4 +403,26 @@ fn a_close_answered_after_its_deal_is_not_on_its_way() {
     venue.poll();
     assert_eq!(venue.core().closes_in_flight(), 0);
     assert!(!venue.exit_unread_on(SYMBOL));
+}
+
+/// The terminal cannot be read for a while: what was read last stays, is not
+/// taken as read, and nothing is sent. Another account's screen starts empty.
+#[test]
+fn an_account_that_cannot_be_read_does_not_look_flat() {
+    let (mut venue, bridge) = long();
+    let out = on(SYMBOL).account(Value::Null);
+    for _ in 0..4 {
+        assert!(closed(&mut venue, &bridge, &out).is_empty());
+        assert_eq!(venue.position().expect("still shown").quantity, dec(2));
+        assert!(!venue.is_read() && !venue.is_idle());
+    }
+    assert!(venue.core().unreconciled().is_empty(), "nothing to compare");
+    bridge.take_sent();
+    venue.tick(100);
+    let blocked = VenueEvent::Rejected(RejectReason::Blocked(NO_ACCOUNT));
+    assert_eq!(venue.flatten(), [blocked]);
+    assert!(bridge.take_sent().is_empty());
+    let other = on(SYMBOL).account(account(LOGIN + 1, "demo", "exchange"));
+    log_in(&mut venue, &bridge, &other);
+    assert!(venue.position().is_none(), "not this account's");
 }

@@ -9,11 +9,9 @@ fn a_built_in_profile_is_found_by_its_name() {
     {
         assert_eq!(HeatProfile::built_in(name), Some(profile));
     }
-    // A file that names `default` keeps the look it was written for.
-    assert_eq!(
-        HeatProfile::built_in("default"),
-        Some(COLOURFUL_HEAT_PROFILE)
-    );
+    // The removed colourful look's names are no profile's.
+    assert_eq!(HeatProfile::built_in("default"), None);
+    assert_eq!(HeatColours::named("colourful"), None);
     assert_eq!(HeatProfile::default(), BLUISH_HEAT_PROFILE);
     assert_eq!(HeatProfile::built_in("Calm"), None);
     assert_eq!(HeatProfile::built_in(""), None);

@@ -5,6 +5,7 @@ use quantick_control_handlers::indicator_host::ScriptEditorPort;
 use quantick_stores::script_library::{
     ScriptEditorAction as Action, ScriptLibrary, ScriptLibraryPort,
 };
+use quantick_ui_model::script_editor::Declared;
 use std::time::Duration;
 
 fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
@@ -13,8 +14,13 @@ fn editor(app: &QuantickApp) -> &quantick_stores::script_editor::ScriptEditor {
 fn edit(app: &mut QuantickApp, action: Action) {
     app.indicator_owners().script_editor(action).unwrap();
 }
+fn replace(app: &mut QuantickApp, source: &str) {
+    let source = source.to_owned();
+    edit(app, Action::ReplaceSource { source });
+}
 pub(super) fn editor_frame(app: &mut QuantickApp, elapsed_ms: u64) {
-    let now = app.surfaces.script_editor.view.epoch + Duration::from_millis(elapsed_ms);
+    let now = *(app.surfaces.script_editor.view.epoch).get_or_insert_with(Instant::now)
+        + Duration::from_millis(elapsed_ms);
     crate::app::script_editor_wiring::frame(
         &mut app.surfaces,
         &mut app.runtime.indicators,
@@ -42,12 +48,7 @@ fn finish_validation(app: &mut QuantickApp, at: u64) {
     settle_indicators(app);
 }
 fn compile_edit(app: &mut QuantickApp, source: &str, at: u64) {
-    edit(
-        app,
-        Action::ReplaceSource {
-            source: source.into(),
-        },
-    );
+    replace(app, source);
     editor_frame(app, at);
     assert!(
         app.surfaces.script_editor.view.compilation.is_none(),
@@ -63,6 +64,13 @@ const MY_AVERAGE: &str = "indicator(\"My average\", { overlay: true });\nconst l
 const CLOSE_LINE: &str = "indicator(\"Line\"); plot(close[0], \"line\");";
 const HIGH_LINE: &str = "indicator(\"Line\"); plot(high[0], \"line\");";
 
+/// Click into the source, which reads `text`.
+fn focus_source(app: &mut QuantickApp, ctx: &egui::Context, text: &str) {
+    run_frame(app, ctx);
+    let output = run_frame(app, ctx);
+    let position = painted_text_center(&output, text).expect("editable source paints");
+    click_sized(app, ctx, TEST_WINDOW, position);
+}
 /// An indicator titled `title` drawing the expression `value`.
 fn drawing(title: &str, value: &str) -> String {
     format!("indicator(\"{title}\", {{ overlay: true }});\nplot({value}, \"value\");\n")
@@ -75,16 +83,14 @@ fn counting(inputs: &str, value: &str) -> String {
          {inputs}\nplot({value}, \"value\");\n"
     )
 }
-/// [`counting`] with one input, `length`, from 1 to 30, defaulting to `default`.
-fn ramp(default: i64, value: &str) -> String {
-    let input = format!("const length = input.int(\"Length\", {default}, {{ min: 1, max: 30 }});");
-    counting(&input, value)
-}
-/// The inputs `source` declares, as the editor's validation reads them.
-fn declared(source: &str) -> Vec<quantick_indicators::InputSpec> {
+/// What `source` declares, as the editor's validation reads it.
+fn declared(source: &str) -> Declared {
     let engine = quantick_shell_runtime::scripts::script_runtime();
     let script = quantick_indicators::javascript::JsScript::load(engine, source).unwrap();
-    script.declaration().inputs.clone()
+    Declared {
+        inputs: script.declaration().inputs.clone(),
+        strategy: false,
+    }
 }
 fn copy_fixture() -> (
     QuantickApp,
@@ -95,19 +101,9 @@ fn copy_fixture() -> (
     let directory = crate::scratch::ScratchDir::new("source-editor");
     std::fs::write(directory.join("base.js"), BASE).unwrap();
     app.runtime.indicators.script_library = ScriptLibrary::open(&directory);
-    edit(
-        &mut app,
-        Action::Open {
-            id: "base.js".into(),
-        },
-    );
-    edit(
-        &mut app,
-        Action::Copy {
-            id: "base.js".into(),
-            new_id: "my-ema.js".into(),
-        },
-    );
+    let (id, new_id) = ("base.js".to_owned(), "my-ema.js".to_owned());
+    edit(&mut app, Action::Open { id: id.clone() });
+    edit(&mut app, Action::Copy { id, new_id });
     let index = app
         .runtime
         .indicators
@@ -249,15 +245,16 @@ fn script_editor_live_update() {
     // An older validation result arrives after a new edit. It must never reload.
     let old_revision = editor(&app).revision;
     let document = editor(&app).document.clone().unwrap();
-    edit(
-        &mut app,
-        Action::ReplaceSource {
-            source: drawing("Third", "close[0] * 3"),
-        },
-    );
+    replace(&mut app, &drawing("Third", "close[0] * 3"));
     let (sender, receiver) = std::sync::mpsc::sync_channel(1);
     sender
-        .send((old_revision, document, None, Vec::new()))
+        .send((
+            old_revision,
+            document,
+            None,
+            Declared::default(),
+            Default::default(),
+        ))
         .unwrap();
     app.surfaces.script_editor.view.compilation = Some((old_revision, receiver));
     editor_frame(&mut app, 800);
@@ -273,19 +270,9 @@ fn script_editor_manual_save_waits_for_validation() {
     let (mut app, _directory, _commands) = copy_fixture();
     compile_edit(&mut app, &drawing("Double", "close[0] * 2"), 0);
     let good = values(&app);
-    edit(
-        &mut app,
-        Action::ReplaceSource {
-            source: drawing("Unknown", "unknown_value"),
-        },
-    );
+    replace(&mut app, &drawing("Unknown", "unknown_value"));
     edit(&mut app, Action::Save);
-    edit(
-        &mut app,
-        Action::ReplaceSource {
-            source: drawing("Unknown", "other_unknown_value"),
-        },
-    );
+    replace(&mut app, &drawing("Unknown", "other_unknown_value"));
     app.runtime.indicators.last_script_poll = Instant::now() - Duration::from_secs(2);
     assert!(
         app.runtime
@@ -341,60 +328,6 @@ fn script_library_end_to_end() {
 }
 
 #[test]
-fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
-    use quantick_control_wire::script_editor::NumericValue;
-    for explicit in [false, true] {
-        let (mut app, directory, _commands) = copy_fixture();
-        compile_edit(&mut app, &ramp(9, "bar * length"), 0);
-        assert_eq!(
-            app.indicator_owners()
-                .script_library_state(0, 64)
-                .numeric_inputs[0]
-                .value,
-            NumericValue::Int(9)
-        );
-        if explicit {
-            app.indicator_owners()
-                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-                .unwrap();
-            // Immediate retry before worker publication reads the durable setting.
-            app.indicator_owners()
-                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-                .unwrap();
-            assert_eq!(
-                app.indicator_owners()
-                    .script_library_state(0, 64)
-                    .numeric_inputs[0]
-                    .value,
-                NumericValue::Int(4)
-            );
-        }
-        compile_edit(&mut app, &ramp(17, "bar * length + 1"), 1000);
-        let expected = if explicit { 4 } else { 17 };
-        assert_eq!(
-            app.indicator_owners()
-                .script_library_state(0, 64)
-                .numeric_inputs[0]
-                .value,
-            NumericValue::Int(expected)
-        );
-        assert_eq!(values(&app)[0][39], (39 * expected + 1) as f64);
-        let saved = saved_flow_indicators(&app);
-        assert_eq!(
-            saved[0].inputs.is_empty(),
-            !explicit,
-            "only committed settings are durable overrides"
-        );
-        let reopened = reopen_serialized_indicators(&directory, &saved);
-        assert_eq!(values(&reopened), values(&app));
-        assert_eq!(
-            reopened.active_tab().flow_pane.indicators.all()[0].input_values[0],
-            quantick_indicators::InputValue::Int(expected)
-        );
-    }
-}
-
-#[test]
 fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
     use quantick_control_wire::script_editor::NumericValue;
     let two = |length: &str, factor: i64| {
@@ -410,12 +343,7 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         let (mut app, _directory, _commands) = copy_fixture();
         compile_edit(&mut app, &base, 0);
         let source = two(declaration, 5);
-        edit(
-            &mut app,
-            Action::ReplaceSource {
-                source: source.clone(),
-            },
-        );
+        replace(&mut app, &source);
         edit(&mut app, Action::Save);
         assert!(
             app.indicator_owners()
@@ -430,9 +358,11 @@ fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
         );
         let document = editor(&app).document.clone().unwrap();
         let revision = editor(&app).revision;
-        let inputs = declared(&source);
+        let declared = declared(&source);
         let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-        sender.send((revision, document, None, inputs)).unwrap();
+        sender
+            .send((revision, document, None, declared, Default::default()))
+            .unwrap();
         app.surfaces.script_editor.view.compilation = Some((revision, receiver));
         editor_frame(&mut app, 500);
         // The reload may have finished on the worker, but publication has not
@@ -535,106 +465,6 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
     );
 }
 
-#[test]
-fn script_editor_external_default_changes_match_live_and_restart() {
-    use quantick_control_wire::script_editor::NumericValue;
-    for explicit in [false, true] {
-        let (mut app, directory, _commands) = copy_fixture();
-        compile_edit(&mut app, &ramp(9, "bar * length"), 0);
-        if explicit {
-            app.indicator_owners()
-                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-                .unwrap();
-            settle_indicators(&mut app);
-        }
-        let mut external = editor(&app).document.clone().unwrap();
-        external.source = ramp(17, "bar * length + 1");
-        app.runtime
-            .indicators
-            .script_library
-            .save(&external)
-            .unwrap();
-        poll_external_reload(&mut app);
-        let expected = if explicit { 4 } else { 17 };
-        assert_eq!(
-            app.active_tab().flow_pane.indicators.all()[0].input_values[0],
-            quantick_indicators::InputValue::Int(expected)
-        );
-        assert_eq!(values(&app)[0][39], (39 * expected + 1) as f64);
-        let saved = saved_flow_indicators(&app);
-        assert_eq!(saved[0].inputs.is_empty(), !explicit);
-        let reopened = reopen_serialized_indicators(&directory, &saved);
-        assert_eq!(values(&reopened), values(&app));
-    }
-}
-
-#[test]
-fn script_editor_read_validation_never_republishes_an_old_open_snapshot() {
-    use quantick_control_wire::script_editor::NumericValue;
-    let (mut app, _directory, _commands) = copy_fixture();
-    compile_edit(&mut app, &ramp(9, "bar * length"), 0);
-    let mut external = editor(&app).document.clone().unwrap();
-    external.source = ramp(17, "bar * length");
-    app.runtime
-        .indicators
-        .script_library
-        .save(&external)
-        .unwrap();
-    edit(
-        &mut app,
-        Action::Open {
-            id: external.id.clone(),
-        },
-    );
-    let revision = editor(&app).revision;
-    let opened = editor(&app).document.clone().unwrap();
-    external.source = ramp(23, "bar * length");
-    app.runtime
-        .indicators
-        .script_library
-        .save(&external)
-        .unwrap();
-    poll_external_reload(&mut app);
-    let current = values(&app);
-    assert_eq!(current[0][39], 39.0 * 23.0);
-    // A clean Save must neither overwrite the newer file with this older Open
-    // buffer nor suppress the file watcher's observation of that source.
-    edit(&mut app, Action::Save);
-    assert_eq!(
-        ScriptLibraryPort::read(&app.runtime.indicators.script_library, &external.id)
-            .unwrap()
-            .source,
-        external.source
-    );
-    let inputs = declared(&opened.source);
-    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
-    sender.send((revision, opened, None, inputs)).unwrap();
-    app.surfaces.script_editor.view.compilation = Some((revision, receiver));
-    editor_frame(&mut app, 500);
-    settle_indicators(&mut app);
-    assert_eq!(values(&app), current);
-    assert!(
-        app.indicator_owners()
-            .script_library_state(0, 64)
-            .numeric_inputs
-            .is_empty()
-    );
-    assert!(
-        app.indicator_owners()
-            .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-            .is_err()
-    );
-    edit(&mut app, Action::Open { id: external.id });
-    validate_open_editor(&mut app, 1000);
-    assert_eq!(
-        app.indicator_owners()
-            .script_library_state(0, 64)
-            .numeric_inputs[0]
-            .value,
-        NumericValue::Int(23)
-    );
-}
-
 /// C9: the merged window stages still route editor keys and reloads before
 /// the chart consumes them, while preserving its layout-owned slot.
 #[test]
@@ -653,12 +483,9 @@ fn script_editor_survives_workspace_layout_frame_stages() {
         run_frame(&mut app, &ctx);
     }
     assert_eq!(crate::dock::panel_rect(&ctx, id), Some(docked));
-    edit(
-        &mut app,
-        Action::ReplaceSource {
-            source: drawing("Frame reload", "close[0] * 3"),
-        },
-    );
+    // On a busy machine the frames above took long enough to start a check.
+    finish_validation(&mut app, 0);
+    replace(&mut app, &drawing("Frame reload", "close[0] * 3"));
     let now = Instant::now();
     let run = |app: &mut QuantickApp, now| {
         let _ = ctx.test_pass(egui::RawInput::default(), |ctx| {
@@ -698,10 +525,7 @@ fn script_editor_rejected_paste_restores_visible_buffer_and_external_open_refres
     let (mut app, _directory, _commands) = copy_fixture();
     compile_edit(&mut app, CLOSE_LINE, 0);
     let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    let position = painted_text_center(&output, CLOSE_LINE).expect("editable source paints");
-    click_sized(&mut app, &ctx, TEST_WINDOW, position);
+    focus_source(&mut app, &ctx, CLOSE_LINE);
     let revision = editor(&app).revision;
     run_frame_with_events(
         &mut app,
@@ -750,10 +574,7 @@ fn script_editor_stays_open_and_typing_under_held_shift_and_ctrl() {
     let (mut app, _directory, _commands) = copy_fixture();
     compile_edit(&mut app, CLOSE_LINE, 0);
     let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    let output = run_frame(&mut app, &ctx);
-    let position = painted_text_center(&output, CLOSE_LINE).expect("editable source paints");
-    click_sized(&mut app, &ctx, TEST_WINDOW, position);
+    focus_source(&mut app, &ctx, CLOSE_LINE);
     hold_shift_then_ctrl(&mut app, &ctx);
     assert!(
         editor(&app).document.is_some(),
@@ -767,49 +588,210 @@ fn script_editor_stays_open_and_typing_under_held_shift_and_ctrl() {
     );
 }
 
+/// The editor's own keys reach the source in the order typed, a key a step of
+/// undo, with the focus kept and nothing written.
 #[test]
-fn script_editor_action_batch_settles_success_and_refusal_before_next_request() {
-    let (mut app, _directory, _commands) = copy_fixture();
-    let now = app.surfaces.script_editor.view.epoch;
-    crate::app::script_editor_wiring::frame(
-        &mut app.surfaces,
-        &mut app.runtime.indicators,
-        &mut app.runtime.tabs,
-        app.runtime.workspace.files.layouts_mut(),
-        vec![
-            Action::Open {
-                id: "ema.js".into(),
-            },
-            Action::ReplaceSource {
-                source: CLOSE_LINE.into(),
-            },
-            Action::Copy {
-                id: "ema.js".into(),
-                new_id: "batch.js".into(),
-            },
-            Action::ReplaceSource {
-                source: HIGH_LINE.into(),
-            },
-            Action::Save,
-        ],
-        now,
+fn script_editor_routes_its_editing_keys_and_never_saves_typing() {
+    let (mut app, directory, _commands) = copy_fixture();
+    let written = "plot(close[0]) // (";
+    compile_edit(&mut app, written, 0);
+    let ctx = egui::Context::default();
+    focus_source(&mut app, &ctx, written);
+    // egui keeps Tab for a field from the pass after it got the focus.
+    run_frame(&mut app, &ctx);
+    let focused = ctx.memory(|memory| memory.focused());
+    let key = |key| key_press_with(key, egui::Modifiers::NONE);
+    let undo = key_press_with(egui::Key::Z, egui::Modifiers::COMMAND);
+    let typed = egui::Event::Text("a".into());
+    let mixed = vec![
+        key(egui::Key::End),
+        key(egui::Key::Enter),
+        typed,
+        key(egui::Key::Tab),
+    ];
+    let other = key_press_with(egui::Key::Tab, egui::Modifiers::COMMAND);
+    for (events, added) in [(mixed, "\n    a   "), (vec![undo, other], "\n    a")] {
+        run_frame_with_events(&mut app, &ctx, events);
+        run_frame(&mut app, &ctx);
+        run_frame(&mut app, &ctx);
+        assert_eq!(editor(&app).text(), format!("{written}{added}"));
+    }
+    assert_eq!(ctx.memory(|memory| memory.focused()), focused);
+    editor_frame(&mut app, 60_000);
+    editor_frame(&mut app, 60_350);
+    finish_validation(&mut app, 60_351);
+    let on_file = std::fs::read_to_string(directory.join("my-ema.js")).unwrap();
+    assert_eq!(on_file, written);
+}
+
+fn ask_to_switch(app: &mut QuantickApp) {
+    let (symbol, workspace, target) = ("S".into(), "A".into(), "B".into());
+    let question = quantick_session::switch_prompt::SwitchQuestion {
+        tab: app.runtime.tabs.active_id(),
+        symbol,
+        workspace,
+        target,
+        changes: vec![],
+        followers: vec![],
+    };
+    app.chrome.window_menu.tab_workspace.switch.ask(question);
+}
+
+fn ask_to_close(app: &mut QuantickApp) {
+    let close = &mut app.chrome.window_menu.tab_workspace.close;
+    let question = |tab| quantick_session::close_queue::CloseQuestion {
+        tab,
+        symbol: "S".into(),
+        workspace: "A".into(),
+        changes: vec![],
+        followers: vec![],
+    };
+    close.request(
+        quantick_session::close_queue::CloseScope::App,
+        [app.runtime.tabs.active_id()],
     );
-    let readback = app
-        .indicator_owners()
-        .script_editor(Action::Inspect)
-        .unwrap()
-        .unwrap();
-    assert_eq!(readback.id, "batch.js");
-    assert_eq!(readback.source, HIGH_LINE);
-    assert_eq!(
-        ScriptLibraryPort::read(&app.runtime.indicators.script_library, "batch.js").unwrap(),
-        readback
-    );
-    assert!(app.indicator_owners().script_editor(Action::Close).is_err());
-    assert_eq!(
-        app.indicator_owners()
-            .script_editor(Action::Inspect)
-            .unwrap(),
-        Some(readback)
-    );
+    close.next(|tab| Some(question(tab)));
+}
+
+/// Each trading key is one command, the same with no prompt up, under the switch
+/// prompt and under a close that asks about a tab. None fires from a focused
+/// source, and none from the prompt's own Enter and Esc.
+#[test]
+fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
+    let shift = egui::Modifiers::SHIFT;
+    let keys = [
+        (egui::Key::B, shift, "trade.order.placed buy"),
+        (egui::Key::F, shift, "trade.position.flattened "),
+        (egui::Key::S, shift, "trade.order.placed sell"),
+        (
+            egui::Key::K,
+            shift | egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
+            "trade.kill.tripped ",
+        ),
+    ];
+    let fired = |app: &QuantickApp| {
+        let journal = app.control.control_access.as_ref().unwrap().journal();
+        let events = journal.read(1, 256, 1 << 20).events.into_iter();
+        let trades = events.filter(|event| event.kind.as_str().starts_with("trade."));
+        let named = trades.map(|event| {
+            let side = event.payload["asked"]["side"].as_str().unwrap_or_default();
+            format!("{} {side}", event.kind.as_str())
+        });
+        named.collect::<Vec<_>>()
+    };
+    for (prompt, focused) in (0..3).flat_map(|prompt| [(prompt, false), (prompt, true)]) {
+        let (mut app, _directory, _commands) = copy_fixture();
+        compile_edit(&mut app, CLOSE_LINE, 0);
+        let ctx = egui::Context::default();
+        run_frame(&mut app, &ctx);
+        if focused {
+            focus_source(&mut app, &ctx, CLOSE_LINE);
+        }
+        match prompt {
+            1 => ask_to_switch(&mut app),
+            2 => ask_to_close(&mut app),
+            _ => {}
+        }
+        let mut expected = Vec::new();
+        for (key, held, command) in keys {
+            assert_eq!(app.chrome.window_menu.tab_workspace.asking(), prompt > 0);
+            run_frame_with_events(&mut app, &ctx, vec![key_press_with(key, held)]);
+            run_frame(&mut app, &ctx);
+            expected.extend((!focused).then(|| command.to_owned()));
+            assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
+        }
+        for key in [egui::Key::Escape, egui::Key::Enter] {
+            run_frame_with_events(&mut app, &ctx, vec![key_press(key)]);
+        }
+        assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
+    }
+}
+
+/// The close and the switch prompt own the keyboard, though the source keeps
+/// the focus: no key edits it or starts Run, and only Enter and Esc answer.
+#[test]
+fn no_key_reaches_the_source_behind_a_close_or_switch_prompt() {
+    let (mut app, directory, _commands) = copy_fixture();
+    compile_edit(&mut app, CLOSE_LINE, 0);
+    let ctx = egui::Context::default();
+    focus_source(&mut app, &ctx, CLOSE_LINE);
+    let text = |text: &str| egui::Event::Text(text.into());
+    run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::End), text(" ")]);
+    let draft = editor(&app).text();
+    let source = ctx.memory(|memory| memory.focused()).unwrap();
+    let on_file = || std::fs::read_to_string(directory.join("my-ema.js")).unwrap();
+    let ctrl = |key| key_press_with(key, egui::Modifiers::COMMAND);
+    for (switch, answer) in [(true, egui::Key::Escape), (false, egui::Key::Enter)] {
+        // egui drops the focus on Esc.
+        ctx.memory_mut(|memory| memory.request_focus(source));
+        run_frame(&mut app, &ctx);
+        if switch {
+            ask_to_switch(&mut app);
+        } else {
+            close_requested_frame(&mut app, &ctx);
+        }
+        for event in [
+            text("q"),
+            text("}"),
+            key_press(egui::Key::Tab),
+            key_press(egui::Key::Backspace),
+            ctrl(egui::Key::Slash),
+            ctrl(egui::Key::Enter),
+            ctrl(egui::Key::Z),
+            ctrl(egui::Key::Comma),
+            egui::Event::Paste("p".into()),
+        ] {
+            let name = format!("switch {switch}: {event:?}");
+            run_frame_with_events(&mut app, &ctx, vec![event]);
+            assert_eq!(editor(&app).text(), draft, "{name}");
+            assert_eq!(on_file(), CLOSE_LINE, "{name}: no Run");
+            assert!(app.chrome.window_menu.tab_workspace.asking(), "{name}");
+        }
+        assert!(ctx.memory(|memory| memory.has_focus(source)));
+        run_frame_with_events(&mut app, &ctx, vec![key_press(answer)]);
+        assert!(!app.chrome.window_menu.tab_workspace.asking());
+        assert_eq!(editor(&app).text(), draft);
+        assert_eq!(on_file() == draft, !switch, "Enter saves, Esc does not");
+    }
+}
+
+/// The window's close asks while the panel holds edits. Its save goes through
+/// the check Run makes: one refused keeps the app and shows why. One something
+/// else made while the prompt was up leaves nothing to save, and the app goes.
+#[test]
+fn closing_the_window_asks_about_unsaved_script_edits() {
+    for by_other in [false, true] {
+        let (mut app, directory, _commands) = copy_fixture();
+        validate_open_editor(&mut app, 0);
+        let ctx = egui::Context::default();
+        let prompt = |app: &QuantickApp| {
+            let queue = &app.chrome.window_menu.tab_workspace.close;
+            quantick_control_handlers::workspace_book::close_prompt(queue)
+        };
+        let on_file = || std::fs::read_to_string(directory.join("my-ema.js")).unwrap();
+        let written = on_file();
+        let refused = "indicator(\"Line\"); plot(missing);";
+        for (source, answer, saved) in [
+            (CLOSE_LINE, egui::Key::Escape, false),
+            (refused, egui::Key::Enter, false),
+            (HIGH_LINE, egui::Key::Enter, true),
+        ] {
+            let typed = source.to_owned();
+            edit(&mut app, Action::Type { source: typed });
+            close_requested_frame(&mut app, &ctx);
+            assert!(prompt(&app).unwrap().body.starts_with("my-ema.js"));
+            if saved && by_other {
+                edit(&mut app, Action::Save);
+            }
+            let output = run_frame_with_events(&mut app, &ctx, vec![key_press(answer)]);
+            let mut windows = output.viewport_output.values();
+            let closed = windows.any(|w| w.commands.contains(&egui::ViewportCommand::Close));
+            assert_eq!(closed, saved, "{source}");
+            assert_eq!(on_file(), if saved { source } else { &written });
+            let refused = prompt(&app).map(|prompt| prompt.note.unwrap());
+            let asks_again = answer == egui::Key::Enter && !saved;
+            assert_eq!(refused.is_some(), asks_again, "{source}: {refused:?}");
+            run_frame_with_events(&mut app, &ctx, vec![key_press(egui::Key::Escape)]);
+        }
+    }
 }

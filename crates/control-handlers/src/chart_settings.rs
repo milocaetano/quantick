@@ -145,7 +145,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         id: "appearance.dialog.toggle",
         title: "Open the chart settings on the Candles tab — candles, canvas, grid",
         keys: &[(Source::MenuEntry, "Appearance…")],
-        mapping: Mapping::Capabilities(&["chart.settings.set"]),
+        mapping: Mapping::Capabilities(&["settings.appearance.open", "chart.settings.set"]),
     },
     UiBehaviour {
         id: "appearance.candle_presets",

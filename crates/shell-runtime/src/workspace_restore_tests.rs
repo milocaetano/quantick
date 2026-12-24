@@ -8,11 +8,13 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_engine::civil::TzOffset;
 use quantick_session::tab::test_support::FakePort;
 use quantick_stores::config::{AppConfig, DeclaredLayout, ProviderKind};
-use quantick_stores::ui_state::{
-    self, SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab, Workspace,
+use quantick_stores::ui_state;
+use quantick_workspace::arrangement_document::{
+    SavedChrome, SavedDockTab, SavedFocus, SavedRailDock, SavedTab,
 };
 use quantick_workspace::canvas_layout::CanvasLayout;
 use quantick_workspace::dock::DockTab;
+use quantick_workspace::workspace_document::Workspace;
 
 use crate::arrangement_adapter::arrangement_adapter_tests::Desk;
 
