@@ -367,7 +367,7 @@ pub enum VenueNotice {
     AccountChanged,
     /// The venue's account cannot be traded from here; the sentence says why.
     AccountRefused(&'static str),
-    /// An action was sent but its answer was lost with the link, and
+    /// An action was sent but its answer was lost or not clear, and
     /// resending it could repeat it. Its outcome is whatever the venue's own
     /// state shows next, never assumed.
     OutcomeUnknown { id: Option<OrderId> },
@@ -416,7 +416,7 @@ impl std::fmt::Display for VenueNotice {
             Self::AccountRefused(sentence) => f.write_str(sentence),
             Self::OutcomeUnknown { id: Some(id) } => write!(
                 f,
-                "the answer for order {id} was lost with the link - check the broker's state before acting again"
+                "no clear answer for order {id}: it may be live at the broker - check the terminal before acting again"
             ),
             Self::OutcomeUnknown { id: None } => write!(
                 f,

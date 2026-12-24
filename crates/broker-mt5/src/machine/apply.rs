@@ -139,6 +139,7 @@ impl BrokerCore {
         let id = match pending {
             Pending::Watch | Pending::Halt | Pending::Resume => return,
             Pending::Submit(id) => {
+                self.doubt_order(id, 0);
                 self.remove_own(id);
                 self.cancel_on_ack.remove(&id);
                 Some(id)
@@ -160,6 +161,7 @@ impl BrokerCore {
     /// Take an own order out of the working list or the in-flight entries.
     fn remove_own(&mut self, id: OrderId) -> Option<Order> {
         self.ids.retired.insert(id);
+        self.doubts.sent.remove(&id);
         self.forget_submit(id);
         if let Some(index) = self.working.iter().position(|order| order.id == id) {
             return Some(self.working.remove(index));
@@ -179,40 +181,31 @@ impl BrokerCore {
             return Vec::new();
         };
         // A reply nobody is waiting for — a repeat of one already handled —
-        // changes nothing. That is the other half of the bridge's memory.
+        // changes nothing but a doubt about its order. That is the other half
+        // of the bridge's memory.
         let Some(request) = self.requests.remove(&number) else {
-            return Vec::new();
+            return self.late_answer(reply);
         };
         if (self.deals.reread.as_ref()).is_some_and(|reread| reread.answer == number) {
             self.deals.reread = None;
             self.deals.relisted = true;
         }
         if reply.unknown {
+            if let Pending::Submit(id) = request.pending {
+                // Never executed, and never will be: it is not live.
+                self.doubts.sent.remove(&id);
+            }
             let mut events = Vec::new();
             self.abandon(request.pending, &mut events);
             return events;
         }
         // The bridge's latch refused it: this side is latched too.
-        let kill = reply.code.as_deref() == Some(wire::KILL_HALTED);
-        self.kill.latched |= kill;
-        let refusal = if kill {
-            RejectReason::KillHalted
-        } else {
-            RejectReason::Venue {
-                code: reply.retcode,
-                message: VenueText::new(
-                    reply
-                        .comment
-                        .as_deref()
-                        .or(reply.error.as_deref())
-                        .unwrap_or_default(),
-                ),
-                request: request.pending.request(),
-            }
-        };
+        self.kill.latched |= reply.code.as_deref() == Some(wire::KILL_HALTED);
+        let refusal = refusal(reply, request.pending.request());
         let ok = accepted(reply.retcode);
         let unticketed = ok && reply.order == 0;
-        if unsure(reply) || (unticketed && matches!(request.pending, Pending::Close { .. })) {
+        let unsure = unsure(reply);
+        if unsure || (unticketed && matches!(request.pending, Pending::Close { .. })) {
             self.doubt_answer(&request.pending);
         }
         let mut events = Vec::new();
@@ -247,9 +240,14 @@ impl BrokerCore {
                 }
             }
             Pending::Submit(id) => {
+                events.push(if unsure {
+                    self.doubt_order(id, reply.order);
+                    VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: Some(id) })
+                } else {
+                    VenueEvent::Rejected(refusal)
+                });
                 self.remove_own(id);
                 self.cancel_on_ack.remove(&id);
-                events.push(VenueEvent::Rejected(refusal));
             }
             Pending::Cancel { id, reason } if ok => {
                 if let Some(order) = self.remove_own(id) {
@@ -390,6 +388,7 @@ impl BrokerCore {
             let gone = self.unlisted(&state.orders);
             self.apply_closed_orders(&gone, &mut events);
         }
+        self.settle_doubts(state);
         self.note_absent(&state.orders);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
         let before = std::mem::take(&mut self.recon.elsewhere);
@@ -773,7 +772,11 @@ impl BrokerCore {
             }
         }
         let mut order = self.ids.order(deal.order);
-        if order.is_none() && !is_close && deal.magic == self.config.magic {
+        if order.is_none()
+            && !is_close
+            && deal.magic == self.config.magic
+            && !self.is_doubted(deal.comment.as_deref())
+        {
             order = self.claim_unticketed_entry(side, deal.order);
         }
         let ours = deal.magic == self.config.magic
@@ -939,6 +942,19 @@ fn unattributed(
         reason: deal.reason.replace(char::is_control, " "),
         pnl_points,
     })
+}
+
+/// Why the terminal, or the bridge before it, refused `request`, in its words.
+pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectReason {
+    if reply.code.as_deref() == Some(wire::KILL_HALTED) {
+        return RejectReason::KillHalted;
+    }
+    let words = reply.comment.as_deref().or(reply.error.as_deref());
+    RejectReason::Venue {
+        code: reply.retcode,
+        message: VenueText::new(words.unwrap_or_default()),
+        request,
+    }
 }
 
 fn broker_order(

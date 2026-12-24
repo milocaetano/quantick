@@ -599,6 +599,7 @@ class ExecSession(TransportMixin):
             "sl": self.optional_price(float(o.sl)),
             "tp": self.optional_price(float(o.tp)),
             "magic": int(o.magic),
+            "comment": str(getattr(o, "comment", "")),
             "time_setup_msc": int(o.time_setup_msc),
         }
 
@@ -635,6 +636,7 @@ class ExecSession(TransportMixin):
                     "volume": _volume_text(float(d.volume)),
                     "price": self.price(float(d.price)),
                     "magic": int(d.magic),
+                    "comment": str(getattr(d, "comment", "")),
                     "time_msc": int(d.time_msc),
                 }
             )

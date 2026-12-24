@@ -17,6 +17,7 @@
 //! rather than as fact.
 
 mod apply;
+mod doubt;
 mod exit;
 mod left;
 mod reread;
@@ -25,7 +26,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Side, Trade};
 use quantick_trading::reconcile::{
-    ACCOUNT_UNREAD, Mismatch, Persisting, ReconcileReport, UNRECONCILED,
+    ACCOUNT_UNREAD, Mismatch, ORDER_IN_DOUBT, Persisting, ReconcileReport, UNRECONCILED,
 };
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
@@ -260,6 +261,8 @@ pub struct BrokerCore {
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
     loose: exit::Loose,
+    /// New orders nobody knows the fate of ([`doubt`]).
+    doubts: doubt::Doubts,
     /// The last state carried a deal and the position from before it: the
     /// bridge reads the position first. The next state is whole.
     torn: bool,
@@ -416,6 +419,7 @@ impl BrokerCore {
             close_tickets: BTreeSet::new(),
             exit: None,
             loose: exit::Loose::default(),
+            doubts: doubt::Doubts::default(),
             torn: false,
             unbooked: Decimal::ZERO,
             deals: DealCursor::default(),
@@ -449,7 +453,8 @@ impl BrokerCore {
 
     /// Why a new entry would be refused right now, if it would: everything
     /// [`Self::write_block`] says, plus another program's exposure on the
-    /// symbol, which a netting account would merge an entry into.
+    /// symbol, which a netting account would merge an entry into, and an own
+    /// order that may be live unseen.
     #[must_use]
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
@@ -457,6 +462,7 @@ impl BrokerCore {
             .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
             .or_else(|| self.exit_waits().then_some(EXIT_WAITS))
+            .or_else(|| self.in_doubt().next().map(|_| ORDER_IN_DOUBT))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
     }
 
@@ -517,6 +523,7 @@ impl BrokerCore {
             EntryKind::Limit => "limit",
             EntryKind::Stop => "stop",
         };
+        self.note_sent(&order, self.request_id(self.next_request));
         self.queue(
             Pending::Submit(id),
             &Request::Submit {
@@ -820,6 +827,7 @@ impl BrokerCore {
         self.forget_unsettled();
         self.deals = DealCursor::default();
         self.has_state = false;
+        self.recon.revision += 1;
         // `booked` restarts at the next first state, or comes back with a kept
         // view; `elsewhere` is account-wide.
         self.recon.persisting = Persisting::default();
@@ -887,10 +895,15 @@ impl BrokerCore {
         Some(alive.saturating_add(STALE_AFTER_MS))
     }
 
+    /// A request's id, and the comment the broker keeps on its order.
+    fn request_id(&self, number: u64) -> String {
+        format!("{}-{number}", self.config.session_tag)
+    }
+
     fn queue(&mut self, pending: Pending, request: &Request) {
         let number = self.next_request;
         self.next_request = self.next_request.saturating_add(1);
-        let id = format!("{}-{number}", self.config.session_tag);
+        let id = self.request_id(number);
         let line = request.encode(
             &id,
             Stamp {
@@ -1069,8 +1082,9 @@ impl BrokerCore {
     }
 
     pub fn reconcile_report(&self) -> ReconcileReport {
+        let doubted = self.in_doubt().chain(&self.recon.unreconciled);
         ReconcileReport {
-            mismatches: self.recon.unreconciled.clone(),
+            mismatches: doubted.cloned().collect(),
             acked: self.recon.acked.clone(),
             account_unread: self.account_unread(),
             paused: self.recon.paused,
@@ -1089,6 +1103,7 @@ impl BrokerCore {
         }
         self.recon.booked += deltas.sum::<Decimal>();
         self.recon.acked.extend(fresh);
+        self.ack_doubts();
         Ok(())
     }
 

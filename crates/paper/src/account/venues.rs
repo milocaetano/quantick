@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use quantick_engine::Trade;
 use quantick_sim::history;
+use quantick_trading::reconcile::{Mismatch, MismatchKind};
 use quantick_trading::{
     Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, ClosedTrade, Command, FillCosts, Order,
     OrderId, OrderIntent, RejectReason, TradeMode, TradeOrigin, TradingVenue, VenueEvent,
@@ -840,7 +841,13 @@ impl PaperAccount {
         let venue = self.broker().ok_or("no broker venue on this chart")?;
         let (report, stamp_ms) = (venue.reconcile(), venue.mark_timestamp_ms());
         report.ack_block(revision).map_or(Ok(()), Err)?;
-        let row = |m| ADJUSTED.to_owned() + &serde_json::to_string(m).unwrap_or_default() + "\n";
+        let row = |m: &Mismatch| {
+            let lead = match m.kind {
+                MismatchKind::OrderInDoubt { .. } => DOUBT_ACKED,
+                _ => ADJUSTED,
+            };
+            lead.to_owned() + &serde_json::to_string(m).unwrap_or_default() + "\n"
+        };
         let rows: String = report.unacked().map(row).collect();
         let stamp_ms = stamp_ms.ok_or("no broker time yet to name the journal by")?;
         if !rows.is_empty() && !self.append_broker(stamp_ms, &rows) {
@@ -934,5 +941,6 @@ fn notices_of(events: &[VenueEvent]) -> Vec<VenueNotice> {
         .collect()
 }
 
+const DOUBT_ACKED: &str = "# order with no clear answer acknowledged, outcome not known here: ";
 const ADJUSTED: &str =
     "# unattributed broker adjustment acknowledged, P&L unknown without a price, quantity only: ";

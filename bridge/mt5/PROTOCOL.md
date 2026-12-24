@@ -747,9 +747,12 @@ with an `error` when the file could not be removed.
 
 `retcode` and `comment` are the terminal's, verbatim; quantick decides which
 codes mean success (10008 placed, 10009 done, 10010 partial, 10025 no
-changes) and shows any other comment to the trader as written. `retcode`
-`null` means the bridge refused before asking the terminal, and `error` says
-why. `order` is the broker ticket quantick shows on the order from then on.
+changes), which are a sure refusal (the list is `REFUSED_RETCODES` in
+`crates/broker-mt5/src/machine/exit.rs`), and that any other leaves the outcome
+unknown. `retcode` `null` means the bridge refused before asking the terminal,
+or `order_send` returned nothing (`error` starts with `order_send returned
+nothing` and the `last_error` code); an `error` quantick does not know is an
+unknown outcome too. `order` is the broker ticket quantick shows on the order from then on.
 
 ### Idempotency
 
@@ -792,6 +795,9 @@ every reply, and at least every two seconds.
   quantick treats any magic other than its own as another program's, shows it,
   never touches it, and refuses new entries while it exists. An order's `kind`
   is `market`, `limit`, `stop`, `stop_limit` or `close_by`.
+- An order and a deal carry their `comment`, the id of the request that placed
+  them: how an order with no clear answer is found again. Optional: without it
+  such an order is found by its ticket, or acknowledged by the trader.
 - `deals` — trade deals on the symbol not yet pushed on this connection
   (`entry` `in`/`out`/`inout`/`out_by`; `reason` `client`, `expert`, `sl`,
   `tp`, ...). A new connection pushes the recent history again; quantick dedups
