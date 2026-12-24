@@ -83,20 +83,41 @@ fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_with_the_li
     day.fill_the_one_close();
 }
 
-/// The link is read before the first state: the lock's one attempt is blocked
-/// in between, nothing is sent, and the popup says to close by hand.
+/// The link is read before the first state: the close waits for the state.
 #[test]
-fn a_limit_crossed_in_a_long_outage_is_said_when_the_state_comes_after_the_link() {
+fn a_limit_crossed_in_a_long_outage_closes_once_when_the_state_comes_after_the_link() {
     let mut day = Day::after_an_outage(PAST_THE_LIMIT);
-    let _ = day.at(WIN).take_lock_close();
-    day.second(false);
-    let _ = day.at(WIN).take_lock_close();
     for _ in 0..3 {
-        day.second(true);
+        day.second(false);
         day.charts.print(WIN, PAST_THE_LIMIT);
+        assert_eq!(day.closes(), 0, "nothing is read yet");
     }
-    assert_eq!(day.closes(), 0, "the attempt was spent");
-    let open = day.at(WIN).take_lock_close().expect("said");
-    assert_eq!(open.title, "REAL: WINZ26 is still open");
-    assert!(open.message.contains("close it by hand"), "{open:?}");
+    day.second(true);
+    day.fill_the_one_close();
+}
+
+/// Another login is in when the link is back: it gets nothing, and the close
+/// is still there for the first one.
+#[test]
+fn a_close_due_on_one_login_waits_while_another_is_in() {
+    for state_with_the_link in [true, false] {
+        let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+        let _ = day.at(WIN).take_lock_close();
+        day.exchange.other_login = true;
+        day.second(state_with_the_link);
+        for _ in 0..5 {
+            day.second(true);
+            day.charts.print(WIN, PAST_THE_LIMIT);
+        }
+        assert_eq!(day.closes(), 0, "{:?}", day.exchange.log);
+        let other = day.at(WIN).take_lock_close().expect("said");
+        assert!(other.message.contains("was not sent"), "{other:?}");
+        day.exchange.bridge.disconnect();
+        day.second(false);
+        day.exchange.other_login = false;
+        day.exchange.bridge.connect("bridge-1");
+        day.second(state_with_the_link);
+        day.second(true);
+        day.fill_the_one_close();
+    }
 }

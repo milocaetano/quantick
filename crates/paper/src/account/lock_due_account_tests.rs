@@ -1,0 +1,115 @@
+// A flatten the lock could not send belongs to the account it fired on: it
+// waits for that one however long the outage, and goes to no other.
+
+use quantick_trading::{LinkState, VenueNotice};
+
+use super::*;
+
+/// One second of frames and prints at the same price: every popup shown.
+fn second(account: &mut PaperAccount, at: i64) -> Vec<LockCloseNotice> {
+    let mut said: Vec<_> = frame(account, at * 1_000).into_iter().collect();
+    account.on_trade(&print(100 + u64::try_from(at).unwrap_or(0), 8_900));
+    said.extend(account.take_lock_close());
+    said
+}
+
+/// Long 1 on REAL past the limit, the link down since before the lock fired.
+fn fired_in_an_outage(dir: &ScratchDir) -> Held {
+    let (mut account, lock, script) = long_on(dir, TradeMode::Real);
+    script.borrow_mut().link = Some(LinkState::Lost);
+    script.borrow_mut().silent = true;
+    account.on_trade(&print(3, 8_900));
+    let waits = account.take_lock_close().expect("said while it waits");
+    assert!(waits.message.contains("nothing was sent"), "{waits:?}");
+    (account, lock, script)
+}
+
+#[test]
+fn a_close_due_on_one_account_is_not_sent_on_another_and_waits_for_its_own() {
+    for (login, server) in [(Some(7), None), (None, Some("OTHER-1"))] {
+        let dir = ScratchDir::new("account-lock-due-other-account");
+        let (mut account, _lock, script) = fired_in_an_outage(&dir);
+        {
+            let mut script = script.borrow_mut();
+            (script.login, script.server) = (login, server);
+            (script.link, script.silent) = (None, false);
+        }
+        let said: Vec<_> = (1..20).flat_map(|at| second(&mut account, at)).collect();
+        assert_eq!(script.borrow().flattens, 0, "the other account's position");
+        let [other] = said.as_slice() else {
+            panic!("said once: {said:?}");
+        };
+        assert_eq!(other.title, "REAL: the lock sent no close for LOCKX");
+        assert!(other.message.contains("51234567 at XPMT5-PRD"), "{other:?}");
+
+        {
+            let mut script = script.borrow_mut();
+            (script.login, script.server) = (Some(51_234_567), Some("XPMT5-PRD"));
+        }
+        let said = second(&mut account, 20);
+        assert_eq!(script.borrow().flattens, 1, "back on its own");
+        assert_eq!(said[0].title, "REAL: the lock tried to close LOCKX");
+        for at in 21..40 {
+            let _ = second(&mut account, at);
+        }
+        assert_eq!(script.borrow().flattens, 1, "never a second");
+    }
+}
+
+/// The link is back before the first state in all of these: what is shown is
+/// from before the outage, and the broker takes no close yet.
+#[test]
+fn a_close_due_goes_out_once_on_the_same_account_after_an_outage_of_any_length() {
+    for seconds in [0, 1, 40, 3_600] {
+        let dir = ScratchDir::new("account-lock-due-same-account");
+        let (mut account, _lock, script) = fired_in_an_outage(&dir);
+        for at in 1..=seconds {
+            let _ = second(&mut account, at);
+        }
+        script.borrow_mut().link = None;
+        for at in 1..=3 {
+            let _ = second(&mut account, seconds + at);
+        }
+        assert_eq!(script.borrow().flattens, 0, "no state was read yet");
+        script.borrow_mut().silent = false;
+        for at in 4..30 {
+            let _ = second(&mut account, seconds + at);
+            assert_eq!(script.borrow().flattens, 1, "after {seconds} s");
+        }
+    }
+}
+
+/// The link drops and is back within one frame; the limit is passed before
+/// the first state.
+#[test]
+fn a_close_due_right_after_a_short_drop_waits_for_the_first_state() {
+    let dir = ScratchDir::new("account-lock-due-short-drop");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().silent = true;
+    let dropped = VenueEvent::Notice(VenueNotice::LinkLost);
+    script.borrow_mut().said.push(dropped);
+    let _ = frame(&mut account, 0);
+    let _ = second(&mut account, 1);
+    assert_eq!(script.borrow().flattens, 0, "no state was read yet");
+    script.borrow_mut().silent = false;
+    for at in 2..20 {
+        let _ = second(&mut account, at);
+        assert_eq!(script.borrow().flattens, 1);
+    }
+}
+
+#[test]
+fn a_close_due_on_an_account_never_known_is_sent_nowhere_and_said() {
+    let dir = ScratchDir::new("account-lock-due-unknown-account");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    script.borrow_mut().link = Some(LinkState::NeverConnected);
+    account.on_trade(&print(3, 8_900));
+    let unknown = account.take_lock_close().expect("said when it fires");
+    for part in ["was not known", "nothing will be", "press Flatten"] {
+        assert!(unknown.message.contains(part), "{unknown:?}");
+    }
+    script.borrow_mut().link = None;
+    let said: Vec<_> = (1..20).flat_map(|at| second(&mut account, at)).collect();
+    assert_eq!(said, [unknown], "again once an account is there");
+    assert_eq!(script.borrow().flattens, 0, "never by guess");
+}
