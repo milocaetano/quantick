@@ -92,6 +92,8 @@ pub struct Exchange {
     pub excused: bool,
     /// A limit filled since the last state: nobody can know it yet.
     pub unread_limit: bool,
+    /// What the broker answers to every cancel, in place of doing it.
+    pub cancel_code: Option<i64>,
     halted: bool,
     processes: u32,
     /// The kill switch's own closes, and when it sweeps next.
@@ -136,6 +138,7 @@ impl Exchange {
             crossed: Vec::new(),
             excused: false,
             unread_limit: false,
+            cancel_code: None,
             halted: false,
             processes: 1,
             swept: Vec::new(),
@@ -386,6 +389,10 @@ impl Exchange {
     }
 
     fn cancel(&mut self, ticket: u64) -> Value {
+        if let Some(code) = self.cancel_code {
+            self.log.push(format!("cancel answered {code}"));
+            return json!({"retcode": code, "comment": "Not cancelled", "order": 0});
+        }
         let at = self.queue.iter().position(|order| order.ticket == ticket);
         self.log.push(format!("cancel {}", at.is_some()));
         let Some(at) = at else {

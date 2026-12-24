@@ -269,7 +269,7 @@ fn a_long_log_out_during_the_wait_drops_the_exit_aloud() {
         desk.pump(100);
         desk.exit(Exit::Flatten);
         desk.exchange.logged_out = true;
-        for _ in 0..3 {
+        for _ in 0..12 {
             desk.pump(1_000);
         }
         if link_lost {

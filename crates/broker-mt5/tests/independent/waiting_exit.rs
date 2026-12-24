@@ -3,7 +3,9 @@
 //! by then that can be another position.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_trading::{BrokerVenue, VenueEvent, VenueNotice, VenueRequest};
+use quantick_trading::{
+    BrokerVenue, RejectReason, TradingVenue, VenueEvent, VenueNotice, VenueRequest,
+};
 
 use super::desk::{Desk, Exit};
 use super::random::log;
@@ -95,6 +97,15 @@ fn happen(desk: &mut Desk, world: World) {
 
 /// `gap` milliseconds without a read of the account, `world` in the middle.
 fn away(desk: &mut Desk, how: Away, gap: i64, world: World) {
+    absent(desk, how, gap, Some(world));
+}
+
+/// The same with every order still at the exchange.
+fn away_only(desk: &mut Desk, how: Away, gap: i64) {
+    absent(desk, how, gap, None);
+}
+
+fn absent(desk: &mut Desk, how: Away, gap: i64, world: Option<World>) {
     let steps = gap / 500;
     match how {
         Away::LogOut { .. } => desk.exchange.logged_out = true,
@@ -133,7 +144,7 @@ fn away(desk: &mut Desk, how: Away, gap: i64, world: World) {
                 desk.exchange.state();
             }
         }
-        if step == steps / 2 {
+        if let Some(world) = world.filter(|_| step == steps / 2) {
             happen(desk, world);
         }
     }
@@ -184,6 +195,17 @@ fn notices(desk: &Desk) -> Vec<String> {
     }
     all.dedup();
     all
+}
+
+/// Every word of it, one line per event.
+fn words(desk: &Desk) -> Vec<String> {
+    (desk.said.iter())
+        .map(|event| match event {
+            VenueEvent::Notice(notice) => notice.to_string(),
+            VenueEvent::Rejected(reason) => format!("refused: {reason}"),
+            other => format!("{other:?}"),
+        })
+        .collect()
 }
 
 /// One waiting exit through one absence. Answers the case and its fault.
@@ -313,9 +335,17 @@ fn an_exit_beside_an_order_still_listed_waits_and_then_ends_flat() {
         desk.pump(100);
     }
     log(&format!(
-        "WAITING EXIT order listed for 20 s: waits {}, {:?}",
+        "WAITING EXIT order listed for 20 s: waits {}, closes on their way {}, entries refused with {:?}, said {:?}",
         desk.venue.exit_waits(),
-        notices(&desk)
+        desk.venue.closes_in_flight(),
+        desk.venue.entry_block(),
+        words(&desk)
+    ));
+    let before = desk.said.len();
+    desk.exit(Exit::Flatten);
+    log(&format!(
+        "WAITING EXIT pressed again: {:?}",
+        &words(&desk)[before..]
     ));
     assert!(desk.venue.exit_waits() || told(&desk), "{:?}", desk.said);
     desk.exchange.fill_all();
@@ -358,6 +388,121 @@ fn a_reverse_never_read_is_not_sent_late() {
                 if gap > 6_000 && !sent.is_empty() || sent.is_empty() && !said {
                     wrong.push(format!("{case}, {:?}", desk.said));
                 }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Back in reach before the exit is too old, beside an order still listed: it
+/// has no age from then on, and closes what that order leaves, however late.
+#[test]
+fn an_exit_back_just_in_time_is_not_dropped_later() {
+    let mut wrong = Vec::new();
+    for how in AWAYS {
+        if matches!(
+            how,
+            Away::Link {
+                same_process: false,
+                ..
+            }
+        ) {
+            continue;
+        }
+        let mut lost_from = None;
+        for gap in (3_000..7_000).step_by(500) {
+            for offset in [0, 100, 200, 300, 400] {
+                let mut desk = Desk::new(2);
+                desk.order(-4);
+                desk.pump(100);
+                desk.said.clear();
+                desk.exit(Exit::Flatten);
+                away_only(&mut desk, how, gap);
+                desk.now += offset;
+                back(&mut desk, how);
+                for _ in 0..100 {
+                    desk.pump(100);
+                }
+                let (waits, said) = (desk.venue.exit_waits(), told(&desk));
+                desk.exchange.fill_all();
+                desk.settle();
+                let (gone, end) = (gap + offset, desk.exchange.net);
+                if said {
+                    lost_from = lost_from.or(Some(gone));
+                }
+                let right = if said {
+                    !waits && end == -2
+                } else {
+                    waits && desk.flat().is_ok()
+                };
+                if !right || (gone <= 5_500 && said) || (gone >= 6_000 && !said) {
+                    wrong.push(format!(
+                        "{how:?}, {gone} ms: waits {waits}, said {said}, ends {end}, {:?}",
+                        words(&desk)
+                    ));
+                }
+            }
+        }
+        log(&format!(
+            "WAITING EXIT {how:?}: dropped from {lost_from:?} ms"
+        ));
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// The broker does not cancel the resting order: the Flatten still closes the
+/// position, the order stays shown, and that it was not cancelled is said.
+#[test]
+fn a_cancel_the_broker_refuses_holds_no_flatten_back_in_silence() {
+    let mut wrong = Vec::new();
+    for code in [10_006, 10_018, 10_029, 10_012, 10_011] {
+        for limit in [1, -1, -2] {
+            let mut desk = Desk::new(2);
+            desk.limit(limit);
+            desk.pump(100);
+            desk.exchange.cancel_code = Some(code);
+            desk.said.clear();
+            desk.exit(Exit::Flatten);
+            let pressed = desk.now;
+            let mut flat_after = None;
+            for _ in 0..200 {
+                desk.pump(100);
+                while let Some(at) = (desk.exchange.queue.iter()).position(|order| order.close) {
+                    desk.exchange.fill(at, i64::MAX);
+                }
+                if desk.exchange.net == 0 && flat_after.is_none() {
+                    flat_after = Some(desk.now - pressed);
+                }
+            }
+            let shown = desk.venue.working_orders().len();
+            let of_cancel = |event: &VenueEvent| match event {
+                VenueEvent::Notice(VenueNotice::OutcomeUnknown { request, .. })
+                | VenueEvent::Rejected(
+                    RejectReason::Unclear { request, .. }
+                    | RejectReason::Venue {
+                        request: Some(request),
+                        ..
+                    },
+                ) => *request == VenueRequest::Cancel,
+                _ => false,
+            };
+            let said = desk.said.iter().any(of_cancel);
+            let case = format!(
+                "{code}, limit {limit}: flat after {flat_after:?} ms, waits {}, {shown} order shown, said {:?}",
+                desk.venue.exit_waits(),
+                words(&desk)
+            );
+            log(&format!("REFUSED CANCEL {case}"));
+            if flat_after.is_none() || shown != 1 || !said || desk.venue.exit_waits() {
+                wrong.push(case);
+                continue;
+            }
+            desk.exchange.cancel_code = None;
+            desk.exit(Exit::Flatten);
+            desk.pump(100);
+            desk.pump(100);
+            if !desk.exchange.queue.is_empty() || !desk.venue.working_orders().is_empty() {
+                wrong.push(format!("still rests after a new press: {case}"));
             }
         }
     }
