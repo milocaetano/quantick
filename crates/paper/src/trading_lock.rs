@@ -36,7 +36,8 @@
 //!   only when it loosens the stop, and only the stop rules; a position's
 //!   never asks (the account's doors, `account/lock.rs`).
 //! - A contract whose asset becomes a family brings its day and its rules
-//!   along, never a fresh allowance (`family.rs`).
+//!   along, never a fresh allowance (`family.rs`). Its fired auto-flatten
+//!   comes as a lock: the family's own may still fire once that date.
 //! - Told the time, the session date and the local time of day
 //!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]
@@ -573,6 +574,9 @@ pub struct TradingLock {
     /// The families each asset the lock holds a day or rules for trades as,
     /// as the host last said (`family.rs`).
     families: BTreeMap<String, BTreeSet<String>>,
+    /// The rules wanted changed since the host said them: a new section may
+    /// name an asset that is a family's now.
+    families_stale: bool,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -603,6 +607,7 @@ impl TradingLock {
             told: BTreeMap::new(),
             folded: BTreeMap::new(),
             families: BTreeMap::new(),
+            families_stale: false,
             rules_file: LockRulesState::Read,
             last_good: None,
         }
@@ -856,6 +861,7 @@ impl TradingLock {
     pub fn report(&self) -> LockReport {
         LockReport {
             rules_file: self.rules_file.clone(),
+            own: self.wanted.clone(),
             ..report::of(
                 &self.wanted.for_families(&self.families),
                 self.day.as_ref(),
@@ -937,7 +943,6 @@ impl TradingLock {
     /// the new one; nothing changed.
     pub fn set_rules_by(&mut self, rules: LockRules, actor: Actor) -> Result<(), PaperError> {
         rules.validate()?;
-        let rules = self.without_carried(rules);
         let judged = rules.for_families(&self.families);
         let agent = actor == Actor::Agent;
         let saved = self.day.as_ref();
@@ -965,6 +970,7 @@ impl TradingLock {
         if self.replaces_unreadable() || self.wanted != rules {
             self.wanted = rules;
             self.rules_changed = true;
+            self.families_stale = true;
         }
         self.adopt_while_quiet();
         Ok(())

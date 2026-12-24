@@ -29,6 +29,12 @@ impl LockHandle {
     pub fn carry_families(&self, families: Families<'_>) {
         self.0.borrow_mut().carry_families(families);
     }
+
+    /// Whether the rules changed since [`Self::carry_families`]: ask it again.
+    #[must_use]
+    pub fn families_stale(&self) -> bool {
+        self.0.borrow().families_stale
+    }
 }
 
 impl TradingLock {
@@ -45,6 +51,7 @@ impl TradingLock {
             .map(|asset| (asset.to_owned(), families(asset)))
             .filter(|(_, families)| !families.is_empty())
             .collect();
+        self.families_stale = false;
         self.wanted.warn_left_out(&self.families);
         let now_ms = self.now_ms;
         // A saved day is today's only once a date is told.
@@ -89,24 +96,6 @@ impl TradingLock {
             }
         }
         self.trip_cutoff();
-    }
-
-    /// `rules` as the trader set them: a form opened on the rules in force
-    /// hands back the sections a family was given here, which are not his.
-    pub(super) fn without_carried(&self, mut rules: LockRules) -> LockRules {
-        let wanted = self.wanted.for_families(&self.families);
-        let day = self.day.as_ref().map(|day| &day.rules);
-        for family in self.families.values().flatten() {
-            let set = rules.assets.get(family);
-            let given = |shown: &LockRules| shown.assets.get(family) == set;
-            if set.is_some()
-                && !self.wanted.assets.contains_key(family)
-                && (given(&wanted) || day.is_some_and(given))
-            {
-                rules.assets.remove(family);
-            }
-        }
-        rules
     }
 }
 
