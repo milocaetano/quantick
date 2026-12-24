@@ -105,17 +105,17 @@ const BROKEN: &[(&str, &str, &str)] = &[
     (
         "repeated_order_is_sent_once",
         "repeat_is_rejected",
-        "was reported rejected",
+        "was reported Rejected",
     ),
     (
         "unanswered_order_is_never_rejected",
         "repeat_is_rejected",
-        "was reported rejected",
+        "was reported Rejected",
     ),
     (
         "repeated_set_is_a_repeat_as_a_whole",
         "part_repeat_is_new",
-        "was reported rejected",
+        "was reported Rejected",
     ),
     (
         "second_set_waits_for_the_first",
@@ -150,7 +150,7 @@ const BROKEN: &[(&str, &str, &str)] = &[
     (
         "blocked_entries_keep_exits",
         "blocked_is_checked_before_repeat",
-        "'b' was reported rejected",
+        "'b' was reported Rejected",
     ),
     (
         "end_of_file_sends_nothing",
@@ -240,12 +240,12 @@ const BROKEN: &[(&str, &str, &str)] = &[
     (
         "lost_link_is_said",
         "drop_is_a_rejection",
-        "was reported final",
+        "unknown, not Some(Rejected)",
     ),
     (
         "repeated_set_is_a_repeat_as_a_whole",
         "repeat_is_sent",
-        "'one-stop' was reported rejected",
+        "'one-stop' was reported Rejected",
     ),
     (
         "repeated_set_is_a_repeat_as_a_whole",
@@ -271,6 +271,11 @@ const BROKEN: &[(&str, &str, &str)] = &[
         "flatten_runs_once_per_request",
         "repeated_flatten_is_silent",
         "the result of request 1",
+    ),
+    (
+        "lost_link_is_said",
+        "drop_is_a_guess",
+        "unknown, not Some(Working)",
     ),
 ];
 

@@ -17,7 +17,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use quantick_plugin_protocol::{
-    ExecutionQuote, HostToPluginMsg, OrderReport, OrderStatus, PLUGIN_PROTOCOL_VERSION_V1,
+    Decimal, ExecutionQuote, HostToPluginMsg, OrderReport, OrderStatus, PLUGIN_PROTOCOL_VERSION_V1,
     PluginExecution, PluginToHostMsg,
 };
 
@@ -246,6 +246,26 @@ impl FakeCore {
         self.wait_for("a pong", |message| {
             (*message == PluginToHostMsg::Pong { seq }).then_some(())
         })
+    }
+
+    /// Wait until the newest reported position is `net`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`Failure::Timeout`] when the deadline passes.
+    pub fn position(&mut self, net: Decimal) -> Result<(), Failure> {
+        let deadline = self.deadline();
+        let what = format!("a position of {net}");
+        loop {
+            let newest = self.log.iter().rev().find_map(|message| match message {
+                PluginToHostMsg::PositionReport(position) => Some(position.net),
+                _ => None,
+            });
+            if newest == Some(net) {
+                return Ok(());
+            }
+            self.tick(deadline, &what)?;
+        }
     }
 
     /// Listen for this long. Only a check that nothing more happened, or the pause

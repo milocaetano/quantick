@@ -15,7 +15,7 @@
 use std::collections::{BTreeMap, VecDeque};
 use std::error::Error;
 use std::fs;
-use std::io::{self, BufRead as _, BufReader, Write as _};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::net::{Ipv4Addr, TcpStream};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -658,6 +658,8 @@ impl Plugin {
         self.drop_queued(|_| true);
         let status = if self.fault("drop_is_a_rejection") {
             OrderStatus::Rejected
+        } else if self.fault("drop_is_a_guess") {
+            OrderStatus::Working
         } else {
             OrderStatus::Unknown
         };
