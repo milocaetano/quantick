@@ -183,6 +183,8 @@ fn the_corner_button_holds_no_price_and_orders_nothing() {
         run_price(&mut h, 101, Decimal::ONE, |h| assert_shown(h, "corner"));
         if pressed {
             let before = range(&h);
+            // Held for a frame of its own, so a widget under the press would drag.
+            step_with(&mut h, [vec![egui::Event::PointerMoved(candles)], vec![]]);
             step_with(&mut h, [press_at(candles, false)]);
             assert_eq!(range(&h), before, "the drag moved no scale");
         }

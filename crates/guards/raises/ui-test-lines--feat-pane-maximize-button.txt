@@ -1,0 +1,4 @@
+# Wiring tests of the corner button on the real window: a click maximizes and
+# restores, and a press neither pauses live follow nor sends an order. Paid back
+# by #2326.
+crates/ui-egui +44
