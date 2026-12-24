@@ -518,7 +518,7 @@ fn depth_only_marks_show_only_zoomed_in_with_hysteresis() {
 }
 
 /// A side its zoom hides drops every depth-only pull on it, never fading
-/// one; an aligned bite keeps its hole at every zoom of the candles.
+/// one; an aligned bite keeps its hole there.
 #[test]
 fn a_hidden_side_paints_no_depth_only_pull() {
     let style = OrderflowRenderStyle {
@@ -598,14 +598,16 @@ fn marks_on_a_tape(minutes: u32, lane_px: f32) -> DepthOnlyMarks {
 }
 
 /// A hole `fraction` of a level leaves, at `x` of a chart whose right 600 px
-/// are the tape, as wide as painted; `None` for none.
-fn hole_width(x: f64, fraction: f32, marks: DepthOnlyMarks) -> Option<f32> {
+/// are the tape, as wide as painted beside candles `px_per_bar` wide; `None`
+/// for none.
+fn hole_width(x: f64, fraction: f32, px_per_bar: f32, marks: DepthOnlyMarks) -> Option<f32> {
     let style = OrderflowRenderStyle {
         depth_layer: true,
         lane_depth_layer: true,
         ..OrderflowRenderStyle::default()
     };
-    let viewport = Viewport::new();
+    let mut viewport = Viewport::new();
+    viewport.set_px_per_bar(px_per_bar);
     let layout = ProjectedLayout::new(rect(0.0, 0.0, 1_200.0, 400.0), &viewport, 1, 0, 2, 600.0);
     let mut projection = projection();
     projection.liquidity_events = vec![LiquidityEventPrimitive {
@@ -631,10 +633,12 @@ fn assert_width(row: &str, painted: Option<f32>, expected: Option<f32>) {
 /// the tape beside it shows.
 #[test]
 fn an_aligned_bite_on_the_trail_keeps_its_hole_at_every_zoom() {
-    for minutes in [1, 5, 14, 30] {
+    for (minutes, px_per_bar) in [(1, 20.0), (5, 40.0), (14, 20.0), (30, 20.0), (30, 80.0)] {
         for (fraction, expected) in [(0.25, 8.0), (0.5, 10.0), (1.0, 14.0)] {
-            let painted = hole_width(0.2, fraction, marks_on_a_tape(minutes, 600.0));
-            let row = format!("{minutes} min, {fraction} eaten");
+            let marks = marks_on_a_tape(minutes, 600.0);
+            // Early in the bar, so the pane's edge cuts no hole.
+            let painted = hole_width(0.1, fraction, px_per_bar, marks);
+            let row = format!("{minutes} min, {px_per_bar} px a bar, {fraction} eaten");
             assert_width(&row, painted, Some(expected));
         }
     }
@@ -654,7 +658,7 @@ fn an_aligned_bite_on_the_tape_narrows_with_its_zoom() {
         (14, 600.0, 1.0, None),
         (30, 600.0, 1.0, None),
     ] {
-        let painted = hole_width(0.7, fraction, marks_on_a_tape(minutes, lane_px));
+        let painted = hole_width(0.7, fraction, 8.0, marks_on_a_tape(minutes, lane_px));
         let row = format!("{minutes} min, {lane_px} px, {fraction} eaten");
         assert_width(&row, painted, expected);
     }
@@ -662,7 +666,7 @@ fn an_aligned_bite_on_the_tape_narrows_with_its_zoom() {
         tape_pt_per_s: None,
         ..ZOOMED_IN
     };
-    assert_width("no clock", hole_width(0.7, 1.0, unclocked), Some(14.0));
+    assert_width("no clock", hole_width(0.7, 1.0, 8.0, unclocked), Some(14.0));
 }
 
 /// Price walks up a row a second through a book at rest on every row, eating
