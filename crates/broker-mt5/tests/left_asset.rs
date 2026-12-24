@@ -114,6 +114,24 @@ fn another_login_never_books_the_deals_of_the_first() {
     assert_eq!(trips(log_in(&mut venue, &bridge, &back)), ["-600"]);
 }
 
+/// One poll brings the other login's last state and the first one's return:
+/// the state counted is not of the account named.
+#[test]
+fn an_account_named_and_not_read_yet_says_so() {
+    let other = || on(SYMBOL).account(account(LOGIN + 1, "demo", "exchange"));
+    for last in [other(), on(SYMBOL).account(Value::Null)] {
+        let (mut venue, bridge) = long();
+        assert!(venue.is_read());
+        log_in(&mut venue, &bridge, &other());
+        assert!(venue.is_read());
+        bridge.push(&last.line());
+        bridge.push(&on(SYMBOL).line());
+        venue.poll();
+        assert_eq!(venue.account().expect("back").login, LOGIN);
+        assert!(!venue.is_read());
+    }
+}
+
 #[test]
 fn deals_from_before_the_first_log_in_are_history() {
     let (mut venue, bridge) = venue();
@@ -209,6 +227,7 @@ fn an_exit_does_not_wait_for_an_answer_that_never_comes() {
     assert!(closed(&mut venue, &bridge, &on(SYMBOL).deal(filled.clone())).is_empty());
     assert!(venue.position().is_none());
     assert_eq!(venue.entry_block(), Some(READING_AGAIN), "not counted yet");
+    assert!(!venue.is_read(), "so not flat for good");
 
     for id in ids(&watches) {
         bridge.push(&json!({"type": "reply", "id": id, "retcode": null}));

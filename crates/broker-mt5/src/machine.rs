@@ -927,6 +927,13 @@ impl BrokerCore {
         closes + self.closing.len()
     }
 
+    /// Whether the last state applied is of the account logged in now, on this
+    /// symbol and link, its deals included.
+    #[must_use]
+    pub fn is_read(&self) -> bool {
+        self.has_state && self.account.is_some() && self.deals.reread.is_none()
+    }
+
     /// States of the watched symbol read so far.
     #[must_use]
     pub fn state_reads(&self) -> u64 {

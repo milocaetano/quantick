@@ -165,6 +165,12 @@ pub trait BrokerVenue: TradingVenue {
     /// number means that the position was read again.
     fn state_reads(&self) -> u64;
 
+    /// Whether what the venue shows was read from the account it names: not so
+    /// between a log-in, a new symbol or a new link and the first state read.
+    fn is_read(&self) -> bool {
+        self.account().is_some()
+    }
+
     /// Whether the account has something of its own open on `symbol`, another
     /// than the watched one, as last known. The default knows of nothing.
     fn own_open_on(&self, _symbol: &str) -> bool {

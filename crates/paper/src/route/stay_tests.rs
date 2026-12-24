@@ -101,7 +101,14 @@ fn another_login_keeps_the_tab_and_the_close_is_booked_at_the_return() {
     assert_eq!(desk.route().route(), Route::Sim, "disarmed: another login");
     assert!(tabs.active().leave_block().is_some());
 
+    // Back, but nothing of it read yet: the other login's last state came in
+    // the same poll.
     script.borrow_mut().login = Some(51_234_567);
+    script.borrow_mut().unread = true;
+    desk.frame(&mut tabs, LIVE, 4_500);
+    desk.frame(&mut tabs, LIVE, 4_600);
+    assert!(tabs.active().leave_block().is_some(), "not read as flat");
+    script.borrow_mut().unread = false;
     script.borrow_mut().flat = false;
     desk.frame(&mut tabs, LIVE, 5_000);
     let _ = tabs.active().flatten();

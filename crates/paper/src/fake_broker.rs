@@ -47,6 +47,8 @@ pub struct Script {
     pub logged_out: bool,
     /// The account named has nothing open: another login than the fills'.
     pub flat: bool,
+    /// The account named was not read yet.
+    pub unread: bool,
     /// The other symbols the account has something open on.
     pub open_on: Vec<String>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
@@ -200,6 +202,9 @@ impl BrokerVenue for FakeBroker {
     }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads
+    }
+    fn is_read(&self) -> bool {
+        self.account().is_some() && !self.script.borrow().unread
     }
     fn own_open_on(&self, symbol: &str) -> bool {
         self.script.borrow().open_on.iter().any(|own| own == symbol)

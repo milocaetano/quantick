@@ -100,6 +100,7 @@ impl Guarded {
         let doubt = std::mem::take(&mut self.doubt);
         if fresh
             && !doubt
+            && self.venue.is_read()
             && self.venue.is_idle()
             && let Some(facts) = self.venue.account()
         {
