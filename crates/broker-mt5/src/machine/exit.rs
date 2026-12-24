@@ -197,7 +197,7 @@ impl BrokerCore {
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
         };
         exit.sent += sent;
-        exit.pressed = now;
+        (exit.pressed, exit.seen) = (now, now);
         if part.is_none() {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(EXIT_WAITS))];
         }
@@ -241,11 +241,16 @@ impl BrokerCore {
         let watching = (self.requests.values()).any(|request| {
             matches!(request.pending, Pending::Watch) && !self.is_overdue(request.sent)
         });
-        let quiet = self.write_block().is_none() && !watching && self.unsettled().next().is_none();
+        let in_reach = self.write_block().is_none();
+        let quiet = in_reach && !watching && self.unsettled().next().is_none();
         let reads = self.state_reads;
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
+        if in_reach {
+            // Back in time: from here on it has no age.
+            exit.seen = self.silence.clock;
+        }
         if !quiet {
             exit.quiet_at = None;
             return Vec::new();

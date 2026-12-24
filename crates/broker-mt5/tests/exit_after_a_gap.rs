@@ -196,6 +196,31 @@ fn an_app_that_stood_still_has_the_same_limit() {
     }
 }
 
+/// Back in time, the exit still needs one more state: that one may come after
+/// the six seconds.
+#[test]
+fn an_exit_back_in_time_is_not_dropped_before_its_last_state() {
+    let (mut venue, bridge) = pressed(3);
+    let out = Snapshot::new().account(Value::Null);
+    wait(&mut venue, &bridge, Some(&out), 5);
+    BrokerVenue::clock(&mut venue, 5_900);
+    log_in(&mut venue, &bridge, &long(2));
+    let events = venue.tick(6_100);
+    assert!(!notices(&events).contains(&DROPPED), "{events:?}");
+    assert_eq!(later(&mut venue, &bridge, &long(2)), ["2"]);
+}
+
+/// Pressed again as the app wakes, the exit is a new one.
+#[test]
+fn a_press_after_the_app_stood_still_is_not_dropped() {
+    let (mut venue, _bridge) = pressed(3);
+    BrokerVenue::clock(&mut venue, 10_000);
+    venue.flatten();
+    let events = venue.tick(10_000);
+    assert!(!notices(&events).contains(&DROPPED), "{events:?}");
+    assert!(venue.exit_waits());
+}
+
 /// With the account in reach an exit has no age: it goes out when the order it
 /// waits for ends, however long that takes.
 #[test]
