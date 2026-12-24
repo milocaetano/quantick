@@ -123,11 +123,6 @@ where
                 let tab = self.runtime.active_tab_mut();
                 return tab.close_replay(self.config).is_some();
             }
-            WindowAct::ToggleContextCharts => {
-                let canvas = &mut self.runtime.active_tab_mut().canvas;
-                let open = !canvas.folds().0 && canvas.column_painted();
-                return canvas.fold(false, open);
-            }
             WindowAct::ToggleLegend => {
                 let pane = self.runtime.active_tab_mut().focused_pane_mut();
                 pane.legend_collapsed = !pane.legend_collapsed;
@@ -136,13 +131,6 @@ where
             WindowAct::ResetStartupDesk => return self.commit_desk(DeskWrite::Forget),
             WindowAct::OpenRecentDesk(path) => self.bundle().import_workspace_from(&path),
             WindowAct::RevealDesk => self.bundle().reveal_cockpit_home(),
-            WindowAct::LoadOlderCandles => {
-                let tab_id = self.runtime.tabs.active_id();
-                let act = quantick_session::Act::LoadOlderCandles { tab_id };
-                self.runtime
-                    .active_tab_mut()
-                    .run_session(Some(self.config), act);
-            }
         }
         true
     }
