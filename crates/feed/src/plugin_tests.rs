@@ -171,6 +171,7 @@ fn configure_installed_plugins_and_spawn_registered_fallback() {
         single_connection: true,
         bridged: false,
         default_symbols: vec!["WINFUT".to_string()],
+        asset_families: Vec::new(),
     };
 
     configure_installed_plugins([(manifest, PathBuf::from("."))]);
