@@ -21,6 +21,8 @@ use super::bubble_support::{
 };
 use super::context::RenderContext;
 use super::context::TapeProjector;
+use super::heatmap::FlowFrame;
+use super::lane::past_tape_edge;
 use super::pane::{
     BubblePass, DepthPass, KeptFlow, KeyPass, Outgoing, OutgoingTape, TapeMemory, bubble_layers,
     depth_layers, flow_key, painted_bubbles,
@@ -373,7 +375,8 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
 }
 
 /// A held tape says what its own book was merged in, never the live frame's
-/// under it, nor anything before its past arrives.
+/// under it, nor anything before its past arrives. Without volume dots that
+/// is all it says; with them it follows the held tape's own label.
 #[test]
 fn a_held_tape_says_its_own_merged_column() {
     let viewport = Viewport::new();
@@ -429,11 +432,27 @@ fn a_held_tape_says_its_own_merged_column() {
         let texts = layers.iter().flat_map(|layer| texts(&layer.prims));
         texts.map(str::to_owned).collect::<Vec<_>>()
     };
+    let (exact, merged) = (past(None), past(Some(3_750)));
+    assert!(says(None).is_empty());
+    assert!(says(Some(&exact)).is_empty());
+    assert_eq!(says(Some(&merged)), ["L2 largest per 3.8 s"]);
+    let with_dots = |past| {
+        let flow = FlowFrame {
+            projection: &frame.projection,
+            layout: ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0),
+            style: &style,
+            now_ms: None,
+        };
+        let edge = Some(LiveEdge::new(60_000, 60_000));
+        let layer = past_tape_edge(flow, edge, past).expect("a held tape's label");
+        let texts = texts(&layer.prims);
+        texts.map(str::to_owned).collect::<Vec<_>>()
+    };
     let label = "past · double-click for live";
-    assert_eq!(says(None), [label]);
-    assert_eq!(says(Some(&past(None))), [label]);
-    let merged = format!("{label} · L2 largest per 3.8 s");
-    assert_eq!(says(Some(&past(Some(3_750)))), [merged]);
+    assert_eq!(with_dots(None), [label]);
+    assert_eq!(with_dots(Some(&exact)), [label]);
+    let both = format!("{label} · L2 largest per 3.8 s");
+    assert_eq!(with_dots(Some(&merged)), [both]);
 }
 
 /// A look whose candles' bubbles FLOW still owes has none in its own frame:

@@ -207,21 +207,23 @@ pub fn averaged_book_label(frame: FlowFrame<'_>) -> Option<SceneLayer> {
 
 /// A held tape says so on its top edge; where the retained tape begins inside
 /// its window, a line marks it and the stretch before it is shaded, labelled.
-/// `held` is `Some` for a held tape, with its past tape once there is one:
-/// where the retained tape begins and what its book was merged in are its
-/// own, never the frame's. `None` for a live tape, or one with no clock yet.
+/// Where the retained tape begins and what its book was merged in are
+/// `past`'s own, never the frame's. A tape with no `tape_edge`, as without
+/// volume dots, says only what its book was merged in.
 #[must_use]
 pub fn past_tape_edge(
     frame: FlowFrame<'_>,
     tape_edge: Option<LiveEdge>,
-    held: Option<Option<&PastTape>>,
+    past: Option<&PastTape>,
 ) -> Option<SceneLayer> {
-    let (past, edge) = (held?, tape_edge?);
     let retained_from_ms = past.and_then(|past| past.retained_from_ms);
     let lane = frame.layout.lane_rect();
     let color = Ink::Token(Token::TapeLabel, 1.0);
-    let merged = merged_book(frame.style, past.and_then(|past| past.heat.column_ms))
-        .map_or_else(String::new, |text| format!(" · {text}"));
+    let merged = merged_book(frame.style, past.and_then(|past| past.heat.column_ms));
+    let Some(edge) = tape_edge else {
+        return merged.map(|text| layer(lane, vec![corner_label(lane, &text)]));
+    };
+    let merged = merged.map_or_else(String::new, |text| format!(" · {text}"));
     let mut prims = vec![corner_label(lane, &format!("{PAST_TAPE_LABEL}{merged}"))];
     let edge_at = retained_edge_fraction(edge.now_ms, edge.window_ms, retained_from_ms);
     if let Some(fraction) = edge_at {
