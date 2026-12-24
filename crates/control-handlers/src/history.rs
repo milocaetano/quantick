@@ -2,13 +2,14 @@
 //! and its cancel, as the tab session's own acts. The toolbar and Esc invoke
 //! these calls as the trader's hand. Each call picks the [`HistoryAct`] and
 //! judges its outcome; the act runs on the tab through [`run_history`].
+//! `feed.candles.load_older` is the same menu's older venue candles.
 
 use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_wire::history::{
     CANCEL, HistoryCancelInput, HistoryCancelResult, HistoryLoadInput, HistoryLoadResult,
-    HistoryLoadSnapshot, LOAD,
+    HistoryLoadSnapshot, LOAD, OLDER_CANDLES, OlderCandlesInput, OlderCandlesResult,
 };
 use quantick_operability::{Mapping, Source, UiBehaviour};
 use quantick_session::{HistoryAct, HistoryOutcome, HistoryReply};
@@ -31,14 +32,15 @@ fn dispatch<H: MarketTabHost + ?Sized>(
     Some((outcome, app.open_tab(index)?.session()))
 }
 
-/// Dock the press and its cancel.
+/// Dock the press, its cancel and the older venue candles.
 pub fn register<H, A>(registry: &mut ActionRegistry<H, A>) -> Result<(), RegistryError>
 where
     H: MarketTabHost + ?Sized,
     A: JournalAccess,
 {
     dock_call::<Load, H, A>(registry)?;
-    dock_call::<Cancel, H, A>(registry)
+    dock_call::<Cancel, H, A>(registry)?;
+    dock_call::<OlderCandlesInput, H, A>(registry)
 }
 
 /// A refusal that names the field, what was sent and what is accepted.
@@ -83,7 +85,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for Load {
             return Err(refused(
                 "this tab's feed cannot page older trades".to_owned(),
                 &input.reach,
-                "read feed.status capabilities.history_paging and history_boundary (venue_retention: the venue keeps nothing older); venue candles load with the History menu's + older candles",
+                "read feed.status capabilities.history_paging and history_boundary (venue_retention: the venue keeps nothing older); older venue candles load with feed.candles.load_older",
             ));
         }
         let (outcome, session) =
@@ -168,17 +170,38 @@ pub fn snapshot(status: RunStatus, main: HistoryReach) -> HistoryLoadSnapshot {
     }
 }
 
+/// `feed.candles.load_older`: the toolbar's press, which a replay's trace never
+/// held.
+impl<H: MarketTabHost + ?Sized> Call<H> for OlderCandlesInput {
+    type Input = Self;
+    type Answer = OlderCandlesResult;
+
+    const SPEC: CallSpec = CallSpec::traced(OLDER_CANDLES).untraced_by_hand();
+
+    fn run<A: JournalAccess>(
+        input: Self,
+        host: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<OlderCandlesResult, ControlError> {
+        let index = tab_index(host, input.tab_id)?;
+        let tab_id = host.tab_id_at(index);
+        let lent = host.market_tab_mut(index).ok_or_else(tab_closed)?;
+        let (sent, state) = lent.tab.load_older_candles(lent.config, tab_id);
+        Ok(OlderCandlesResult {
+            tab_id: WireU64::new(tab_id),
+            sent,
+            state: state.word().to_owned(),
+        })
+    }
+}
+
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "history.candles.load_older",
         title: "Fetch another span of older venue candles",
         keys: &[(Source::ToolbarAction, "LoadOlderCandles")],
-        mapping: Mapping::Excluded {
-            class: quantick_operability::ExclusionClass::PendingCapability,
-            reason: "no capability fetches older venue candles; trade history loads through \
-                     feed.history.load. Tracked in issue 401",
-        },
+        mapping: Mapping::Capabilities(&["feed.candles.load_older"]),
     },
     UiBehaviour {
         id: "history.trades.cancel",

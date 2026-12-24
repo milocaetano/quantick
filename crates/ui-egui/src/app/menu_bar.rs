@@ -18,7 +18,8 @@ use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::hand_calls::{
-    Hand as _, desk_act, layer_call, toast_refusal, window_act, workspace_row,
+    Hand as _, desk_act, layer_call, toast_refusal, toggle_context_charts, window_act,
+    workspace_row,
 };
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -415,6 +416,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             let at = blocked.is_none().then_some((tabs.id_at(index), pane.id));
             at.and_then(|at| window.invoke(layer_call(at, layer, visible)).err())
         }
+        MenuCommand::ToggleContextCharts => toggle_context_charts(window),
         MenuCommand::SwitchLayoutIndex(index) => {
             let call = window.workspace_calls().layout().switch_call_at(index);
             let call = call.map_err(|error| ControlError::invalid_request(error.to_string()));

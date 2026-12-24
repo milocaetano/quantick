@@ -70,3 +70,20 @@ fn an_exit_hears_how_the_save_it_owed_went() {
         assert_eq!(window.toasts, Vec::from_iter(refusal));
     }
 }
+
+#[test]
+fn a_refused_settings_call_is_toasted_and_only_the_themes_words_come_back() {
+    use quantick_control_handlers::{appearance, desk::row_by_hand};
+    use quantick_control_wire::settings_sections::SettingsAct::RecordDeals;
+    let theme = appearance::by_hand(quantick_stores::appearance::Builtin::Light);
+    for (call, answered) in [
+        (row_by_hand(RecordDeals(true)), None),
+        (theme, Some("refused".to_owned())),
+    ] {
+        let mut window = Window::default();
+        assert_eq!(settings_call(&mut window, call.clone()), None, "it ran");
+        assert!(window.toasts.is_empty());
+        assert_eq!(settings_call(&mut window, call), answered);
+        assert_eq!(window.toasts, ["refused"]);
+    }
+}
