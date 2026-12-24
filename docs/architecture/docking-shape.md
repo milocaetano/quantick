@@ -42,7 +42,7 @@ The other names a reader meets are not second paths:
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
 
-Some acts stay on an owner, for one of two reasons. Either no exact call exists: older candles, a script from the picker, hiding an indicator that is not saved, not loaded or in error, removing one that is neither saved nor an operator's overlay, and the recorder's folder, day and trades view. Or the nearest call adds a journal row the click does not leave: the `orders` notice opens the account list, and `dock.tab.open` would journal it. The code that sends such an act names its owner. The rest are listed under [What stays, and why](#what-stays-and-why).
+Some acts stay on an owner, for one of two reasons. Either no exact call exists: a script from the picker, hiding an indicator that is not saved, not loaded or in error, removing one that is neither saved nor an operator's overlay, and the recorder's folder, day and trades view. Or the nearest call adds a journal row the click does not leave: the `orders` notice opens the account list, and `dock.tab.open` would journal it. The code that sends such an act names its owner. The rest are listed under [What stays, and why](#what-stays-and-why).
 
 ## Why it has this shape
 

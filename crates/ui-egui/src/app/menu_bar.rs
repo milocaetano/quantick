@@ -14,6 +14,7 @@ use quantick_control::error::ControlError;
 use quantick_control_wire::market_palette::show_palette;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
+use quantick_control_wire::workspace::fold_context;
 use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
@@ -417,6 +418,12 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             let visible = !pane.layer_visible(layer, style);
             let at = blocked.is_none().then_some((tabs.id_at(index), pane.id));
             at.and_then(|at| window.invoke(layer_call(at, layer, visible)).err())
+        }
+        MenuCommand::ToggleContextCharts => {
+            let reads = window.tab_reads();
+            let canvas = &reads.tabs()[reads.active_tab_index()].canvas;
+            let collapse = canvas.context_toggle();
+            collapse.and_then(|away| window.invoke(fold_context(away)).err())
         }
         MenuCommand::SwitchLayoutIndex(index) => {
             let call = window.workspace_calls().layout().switch_call_at(index);

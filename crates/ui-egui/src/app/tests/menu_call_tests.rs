@@ -28,7 +28,7 @@ type Case = (MenuCommand, &'static str, Value, Reading);
 fn a_menu_call_and_its_named_call_leave_the_same_window() {
     let preset = &LAYOUT_PRESETS[2];
     let section = quantick_stores::ui_state::PanelSection::L2;
-    let cases: [Case; 8] = [
+    let cases: [Case; 9] = [
         (Invoke(open_alerts()), "alerts.open", json!({}), |a| {
             a.surfaces.alerts.is_open().to_string()
         }),
@@ -49,6 +49,12 @@ fn a_menu_call_and_its_named_call_leave_the_same_window() {
                 let ids: Vec<_> = a.active_tab().panes().map(|(p, _)| p.id).collect();
                 format!("{ids:?}")
             },
+        ),
+        (
+            MenuCommand::ToggleContextCharts,
+            "layout.pane.collapse",
+            json!({}),
+            |a| format!("{:?}", a.active_tab().canvas.folds()),
         ),
         // The desk door; its pickers would raise a native dialog.
         (
@@ -128,11 +134,11 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     use crate::app::{control_host::close_widget, drawing_magnet::flip_rail_magnet};
     use crate::replay_view::ReplayAction::{Close, Control};
     use ToolbarAction::{CancelHistory, LoadHistory, OpenDiscipline, OpenIndicatorSettings};
-    use ToolbarAction::{SetLayout, SwitchMarket, ToggleDock};
+    use ToolbarAction::{LoadOlderCandles, SetLayout, SwitchMarket, ToggleDock};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
     let load = LoadHistory(Hours(2));
-    let calls = [preset, load, CancelHistory, SwitchMarket];
+    let calls = [preset, load, LoadOlderCandles, CancelHistory, SwitchMarket];
     let windows = [ToggleDock, OpenIndicatorSettings(7), OpenDiscipline];
     for action in calls.into_iter().chain(windows) {
         let toast = refused(|a| a.apply_toolbar_action(action));
@@ -184,4 +190,38 @@ fn acts_that_toast_a_refusal_say_its_words() {
         pass.textures_delta.clear();
     });
     assert_eq!(toast.as_deref(), words, "the bell");
+}
+
+/// Ctrl+0 and the older candles row leave a replay's control trace as it was;
+/// the same calls from an agent are recorded.
+#[test]
+fn the_context_toggle_and_older_candles_by_hand_stay_off_a_replays_trace() {
+    use quantick_control_wire::{history::load_older_candles, workspace::fold_context};
+    use quantick_feed::replay::test_support::detached_link;
+    let dir = crate::scratch::ScratchDir::new("hand-fold-trace");
+    let session = recording_at(&dir);
+    let sidecar = quantick_control_host::trace::ReplayTraceFile::path_for(&session.path);
+    let (mut app, _commands) = app_with_history(12);
+    pick(app.active_tab_mut(), &LAYOUT_PRESETS[3]);
+    crate::shell::play_detached(app.active_tab_mut(), detached_link(session));
+    let ctx = egui::Context::default();
+    let traced = || std::fs::read_to_string(&sidecar).unwrap_or_default();
+
+    for folded in [true, false] {
+        apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleContextCharts);
+        assert_eq!(app.active_tab().canvas.folds().0, folded);
+    }
+    app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
+    assert_eq!(traced(), "", "the hand's clicks");
+
+    let calls = [
+        fold_context(true),
+        fold_context(false),
+        load_older_candles(),
+    ];
+    for call in calls {
+        let id = call.id;
+        _ = app.run_hook_action(call, ActionOrigin::Remote);
+        assert!(traced().contains(id), "an agent's {id} is recorded");
+    }
 }

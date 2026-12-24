@@ -8,7 +8,6 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
-use quantick_session::window_act::WindowAct;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 
@@ -158,10 +157,6 @@ impl QuantickApp {
             return;
         }
         match action {
-            // No call fetches older candles: this one reaches the tab's owner.
-            ToolbarAction::LoadOlderCandles => {
-                _ = hand_calls::window_act(self.as_window(), WindowAct::LoadOlderCandles);
-            }
             ToolbarAction::DealRecording(action) => deal_recording(self, action),
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);

@@ -68,8 +68,7 @@ fn each_trade_and_window_button_names_its_command_or_call_and_no_other_action_do
         (A::OpenAccountList, None),
         (A::SaveWorkspace, None),
         (A::AddNative("native.ema"), None),
-        // No call fetches them: the window hands the act to its owner.
-        (A::LoadOlderCandles, None),
+        (A::LoadOlderCandles, call("feed.candles.load_older", json!({}))),
     ];
     for (action, call) in rows {
         let named = action.invoke().map(|call| (call.id, call.input));

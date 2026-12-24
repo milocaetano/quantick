@@ -23,7 +23,8 @@ use quantick_session::tab::Tab;
 use quantick_session::tab::layout;
 use quantick_session::tab_core::source::SourceOutcome;
 use quantick_session::tab_shell::TabShell;
-use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
+use quantick_session::{Act, HistoryAct, HistoryOutcome, SessionSnapshot};
+use quantick_sources::candles::OlderCandles;
 use quantick_sources::recovery::Recovery;
 use quantick_sources::sync::Desync;
 use quantick_sources::timing::FeedLatency;
@@ -121,6 +122,10 @@ impl<S: TabHooks> MarketTab for Tab<S> {
             HistoryAct::Press(reach) => HistoryOutcome::Pressed(self.load_history(config, reach)),
             HistoryAct::Cancel => HistoryOutcome::Cancelled(self.cancel_history()),
         }
+    }
+    fn load_older_candles(&mut self, config: &AppConfig, tab_id: u64) -> (bool, OlderCandles) {
+        let run = self.run_session(Some(config), Act::LoadOlderCandles { tab_id });
+        (run.sent, self.older_candles(self.capabilities(config)))
     }
     fn session(&self) -> SessionSnapshot {
         self.core.session.snapshot()

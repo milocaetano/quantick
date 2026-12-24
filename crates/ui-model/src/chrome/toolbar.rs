@@ -104,6 +104,7 @@ impl ToolbarAction {
             Self::SetLayout(preset) => Some(workspace::apply_preset(preset.id)),
             Self::LoadHistory(reach) => Some(history::load(reach.token())),
             Self::CancelHistory => Some(history::cancel()),
+            Self::LoadOlderCandles => Some(history::load_older_candles()),
             Self::SwitchMarket => Some(market_palette::show_palette(true)),
             Self::PaperBuy => Some(trade::market_by_ticket(Side::Buy)),
             Self::PaperSell => Some(trade::market_by_ticket(Side::Sell)),

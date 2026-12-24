@@ -39,6 +39,8 @@ pub(in crate::app) enum MenuCommand {
     Workspace(WorkspaceCommand),
     /// `layers.visibility.set`: flip it on the focused pane, unless blocked.
     ToggleLayer(ChartLayer),
+    /// `layout.pane.collapse` or `.expand`, by how the canvas stands.
+    ToggleContextCharts,
     /// `layout.tab.switch` to the layout at this strip position.
     SwitchLayoutIndex(usize),
     /// `layout.tab.switch`, `.create`, `.rename`; a delete has no call.
@@ -63,13 +65,14 @@ impl MenuCommand {
     /// while Home hides it. Tabs, replay browsing and the window's own chrome
     /// are not the chart's, nor the kill switch, which reaches every chart.
     pub(in crate::app) fn needs_chart(&self) -> bool {
-        use WindowAct::{CloseReplay, ToggleContextCharts, ToggleLegend};
+        use WindowAct::{CloseReplay, ToggleLegend};
         matches!(
             self,
             Self::ToggleLayer(_)
                 | Self::SwitchLayoutIndex(_)
                 | Self::Strip(_)
-                | Self::Window(CloseReplay | ToggleContextCharts | ToggleLegend)
+                | Self::ToggleContextCharts
+                | Self::Window(CloseReplay | ToggleLegend)
                 | Self::Trade(_)
         ) || matches!(self, Self::Invoke(call) if call.id == quantick_control_wire::orderflow_settings::OPEN_CAPABILITY_ID || quantick_control_wire::workspace::REARRANGES.contains(&call.id))
     }
@@ -118,7 +121,7 @@ pub(super) fn read_shortcuts(
         }
     }
     if chart_on_screen && context_column && pressed(&COLLAPSE_CONTEXT_SHORTCUT) {
-        commands.push(MenuCommand::window(WindowAct::ToggleContextCharts));
+        commands.push(MenuCommand::ToggleContextCharts);
     }
     // Layout by number, straight off the registry. The same
     // `tab::layout::pick` the picker and the menu call — three doors,

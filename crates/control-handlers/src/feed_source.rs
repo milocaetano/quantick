@@ -124,6 +124,11 @@ pub struct FeedTabSnapshot {
     /// parsing; the application always reports it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub history_load: Option<quantick_control_wire::history::HistoryLoadSnapshot>,
+    /// Whether `feed.candles.load_older` can reach further back, or why not,
+    /// in the words that call answers. Optional so a v1 payload recorded
+    /// before it keeps parsing; the application always reports it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub older_candles: Option<String>,
     pub live_trade_count: WireU64,
     #[schemars(extend("x-unit" = "unix_milliseconds"))]
     pub latest_trade_unix_ms: Option<i64>,

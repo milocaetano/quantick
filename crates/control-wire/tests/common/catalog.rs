@@ -421,6 +421,14 @@ pub const ROUND_TRIPS: &[(&str, Check)] = &[
         round_trip::<wire::history::HistoryLoadSnapshot>,
     ),
     (
+        "history::OlderCandlesInput",
+        round_trip::<wire::history::OlderCandlesInput>,
+    ),
+    (
+        "history::OlderCandlesResult",
+        round_trip::<wire::history::OlderCandlesResult>,
+    ),
+    (
         "home_tab::HomeShowInput",
         round_trip::<wire::home_tab::HomeShowInput>,
     ),
@@ -1627,6 +1635,14 @@ pub const SCHEMAS: &[(&str, Schema)] = &[
     (
         "history::HistoryLoadSnapshot",
         schema_of::<wire::history::HistoryLoadSnapshot>,
+    ),
+    (
+        "history::OlderCandlesInput",
+        schema_of::<wire::history::OlderCandlesInput>,
+    ),
+    (
+        "history::OlderCandlesResult",
+        schema_of::<wire::history::OlderCandlesResult>,
     ),
     (
         "home_tab::HomeShowInput",

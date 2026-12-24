@@ -199,11 +199,7 @@ fn the_menu_seam_refuses_chart_commands_on_home_and_keeps_the_rest() {
         MenuCommand::Invoke(quantick_control_wire::workspace::apply_preset(preset.id)),
     );
     apply_menu_command_on(&mut app, &ctx, MenuCommand::window(WindowAct::ToggleLegend));
-    apply_menu_command_on(
-        &mut app,
-        &ctx,
-        MenuCommand::window(WindowAct::ToggleContextCharts),
-    );
+    apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleContextCharts);
     let buy = quantick_control_handlers::trade::market_by_ticket(quantick_engine::Side::Buy);
     apply_menu_command_on(&mut app, &ctx, MenuCommand::Trade(buy));
     let tab = app.runtime.tabs.active_id();

@@ -46,13 +46,14 @@ pub use quantick_control_wire::workspace::{
     LayoutTabTarget, MOVE_PANE_CAPABILITY_ID, MovePaneInput, SwitchLayoutTabInput,
     TAB_CREATE_CAPABILITY_ID, TAB_SWITCH_CAPABILITY_ID, TabTarget,
 };
-use quantick_control_wire::workspace::{COLLAPSE_CAPABILITY_ID, FLOW_COLLAPSE_CAPABILITY_ID};
+use quantick_control_wire::workspace::{
+    COLLAPSE_CAPABILITY_ID, EXPAND_CAPABILITY_ID, FLOW_COLLAPSE_CAPABILITY_ID,
+};
 
 mod stack;
 pub(crate) mod v2;
 
 pub const RESIZE_CAPABILITY_ID: &str = "layout.pane.resize";
-pub const EXPAND_CAPABILITY_ID: &str = "layout.pane.expand";
 pub const FLOW_EXPAND_CAPABILITY_ID: &str = "layout.flow.expand";
 pub const FOCUS_CAPABILITY_ID: &str = "layout.focus.set";
 pub const INTERVAL_CAPABILITY_ID: &str = "layout.pane.set_interval";
@@ -625,7 +626,8 @@ impl<H: Lend<Layouts> + ?Sized> Call<H> for ResizeInput {
 /// (`FLOW = false`) or the flow pane, collapsed or expanded.
 pub struct Fold<const FLOW: bool, const COLLAPSED: bool>;
 
-/// [`Fold`]'s specs, by `FLOW` then `COLLAPSED`.
+/// [`Fold`]'s specs, by `FLOW` then `COLLAPSED`. The menu's and Ctrl+0's fold
+/// of the context column leaves no row in a replay's trace.
 const FOLDS: [[CallSpec; 2]; 2] = [
     [
         layout(
@@ -633,13 +635,15 @@ const FOLDS: [[CallSpec; 2]; 2] = [
             "Expand the context column",
             "Brings the context charts back at the width they had before they were collapsed.",
             REARRANGE_STALE,
-        ),
+        )
+        .untraced_by_hand(),
         layout(
             COLLAPSE_CAPABILITY_ID,
             "Collapse the context column",
             "Puts the context charts away, leaving the rail that brings them back. The width they had is kept, so expanding returns the layout the trader chose.",
             REARRANGE_STALE,
-        ),
+        )
+        .untraced_by_hand(),
     ],
     [
         layout(

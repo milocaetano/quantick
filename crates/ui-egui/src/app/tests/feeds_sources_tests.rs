@@ -443,8 +443,17 @@ fn a_load_older_that_brings_nothing_older_stops_offering() {
         .unwrap();
     app.drain_tabs();
 
-    app.gateway_slot().take(); // No call carries it: no control access needed.
+    let state = |app: &QuantickApp| {
+        let feed = quantick_shell_runtime::control_hosting::feed::snapshot(
+            &app.runtime.tabs,
+            &app.config,
+            None,
+        );
+        feed.tabs[0].older_candles.clone().expect("always reported")
+    };
+    assert_eq!(state(&app), "available");
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
+    assert_eq!(state(&app), "fetching");
     assert_eq!(drain_ohlcv_before_requests(&mut commands).len(), 1);
     // The same candles again — an honest answer from a provider serving
     // from a block it already holds, and not an empty one.
@@ -462,6 +471,7 @@ fn a_load_older_that_brings_nothing_older_stops_offering() {
             .can_load_older_candles(app.active_tab().capabilities(&app.config)),
         "nothing older came back, so there is nothing older to offer"
     );
+    assert_eq!(state(&app), "record_starts_here");
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
     assert!(
         drain_ohlcv_before_requests(&mut commands).is_empty(),
