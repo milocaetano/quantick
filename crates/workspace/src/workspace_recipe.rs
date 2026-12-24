@@ -155,6 +155,9 @@ const LEGACY_FLIP_ON_DRAG: &str = "flip_on_drag";
 /// [`PaneRecipe::settings`]; it is also that setting's id.
 const LEGACY_FOOTPRINT_STYLE: &str = "footprint_style";
 
+/// How [`WorkspaceRecipe::changes_from`] names a canvas that moved.
+pub const PANES_CHANGE: &str = "panes";
+
 /// The flow pane's place in [`WorkspaceRecipe::panes`].
 pub const FLOW_PANE: usize = 0;
 
@@ -384,7 +387,8 @@ impl WorkspaceRecipe {
 
     /// How many panes this recipe's canvas shows: the flow pane and its time
     /// charts.
-    fn shown_panes(&self) -> usize {
+    #[must_use]
+    pub fn shown_panes(&self) -> usize {
         let panes = self.canvas_state().panes();
         let charts = panes.iter().filter(|(_, kind, _)| *kind == PaneKind::Time);
         FLOW_PANE + 1 + charts.count()
@@ -644,6 +648,19 @@ impl WorkspaceRecipe {
                 note(&indicator.kind.display_name());
             }
         }
+        words.extend(self.arrangement_changes_from(base));
+        words
+    }
+
+    /// [`Self::changes_from`] with the indicators left out.
+    #[must_use]
+    pub fn arrangement_changes_from(&self, base: &Self) -> Vec<String> {
+        let mut words: Vec<String> = Vec::new();
+        let mut note = |word: &str| {
+            if !words.iter().any(|held| held == word) {
+                words.push(word.to_owned());
+            }
+        };
         let canvas = |recipe: &Self| {
             (
                 recipe.layout,
@@ -661,7 +678,7 @@ impl WorkspaceRecipe {
             )
         };
         if canvas(self) != canvas(base) {
-            note("panes");
+            note(PANES_CHANGE);
         }
         let (mine, theirs) = (self.panes.iter(), base.panes.iter());
         if (mine.clone().map(|pane| &pane.layers)).ne(theirs.clone().map(|pane| &pane.layers)) {

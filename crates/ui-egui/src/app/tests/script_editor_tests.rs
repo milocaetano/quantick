@@ -632,6 +632,7 @@ fn ask_to_switch(app: &mut QuantickApp) {
         workspace,
         target,
         changes: vec![],
+        saving: Default::default(),
         followers: vec![],
     };
     app.chrome.window_menu.tab_workspace.switch.ask(question);
@@ -644,6 +645,7 @@ fn ask_to_close(app: &mut QuantickApp) {
         symbol: "S".into(),
         workspace: "A".into(),
         changes: vec![],
+        saving: Default::default(),
         followers: vec![],
     };
     close.request(

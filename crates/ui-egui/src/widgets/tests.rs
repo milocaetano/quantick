@@ -169,7 +169,7 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         buttons: ["Cancel", "Close without saving", "Save to Scalp"]
             .map(str::to_owned)
             .to_vec(),
-        enter: 2,
+        enter: Some(2),
         escape: 0,
     };
     let screen = egui::Rect::from_min_size(egui::Pos2::ZERO, egui::vec2(800.0, 600.0));
@@ -228,6 +228,19 @@ fn a_prompt_paints_above_and_blocks_a_foreground_overlay() {
         egui::Id::unique("close"),
         "and the prompt stays on top"
     );
+    for (enter, answer) in [(Some(2), Some(2)), (None, None)] {
+        let asked = quantick_session::prompt::Prompt {
+            enter,
+            ..prompt.clone()
+        };
+        let input = egui::RawInput {
+            events: vec![key_press(egui::Key::Enter)],
+            ..Default::default()
+        };
+        let mut answered = None;
+        let _ = ctx.test_pass(input, |ctx| answered = ask(ctx, &asked));
+        assert_eq!(answered, answer, "Enter with {enter:?} behind it");
+    }
 }
 
 /// egui 0.38's `lost_focus` holds for two passes; [`lost_focus`] reports the
