@@ -931,7 +931,8 @@ impl BrokerCore {
     /// symbol and link, its deals included.
     #[must_use]
     pub fn is_read(&self) -> bool {
-        self.has_state && self.account.is_some() && self.deals.reread.is_none()
+        let read = self.deals.reread.is_none() && !self.deals.relisted;
+        read && self.has_state && self.account.is_some()
     }
 
     /// States of the watched symbol read so far.

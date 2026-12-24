@@ -307,9 +307,13 @@ impl BrokerCore {
                 }
             }
         } else if baseline {
-            self.deals
-                .seen
-                .extend(state.deals.iter().map(|deal| deal.ticket));
+            for deal in &state.deals {
+                self.deals.seen.insert(deal.ticket);
+                // History, but for an exit sent before this read.
+                if self.close_tickets.contains(&deal.order) {
+                    self.apply_deal(deal, &mut events);
+                }
+            }
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
