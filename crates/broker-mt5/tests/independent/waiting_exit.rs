@@ -179,7 +179,8 @@ fn one(beside: Beside, exit: Exit, how: Away, gap: i64, world: World) -> (String
         }
     }
     log(&format!(
-        "WAITING EXIT {case}: waited {waited}, {net} at the return, first close {first:?}"
+        "WAITING EXIT {case}: waited {waited}, {net} at the return, first close {first:?}, told {:?}",
+        notices(&desk)
     ));
     let late = gap > 6_000;
     let fault = if late && first.is_some() {
