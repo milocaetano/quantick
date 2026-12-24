@@ -388,6 +388,7 @@ fn no_wait_is_longer_than_ten_seconds() {
             } else {
                 // Lost on the way: the bridge lives and never answers.
                 let _lost = desk.exchange.bridge.take_sent();
+                desk.exchange.answers.clear();
             }
             desk.exit(Exit::Flatten);
             let pressed = desk.now;

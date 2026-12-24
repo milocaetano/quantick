@@ -71,6 +71,7 @@ pub struct Exchange {
     /// A press or an event on its own can cross a close already sent.
     pub excused: bool,
     halted: bool,
+    processes: u32,
     /// The kill switch's own closes, and when it sweeps next.
     swept: Vec<u64>,
     sweeps_at: i64,
@@ -107,6 +108,7 @@ impl Exchange {
             crossed: Vec::new(),
             excused: false,
             halted: false,
+            processes: 1,
             swept: Vec::new(),
             sweeps_at: 0,
             watching: None,
@@ -320,7 +322,7 @@ impl Exchange {
 
     /// The bridge's session is over: what it had not read is gone, what it
     /// had not said is not said. A new process forgets its answers too.
-    pub fn new_session(&mut self, same_process: bool) {
+    pub fn new_session(&mut self, same_process: bool) -> String {
         self.inbox.clear();
         self.closed.clear();
         self.deals_sent = 0;
@@ -328,7 +330,9 @@ impl Exchange {
         self.mute = false;
         if !same_process {
             self.cache.clear();
+            self.processes += 1;
         }
+        format!("bridge-{}", self.processes)
     }
 
     // --- the exchange -------------------------------------------------------

@@ -137,9 +137,8 @@ impl Chart {
         let _never_read = self.exchange.bridge.take_sent();
         self.exchange.bridge.disconnect();
         self.frame();
-        self.exchange.new_session(same_process);
-        let name = if same_process { "bridge-1" } else { "bridge-2" };
-        self.exchange.bridge.connect(name);
+        let name = self.exchange.new_session(same_process);
+        self.exchange.bridge.connect(&name);
         self.frame();
         self.pump();
     }
@@ -230,9 +229,10 @@ fn a_reverse_beside_an_unanswered_limit_does_not_open_a_larger_position() {
     let mut chart = Chart::long_on_real(1, false);
     let price = Decimal::from(OPENED + 5);
     chart.sell(OrderIntent::limit(Side::Sell, Decimal::ONE, price));
-    let _ = chart.account.try_reverse_position(Bracket::none());
+    assert!(chart.account.try_reverse_position(Bracket::none()).is_err());
     chart.settle();
-    assert_eq!(chart.end(), (-1, -1), "{:?}", chart.exchange.log);
+    // Refused, so only the limit filled.
+    assert_eq!(chart.end(), (0, 0), "{:?}", chart.exchange.log);
 }
 
 /// The lock fires while his sell is on its way, with and without his own
@@ -377,11 +377,11 @@ fn leaving_for_simulated_after_a_timeout_leaves_nothing_unseen() {
     );
 }
 
-/// Known limit 1, only looked at: seven seconds late, after the way back.
+/// Known limit 1, only looked at: ten seconds late, after the way back.
 #[test]
 fn an_order_later_than_the_wait_is_only_looked_at() {
     for leave in [Leave::FlattenFirst, Leave::LeaveAtBroker] {
-        let late = Answer::Timeout(Some(7_500));
+        let late = Answer::Timeout(Some(10_000));
         let mut chart = leave_after(1, Sent::Sell, late, leave, 1);
         chart.settle();
         let kind = chart.account.route_kind();

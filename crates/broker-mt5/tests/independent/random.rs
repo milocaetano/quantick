@@ -249,7 +249,8 @@ fn session(start: i64, steps: &[Step], after: &[Step], presses: &Cell<u32>) -> R
         }
         let said = desk.close_refused() || desk.said_unknown();
         let shown = desk.shown() == desk.exchange.net && desk.exchange.crossed.is_empty();
-        if !(said && shown && desk.venue.is_idle()) {
+        let settled = desk.venue.in_flight() == 0 && !desk.venue.exit_waits();
+        if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
         }
     }
