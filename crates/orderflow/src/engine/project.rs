@@ -206,6 +206,15 @@ impl BookEngine {
         if frame.is_none() && self.held_fold_pending() {
             self.stop_held_fold();
         }
+        if let Some(frame) = &frame {
+            let held = self.view.held.as_ref();
+            let column_ms = held.map_or(frame.projection.heat_column_ms, |held| {
+                held.shown().heat.column_ms
+            });
+            if std::mem::replace(&mut self.rebuilds.tape_heat_column_ms, column_ms) != column_ms {
+                super::live_tape::journal_tape_heat_column(&self.symbol, column_ms);
+            }
+        }
         frame
     }
 
@@ -396,7 +405,6 @@ impl BookEngine {
                 .as_ref()
                 .map(|dots| dots.scale(&self.config, request.price_range)),
             tape_overlay: None,
-            current_book_live: true,
         });
         self.draw_past(
             request,

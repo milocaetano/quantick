@@ -1,5 +1,5 @@
 //! `alerts.script.history` and the `alerts.script.fired` journal event: the
-//! alarms indicator scripts raised, read from the alert runtime that keeps
+//! alarms armed scripts rang, read from the alert runtime that keeps
 //! them and journaled as the window delivers them.
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use quantick_control::error::ControlError;
