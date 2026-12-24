@@ -332,7 +332,9 @@ fn a_limit_whose_first_deal_is_late_is_shown_and_cancelled() {
         for _ in 0..5 {
             desk.pump(100);
         }
-        assert!(desk.exchange.queue.is_empty(), "from {start}");
+        // The close of the position may still be on its way.
+        let mut queue = desk.exchange.queue.iter();
+        assert!(queue.all(|order| order.kind != "limit"), "from {start}");
         assert!(desk.venue.working_orders().is_empty(), "from {start}");
     }
 }
