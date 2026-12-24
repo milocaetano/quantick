@@ -333,7 +333,7 @@ fn market_windows_capture_all_native_strips_in_visible_order_with_matching_selec
         ["BTCUSDT", "ETHUSDT", "TESTUSDT"]
     );
     assert_eq!(saved.active_tab, 2);
-    let roundtrip: ui_state::Workspace = toml::from_str(&toml::to_string(&saved).unwrap()).unwrap();
+    let roundtrip: Workspace = toml::from_str(&toml::to_string(&saved).unwrap()).unwrap();
     assert_eq!(roundtrip.tabs.len(), 3);
     assert_eq!(roundtrip.active_tab, 2);
     let restored = ui_state::restore(roundtrip, &app.config, crate::pane::clamp_pane_fraction);

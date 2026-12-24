@@ -160,7 +160,7 @@ fn long(
 }
 
 #[test]
-fn one_poll_can_return_closes_from_both_sides_of_an_account_change() {
+fn closes_either_side_of_an_account_change_name_their_own_account() {
     use quantick_trading::TradeMode;
     let (mut venue, bridge) = long(1);
     bridge.push(
@@ -168,20 +168,19 @@ fn one_poll_can_return_closes_from_both_sides_of_an_account_change() {
             .deal(deal(901, 71, 77, "sell", "out", "tp", 1, 125_050))
             .line(),
     );
+    let mut events = venue.poll();
     let real = support::account(9876, "real", "exchange");
-    bridge.push(
-        &Snapshot::new()
-            .account(real.clone())
-            .position(position(88, "buy", 1, 125_100, MAGIC))
-            .line(),
-    );
+    let held = Snapshot::new()
+        .account(real.clone())
+        .position(position(88, "buy", 1, 125_100, MAGIC));
+    events.extend(support::log_in(&mut venue, &bridge, &held));
     bridge.push(
         &Snapshot::new()
             .account(real)
             .deal(deal(902, 81, 88, "sell", "out", "tp", 1, 125_110))
             .line(),
     );
-    let events = venue.poll();
+    events.extend(venue.poll());
     let modes: Vec<_> = events
         .iter()
         .filter_map(|event| match event {
@@ -443,9 +442,10 @@ fn flatten_cancels_every_own_order_and_closes_the_position() {
     };
     let second = only(&bridge.take_sent(), "submit");
 
-    assert!(
-        venue.flatten().is_empty(),
-        "everything flatten does is on its way"
+    assert_eq!(
+        venue.flatten(),
+        [VenueEvent::Notice(VenueNotice::ExitWaits)],
+        "both orders may still fill before they are cancelled"
     );
     let sent = bridge.take_sent();
     assert_eq!(

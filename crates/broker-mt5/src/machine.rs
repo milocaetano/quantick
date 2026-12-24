@@ -17,21 +17,28 @@
 //! rather than as fact.
 
 mod apply;
+mod doubt;
+mod exit;
+mod left;
+mod reread;
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use quantick_engine::{Side, Trade};
 use quantick_trading::reconcile::{
-    ACCOUNT_UNREAD, Mismatch, Persisting, ReconcileReport, UNRECONCILED,
+    ACCOUNT_UNREAD, Mismatch, ORDER_IN_DOUBT, Persisting, ReconcileReport, UNRECONCILED,
 };
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
-    OrderIntent, OrderRole, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+    OrderIntent, OrderRole, Position, RejectReason, VenueEvent, VenueNotice, VenueRequest,
 };
 use rust_decimal::Decimal;
 
 use crate::account::AccountFacts;
 use crate::wire::{Request, Stamp};
+
+use reread::Reread;
+pub use reread::{EXIT_WAITS_MS, READING_AGAIN};
 
 /// The link is down: nothing can reach the terminal.
 pub const LINK_DOWN: &str = "the broker bridge is not connected - orders cannot reach the terminal; start the execution bridge, or trade on Simulado";
@@ -71,6 +78,10 @@ pub const NO_CLOCK: &str =
 /// Everything open is already on its way out in a close not yet filled.
 pub const CLOSE_PENDING: &str =
     "a close for the whole position is already on its way to the broker - wait for its fill";
+/// A partial close, while an order on its way may take the whole position off.
+pub const ORDER_CROSSES: &str = "an order still on its way may already take this position off - press Close to exit whatever it leaves open";
+/// An exit is not finished yet, so no entry may cross it.
+pub const EXIT_WAITS: &str = "an exit is waiting for an order still on its way - it closes what is left as soon as that order is answered";
 
 /// How often the bridge pushes a state when nothing changed
 /// (`STATE_HEARTBEAT_S` in `bridge/mt5/quantick_bridge_exec.py`).
@@ -168,9 +179,12 @@ enum Pending {
     PositionStops {
         previous: (Option<Decimal>, Option<Decimal>),
     },
-    /// A close of `volume`, sized against what was already closing.
+    /// A close of `volume` on `side` of the asset `of`, sized against what was
+    /// already closing there.
     Close {
+        side: Side,
         volume: Decimal,
+        of: Option<left::AssetKey>,
     },
     Halt,
     Resume,
@@ -195,6 +209,10 @@ impl Pending {
 struct Unanswered {
     pending: Pending,
     line: String,
+    /// The told time it was sent, or asked about again.
+    sent: Option<i64>,
+    /// Asked about again on a new connection: a state may answer it first.
+    asked_again: bool,
 }
 
 /// The broker venue's state machine. See the module doc.
@@ -236,11 +254,24 @@ pub struct BrokerCore {
     /// Close orders the terminal accepted that are still taking quantity
     /// off, by ticket, with what each has left to fill. A close sent with
     /// return filling can fill in parts while its remainder keeps working.
-    closing: BTreeMap<u64, Decimal>,
+    closing: BTreeMap<u64, exit::Closing>,
     /// Every close order the terminal accepted: a deal of one of these is
     /// the close's, whenever it arrives.
     close_tickets: BTreeSet<u64>,
+    /// An exit not finished yet ([`exit`]).
+    exit: Option<exit::WaitingExit>,
+    loose: exit::Loose,
+    /// New orders nobody knows the fate of ([`doubt`]).
+    doubts: doubt::Doubts,
+    /// The last state carried a deal and the position from before it: the
+    /// bridge reads the position first. The next state is whole.
+    torn: bool,
+    torn_since: Option<i64>,
+    /// What the last whole state showed beyond the booked deals.
+    unbooked: Decimal,
     deals: DealCursor,
+    /// What stood on the assets this venue no longer reads.
+    left: left::LeftViews,
     malformed_lines: usize,
     silence: Silence,
     recon: Reconciling,
@@ -251,6 +282,9 @@ pub struct BrokerCore {
 struct Reconciling {
     /// The own net position from the deals alone, set from the first state.
     booked: Decimal,
+    /// That position with the entry price the deals gave it: what a closing
+    /// deal is priced from, whatever the snapshot shows by then.
+    made: Option<Position>,
     persisting: Persisting,
     unreconciled: Vec<Mismatch>,
     /// Acknowledged mismatches, whole: a change in their numbers unacks them.
@@ -258,6 +292,9 @@ struct Reconciling {
     /// Own positions held this session, with their last open price: a close
     /// deal arriving after its position left the snapshot is still ours.
     held: BTreeMap<u64, Decimal>,
+    /// What the deals read filled, by order ticket: broker-wide numbers, so
+    /// kept across assets and logins.
+    filled: BTreeMap<u64, Decimal>,
     /// The last state was not compared.
     paused: bool,
     revision: u64,
@@ -265,6 +302,8 @@ struct Reconciling {
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
     elsewhere_unknown: bool,
+    /// The symbols of the last list the bridge could make.
+    listed: BTreeSet<String>,
 }
 
 /// The kill switch as this side holds it.
@@ -316,6 +355,11 @@ struct Tickets {
     retired: BTreeSet<OrderId>,
     /// Tickets adopted after the first state: the book never expects them.
     adopted: BTreeSet<u64>,
+    /// Orders this session sent, so their first size is known.
+    sent: BTreeSet<OrderId>,
+    /// What the deals read so far leave of an order: of the size sent, or of
+    /// the size last listed.
+    left: BTreeMap<OrderId, Decimal>,
 }
 
 impl Tickets {
@@ -338,9 +382,16 @@ impl Tickets {
 #[derive(Debug, Default)]
 struct DealCursor {
     seen: BTreeSet<u64>,
-    /// The first state's deals are history from before this session and
-    /// produce no events; after it, every unseen deal is news.
+    /// The first logged-in state's deals are history from before this session
+    /// and produce no events; after it, every unseen deal is news.
     baselined: bool,
+    /// The bridge has pushed a state since it was last told what to watch: a
+    /// deal it sent then is not sent again.
+    pushed: bool,
+    /// The bridge is to push its whole window again.
+    reread: Option<Reread>,
+    /// A re-read ended and its first state has not come yet.
+    relisted: bool,
 }
 
 impl BrokerCore {
@@ -372,7 +423,14 @@ impl BrokerCore {
             outbox: Vec::new(),
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
+            exit: None,
+            loose: exit::Loose::default(),
+            doubts: doubt::Doubts::default(),
+            torn: false,
+            torn_since: None,
+            unbooked: Decimal::ZERO,
             deals: DealCursor::default(),
+            left: BTreeMap::new(),
             malformed_lines: 0,
             silence: Silence::default(),
             recon: Reconciling::default(),
@@ -402,12 +460,16 @@ impl BrokerCore {
 
     /// Why a new entry would be refused right now, if it would: everything
     /// [`Self::write_block`] says, plus another program's exposure on the
-    /// symbol, which a netting account would merge an entry into.
+    /// symbol, which a netting account would merge an entry into, and an own
+    /// order that may be live unseen.
     #[must_use]
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
+            .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
+            .or_else(|| self.exit_waits().then_some(EXIT_WAITS))
+            .or_else(|| self.in_doubt().next().map(|_| ORDER_IN_DOUBT))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
     }
 
@@ -468,6 +530,7 @@ impl BrokerCore {
             EntryKind::Limit => "limit",
             EntryKind::Stop => "stop",
         };
+        self.note_sent(&order, self.request_id(self.next_request));
         self.queue(
             Pending::Submit(id),
             &Request::Submit {
@@ -480,6 +543,8 @@ impl BrokerCore {
                 tp: intent.bracket.take_profit(),
             },
         );
+        self.ids.sent.insert(id);
+        self.ids.left.insert(id, intent.quantity);
         if intent.rests() {
             self.working.push(order.clone());
         } else {
@@ -619,7 +684,8 @@ impl BrokerCore {
 
     /// Close some or all of the position. Sized against what earlier closes
     /// still take off, unanswered or accepted and unfilled: on a netting
-    /// account a close for more than is open would open the other way.
+    /// account a close for more than is open would open the other way. With
+    /// anything else unsettled, closing all may take two steps ([`exit`]).
     pub fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
@@ -627,9 +693,19 @@ impl BrokerCore {
         let (Some(open), Some(ticket)) = (self.book.position(), self.position_ticket) else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
-        let available = open.quantity.saturating_sub(self.closing_quantity());
+        let side = open.side.opposite();
+        let available = self.free_to_close(open);
+        // Earlier closes of this position only make this one smaller.
+        let others = self.torn
+            || self
+                .unsettled()
+                .any(|sent| !sent.close || sent.side != side);
+        let waits = self.exit_waits() && !self.kill.latched;
+        if waits || (amount == CloseAmount::All && others) {
+            return self.exit_in_parts();
+        }
         if available <= Decimal::ZERO {
-            return Self::blocked(CLOSE_PENDING);
+            return Self::blocked(if others { ORDER_CROSSES } else { CLOSE_PENDING });
         }
         let volume = match amount {
             CloseAmount::All => available,
@@ -638,46 +714,32 @@ impl BrokerCore {
             }
             CloseAmount::Partial(quantity) => quantity.min(available),
         };
-        self.queue(
-            Pending::Close { volume },
-            &Request::Close {
-                position: ticket,
-                volume,
-            },
-        );
-        Vec::new()
+        self.send_close(ticket, side, volume);
+        self.say_if_changing()
     }
 
-    /// What closes already sent will take off the position.
-    fn closing_quantity(&self) -> Decimal {
-        let unanswered = self
-            .requests
-            .values()
-            .filter_map(|request| match request.pending {
-                Pending::Close { volume } => Some(volume),
-                _ => None,
-            });
-        unanswered
-            .chain(self.closing.values().copied())
-            .fold(Decimal::ZERO, Decimal::saturating_add)
+    fn send_close(&mut self, position: u64, side: Side, volume: Decimal) {
+        let of = self.view_key();
+        self.queue(
+            Pending::Close { side, volume, of },
+            &Request::Close { position, volume },
+        );
     }
 
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
-        let ids: Vec<OrderId> = self.working.iter().map(|order| order.id).collect();
-        for id in ids {
-            self.cancel_working(id, CancelReason::Flatten);
+        self.cancel_resting();
+        if self.exit_must_wait() {
+            let events = self.exit_in_parts();
+            self.exit_takes_orders();
+            return events;
         }
-        // A close already taking everything off is the flatten's close.
-        let rest = self.book.position().map_or(Decimal::ZERO, |open| {
-            open.quantity.saturating_sub(self.closing_quantity())
-        });
-        if rest > Decimal::ZERO {
+        if self.book.position().is_some() {
             return self.close(CloseAmount::All);
         }
-        Vec::new()
+        self.say_if_changing()
     }
 
     /// Latch the kill switch here at once and ask the bridge to latch its own. The bridge
@@ -687,6 +749,7 @@ impl BrokerCore {
         self.kill.latched = true;
         self.kill.resume_answered = false;
         self.kill.halted_from = self.next_request;
+        self.doubt_exit(); // the sweep changes the position too
         if self.link == LinkState::Up {
             self.ask_halt_again();
         }
@@ -738,9 +801,11 @@ impl BrokerCore {
         if symbol == self.config.symbol {
             return Vec::new();
         }
-        let events = vec![self.left_open()];
+        let mut events = vec![self.left_open()];
+        self.drop_exit(&mut events);
         self.forget_symbol_view();
         self.config.symbol = symbol.to_owned();
+        self.ask_view();
         self.mark.price = None;
         if self.link == LinkState::Up {
             self.queue(
@@ -753,10 +818,12 @@ impl BrokerCore {
         events
     }
 
-    /// Drop everything known about orders and the position on this symbol.
+    /// Drop everything known about orders and the position on this symbol,
+    /// but what [`Self::recall_view`] takes back on return.
     /// Unanswered requests stay: their replies still arrive, and find
     /// nothing left to act on.
     fn forget_symbol_view(&mut self) {
+        self.remember_view();
         self.working.clear();
         self.entries.clear();
         self.book.set_position(None);
@@ -768,13 +835,17 @@ impl BrokerCore {
         self.stops_pending = false;
         self.closing.clear();
         self.close_tickets.clear();
+        self.forget_unsettled();
         self.deals = DealCursor::default();
         self.has_state = false;
-        // `booked` restarts at the next first state; `elsewhere` is account-wide.
+        self.recon.revision += 1;
+        // `booked` restarts at the next first state, or comes back with a kept
+        // view; `elsewhere` is account-wide.
         self.recon.persisting = Persisting::default();
         self.recon.unreconciled.clear();
         self.recon.acked.clear();
         self.recon.held.clear();
+        self.recon.made = None;
     }
 
     /// The time, handed in by a caller that owns a clock, once a frame or so.
@@ -793,14 +864,15 @@ impl BrokerCore {
             Some(at) if !heard => at,
             _ => {
                 self.silence.alive_at = Some(now_ms);
-                return Vec::new();
+                return self.give_up(now_ms);
             }
         };
         if now_ms.saturating_sub(alive_at) < STALE_AFTER_MS {
-            return Vec::new();
+            return self.give_up(now_ms);
         }
         self.link = LinkState::Lost;
         self.has_state = false;
+        self.count_absent_anew();
         self.silence = Silence {
             stalled: true,
             clock: Some(now_ms),
@@ -834,10 +906,21 @@ impl BrokerCore {
         Some(alive.saturating_add(STALE_AFTER_MS))
     }
 
+    /// A request's id, and the comment the broker keeps on its order.
+    fn request_id(&self, number: u64) -> String {
+        format!("{}-{number}", self.config.session_tag)
+    }
+
+    /// The request of this session that `id`, or a comment, names.
+    fn request_number(&self, id: &str) -> Option<u64> {
+        let number = id.strip_prefix(self.config.session_tag.as_str())?;
+        number.strip_prefix('-')?.parse().ok()
+    }
+
     fn queue(&mut self, pending: Pending, request: &Request) {
         let number = self.next_request;
         self.next_request = self.next_request.saturating_add(1);
-        let id = format!("{}-{number}", self.config.session_tag);
+        let id = self.request_id(number);
         let line = request.encode(
             &id,
             Stamp {
@@ -847,7 +930,14 @@ impl BrokerCore {
             },
         );
         self.outbox.push(line.clone());
-        self.requests.insert(number, Unanswered { pending, line });
+        let sent = self.silence.clock;
+        let request = Unanswered {
+            pending,
+            line,
+            sent,
+            asked_again: false,
+        };
+        self.requests.insert(number, request);
     }
 
     /// Request lines waiting for the link, oldest first.
@@ -889,21 +979,28 @@ impl BrokerCore {
         &self.working
     }
 
-    /// Market entries awaiting their fill, plus closes awaiting theirs.
+    /// Everything unsettled ([`exit`]), a fill only half read, and an exit
+    /// still waiting.
     #[must_use]
     pub fn in_flight(&self) -> usize {
-        self.entries.len() + self.closes_in_flight()
+        self.unsettled().count() + usize::from(self.torn) + usize::from(self.exit_waits())
     }
 
-    /// Closes the bridge has not answered, and accepted ones not filled.
+    /// Closes the bridge has not answered, accepted ones not filled, and the
+    /// rest of an exit still waiting.
     #[must_use]
     pub fn closes_in_flight(&self) -> usize {
-        let closes = self
-            .requests
-            .values()
-            .filter(|request| matches!(request.pending, Pending::Close { .. }))
-            .count();
-        closes + self.closing.len()
+        let filled = self.closing.values().filter(|close| close.filled).count();
+        let closes = self.unsettled().filter(|sent| sent.close).count();
+        closes.saturating_sub(filled) + usize::from(self.exit_waits())
+    }
+
+    /// Whether the last state applied is of the account logged in now, on this
+    /// symbol and link, its deals included.
+    #[must_use]
+    pub fn is_read(&self) -> bool {
+        let read = self.deals.reread.is_none() && !self.deals.relisted;
+        read && self.has_state && self.account.is_some()
     }
 
     /// States of the watched symbol read so far.
@@ -1003,8 +1100,9 @@ impl BrokerCore {
     }
 
     pub fn reconcile_report(&self) -> ReconcileReport {
+        let doubted = self.in_doubt().chain(&self.recon.unreconciled);
         ReconcileReport {
-            mismatches: self.recon.unreconciled.clone(),
+            mismatches: doubted.cloned().collect(),
             acked: self.recon.acked.clone(),
             account_unread: self.account_unread(),
             paused: self.recon.paused,
@@ -1012,12 +1110,17 @@ impl BrokerCore {
         }
     }
 
-    /// The trader's ack of what `revision` showed; a position's re-bases by its delta.
+    /// The trader's ack of the mismatches `revision` showed; a position's
+    /// re-bases by its delta. The orders in doubt are [`Self::ack_doubts`]'s.
     pub fn ack_reconcile(&mut self, revision: u64) -> Result<(), &'static str> {
         let report = self.reconcile_report();
         report.ack_block(revision).map_or(Ok(()), Err)?;
-        let fresh: Vec<_> = report.unacked().cloned().collect();
-        self.recon.booked += fresh.iter().filter_map(Mismatch::delta).sum::<Decimal>();
+        let fresh: Vec<_> = (report.unacked().filter(|m| !m.is_doubt()).cloned()).collect();
+        let mut deltas = fresh.iter().filter_map(Mismatch::delta).peekable();
+        if deltas.peek().is_some() {
+            self.recon.made = self.book.position().cloned();
+        }
+        self.recon.booked += deltas.sum::<Decimal>();
         self.recon.acked.extend(fresh);
         Ok(())
     }
@@ -1049,4 +1152,16 @@ impl BrokerCore {
     pub fn malformed_lines(&self) -> usize {
         self.malformed_lines
     }
+}
+
+/// Bought positive, sold negative.
+fn signed(side: Side, quantity: Decimal) -> Decimal {
+    match side {
+        Side::Buy => quantity,
+        Side::Sell => -quantity,
+    }
+}
+
+fn net_of(position: Option<&Position>) -> Decimal {
+    position.map_or(Decimal::ZERO, |open| signed(open.side, open.quantity))
 }

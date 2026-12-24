@@ -48,7 +48,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     title: "Choose whether bubble changes are saved for the asset on screen",
     keys: &[(
         Source::Authored,
-        "the per-asset save switch is a checkbox under the bubble preset picker",
+        "the per-asset save switch is a checkbox, not a registry entry",
     )],
     mapping: Mapping::Capabilities(&["orderflow.bubbles.save_changes.set"]),
 }];

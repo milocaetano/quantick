@@ -57,7 +57,6 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             run.end_ms = Some(timestamp_ms);
             self.archive_run(run, timestamp_ms);
         }
-        self.exact.close_all(timestamp_ms);
     }
 
     pub(super) fn archive_run(&mut self, run: LiquidityRun, end_ms: i64) {
@@ -85,7 +84,6 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
                 end_ms: None,
                 left_view: false,
             };
-            self.exact.open(key, run.clone());
             self.active.insert(key, run);
             self.counters.runs_created += 1;
         }
@@ -99,8 +97,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
     /// (`reconcile_tests` proves it) without walking a full-depth ladder per update.
     /// The view edge only labels a vanished run, so a moved edge re-reads nothing
     /// the delta left alone. Touched keys are visited in key order, the order a
-    /// full pass archives them in. The exact log records every touched total
-    /// that changed, whether or not the display run is cut.
+    /// full pass archives them in.
     pub(super) fn reconcile_touched(
         &mut self,
         timestamp_ms: i64,
@@ -125,8 +122,6 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         for key in touched {
             let current = bucket_total(&self.book, key, grouping);
             let left_view = current.is_none() && view.is_past(key);
-            self.exact
-                .observe(key, current, timestamp_ms, generation, left_view);
             let changed = match (self.active.get(&key), current) {
                 (Some(run), Some((_, quantity))) => quantity_diverged(run.quantity, quantity),
                 (None, None) => false,
@@ -177,11 +172,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             self.pop_aggression_front();
         }
 
-        // The exact log first, under its own share: the display loop below
-        // then truncates both, so neither share can push out the other.
-        let (display_bytes, exact_bytes) = self.capture.history_byte_split();
-        self.exact.cap(self.capture.max_history_runs, exact_bytes);
-        while self.display_history_bytes() > display_bytes {
+        while self.approximate_history_bytes() > self.capture.max_history_bytes {
             let run_time = self.archived.front().and_then(|run| run.end_ms);
             let aggression_time = self.aggressions.front().map(|trade| trade.timestamp_ms);
             match (run_time, aggression_time) {
@@ -225,7 +216,6 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         for run in self.active.values_mut() {
             run.start_ms = run.start_ms.max(cutoff);
         }
-        self.exact.truncate_before(cutoff);
         // A standing run now begins at the cutoff, while one that ended
         // keeps its start: both must read one scale, the one in force here.
         self.heat_scales.prune(cutoff);
@@ -292,7 +282,7 @@ pub(super) fn quantity_diverged(run_quantity: Decimal, book_quantity: Decimal) -
     }
     let hi = run_quantity.max(book_quantity);
     let lo = run_quantity.min(book_quantity);
-    (hi - lo) * Decimal::from(10) > hi // > ~10% relative change
+    hi - lo > hi * DEPTH_PRECISION
 }
 
 /// Where a sliding ladder's view ends on each side after an update, when a
