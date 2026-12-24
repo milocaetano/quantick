@@ -132,6 +132,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             screen: &self.kept,
             depth_only_zoom: Some(&self.depth_only_zoom),
             bbo_fade: Some(&self.bbo_fade),
+            now_ms: self.market_now_ms(),
         }
     }
 

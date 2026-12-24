@@ -530,3 +530,6 @@ fn bench_the_live_book_on_the_worker_and_the_render_thread() {
         engine.history.archived_run_count(),
     );
 }
+
+#[path = "engine_live_strip_tests.rs"]
+mod live_strip_tests;

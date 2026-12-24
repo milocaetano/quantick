@@ -239,6 +239,62 @@ fn an_armed_script_ring_reaches_the_history_the_journal_and_a_toast() {
     assert_eq!(sink.cues().len(), 1, "one sound");
 }
 
+/// A close the trading lock could not make reaches the window as the popup
+/// that is held, once, with no print and no paint in between.
+#[test]
+fn a_lock_close_that_did_not_go_through_is_delivered_once_as_a_held_popup() {
+    use quantick_paper::fake_broker::{TradeMode, broker};
+    use quantick_paper::trading_lock::{ClockTime, LockHandle, LockRules, TradingLock};
+    use quantick_trading::{OrderIntent, RejectReason, VenueEvent, VenueRequest, VenueText};
+    let mut desk = Desk::new();
+    let mut rules = LockRules::default();
+    rules.daily_loss.enabled = true;
+    let lock = LockHandle::new(TradingLock::new(rules, None));
+    let date = quantick_engine::civil::CivilDate::from_ymd(2026, 12, 3);
+    lock.tell(0, date, ClockTime::hm(9, 0));
+    let (venue, script) = broker(TradeMode::Demo);
+    let account: &mut quantick_paper::PaperAccount = desk.tab.paper.account_mut();
+    account.attach_broker(venue);
+    script.borrow_mut().loses_flattens = true;
+    account.seed(&trade(1));
+    let buy = OrderIntent::market(Side::Buy, Decimal::from(100));
+    assert!(account.try_place_intent(buy).is_ok());
+    account.on_trade(&trade(2));
+    account.set_trading_lock(lock);
+    let mut fallen = trade(3);
+    fallen.price = Decimal::ONE;
+    account.on_trade(&fallen);
+    assert_eq!(script.borrow().flattens, 1, "9900 points down: closed");
+    let refused = VenueEvent::Rejected(RejectReason::Venue {
+        code: Some(10_018),
+        message: VenueText::new("Market closed"),
+        request: Some(VenueRequest::Close),
+    });
+    script.borrow_mut().said.push(refused);
+    for now_ms in [0, 100] {
+        let _ = account.poll_broker(now_ms);
+    }
+
+    let Desk {
+        _dir,
+        tab,
+        mut alerts,
+    } = desk;
+    let mut tabs = Arrangement::new(WorkspaceId(1), TabId(0), tab);
+    let mut audio = AlertState {
+        alerts: Box::new(RecordingAlerts::default()),
+        alert_failure: None,
+    };
+    let held = alerts.deliver(&mut tabs, &mut audio).notices;
+    let [Notice::Held(popup)] = held.as_slice() else {
+        panic!("one held popup: {held:?}");
+    };
+    assert!(popup.title.ends_with("TESTUSDT is still open"), "{popup:?}");
+    assert!(popup.message.contains("Market closed"), "{popup:?}");
+    assert!(!popup.update, "raised, not an update");
+    assert!(alerts.deliver(&mut tabs, &mut audio).notices.is_empty());
+}
+
 /// The one armed alert's status.
 fn status(runtime: &Runtime) -> AlertStatus {
     runtime.core.book.views().unwrap()[0].status

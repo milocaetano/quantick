@@ -223,8 +223,12 @@ impl TabPane for TestPane {
 
 /// A pane on `spec` with no marks and the default layer catalog.
 fn open(id: u64, spec: BarConfiguration, flow: Option<TestFlow>) -> TestPane {
-    let worker =
-        IndicatorWorker::start::<TestThreads>(monotonic(), INDICATOR_EVENT_QUEUE, str::to_owned);
+    let worker = IndicatorWorker::start::<TestThreads>(
+        monotonic(),
+        INDICATOR_EVENT_QUEUE,
+        str::to_owned,
+        Some(&quantick_indicators::javascript::fake::FAKE_RUNTIME),
+    );
     let drawings = Drawings::default();
     TestPane(
         PaneCore::new(id, spec, flow, worker, drawings, Default::default()),

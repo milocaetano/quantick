@@ -14,6 +14,7 @@ use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use crate::surfaces::replay_browser::{ReplayBrowser, ReplayBrowserExt as _};
 use crate::surfaces::{BorrowedSurfaceEnv, DockFacts, PaperPanelEnv, SurfaceResponse};
 use crate::surfaces::{Surfaces, ViewContext};
+use quantick_shell_runtime::frame_upkeep;
 use quantick_stores::config::AppConfig;
 use quantick_ui_model::tool_rail::{Facts, Intent};
 
@@ -187,15 +188,10 @@ pub(super) fn observe_connections(
         let _ = tabs.runtime_mut(tabs.active_index()).reconnect_feed(config);
     }
     let active = tabs.active_index();
-    for (index, tab) in tabs.iter_mut().enumerate() {
-        if index == active {
-            tab.observe_connection(config, now_ms, active_stall);
-            super::canvas::settle_overlay_control(ctx, tab, config, now_ms);
-        } else if tab.core.connection.background_due(now_ms) {
-            let stall = tab.stall_at(config, now_ms);
-            tab.observe_connection(config, now_ms, stall.as_ref());
-        }
-    }
+    let tab = tabs.runtime_mut(active);
+    tab.observe_connection(config, now_ms, active_stall);
+    super::canvas::settle_overlay_control(ctx, tab, config, now_ms);
+    frame_upkeep::observe_connections(tabs, config, now_ms, |index| index != active);
 }
 
 /// Waits owned by other components, mirrored level-style each frame so the

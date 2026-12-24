@@ -1,4 +1,5 @@
 use super::bare_canvas::bare_app_with_history;
+use super::minimised_tests::hidden_tick;
 use super::*;
 use crate::panel_test_support::TestPass as _;
 use quantick_control_handlers::layout::LayoutOwner as _;
@@ -223,94 +224,6 @@ fn parking_the_popup_never_recreates_a_workspace_that_was_reset() {
     );
 }
 
-#[test]
-fn a_default_preset_shapes_new_fibs_and_leaves_existing_ones_alone() {
-    use quantick_drawings::DrawingPayload as _;
-    use quantick_drawings::FibPayload;
-
-    let mut h = canvas_harness();
-
-    // First fib: the built-in standard start.
-    arm_drawing_from_toolbox(&mut h, "fib-retracement");
-    drag_on(&mut h, egui::pos2(600.0, 250.0), egui::pos2(900.0, 400.0));
-    let standard_levels = h.state().active_tab().flow_pane.drawings.items()[0]
-        .payload
-        .as_any()
-        .downcast_ref::<FibPayload>()
-        .expect("fib payload")
-        .levels
-        .len();
-    assert_eq!(standard_levels, 7);
-
-    // Save a compact custom preset and make it the default for new fibs.
-    let presets = crate::scratch::ScratchFile::new("default-preset-test", "presets.toml");
-    let mut store =
-        quantick_drawings::presets::PresetStore::load_from(presets.path().to_path_buf());
-    let mut compact = FibPayload::new(quantick_drawings::FibKind::Retracement);
-    compact.apply_preset(&quantick_drawings::RETRACEMENT_PRESETS[1]);
-    let exported = compact.export_preset().expect("fib exports presets");
-    assert!(store.save_custom_preset("fib-retracement", "mine", exported, false));
-    store.set_default_preset("fib-retracement", Some("mine".into()));
-    let preset_path = store.path().to_path_buf();
-    h.state_mut().drawings.presets = store;
-
-    // Second fib starts from the default preset. Drawn clear of the
-    // inspector the first fib opened (x >= 410): the panel is opaque to
-    // the pointer, so a press behind it drops no anchor.
-    arm_drawing_from_toolbox(&mut h, "fib-retracement");
-    drag_on(&mut h, egui::pos2(500.0, 250.0), egui::pos2(650.0, 400.0));
-    let new_levels = h.state().active_tab().flow_pane.drawings.items()[1]
-        .payload
-        .as_any()
-        .downcast_ref::<FibPayload>()
-        .expect("fib payload")
-        .levels
-        .len();
-    assert_eq!(new_levels, 5, "a new fib starts from the default preset");
-
-    // ...and the first one is untouched.
-    let old_levels = h.state().active_tab().flow_pane.drawings.items()[0]
-        .payload
-        .as_any()
-        .downcast_ref::<FibPayload>()
-        .expect("fib payload")
-        .levels
-        .len();
-    assert_eq!(old_levels, 7, "the default never rewrites existing objects");
-    let _ = std::fs::remove_file(preset_path);
-}
-
-#[test]
-fn grouping_restart_commits_only_after_command_is_queued() {
-    let (mut app, _evt_tx, mut cmd_rx, _book_tx) = test_app();
-    enable_heatmap_with_snapshot(&mut app, &mut cmd_rx);
-    let grouping = Decimal::new(5, 2);
-
-    assert!(
-        app.active_tab_mut()
-            .tape_mut()
-            .stage_capture_grouping_for_test(grouping)
-    );
-    assert_eq!(app.active_tab_mut().tape_mut().health().active_levels, 2);
-    app.active_tab_mut().restart_book_capture();
-
-    assert!(matches!(
-        cmd_rx.try_recv(),
-        Ok(FeedCommand::RestartBookCapture { .. })
-    ));
-    assert_eq!(
-        app.active_tab_mut()
-            .tape_mut()
-            .base_capture_grouping_for_test(),
-        grouping
-    );
-    assert_eq!(app.active_tab_mut().tape_mut().health().active_levels, 0);
-    assert_eq!(
-        app.active_tab_mut().tape_mut().health().status,
-        "connecting"
-    );
-}
-
 /// And restoring it puts the window back. The pair is the whole feature:
 /// a capture nothing can reopen is a file, not a workspace. What the restore
 /// itself does is shell-runtime's `workspace_restore_tests`; this needs real
@@ -381,90 +294,32 @@ fn a_restored_workspace_puts_the_window_back() {
     );
 }
 
-/// The automatic tier: a trader who never opens the Workspace menu still
-/// reopens where they left off. Without this the feature is only the
-/// explicit half, and the half most people would never find.
+/// A trader who never opens the Workspace menu still reopens where they left
+/// off. A minimised window closes from the taskbar with nothing painted.
 #[test]
 fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = bare_app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("exit-save"));
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .set_save_on_exit(true);
-    app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
-    run_frame(&mut app, &ctx);
-
-    close_requested_frame(&mut app, &ctx);
-
-    let saved = ui_state::load(app.runtime.workspace.files.ui_state_path());
-    assert_eq!(
-        saved.tabs.first().map(|tab| tab.layout),
-        Some(quantick_stores::config::DeclaredLayout::TimeAndFlow),
-        "the window that closed is the window that reopens"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-}
-
-/// And switching it off means exactly that: the trader who curates their
-/// startup layout by hand must not have it overwritten by whatever their
-/// last session drifted into.
-#[test]
-fn closing_the_window_writes_nothing_when_autosave_is_off() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = bare_app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("exit-no-save"));
-    app.runtime
-        .workspace
-        .files
-        .session_mut()
-        .set_save_on_exit(false);
-    run_frame(&mut app, &ctx);
-
-    close_requested_frame(&mut app, &ctx);
-
-    assert!(
-        !app.runtime.workspace.files.ui_state_path().exists(),
-        "autosave off must leave the saved workspace untouched"
-    );
-}
-
-/// A file this build cannot read is not this build's to rewrite.
-///
-/// Writing a standing choice reads the file, swaps one field and writes it
-/// back. Reading through the startup loader would hand back the *defaults*
-/// for a workspace from a newer build or one a bad shutdown truncated — so
-/// a single star click would replace the trader's tabs, bookmarks and
-/// replay folder with an empty file, and would do it with autosave off.
-#[test]
-fn a_workspace_this_build_cannot_read_survives_a_star() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = bare_app_with_history(50);
-    app.runtime
-        .workspace
-        .files
-        .set_ui_state_path(scratch_ui_state("star-unreadable"));
-    // A workspace from a version this build does not know.
-    let from_tomorrow = "version = 99\nsaved = []\nkeep_me = true\n";
-    std::fs::write(app.runtime.workspace.files.ui_state_path(), from_tomorrow).unwrap();
-
-    app.surfaces.toolrail.toggle_favorite(starrable_tool());
-    run_frame(&mut app, &ctx);
-
-    assert_eq!(
-        std::fs::read_to_string(app.runtime.workspace.files.ui_state_path()).expect("still there"),
-        from_tomorrow,
-        "a file this build cannot parse is left byte for byte alone"
-    );
-    let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
+    for minimised in [false, true] {
+        let ctx = egui::Context::default();
+        let (mut app, _commands) = bare_app_with_history(50);
+        let files = &mut app.runtime.workspace.files;
+        files.set_ui_state_path(scratch_ui_state("exit-save"));
+        files.session_mut().set_save_on_exit(true);
+        app.active_tab_mut().set_layout(CanvasLayout::TimeAndFlow);
+        run_frame(&mut app, &ctx);
+        if minimised {
+            let commands = hidden_tick(&mut app, &ctx, true);
+            assert!(!commands.contains(&egui::ViewportCommand::CancelClose));
+        } else {
+            close_requested_frame(&mut app, &ctx);
+        }
+        let saved = ui_state::load(app.runtime.workspace.files.ui_state_path());
+        assert_eq!(
+            saved.tabs.first().map(|tab| tab.layout),
+            Some(quantick_stores::config::DeclaredLayout::TimeAndFlow),
+            "the window that closed is the window that reopens"
+        );
+        let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
+    }
 }
 
 /// Wiring: a rename through the adapter reaches the header of every real

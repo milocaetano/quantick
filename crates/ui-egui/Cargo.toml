@@ -91,6 +91,8 @@ quantick-shell-runtime = { path = "../shell-runtime", features = ["test-support"
 tokio = { workspace = true }
 # Drives the whole app frame by frame: input, the clock, widget lookup by label.
 egui_kittest = { workspace = true }
+# The real broker venue over a scripted bridge, for the lock after an outage.
+quantick-broker-mt5 = { path = "../broker-mt5" }
 # Scratch directories the tests own and remove.
 quantick-test-support = { path = "../test-support" }
 # The descriptor directory and answer-path seams the gateway tests start a run

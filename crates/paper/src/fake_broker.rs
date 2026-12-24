@@ -33,13 +33,24 @@ pub struct Script {
     pub trade_mode: Option<TradeMode>,
     /// A fill print delivered by the broker poll instead of the chart tape.
     pub poll_print: Option<Trade>,
+    /// Every entry the account sent.
+    pub submits: u32,
     /// Every flatten the account sent.
     pub flattens: u32,
+    /// A flatten is counted and goes no further: the broker will refuse it.
+    pub loses_flattens: bool,
+    /// Polls bring no state while set; otherwise each brings one.
+    pub silent: bool,
+    pub state_reads: u64,
+    /// The terminal is logged out, or gone: its states name no account and
+    /// list nothing, over a link that is up.
+    pub logged_out: bool,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 struct FakeBroker {
     sim: Simulator,
+    nothing: Book,
     facts: AccountFacts,
     script: Rc<RefCell<Script>>,
 }
@@ -58,6 +69,7 @@ impl FakeBroker {
 
 impl TradingVenue for FakeBroker {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        self.script.borrow_mut().submits += 1;
         self.sim.submit(intent)
     }
     fn amend_price(&mut self, id: OrderId, price: Decimal) -> Vec<VenueEvent> {
@@ -73,7 +85,12 @@ impl TradingVenue for FakeBroker {
         self.sim.close(amount)
     }
     fn flatten(&mut self) -> Vec<VenueEvent> {
-        self.script.borrow_mut().flattens += 1;
+        let mut script = self.script.borrow_mut();
+        script.flattens += 1;
+        if script.loses_flattens {
+            return Vec::new();
+        }
+        drop(script);
         self.sim.flatten()
     }
     fn halt(&mut self) -> Vec<VenueEvent> {
@@ -106,6 +123,9 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
+        if self.script.borrow().logged_out {
+            return &self.nothing;
+        }
         self.sim.book()
     }
     fn working_orders(&self) -> &[Order] {
@@ -124,6 +144,10 @@ impl TradingVenue for FakeBroker {
 
 impl BrokerVenue for FakeBroker {
     fn poll(&mut self) -> Vec<VenueEvent> {
+        {
+            let mut script = self.script.borrow_mut();
+            script.state_reads += u64::from(!script.silent);
+        }
         let print = self.script.borrow_mut().poll_print.take();
         let mut events = print.map_or_else(Vec::new, |print| self.fill_print(&print));
         events.append(&mut self.script.borrow_mut().said);
@@ -148,7 +172,9 @@ impl BrokerVenue for FakeBroker {
     }
     fn account(&self) -> Option<&AccountFacts> {
         // A terminal that has not said hello has not said which account.
-        (self.script.borrow().link != Some(LinkState::NeverConnected)).then_some(&self.facts)
+        let script = self.script.borrow();
+        let known = !script.logged_out && script.link != Some(LinkState::NeverConnected);
+        known.then_some(&self.facts)
     }
     fn link_state(&self) -> LinkState {
         self.script.borrow().link.unwrap_or(LinkState::Up)
@@ -161,6 +187,14 @@ impl BrokerVenue for FakeBroker {
     }
     fn order_ref(&self, id: OrderId) -> Option<u64> {
         self.script.borrow().tickets.get(&id).copied()
+    }
+    fn closes_in_flight(&self) -> usize {
+        let mut entries = Vec::new();
+        self.sim.in_flight_entries(&mut entries);
+        self.sim.in_flight() - entries.len()
+    }
+    fn state_reads(&self) -> u64 {
+        self.script.borrow().state_reads
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)
@@ -184,6 +218,7 @@ pub fn broker(mode: TradeMode) -> (Box<dyn BrokerVenue>, Rc<RefCell<Script>>) {
     let script = Rc::new(RefCell::new(Script::default()));
     let venue = FakeBroker {
         sim: Simulator::new(),
+        nothing: Book::default(),
         facts: AccountFacts {
             login: 51_234_567,
             server: "XPMT5-PRD".to_owned(),

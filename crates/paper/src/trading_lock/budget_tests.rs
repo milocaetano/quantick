@@ -235,7 +235,20 @@ fn the_day_flattens_once_past_the_limit_and_a_restart_keeps_it() {
     );
     seat.tell_open(Route::Sim, Some(Decimal::from(-700)));
     let fired = handle.check_flatten(Route::Sim).expect("-1100 fires");
-    assert!(fired.contains("the lock flattened the account"), "{fired}");
+    assert!(
+        fired.ends_with("the lock is closing the position; no entries until the next session"),
+        "{fired}"
+    );
+    let Verdict::Refuse(standing) = handle.judge(Route::Sim, None) else {
+        panic!("the day is locked");
+    };
+    assert!(
+        standing
+            .sentence
+            .ends_with("or more - no entries until the next session"),
+        "how the close went is not claimed: {}",
+        standing.sentence
+    );
     let due = handle
         .flatten_due(Route::Sim)
         .expect("SIM is due to flatten");

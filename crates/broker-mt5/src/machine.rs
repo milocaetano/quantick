@@ -212,6 +212,7 @@ pub struct BrokerCore {
     known_account: Option<AccountFacts>,
     /// A state for this symbol arrived since the link last came up.
     has_state: bool,
+    state_reads: u64,
     mark: Mark,
     next_order: u64,
     next_request: u64,
@@ -353,6 +354,7 @@ impl BrokerCore {
             account: None,
             known_account: None,
             has_state: false,
+            state_reads: 0,
             mark: Mark::default(),
             next_order: 1,
             next_request: 1,
@@ -890,12 +892,24 @@ impl BrokerCore {
     /// Market entries awaiting their fill, plus closes awaiting theirs.
     #[must_use]
     pub fn in_flight(&self) -> usize {
+        self.entries.len() + self.closes_in_flight()
+    }
+
+    /// Closes the bridge has not answered, and accepted ones not filled.
+    #[must_use]
+    pub fn closes_in_flight(&self) -> usize {
         let closes = self
             .requests
             .values()
             .filter(|request| matches!(request.pending, Pending::Close { .. }))
             .count();
-        self.entries.len() + closes + self.closing.len()
+        closes + self.closing.len()
+    }
+
+    /// States of the watched symbol read so far.
+    #[must_use]
+    pub fn state_reads(&self) -> u64 {
+        self.state_reads
     }
 
     pub fn in_flight_entries(&self, out: &mut Vec<OrderId>) {

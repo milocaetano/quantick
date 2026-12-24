@@ -11,6 +11,7 @@ use eframe::egui;
 use quantick_chart_interaction::frame_tail_plan::FrameTailStage;
 use quantick_control_wire::recovery::RecoveryResult;
 use quantick_engine::civil::TzOffset;
+use quantick_shell_runtime::frame_upkeep;
 use quantick_stores::config::AppConfig;
 use std::time::Instant;
 
@@ -137,53 +138,14 @@ pub(super) fn settle_active_paper_panel(
     settle_paper_panels_where(tabs, toast, now, |id| id == active);
 }
 
-/// The tab each window shows.
-fn shown(tabs: &ArrangementHost) -> Vec<u64> {
-    let windows = tabs.windows();
-    let selected = windows.windows().iter().map(|window| window.selected().0);
-    selected.collect()
-}
-
-pub(super) fn settle_background_paper_panels(
-    tabs: &mut ArrangementHost,
-    toast: &mut ToastSurface,
-    now: Instant,
-) {
-    let shown = shown(tabs);
-    settle_paper_panels_where(tabs, toast, now, |id| !shown.contains(&id));
-}
-
-/// Cancels for the disarmed bots of the tabs no window shows.
-pub(super) fn clean_up_background_strategies(tabs: &mut ArrangementHost) {
-    let shown = shown(tabs);
-    for (id, tab) in tabs.iter_with_ids_mut() {
-        if !shown.contains(&id) {
-            tab.apply_strategy_cleanup();
-        }
-    }
-}
-
-fn settle_paper_panels_where(
+pub(super) fn settle_paper_panels_where(
     tabs: &mut super::arrangement_host::ArrangementHost,
     toast: &mut ToastSurface,
     now: Instant,
     include: impl Fn(u64) -> bool,
 ) {
-    let active = tabs.active_index();
-    let settled = tabs
-        .iter_with_ids_mut()
-        .enumerate()
-        .filter(|(_, (id, _))| include(*id))
-        .filter_map(|(index, (_, tab))| {
-            tab.paper.settle();
-            let message = tab.paper.take_toast()?;
-            Some((index, tab.core.symbol.as_str(), message))
-        });
-    let (watched, background) = quantick_ui_model::toast::pick_settlement(active, settled);
-    if let Some(message) = background {
-        crate::surfaces::toast::note(toast, message, now);
-    }
-    if let Some(message) = watched {
+    let (watched, background) = frame_upkeep::settle_paper(tabs, include);
+    for message in [background, watched].into_iter().flatten() {
         crate::surfaces::toast::note(toast, message, now);
     }
 }

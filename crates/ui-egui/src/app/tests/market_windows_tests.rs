@@ -136,7 +136,7 @@ fn market_windows_positioned_children_recover_visibility_after_repeated_backend_
         let now = frame_instant(&ctx);
         let output = ctx.test_pass(
             viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
-            |ctx| ctx.root_ui(|ui| super::super::native_windows::draw(app, ui, now)),
+            |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)),
         );
         replay.borrow_mut().output(output.viewport_output);
     };
@@ -236,7 +236,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     let now = frame_instant(&ctx);
     let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::pos2(0.0, 0.0), vec![]),
-        |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
+        |ctx| super::super::frame::process(&mut app, ctx, now),
     );
     assert!(app.runtime.tabs.iter().all(|tab| tab.link.live_trades == 1));
     for source in [&first, &second.events] {
@@ -257,7 +257,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     let now = frame_instant(&ctx);
     let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
-        |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
+        |ctx| super::super::frame::process(&mut app, ctx, now),
     );
     assert!(app.runtime.tabs.iter().all(|tab| tab.link.live_trades == 2));
     assert_eq!(
@@ -279,7 +279,7 @@ fn market_windows_native_paint_never_drains_or_reconstructs_runtime_owners() {
     let now = frame_instant(&ctx);
     let _ = ctx.test_pass(
         viewport_input(WindowId::ROOT, 1.5, egui::Pos2::ZERO, vec![]),
-        |ctx| ctx.root_ui(|ui| super::super::frame::process(&mut app, ui, now)),
+        |ctx| super::super::frame::process(&mut app, ctx, now),
     );
     assert_eq!(
         app.runtime.tabs[0].link.live_trades, 3,
@@ -351,7 +351,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
         let now = frame_instant(&ctx);
         ctx.test_pass(
             viewport_input(WindowId::ROOT, 1.0, egui::Pos2::ZERO, events),
-            |ctx| ctx.root_ui(|ui| super::super::native_windows::draw(app, ui, now)),
+            |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)),
         )
     };
     for _ in 0..3 {
@@ -456,7 +456,7 @@ fn market_windows_last_tab_detach_and_native_root_close_preserve_siblings() {
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(&ctx);
     let output = ctx.test_pass(input, |ctx| {
-        ctx.root_ui(|ui| super::super::native_windows::paint(&mut app, ui, WindowId::ROOT, now))
+        super::super::native_windows::tick(&mut app, ctx, now)
     });
     let commands = &output.viewport_output[&egui::ViewportId::ROOT].commands;
     assert!(commands.contains(&egui::ViewportCommand::CancelClose));
@@ -512,9 +512,7 @@ fn market_windows_final_child_close_exits_its_hidden_root_shell() {
         .events
         .push(egui::ViewportEvent::Close);
     let now = frame_instant(&ctx);
-    let output = ctx.test_pass(input, |ctx| {
-        ctx.root_ui(|ui| super::super::native_windows::draw(&mut app, ui, now))
-    });
+    let output = ctx.test_pass(input, |ctx| ctx.root_ui(|ui| app.draw_frame(ui, now)));
     assert!(
         !output.viewport_output[&egui::ViewportId::ROOT]
             .commands

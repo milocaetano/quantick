@@ -19,17 +19,15 @@ pub(super) fn notify(
     notices: Vec<quantick_stores::alerts::Notice>,
 ) {
     use quantick_stores::alerts::Notice;
+    use quantick_ui_model::agent_popup::Intent;
     for notice in notices {
         match notice {
             Notice::Toast(text) => crate::surfaces::toast::note(toast, text, instant_now()),
             Notice::Popup { title, message } => {
-                let author = "Local alert".to_owned();
-                let shown = quantick_control_wire::notify::AgentPopup {
-                    title,
-                    message,
-                    author,
-                };
-                let _ = popup.update(quantick_ui_model::agent_popup::Intent::Show(shown));
+                let _ = popup.update(Intent::alert(title, message));
+            }
+            Notice::Held(held) => {
+                let _ = popup.update(Intent::lock(held.title, held.message, held.update));
             }
         }
     }

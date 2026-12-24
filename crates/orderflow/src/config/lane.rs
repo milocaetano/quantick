@@ -83,7 +83,7 @@ pub struct LiveLaneStyle {
     /// Current constant intervals remain exact.
     pub depth_time_averaging: bool,
     /// The strip between the last candle and the tape previews the current
-    /// book, read exactly from the synchronized book while it is current. A
+    /// book, the last known one while the book stays synchronized. A
     /// look that never set it follows [`depth_time_averaging`](Self::depth_time_averaging).
     pub forward_book_preview: bool,
     /// The tape draws the best ask and bid as thin stepped lines from the

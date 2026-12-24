@@ -7,7 +7,7 @@ use std::path::PathBuf;
 mod cache;
 pub use cache::{Cache, Observation, PaneFacts, Source};
 mod delivery;
-pub use delivery::{FrameDelivery, Notice};
+pub use delivery::{FrameDelivery, HeldNotice, Notice};
 
 pub const ALERTS_FILE: &str = "alerts.toml";
 pub const BUNDLE_ENABLED: bool = true;

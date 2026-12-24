@@ -434,16 +434,19 @@ impl QuantickApp {
 }
 
 impl eframe::App for QuantickApp {
+    /// Runs before every `ui`, and alone while no window can be seen: the
+    /// sources, the lock, the alerts and the saves never wait for a paint.
     fn logic(&mut self, ctx: &egui::Context, frame: &mut eframe::Frame) {
         (self.health).begin_frame(ctx.current_pass_index(), frame.info().cpu_usage);
+        native_windows::tick(self, ctx, instant_now());
     }
 
     fn ui(&mut self, ui: &mut egui::Ui, _: &mut eframe::Frame) {
-        self.draw_frame(ui, instant_now());
+        native_windows::draw(self, ui, instant_now());
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
-        self.presentation.native.pump.set_active(false);
+        native_windows::exit(self);
         if !self.runtime.lifetime.begin_shutdown() {
             return;
         }

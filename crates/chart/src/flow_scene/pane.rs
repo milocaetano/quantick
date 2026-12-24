@@ -72,6 +72,9 @@ pub struct KeptFlow<'a> {
     /// How far the best bid and ask lines have faded in; `None` shows or
     /// hides them by this frame's zoom alone.
     pub bbo_fade: Option<&'a BboFade>,
+    /// The market's clock, never held with the tape's window: what the
+    /// book's age is read against. `None` says nothing of its age.
+    pub now_ms: Option<i64>,
 }
 
 /// Resting liquidity, coverage gaps and liquidity changes behind the candles,
@@ -99,6 +102,7 @@ pub(super) fn named_depth_layers(
         pass.style,
     )
     .with_current_book_live(pass.frame.current_book_live)
+    .with_clock(pass.kept.now_ms.filter(|_| pass.tape_live))
     .heat_frame();
     let bbo = (pass.kept.bbo_fade)
         .unwrap_or(&BboFade::default())

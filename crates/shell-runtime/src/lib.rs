@@ -30,6 +30,7 @@ pub mod hand_calls;
 pub mod health;
 pub mod indicator_ops;
 pub mod indicator_worker;
+mod latest_read;
 #[cfg(any(feature = "scenario-harness", test))]
 pub mod launch_ops;
 pub mod layer_wiring;
@@ -45,6 +46,7 @@ pub mod scripts;
 pub mod store_home;
 pub mod strategy_describe;
 pub mod strategy_desk;
+pub mod tab_chips;
 pub mod threads;
 pub mod window_capture;
 pub mod workspace_bundle;

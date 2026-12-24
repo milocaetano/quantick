@@ -531,28 +531,6 @@ impl PaperTrading {
         }
         self.take_pnl_pick(asked.pnl_pick);
     }
-
-    // ------------------------------------------------------------------
-    // End of frame
-    // ------------------------------------------------------------------
-
-    /// Settle this panel's per-frame handshakes. Runs once a frame, before
-    /// the report window paints, for **every** tab, not only the one shown.
-    ///
-    /// Here the dock-hover link is cleared (the chart has already read it),
-    /// an open report re-reads a close the journal took since, and the export
-    /// and import pickers are polled for a background job that finished. Both
-    /// jobs belong to the tab that started them, and a trader who starts an
-    /// export and then looks at another chart must not have to come back for
-    /// it to land — which is what running this only for the active tab used
-    /// to mean.
-    ///
-    /// It no longer draws anything. The message it produces goes to the
-    /// window's one toast, through [`Self::take_toast`].
-    pub fn settle(&mut self) {
-        self.paper.desk.gesture.hovered_order = None;
-        self.paper.account_mut().settle();
-    }
 }
 
 #[cfg(test)]

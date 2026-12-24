@@ -5,9 +5,7 @@
 
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
 use quantick_orderflow::engine::VisibleOrderflow;
-use quantick_orderflow::projection::{
-    CellHitContext, HeldHeat, current_book_preview, forward_book_preview,
-};
+use quantick_orderflow::projection::{CellHitContext, HeldHeat, current_book_preview};
 use quantick_orderflow::{FlowCellHit, HeatmapCell, HeatmapConfig};
 
 use super::context::RenderContext;
@@ -59,10 +57,8 @@ pub fn flow_cell_at(
     };
     let layout = RenderContext::new(projection, layout, &style).layout;
     let preview = |cell: &HeatmapCell| {
-        current_book_preview(
-            cell,
-            forward_book_preview(&config.live_lane, frame.current_book_live),
-        ) && contains(layout.current_book_preview_rect(cell.y0, cell.y1), position)
+        current_book_preview(cell, config.live_lane.forward_book_preview)
+            && contains(layout.current_book_preview_rect(cell.y0, cell.y1), position)
     };
     let cell = projection.heat_cells().rev().find(|cell| {
         contains(

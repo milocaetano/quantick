@@ -72,7 +72,7 @@ impl Default for HealthCounters {
 impl HealthCounters {
     /// A frame begins: record the toolkit's time for the one before
     /// (`cpu_usage`, in seconds) and say so if that one stalled. Asked in every
-    /// pass and for a hidden window too, whose frames run no stage; a second
+    /// pass and for a hidden window too, whose ticks paint nothing; a second
     /// `pass` is the same frame.
     pub fn begin_frame(&mut self, pass: usize, cpu_usage: Option<f32>) {
         if pass > 0 {
@@ -95,6 +95,11 @@ impl HealthCounters {
     /// `stage` ended in `window`; the time since the last call is its.
     pub fn stage_ended(&mut self, stage: &'static str, window: WindowId) {
         self.watch.ended(stage, window.0, metrics::instant_now());
+    }
+
+    /// The stages of `window` begin: this frame is shown.
+    pub fn window_began(&mut self, window: WindowId) {
+        self.watch.window_began(window.0, metrics::instant_now());
     }
 
     /// Periodically log a perf summary and warn on threshold breaches.

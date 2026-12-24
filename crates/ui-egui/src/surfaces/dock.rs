@@ -16,7 +16,7 @@ use quantick_ui_model::dock::{Intent, Model};
 use quantick_ui_model::{Slot, UpdateSession};
 use quantick_workspace::dock::{DOCK_MAX_WIDTH, DOCK_MIN_WIDTH, DockTab};
 
-use crate::paper_chrome::{fmt_decimal, position_word};
+use crate::paper_chrome::{display_decimal, position_word};
 use crate::paper_trading::TradingTabAction;
 use crate::theme;
 use crate::widgets::{IconButton, RAIL_ICON};
@@ -78,7 +78,7 @@ fn draw(
                         "{} — {} {} open",
                         tab.hover_text(),
                         position_word(summary.side),
-                        fmt_decimal(summary.quantity),
+                        display_decimal(summary.quantity),
                     )),
                     _ => None,
                 };

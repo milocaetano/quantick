@@ -14,7 +14,7 @@ fn spec(name: &str) -> InputSpec {
 }
 fn document() -> ScriptDocument {
     ScriptDocument {
-        id: "copy.pine".into(),
+        id: "copy.js".into(),
         title: "Copy".into(),
         source: "plot(close)".into(),
         read_only: false,
@@ -147,8 +147,7 @@ fn a_copy_takes_the_first_free_name() {
     for (id, held, expected) in [
         ("ema.js", &taken[..0], "ema-copy.js"),
         ("ema.js", &taken[..], "ema-copy-3.js"),
-        ("ema.pine", &taken[..1], "ema-copy.pine"),
-        ("my ema.v2.é.PINE", &taken[..0], "my-ema-v2---copy.pine"),
+        ("my ema.v2.é.JS", &taken[..0], "my-ema-v2---copy.js"),
     ] {
         assert_eq!(copy_id(id, held), expected, "{id}");
     }

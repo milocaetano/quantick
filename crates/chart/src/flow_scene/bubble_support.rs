@@ -25,6 +25,7 @@ pub(super) fn kept_only(screen: &KeptScreen) -> KeptFlow<'_> {
         screen,
         depth_only_zoom: None,
         bbo_fade: None,
+        now_ms: None,
     }
 }
 

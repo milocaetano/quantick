@@ -312,7 +312,7 @@ pub const BOOK_BEYOND_LEAD: &str = "book_not_read_beyond_tape_lead";
 
 /// Reason for the inset past NOW while the live tape's current book is no
 /// longer current ([`book_is_current`](crate::projection::book_is_current)):
-/// there is no book to preview there, and a stale one is never carried.
+/// a stale book is never carried there.
 pub const BOOK_NOT_CURRENT: &str = "book_not_current_past_now";
 
 /// A visible interval that must not be filled or connected.

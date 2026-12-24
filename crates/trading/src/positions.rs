@@ -18,7 +18,7 @@ use quantick_engine::civil::{CivilDate, TzOffset};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
-use crate::{ClosedTrade, deepest_drawdown};
+use crate::ClosedTrade;
 
 /// Results added one trade at a time.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -185,7 +185,11 @@ impl Positions {
     /// Every position counted: wins, losses, net and the largest of each.
     #[must_use]
     pub fn tally(&self) -> Tally {
-        tally_of(self.all.iter())
+        let mut tally = Tally::default();
+        for position in &self.all {
+            tally.add(position.total.net_points());
+        }
+        tally
     }
 
     /// [`Self::tally`] per civil day in `tz`, keyed by day number.
@@ -199,16 +203,6 @@ impl Positions {
                 .add(position.total.net_points());
         }
         days
-    }
-
-    /// The trades of `date` in `tz`: today's, told which day today is.
-    #[must_use]
-    pub fn closed_on(&self, date: CivilDate, tz: TzOffset) -> Tally {
-        tally_of(
-            self.all
-                .iter()
-                .filter(|position| day_of(position, tz) == date),
-        )
     }
 
     /// The whole-percent win rate as every readout shows it, a midpoint
@@ -228,14 +222,6 @@ impl Positions {
         } else {
             0
         }
-    }
-
-    /// How many positions lost in a row up to the latest one.
-    #[must_use]
-    pub fn losses_in_a_row(&self) -> u32 {
-        self.all.iter().fold(0, |run, position| {
-            Self::losing_run_after(run, position.total.net_points())
-        })
     }
 
     /// The longest runs of wins and of losses, as `(wins, losses)`.
@@ -265,20 +251,6 @@ impl Positions {
         }
         curve
     }
-
-    /// [`deepest_drawdown`] of [`Self::equity_curve`].
-    #[must_use]
-    pub fn drawdown(&self) -> Option<(usize, usize, Decimal)> {
-        deepest_drawdown(&self.equity_curve())
-    }
-}
-
-fn tally_of<'a>(positions: impl Iterator<Item = &'a ClosedPosition>) -> Tally {
-    let mut tally = Tally::default();
-    for position in positions {
-        tally.add(position.total.net_points());
-    }
-    tally
 }
 
 /// The civil day `position` belongs to: its last exit's.

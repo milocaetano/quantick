@@ -253,6 +253,4 @@ fn home_visibility_is_decided_once() {
     assert!(Always.runs(true) && Always.runs(false));
     assert!(!Market.runs(true) && Market.runs(false));
     assert!(Home.runs(true) && !Home.runs(false));
-    assert!(Window.ends_with_its_window());
-    assert!(!Tick.ends_with_its_window() && !Settle.ends_with_its_window());
 }

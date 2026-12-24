@@ -54,6 +54,8 @@ fn ledger_with_two_sessions() -> (ScratchDir, PaperTrading) {
     let mut paper = PaperTrading::new();
     paper.account_mut().set_trades_dir(dir.path().to_path_buf());
     paper.set_symbol("WINJ26");
+    let (report, env) = paper.report_parts();
+    report.reload_ledger(&env);
     (dir, paper)
 }
 

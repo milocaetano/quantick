@@ -1,14 +1,17 @@
 use super::*;
 use crate::panel_test_support::TestPass as _;
+use quantick_alerts::delivery::{AlertSink, AlertState};
+use quantick_alerts::sound::Cue;
 use quantick_alerts::{
     AlertCommand, AlertId, AlertSpec, DeliveryOutcome, Expiration, Frequency, Notification,
     Operator, Predicate, TargetRef,
 };
 use quantick_control_handlers::alerts::AlertDefinitionsPort;
 use quantick_control_handlers::layout::LayoutOwner as _;
+use std::{cell::RefCell, rc::Rc};
 
 /// A command through the alert owner's flush path, as a control call makes it.
-fn command(
+pub(super) fn command(
     app: &mut QuantickApp,
     command: AlertCommand,
 ) -> Result<quantick_alerts::CommandResult, quantick_alerts::AlertError> {
@@ -18,7 +21,7 @@ fn command(
         .command(command, quantick_shell_runtime::metrics::wall_clock_ms())
 }
 
-fn spec(app: &QuantickApp) -> AlertSpec {
+pub(super) fn spec(app: &QuantickApp) -> AlertSpec {
     let tab = app.active_tab();
     let context = quantick_shell_runtime::alerts_host::context(
         tab,
@@ -46,25 +49,22 @@ fn spec(app: &QuantickApp) -> AlertSpec {
         },
     }
 }
-fn ready(app: &mut QuantickApp) {
+pub(super) fn ready(app: &mut QuantickApp) {
     let tab = app.active_tab_mut();
     tab.link.feed_connection = quantick_sources::feed_event::FeedConnectionState::Connected;
     tab.flow_pane.spec.retain(BarSpec::Tick(1));
     tab.apply_spec_changes();
     tab.apply_spec_changes();
 }
+pub(super) struct Sounds(pub(super) Rc<RefCell<Vec<Cue>>>);
+impl AlertSink for Sounds {
+    fn play(&mut self, cues: &[Cue]) -> Result<(), &'static str> {
+        self.0.borrow_mut().extend_from_slice(cues);
+        Ok(())
+    }
+}
 #[test]
 fn alert_end_to_end() {
-    use quantick_alerts::delivery::{AlertSink, AlertState};
-    use quantick_alerts::sound::Cue;
-    use std::{cell::RefCell, rc::Rc};
-    struct Sounds(Rc<RefCell<Vec<Cue>>>);
-    impl AlertSink for Sounds {
-        fn play(&mut self, cues: &[Cue]) -> Result<(), &'static str> {
-            self.0.borrow_mut().extend_from_slice(cues);
-            Ok(())
-        }
-    }
     let (mut app, events, _commands, _book) = test_app();
     ready(&mut app);
     events

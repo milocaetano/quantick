@@ -21,7 +21,6 @@ members = [
     "crates/orderbook",
     "crates/orderflow",
     "crates/orderflow-core",
-    "crates/pine",
     "crates/replay",
     "crates/sim",
     "crates/session",
@@ -84,7 +83,7 @@ publish = false
 # the *most* features, and no crate manifest states the key at all.
 #
 # The `quantick-*` path dependencies are deliberately absent: they are not
-# third-party, and `crates/pine/tests/workspace_deps.rs` enforces the one-way
+# third-party, and `crates/guards/src/graph.rs` enforces the one-way
 # dependency direction by reading the `path = "../…"` lines out of the crate
 # manifests. Hoisting them here would blind that guard.
 [workspace.dependencies]

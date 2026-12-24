@@ -13,7 +13,6 @@ use quantick_engine::BarSpec;
 use quantick_engine::bar_registry::BarConfiguration;
 use quantick_workspace::workspace_book::WorkspaceCreation;
 
-use crate::tabs::TabDirectory;
 use crate::test_support::{FakeAccess, FakeWindow};
 use crate::workspace_book::{
     PersistError, WorkspaceOwner, apply_row_command, manage::initial_creation,
@@ -29,17 +28,7 @@ struct Host {
     spec: Option<BarConfiguration>,
 }
 
-impl TabDirectory for Host {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (1..=3).contains(&tab_id).then(|| tab_id as usize - 1)
-    }
-    fn tab_id_at(&self, index: usize) -> u64 {
-        index as u64 + 1
-    }
-}
+crate::test_support::fake_tab_directory!(Host, |_host| [1, 2, 3]);
 
 impl WorkspaceOwner for Host {
     fn workspace_book(&mut self) -> Option<&mut WorkspaceBook> {

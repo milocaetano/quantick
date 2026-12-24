@@ -17,6 +17,8 @@ mod lane_slide_tests;
 mod live_half_budget_tests;
 #[path = "engine_live_reuse_tests.rs"]
 mod live_reuse_tests;
+#[path = "engine_live_strip_paced_tests.rs"]
+mod live_strip_paced_tests;
 #[path = "engine_mark_blocks_tests.rs"]
 mod mark_blocks_tests;
 #[path = "engine_open_bar_tests.rs"]

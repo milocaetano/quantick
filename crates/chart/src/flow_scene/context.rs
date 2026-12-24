@@ -53,6 +53,9 @@ pub struct RenderContext<'a> {
     pub tape_overlay: Option<&'a Arc<TapeOverlay>>,
     /// The frame's verdict on its current book (`VisibleOrderflow::current_book_live`).
     pub current_book_live: bool,
+    /// The market's clock while the pane's tape follows it
+    /// ([`FlowFrame::now_ms`](super::heatmap::FlowFrame::now_ms)).
+    pub now_ms: Option<i64>,
     /// The bubbles this frame already placed ([`super::pane::painted_bubbles`]):
     /// its tape is read from them instead of projected again.
     pub painted: Option<&'a super::bubbles::PaintedBubbles>,
@@ -87,6 +90,7 @@ impl<'a> RenderContext<'a> {
             carried: None,
             tape_overlay: None,
             current_book_live: true,
+            now_ms: None,
             painted: None,
             feed_gaps: &[],
         }
@@ -106,7 +110,15 @@ impl<'a> RenderContext<'a> {
         self
     }
 
-    /// Preview the frame's current book only while the pane holds it current.
+    /// The market's clock, which the book's age is read against.
+    #[must_use]
+    pub fn with_clock(mut self, now_ms: Option<i64>) -> Self {
+        self.now_ms = now_ms;
+        self
+    }
+
+    /// Whether the pane holds the frame's current book current: only then
+    /// are its rows stretched over the tape.
     #[must_use]
     pub fn with_current_book_live(mut self, live: bool) -> Self {
         self.current_book_live = live;
@@ -175,6 +187,7 @@ impl<'a> RenderContext<'a> {
             layout: self.layout,
             style: self.style,
             current_book_live: self.current_book_live,
+            now_ms: self.now_ms,
         }
     }
 

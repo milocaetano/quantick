@@ -7,15 +7,15 @@
 
 use crate::error::PaperError;
 use quantick_engine::Side;
-use quantick_trading::{Bracket, EntryKind};
+use quantick_trading::{Bracket, EntryKind, RejectReason};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
 
 use crate::PaperAccount;
 use crate::account::AccountEnv;
 use crate::risk_sizing::RiskState;
-use geometry::CREATE_DECIDE_THRESHOLD_PX;
-use gesture::{AimHold, carried, resting_level};
+use geometry::{CLICK_TRAVEL_PX, CREATE_DECIDE_THRESHOLD_PX};
+use gesture::{AimHold, EntryPress, PressedEntry, carried, resting_level};
 
 pub mod aim_echo;
 pub mod cmd;
@@ -26,6 +26,12 @@ pub mod ruler;
 pub mod ticket;
 mod trade_bar;
 
+#[cfg(test)]
+mod entry_click_tests;
+#[cfg(test)]
+mod entry_label_tests;
+#[cfg(test)]
+mod entry_press_tests;
 #[cfg(test)]
 mod flow_tests;
 #[cfg(test)]
@@ -42,8 +48,8 @@ pub use cmd::{
 };
 pub use geometry::{Bounds, Point, PriceAxis};
 pub use gesture::{
-    ArmedPlacement, ChartCommand, ChartFrame, CursorHint, Gesture, InputOutcome, OpenTag,
-    PaperControl, PaperDrag, ShownLevel, TagKey, line_at,
+    ArmedPlacement, ChartCommand, ChartFrame, ClickPass, ClickRefusal, CursorHint, Gesture,
+    InputOutcome, OpenTag, PaperControl, PaperDrag, ShownLevel, TagKey, line_at,
 };
 pub use ruler::Ruler;
 pub use ticket::Ticket;
@@ -103,6 +109,17 @@ impl StrategyEditor {
         self.open = false;
         std::mem::take(&mut self.dirty)
     }
+}
+
+/// Where a held key aims: what the label's price and row are read from.
+struct AimAt {
+    side: Side,
+    /// The capture hook's, not a hand's ([`CmdPreview::forced`]).
+    forced: bool,
+    price: Decimal,
+    raw_price: f64,
+    mark: Decimal,
+    pointer: Point,
 }
 
 /// The desk's whole state: the typed ticket, the ruler, the cmd gesture's
@@ -218,10 +235,12 @@ impl Desk {
     }
 
     /// Cancel the transient chart interaction — an armed placement, else a
-    /// grabbed line (dropped without submitting). Answers whether there was
+    /// grabbed line or a press on the aim (dropped without submitting). Answers whether there was
     /// something to cancel, so an escape stack spends exactly one layer.
     pub fn cancel_gesture(&mut self) -> bool {
-        self.armed.take().is_some() || self.gesture.drop_drag()
+        self.armed.take().is_some()
+            || self.gesture.drop_drag()
+            || self.gesture.entry_press.take().is_some()
     }
 
     /// Whether a chart click or the report's switch moved the P&L figure
@@ -240,6 +259,7 @@ impl Desk {
     pub fn reset_timeline(&mut self) {
         self.armed = None;
         self.gesture.aim_hold = None;
+        self.gesture.entry_press = None;
         self.gesture.drop_drag();
     }
 
@@ -272,8 +292,8 @@ impl Desk {
     ///
     /// # Errors
     ///
-    /// The ticket's complaint when a placement's offsets do not parse; see
-    /// [`Self::place_resting`].
+    /// The ticket's complaint when a placement's offsets do not parse (see
+    /// [`Self::place_resting`]), or why a click sends nothing.
     pub fn carry_out(
         &mut self,
         account: &mut PaperAccount,
@@ -312,6 +332,10 @@ impl Desk {
                     self.armed = None;
                     self.ruler.clear();
                 }
+            }
+            ChartCommand::Refuse(refusal) => {
+                let word = account.route_kind().word();
+                return Err(PaperError::Refused(format!("{word}: {refusal}")));
             }
             ChartCommand::FlipPnl => {
                 account.flip_pnl_primary();
@@ -359,7 +383,10 @@ impl Desk {
                     carried(held.price, rows, frame.aim_area, account.tick(), axis)
                 },
             );
+            let mark = account.mark_price();
             self.gesture.aim_hold = Some(AimHold {
+                marks: [held.map_or(mark, |held| held.marks[1]), mark],
+                label: held.and_then(|held| held.label),
                 pane: frame.pane,
                 tape: frame.tape,
                 hand,
@@ -370,15 +397,14 @@ impl Desk {
         }
     }
 
-    /// The aim the frame's pointer and held keys describe, or `None` where
-    /// there is none to show.
-    #[must_use]
-    pub fn compute_cmd_preview(
+    /// Where the frame's pointer and held keys aim, whatever may rest there, or
+    /// `None` where they aim nowhere.
+    fn aim_at(
         &self,
         account: &PaperAccount,
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
-    ) -> Option<CmdPreview> {
+    ) -> Option<AimAt> {
         if !self.cmd_trading.enabled || !frame.layer_visible {
             return None;
         }
@@ -428,14 +454,22 @@ impl Desk {
         {
             return None;
         }
-        let mark = account.venue().mark_price()?;
-        let raw_price = match self.gesture.aim_hold {
-            Some(held) if !forced && (held.pane, held.tape) == (frame.pane, frame.tape) => {
+        let mark = account.mark_price()?;
+        // A press keeps the price it went down on until the button is up.
+        let pressed = (self.gesture.entry_press).filter(|press| {
+            press.pane == frame.pane && press.entry.side == side && !frame.primary_pressed
+        });
+        let raw_price = match (pressed, self.gesture.aim_hold) {
+            (Some(press), _) if !forced => press.entry.raw_price,
+            (_, Some(held)) if !forced && (held.pane, held.tape) == (frame.pane, frame.tape) => {
                 held.price
             }
             _ => axis.price_at(pointer.y),
         };
-        let price = account.snap(raw_price);
+        let price = match pressed {
+            Some(press) if !forced => press.entry.price,
+            _ => account.snap(raw_price),
+        };
         // The aim rides its price's own row, which leaves the pointer's when the
         // axis moves. Off the pane it would place a price nobody sees, and on a
         // paper line it would rest on top of it.
@@ -443,22 +477,46 @@ impl Desk {
         if !frame.aim_area.contains(pointer) || line_at(account, pointer, axis).is_some() {
             return None;
         }
+        Some(AimAt {
+            side,
+            forced,
+            price,
+            raw_price,
+            mark,
+            pointer,
+        })
+    }
+
+    /// The aim the frame's pointer and held keys describe, or `None` where
+    /// there is none to show.
+    #[must_use]
+    pub fn compute_cmd_preview(
+        &self,
+        account: &PaperAccount,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) -> Option<CmdPreview> {
+        let AimAt {
+            side,
+            forced,
+            price,
+            raw_price,
+            mark,
+            pointer,
+        } = self.aim_at(account, frame, axis)?;
         // The context menu's own validity table, plus the trader's stated
         // kind. `None` stands the aim down rather than substituting the
         // other kind — see `resolve_cmd_kind`.
         let kind = resolve_cmd_kind(self.cmd_trading.kind, side, price, mark)?;
         let ticket = self.ticket_bracket(side, price);
         let env = self.account_env(account, side, price);
-        // The size this click would send, read the way the placement reads
-        // it: the risk per trade at this price first, then the typed field.
-        // A refused entry sends nothing, so it has no size.
-        let (state, _) = account.risk_sized(side, price, ticket, &env);
-        let quantity = if state.blocks_entry(account.lock_mode()) {
-            None
-        } else {
-            state
-                .derived_quantity()
-                .or_else(|| self.ticket.quantity_preview())
+        let sent = account.entry_as_sent(side, price, ticket, &env);
+        let (quantity, bracket) = match sent {
+            Some((quantity, bracket)) => (Some(quantity), bracket),
+            None => {
+                let bracket = account.aim_bracket(side, price, Decimal::ONE, ticket, &env);
+                (None, bracket)
+            }
         };
         Some(CmdPreview {
             side,
@@ -468,16 +526,23 @@ impl Desk {
             pointer,
             tape: frame.tape,
             forced,
-            bracket: account.aim_bracket(
-                side,
-                price,
-                quantity.unwrap_or(Decimal::ONE),
-                ticket,
-                &env,
-            ),
+            bracket,
             quantity,
             ruler_ticks: self.ruler.notches,
         })
+    }
+
+    /// The size and the bracket a click at `price` sends; `None` where it would
+    /// send nothing.
+    fn shown_order(
+        &self,
+        account: &PaperAccount,
+        side: Side,
+        price: Decimal,
+    ) -> (Option<Decimal>, Option<Bracket>) {
+        let ticket = self.ticket_bracket(side, price);
+        let env = self.account_env(account, side, price);
+        (account.entry_as_sent(side, price, ticket, &env)).unzip()
     }
 
     /// Route one frame's pointer to the simulated lines.
@@ -490,6 +555,16 @@ impl Desk {
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) -> InputOutcome {
+        // A press is read where the button went down, not where a hand that
+        // trembles left its frame.
+        let pressed_at = (frame.click.pressed_at).filter(|at| {
+            frame.primary_pressed
+                && (frame.pointer).is_some_and(|now| at.distance(now) <= CLICK_TRAVEL_PX)
+        });
+        let frame = &ChartFrame {
+            pointer: pressed_at.or(frame.pointer),
+            ..*frame
+        };
         // Three per-frame facts, in dependency order (the aim yields to an open ✕):
         // written once here and read by the paint, the press and `hover_cursor`.
         self.gesture.layer_visible = frame.layer_visible;
@@ -517,6 +592,16 @@ impl Desk {
             self.gesture.cmd_preview = self.compute_cmd_preview(account, frame, axis);
         }
 
+        // A new press, a hidden layer or the hand over another pane ends the
+        // press on an entry; a pass the hand is not over leaves it alone.
+        self.gesture.entry_press.take_if(|press| {
+            if press.pane == frame.pane {
+                frame.primary_pressed || !frame.layer_visible
+            } else {
+                !frame.on_chrome && (frame.pointer).is_some_and(|at| frame.aim_area.contains(at))
+            }
+        });
+
         // Nothing paper is painted while its layer is off, so nothing
         // paper takes the press: an invisible line is not a control.
         if !frame.layer_visible {
@@ -526,7 +611,15 @@ impl Desk {
                 command: None,
             };
         }
-        self.press(account, frame, axis)
+        let outcome = self.press(account, frame, axis);
+        // Only now: the press reads the label of the pass before, a refused click
+        // shows none, and another pane's pass says nothing about this aim.
+        if let Some(held) = &mut self.gesture.aim_hold
+            && held.pane == frame.pane
+        {
+            held.label = self.gesture.cmd_preview.or(held.label);
+        }
+        outcome
     }
 
     /// The press half of [`Self::handle_input`], once the frame's facts are
@@ -574,34 +667,11 @@ impl Desk {
             return InputOutcome::claimed(command);
         }
 
-        // The aimed order: the held modifier is the deliberate act and the label
-        // beside the cursor states what this click does. It is the last claimant:
-        // `compute_cmd_preview` already stood the aim down wherever anything else holds
-        // the pixel. A forced aim never places.
-        if frame.primary_pressed
-            && idle
-            && let Some(preview) = self.gesture.cmd_preview
-            && !preview.forced
-        {
-            return InputOutcome::claimed(Some(ChartCommand::PlaceResting {
-                side: preview.side,
-                kind: preview.kind,
-                raw_price: preview.raw_price,
-            }));
-        }
-
-        // An armed placement takes the next chart click, anywhere the aim
-        // could live: over candles or the tape lane.
-        if let Some(armed) = self.armed
-            && frame.primary_pressed
-            && let Some(pointer) = frame.pointer
-            && frame.aim_area.contains(pointer)
-            && let Some(axis) = axis
-        {
-            return InputOutcome::claimed(Some(ChartCommand::PlaceArmed {
-                armed,
-                raw_price: axis.price_at(pointer.y),
-            }));
+        // An entry, aimed or armed, before any line grab: the aim already stood
+        // down wherever anything else holds the pixel, and an armed click takes
+        // the chart anywhere the aim could live.
+        if let Some(outcome) = self.entry_click(account, frame, axis) {
+            return outcome;
         }
 
         // Grab a line, across the whole plot: the aim stands down near a
@@ -667,6 +737,179 @@ impl Desk {
             owned: false,
             command: None,
         }
+    }
+
+    /// Which entry a press here goes down on, and its raw price: the held key's
+    /// aim, else the armed ticket at the pointer. A forced aim never places.
+    fn entry_here(
+        &self,
+        account: &PaperAccount,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) -> Option<(Option<ArmedPlacement>, Side, f64)> {
+        let Some(armed) = self.armed else {
+            let aim = (self.aim_at(account, frame, axis)).filter(|aim| !aim.forced)?;
+            return Some((None, aim.side, aim.raw_price));
+        };
+        let pointer =
+            (frame.pointer).filter(|at| !frame.on_chrome && frame.aim_area.contains(*at))?;
+        Some((Some(armed), armed.side, axis?.price_at(pointer.y)))
+    }
+
+    /// The entry this frame's press goes down on, and why its click would send
+    /// nothing. `None` leaves the press to the lines and the pan, as where a
+    /// stated kind never could rest and no label showed.
+    fn pressed_entry(
+        &self,
+        account: &PaperAccount,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) -> Option<(PressedEntry, Option<ClickRefusal>)> {
+        let (armed, side, raw_price) = self.entry_here(account, frame, axis)?;
+        let (price, mark) = (account.snap(raw_price), account.mark_price());
+        let (kind, refusal) = if let Some(armed) = armed {
+            let reason = RejectReason::of_resting(side, armed.kind, price, mark);
+            (Some(armed.kind), reason.map(ClickRefusal::CannotRest))
+        } else {
+            let kind_at = |mark| resolve_cmd_kind(self.cmd_trading.kind, side, price, mark);
+            // The hand answers the label on screen, drawn a pass ago.
+            let before = self.gesture.aim_hold.map_or(mark, |held| held.marks[0]);
+            let (kind, shown) = (mark.and_then(kind_at), before.and_then(kind_at));
+            let refusal = if mark == Some(price) {
+                Some(ClickRefusal::AtMarket(price))
+            } else {
+                (kind != shown).then_some(ClickRefusal::Reached(price))
+            };
+            if kind.is_none() && refusal.is_none() {
+                return None;
+            }
+            (kind, refusal)
+        };
+        let (quantity, bracket) = self.shown_order(account, side, price);
+        let entry = PressedEntry {
+            armed,
+            side,
+            kind,
+            raw_price,
+            price,
+            quantity,
+            bracket,
+        };
+        Some((entry, refusal))
+    }
+
+    /// Whether an earlier pass's label already said this very order. An armed
+    /// ticket has no label to ask.
+    fn was_shown(&self, entry: &PressedEntry) -> bool {
+        let label = self.gesture.aim_hold.and_then(|held| held.label);
+        entry.armed.is_some()
+            || label.is_some_and(|label| {
+                (label.side, Some(label.kind), label.price)
+                    == (entry.side, entry.kind, entry.price)
+                    && label.quantity == entry.quantity
+                    // A refused entry has no bracket, and the account says why.
+                    && entry.bracket.is_none_or(|bracket| bracket == label.bracket)
+            })
+    }
+
+    /// What this frame holds against the entry pressed earlier.
+    fn against(
+        &self,
+        account: &PaperAccount,
+        entry: &PressedEntry,
+        released: bool,
+    ) -> Option<ClickRefusal> {
+        let (side, kind, price) = (entry.side, entry.kind?, entry.price);
+        let mark = account.mark_price();
+        if let Some(reason) = RejectReason::of_resting(side, kind, price, mark) {
+            return Some(match mark {
+                Some(_) => ClickRefusal::Reached(price),
+                None => ClickRefusal::CannotRest(reason),
+            });
+        }
+        let may_rest = resolve_cmd_kind(self.cmd_trading.kind, side, price, mark?);
+        if entry.armed.is_none() && may_rest != Some(kind) {
+            return Some(ClickRefusal::KindChanged);
+        }
+        let (size, bracket) = self.shown_order(account, side, price);
+        if size != entry.quantity {
+            return Some(ClickRefusal::SizeChanged);
+        }
+        // Held, the label shows the new distances before the release can send them.
+        let unseen = released || entry.armed.is_some();
+        (unseen && bracket != entry.bracket).then_some(ClickRefusal::ProtectionChanged)
+    }
+
+    /// The click that sends an entry. The press fixes its side, kind, price and
+    /// size; the release sends exactly those, with the stop and target the label
+    /// last showed, if the entry stood there all along and the hand stayed within
+    /// a click. Otherwise the press ends for good, so a pan leaves no order
+    /// behind. What stands against it ([`ClickRefusal`]) takes the label away and
+    /// sends nothing at the release but the reason. `None` leaves the frame to the
+    /// lines and the pan; until the hand travels, the press holds the chart still.
+    fn entry_click(
+        &mut self,
+        account: &PaperAccount,
+        frame: &ChartFrame,
+        axis: Option<&dyn PriceAxis>,
+    ) -> Option<InputOutcome> {
+        let click = frame.click;
+        let still = |at: Point| {
+            !click.lost && (frame.pointer).is_some_and(|now| at.distance(now) <= CLICK_TRAVEL_PX)
+        };
+        if frame.primary_pressed {
+            let (entry, refusal) = self.pressed_entry(account, frame, axis)?;
+            // Button up again: the whole click fitted in this one frame.
+            let let_go = frame.primary_released && !frame.primary_down;
+            let unseen = let_go && !self.was_shown(&entry);
+            let refusal = refusal.or(unseen.then_some(ClickRefusal::NotShown));
+            let press = EntryPress {
+                pane: frame.pane,
+                pass: click.pass,
+                at: click.pressed_at.or(frame.pointer)?,
+                entry,
+                refusal,
+            };
+            if refusal.is_some() {
+                self.gesture.cmd_preview = None;
+            }
+            let still = still(press.at);
+            self.gesture.entry_press = (!let_go && still).then_some(press);
+            let command = press.command().filter(|_| let_go && still);
+            return Some(InputOutcome::claimed(command));
+        }
+        let here = self.entry_here(account, frame, axis);
+        let mut press = (self.gesture.entry_press).take_if(|press| press.pane == frame.pane)?;
+        let entry = press.entry;
+        let (armed, side, _) = here?;
+        let unbroken = (click.pass.checked_sub(press.pass)).is_some_and(|gap| gap <= 1);
+        // Off the plot it would rest where nobody sees it.
+        let row = Point::new(press.at.x, axis?.y(entry.raw_price));
+        let held = unbroken && still(press.at) && frame.aim_area.contains(row);
+        if !held || (armed, side) != (entry.armed, entry.side) {
+            return None;
+        }
+        press.pass = click.pass;
+        let against = || self.against(account, &entry, frame.primary_released);
+        press.refusal = press.refusal.or_else(against);
+        if entry.armed.is_none() {
+            (_, press.entry.bracket) = self.shown_order(account, side, entry.price);
+        }
+        if press.refusal.is_some() {
+            self.gesture.cmd_preview = None;
+        }
+        if frame.primary_released {
+            // The release stays the canvas's too, as any click's does.
+            return Some(InputOutcome {
+                owned: false,
+                command: press.command(),
+            });
+        }
+        if !frame.primary_down {
+            return None;
+        }
+        self.gesture.entry_press = Some(press);
+        Some(InputOutcome::claimed(None))
     }
 
     /// Carry the line in the hand by the pointer's own travel, held inside the

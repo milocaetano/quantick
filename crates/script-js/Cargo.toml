@@ -9,12 +9,10 @@ publish.workspace = true
 [dependencies]
 # The port this crate implements.
 quantick-indicators = { path = "../indicators" }
+# What finds the sources that would make a promise.
+quantick-script-lint = { path = "../script-lint" }
 rquickjs = { workspace = true }
 serde_json = { workspace = true }
-
-[dev-dependencies]
-# The checker whose list of engine globals the tests hold to the engine.
-quantick-script-lint = { path = "../script-lint" }
 
 [lints]
 workspace = true

@@ -189,7 +189,7 @@ fn script() -> (u64, quantick_stores::indicator_state::SavedIndicator, bool) {
     use quantick_stores::indicator_state::{SavedIndicator, SavedKind};
     let saved = SavedIndicator {
         kind: SavedKind::Script {
-            name: "mine.pine".into(),
+            name: "mine.js".into(),
         },
         hidden: false,
         mouse_vertical_line: false,
