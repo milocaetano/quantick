@@ -167,7 +167,7 @@ crate::define_capability! {
     spec: LIGHTS = {
         module: ORDERFLOW_MODULE_ID,
         title: "Switch the order-flow pane's lights",
-        description: "Sets the White ground switch of the order-flow settings page. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in its chosen colours' ramp for white, darker as size grows, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
+        description: "Sets the ground the order-flow settings page's colour rows choose, On dark or On white. On, the flow pane (Trail and Tape) paints on the theme's lit surface: a white plot, liquidity in its chosen colours' ramp for white, darker as size grows, flat rimmed bubbles, and drawings, VWAP and plot inks in the theme's own paper colours. Off, it keeps its dark island. Switching on is refused while the theme authors no lit surface (Dark); off is always taken and clears a choice saved under another theme. lights_on reports what paints now, lights_saved what is kept with the tab and restored on restart. Presentation only: executions, the book and the layers are untouched.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "A stable tab ID selects the tab; repeating a value has no further effect, and the result and the orderflow.settings scope report it.",

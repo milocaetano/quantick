@@ -424,18 +424,20 @@ impl ChartPane {
             chrome,
         );
         self.handle_context_menu(&chart, &areas, &bands, chrome);
-        let (pointer, modifiers) = ui.input(|input| (input.pointer.clone(), input.modifiers));
-        let (primary_down, primary_released) = (pointer.primary_down(), pointer.primary_released());
-        // A press counts where it went down, not where that frame left the pointer: one on an axis
-        // or a divider, dragged onto the plot within the frame, is never a press on the plot.
-        let pressed_at = ui.input(|input| input.events.iter().find_map(primary_press));
-        let primary_pressed = pointer.primary_pressed();
-        let pointer_position = pressed_at.or(pointer.latest_pos());
-        // Floating chrome (inspector, manager, toast, flyouts) is opaque to the pointer: while it
-        // sits under the cursor the chart neither sets a cursor nor selects nor starts a drag.
-        // Gated at press time only, so a drag begun on the canvas keeps running across a panel.
-        let over_chrome =
-            pointer_position.is_some_and(|position| gesture_input::over_chrome(ui, position));
+        let hand = gesture_input::hand(ui, None);
+        // A press acts where the button went down, not where its frame left the hand, and
+        // chrome under either place keeps it.
+        let places = [hand.at, hand.pressed_at.or(hand.at)].map(|at| at.map(egui::Pos2::from));
+        let [pointer_position, acts_at] = places;
+        let on = |hit: &dyn Fn(egui::Pos2) -> bool| places.into_iter().flatten().any(hit);
+        let modifiers = ui.input(|input| input.modifiers);
+        let button = |read: fn(&egui::PointerState) -> bool| ui.input(|input| read(&input.pointer));
+        let primary_pressed = button(egui::PointerState::primary_pressed);
+        let primary_down = button(egui::PointerState::primary_down);
+        let primary_released = button(egui::PointerState::primary_released);
+        // Floating chrome is opaque to the pointer: over it the chart sets no cursor, selects
+        // nothing and starts no drag. A drag begun on the canvas keeps running across it.
+        let over_chrome = on(&|at| gesture_input::over_chrome(ui, at));
         let pointer = SharedPointer {
             position: pointer_position.map(drawings::px),
             area: drawings::px_rect(bands::drawing_area(areas.chart, self.frame.candles_right)),
@@ -448,7 +450,7 @@ impl ChartPane {
             magnet,
         };
         let paper_layer_visible = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
-        let under = pointer_position.and_then(|position| self.side_at(position));
+        let under = acts_at.and_then(|position| self.side_at(position));
         let side = (self.core).order_side(under, primary_pressed, primary_down || primary_released);
         (chrome.paper.desk).follow_pan(chrome.side.index(), self.core.take_pan(primary_pressed));
         let paper_gesture = primary_button::PaperArbitration {
@@ -474,9 +476,11 @@ impl ChartPane {
             gesture::PointerFrame {
                 bands: &bands,
                 cached_bands: &self.frame.bands,
-                pointer: &pointer,
-                on_pane_chrome: pointer_position
-                    .is_some_and(|position| primary_button::pane_chrome_hit(&areas, position)),
+                pointer: &SharedPointer {
+                    position: acts_at.map(drawings::px),
+                    ..pointer
+                },
+                on_pane_chrome: on(&|at| primary_button::pane_chrome_hit(&areas, at)),
                 alt: modifiers.alt,
                 shift: modifiers.shift,
                 double_clicked: chart.double_clicked(),
@@ -774,19 +778,6 @@ impl ChartPane {
                 .edit()
                 .ask_from_menu(self.core.id, ask);
         }
-    }
-}
-
-/// Where `event` pressed the primary button, if it did.
-fn primary_press(event: &egui::Event) -> Option<egui::Pos2> {
-    match event {
-        egui::Event::PointerButton {
-            pos,
-            button: egui::PointerButton::Primary,
-            pressed: true,
-            ..
-        } => Some(*pos),
-        _ => None,
     }
 }
 

@@ -230,8 +230,8 @@ fn source_drain_same_interpreter_early_publication_omits_the_actual_worker_previ
         let tab_id = app.runtime.tabs.active_id();
         let pane = &mut app.active_tab_mut().flow_pane;
         pane.add_indicator(quantick_chart::indicator_session::IndicatorSource::Script {
-            name: "Drain close".to_owned(),
-            text: "indicator(\"Drain close\")\nplot(close)".to_owned(),
+            name: "drain_close.js".to_owned(),
+            text: "indicator(\"Drain close\");\nplot(close[0], \"close\");".to_owned(),
         });
         finish_indicator_commands(pane);
         assert_eq!(pane.indicators.all().len(), 1);
@@ -270,7 +270,7 @@ fn source_drain_same_interpreter_early_publication_omits_the_actual_worker_previ
         );
         finish_indicator_commands(pane);
         let view = &pane.indicators.all()[0];
-        assert!(view.error.is_none());
+        assert!(view.error.is_none(), "{:?}", view.error);
         if early {
             assert!(
                 view.preview.is_none(),

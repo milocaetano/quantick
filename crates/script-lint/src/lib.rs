@@ -12,13 +12,14 @@ use std::sync::OnceLock;
 
 use oxc_allocator::Allocator;
 use oxc_ast::ast::{
-    BindingPattern, Declaration, Expression, Program, Statement, StaticMemberExpression,
-    TSSignature, TSType,
+    ArrowFunctionExpression, AwaitExpression, BindingPattern, Declaration, Expression,
+    ForOfStatement, Function, ImportDeclaration, ImportExpression, Program, Statement,
+    StaticMemberExpression, TSSignature, TSType,
 };
 use oxc_ast_visit::{Visit, walk};
 use oxc_diagnostics::OxcDiagnostic;
-use oxc_parser::{ParseOptions, Parser};
-use oxc_semantic::{Semantic, SemanticBuilder};
+use oxc_parser::{ParseOptions, Parser, ParserReturn};
+use oxc_semantic::{ScopeFlags, Semantic, SemanticBuilder};
 use oxc_span::{GetSpan, SourceType, Span};
 use quantick_indicators::javascript::PRELUDE;
 use quantick_indicators::script_runtime::CONTRACT;
@@ -43,7 +44,6 @@ pub const JS_GLOBALS: &[&str] = &[
     "Float16Array",
     "Float32Array",
     "Float64Array",
-    "Function",
     "Infinity",
     "Int16Array",
     "Int32Array",
@@ -79,7 +79,6 @@ pub const JS_GLOBALS: &[&str] = &[
     "encodeURI",
     "encodeURIComponent",
     "escape",
-    "eval",
     "globalThis",
     "isFinite",
     "isNaN",
@@ -135,23 +134,152 @@ pub fn check(source: &str) -> Vec<Diagnostic> {
         let message = format!("a script holds at most {MAX_BYTES} bytes");
         return vec![unread(Severity::Error, message)];
     }
-    std::thread::scope(|scope| {
-        let reader = std::thread::Builder::new()
-            .stack_size(STACK_BYTES)
-            .spawn_scoped(scope, || read(source));
-        match reader.map(std::thread::ScopedJoinHandle::join) {
-            Ok(Ok(found)) => found,
-            // The parser panicked: the draft is answered, not the process ended.
-            Ok(Err(_)) => vec![unread(
-                Severity::Warning,
-                "the script could not be checked".to_owned(),
-            )],
-            Err(error) => vec![unread(
-                Severity::Warning,
-                format!("the script could not be checked: {error}"),
-            )],
+    // A fault of the checker says nothing against the script.
+    on_deep_stack(|| read(source))
+        .unwrap_or_else(|why| vec![unread(Severity::Warning, why.to_string())])
+}
+
+/// What a script asking for a promise is told.
+pub const NO_PROMISES: &str =
+    "`async`, `await` and `import` are not available: a script runs to its end on each bar";
+
+/// The longest source [`first_promise`] parses: a script of [`MAX_BYTES`] as
+/// the host wraps it, with room to spare, and no more than the stack holds.
+pub const MAX_WRAPPED_BYTES: usize = 2 * MAX_BYTES;
+
+/// The first place `source` asks for a promise, for the engine to refuse at
+/// load: an `async` function, an `await` or an `import`. A source too broken
+/// to parse answers its first syntax error, and one that could not be read is
+/// refused too, so nothing passes unread; so is one of those words in a source
+/// over [`MAX_WRAPPED_BYTES`].
+#[must_use]
+pub fn first_promise(source: &str) -> Option<Diagnostic> {
+    // None of the three words can be written with escapes.
+    if !["async", "await", "import"]
+        .iter()
+        .any(|word| source.contains(word))
+    {
+        return None;
+    }
+    if source.len() > MAX_WRAPPED_BYTES {
+        let message = format!(
+            "a script this long cannot use `async`, `await` or `import`, even in a comment: keep it under {MAX_BYTES} bytes"
+        );
+        return Some(unread(Severity::Error, message));
+    }
+    let found = on_deep_stack(|| {
+        let allocator = Allocator::default();
+        let parsed = parse(&allocator, source);
+        let mut promises = Promises::default();
+        promises.visit_program(&parsed.program);
+        match promises.spans.iter().map(|span| span.start).min() {
+            Some(start) => Some((start as usize, NO_PROMISES.to_owned())),
+            None if parsed.program.body.is_empty() => (parsed.diagnostics.iter().next())
+                .map(|error| (label(error).0, error.message.to_string())),
+            None => None,
         }
+    });
+    match found {
+        Ok(found) => found.map(|(start, message)| {
+            let (line, column) = Lines::new(source).at(start.saturating_sub(STRICT.len()));
+            Diagnostic {
+                line,
+                column,
+                end_line: line,
+                end_column: column,
+                severity: Severity::Error,
+                message,
+            }
+        }),
+        Err(why) => Some(unread(Severity::Error, why.to_string())),
+    }
+}
+
+/// Why a source was not read.
+#[derive(Debug)]
+enum Unread {
+    /// The parser panicked.
+    Panicked,
+    /// The system gave no thread to read on.
+    NoThread(std::io::Error),
+}
+
+impl std::fmt::Display for Unread {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the script could not be checked")?;
+        match self {
+            Self::Panicked => Ok(()),
+            Self::NoThread(error) => write!(f, ": {error}"),
+        }
+    }
+}
+
+impl std::error::Error for Unread {}
+
+/// The parser and the passes over its tree recurse once per level of nesting,
+/// so they run on a thread with [`STACK_BYTES`] of stack, joined here.
+fn on_deep_stack<T: Send>(work: impl FnOnce() -> T + Send) -> Result<T, Unread> {
+    std::thread::scope(|scope| {
+        let worker = std::thread::Builder::new()
+            .stack_size(STACK_BYTES)
+            .spawn_scoped(scope, work)
+            .map_err(Unread::NoThread)?;
+        // A panic is answered, not passed on: the process goes on.
+        worker.join().map_err(|_| Unread::Panicked)
     })
+}
+
+/// `source` as the host runs it, parsed; offsets are [`STRICT`] longer.
+fn parse<'a>(allocator: &'a Allocator, source: &str) -> ParserReturn<'a> {
+    let text = allocator.alloc_str(&format!("{STRICT}{source}"));
+    let options = ParseOptions {
+        // The host runs the script as a function's body.
+        allow_return_outside_function: true,
+        parse_regular_expression: true,
+        ..ParseOptions::default()
+    };
+    Parser::new(allocator, text, SourceType::script())
+        .with_options(options)
+        .parse()
+}
+
+/// Where a tree asks for a promise.
+#[derive(Default)]
+struct Promises {
+    spans: Vec<Span>,
+}
+
+impl<'ast> Visit<'ast> for Promises {
+    fn visit_function(&mut self, function: &Function<'ast>, flags: ScopeFlags) {
+        if function.r#async {
+            self.spans.push(function.span);
+        }
+        walk::walk_function(self, function, flags);
+    }
+    fn visit_arrow_function_expression(&mut self, arrow: &ArrowFunctionExpression<'ast>) {
+        if arrow.r#async {
+            self.spans.push(arrow.span);
+        }
+        walk::walk_arrow_function_expression(self, arrow);
+    }
+    fn visit_await_expression(&mut self, expression: &AwaitExpression<'ast>) {
+        self.spans.push(expression.span);
+        walk::walk_await_expression(self, expression);
+    }
+    fn visit_for_of_statement(&mut self, statement: &ForOfStatement<'ast>) {
+        if statement.r#await {
+            self.spans.push(statement.span);
+        }
+        walk::walk_for_of_statement(self, statement);
+    }
+    fn visit_import_expression(&mut self, expression: &ImportExpression<'ast>) {
+        self.spans.push(expression.span);
+        walk::walk_import_expression(self, expression);
+    }
+    fn visit_import_declaration(&mut self, declaration: &ImportDeclaration<'ast>) {
+        self.spans.push(declaration.span);
+        walk::walk_import_declaration(self, declaration);
+    }
 }
 
 /// The one finding of a source that was not read.
@@ -167,17 +295,8 @@ fn unread(severity: Severity, message: String) -> Diagnostic {
 }
 
 fn read(source: &str) -> Vec<Diagnostic> {
-    let text = format!("{STRICT}{source}");
     let allocator = Allocator::default();
-    let options = ParseOptions {
-        // The host runs the script as a function's body.
-        allow_return_outside_function: true,
-        parse_regular_expression: true,
-        ..ParseOptions::default()
-    };
-    let parsed = Parser::new(&allocator, &text, SourceType::script())
-        .with_options(options)
-        .parse();
+    let parsed = parse(&allocator, source);
     let built = SemanticBuilder::new()
         .with_check_syntax_error(true)
         .with_build_nodes(true)
@@ -192,6 +311,17 @@ fn read(source: &str) -> Vec<Diagnostic> {
             offset(start),
             offset(end),
             error.message.to_string(),
+        ));
+    }
+    let mut promises = Promises::default();
+    promises.visit_program(&parsed.program);
+    for span in promises.spans {
+        let (start, end) = (span.start as usize, span.end as usize);
+        found.insert((
+            Severity::Error,
+            offset(start),
+            offset(end),
+            NO_PROMISES.to_owned(),
         ));
     }
     for (name, span) in unknown_names(&parsed.program, &built.semantic) {

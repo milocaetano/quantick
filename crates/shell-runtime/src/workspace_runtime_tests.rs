@@ -177,9 +177,10 @@ impl Desk {
         let runtime = &mut self.runtime;
         let (tab, index) = (runtime.tabs.active_id(), runtime.tabs.active_index());
         let pane = runtime.tabs.runtime_mut(index).pane_mut(side);
-        let text = "indicator(\"owned\")\nplot(close)".to_owned();
+        let text = "indicator(\"owned\");\nplot(close[0], \"close\");".to_owned();
         let registry = &mut runtime.indicators.registry;
-        let attached = registry.attach_script(&mut **pane, (tab, side), "owned".into(), text, true);
+        let attached =
+            registry.attach_script(&mut **pane, (tab, side), "owned.js".into(), text, true);
         pane.indicator_worker.flush();
         pane.apply_indicator_events();
         attached.target

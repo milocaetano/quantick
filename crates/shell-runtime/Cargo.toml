@@ -83,11 +83,13 @@ quantick-indicators = { path = "../indicators", features = ["test-support"] }
 quantick-platform = { path = "../platform", features = ["test-support"] }
 # The test tab shell the strategy-describe chart and layout adapter tests open their tabs on.
 quantick-session = { path = "../session", features = ["test-support"] }
+# The journal header the report tests write their files with.
+quantick-sim = { path = "../sim" }
 # The broker double the drain test hands the time to.
 quantick-paper = { path = "../paper", features = ["test-support"] }
 # Scratch folders the tests own and remove.
 quantick-test-support = { path = "../test-support" }
-# The exit reasons the Pine-to-JavaScript order parity test reads.
+# The exit reasons the order tests read.
 quantick-trading = { path = "../trading" }
 quantick-drawings = { path = "../drawings", features = ["drawing-harness"] }
 quantick-ui-model = { path = "../ui-model", features = ["scenario-harness", "drawing-harness"] }

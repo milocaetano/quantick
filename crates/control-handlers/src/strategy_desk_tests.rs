@@ -1,6 +1,5 @@
 use super::*;
 use crate::script_strategy::ScriptPane;
-use crate::tabs::TabDirectory;
 use crate::test_support::{FakeAccess, FakeTab, FakeWindow};
 use quantick_chart::state::{ChartState, SpecSelector};
 use quantick_control_host::actions::ActionRegistry;
@@ -48,17 +47,7 @@ struct Window {
     panes: Vec<Pane>,
 }
 
-impl TabDirectory for Window {
-    fn active_tab_index(&self) -> usize {
-        0
-    }
-    fn tab_position(&self, tab_id: u64) -> Option<usize> {
-        (tab_id == TAB).then_some(0)
-    }
-    fn tab_id_at(&self, _index: usize) -> u64 {
-        TAB
-    }
-}
+crate::test_support::fake_tab_directory!(Window, |_host| [TAB]);
 
 impl ScriptStrategyHost for Window {
     fn script_tab(&mut self, index: usize) -> Option<ScriptTab<'_>> {

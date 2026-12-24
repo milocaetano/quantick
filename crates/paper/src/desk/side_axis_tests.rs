@@ -74,6 +74,7 @@ fn an_aim_crossing_the_divider_starts_again_on_the_other_axis() {
         if held {
             assert_eq!(aim(from.0, to.1, held, false).0, Decimal::from(from.2));
         }
+        aim(to.0, to.1, false, false);
         let (price, click) = aim(to.0, to.1, false, true);
         assert_eq!(price, Decimal::from(to.2));
         assert!(

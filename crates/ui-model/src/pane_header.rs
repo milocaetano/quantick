@@ -20,6 +20,8 @@ pub struct Snapshot {
     pub chip: Option<[Dot; 3]>,
     pub slot: Option<(String, bool)>,
     pub settings_open: bool,
+    /// The flow pane is on its white ground.
+    pub lights_on: bool,
 }
 
 impl Snapshot {
@@ -31,6 +33,7 @@ impl Snapshot {
             chip: None,
             slot: None,
             settings_open: false,
+            lights_on: false,
         }
     }
 }

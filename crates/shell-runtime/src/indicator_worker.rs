@@ -22,7 +22,7 @@ mod javascript_tests;
 mod library_parity_tests;
 
 #[cfg(test)]
-mod object_event_tests;
+mod poc_tests;
 
 /// The bar paint channel end to end: the embedded script, the real worker,
 /// the real delta events, the views the renderer reads.
