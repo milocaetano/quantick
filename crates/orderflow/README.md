@@ -181,7 +181,12 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   (`projection/lane_heat/chunk_tiles.rs`). `tape_tiles_built` counts the
   chunks sealed: it climbs by one per 30 s of market time, and when a drag
   or a zoom first reaches a stretch, price rows or grouping. Climbing while
-  a held tape is dragged over time already read is a fault.
+  a held tape is dragged over time already read is a fault. A chunk with
+  more bands than its share of the cap is drawn coarser in time, its
+  strongest run a column on every row; only a chunk with more rows than its
+  share leaves any out, the farthest from the middle first. A band then
+  shows the largest size its row held there, which the hover does not say
+  yet.
   `held_book_read_ms` is what the newest held read cost, its new chunks
   included.
 - **How busy the worker is.** `worker_duty` is the book worker's newest

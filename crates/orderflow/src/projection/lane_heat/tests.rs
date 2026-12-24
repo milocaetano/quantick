@@ -73,23 +73,27 @@ fn lane_at(
 }
 
 #[test]
-fn strongest_wall_cap_omits_confirmed_near_spread_depth_without_a_feed_gap() {
-    let history = fixture();
+fn a_lane_past_its_cap_keeps_confirmed_near_spread_depth() {
+    let mut history = fixture();
+    // A band a row for each of the lane's chunks.
+    let mut config = history.config().clone();
+    config.max_visible_cells = 12;
+    history.update_config(config).unwrap();
     assert!(history.is_synchronized());
     assert_eq!(history.latest_book_ms(), Some(1_900));
     assert_eq!(history.coverage_gaps().count(), 0);
     let (cells, dropped) = projection(&history);
     assert!(dropped > 0);
-    assert!(
-        cells
-            .iter()
-            .all(|cell| cell.price_bucket == Decimal::from(95))
-    );
-    assert!(
-        history
-            .runs_intersecting(1_500, 1_900)
-            .any(|run| run.price_bucket == Decimal::from(99) && run.quantity == Decimal::ONE)
-    );
+    let of = |price: i64| {
+        let row = cells.iter().filter(move |cell| {
+            cell.price_bucket == Decimal::from(price) && !cell.current_book && !cell.carried
+        });
+        row.map(|cell| cell.quantity).collect::<Vec<_>>()
+    };
+    for near in [99, 101] {
+        assert_eq!(of(near), [Decimal::ONE], "{near}: the thin row stays");
+    }
+    assert_eq!(of(95), [Decimal::from(130)], "the wall at its strongest");
 }
 
 fn bar() -> quantick_engine::Bar {
