@@ -6,6 +6,7 @@ use quantick_orderbook::BookLevel;
 use rust_decimal::Decimal;
 
 use quantick_orderflow::engine::{BookPublished, OrderflowHealth};
+use quantick_orderflow::{BookHeld, HeldLimit};
 
 /// What the "book now" line reads from.
 pub const BOOK_NOW_HOVER: &str =
@@ -73,7 +74,8 @@ impl BookHealthWords {
                 format!("ladder holds {bids} bids / {asks} asks in view")
             }),
             retained: format!(
-                "{} runs · {:.1} MiB retained · projection {:.1} ms",
+                "{} · {} runs · {:.1} MiB · projection {:.1} ms",
+                held_words(health.book_held),
                 health.archived_runs + health.active_levels,
                 health.history_bytes as f64 / (1024.0 * 1024.0),
                 health.projection_ms
@@ -84,6 +86,20 @@ impl BookHealthWords {
             ),
         }
     }
+}
+
+/// How long the book goes back and why no further.
+fn held_words(held: Option<BookHeld>) -> String {
+    let Some(held) = held else {
+        return "no book held".to_owned();
+    };
+    let minutes = held.span_ms / 60_000;
+    let limit = match held.limit {
+        HeldLimit::Start => "all since capture began",
+        HeldLimit::Retention => "limit: retention min",
+        HeldLimit::Memory => "limit: memory for one book",
+    };
+    format!("book goes back {minutes} min ({limit})")
 }
 
 /// The Bubbles section's health lines: what the projection drew, and what

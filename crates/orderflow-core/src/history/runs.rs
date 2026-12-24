@@ -63,8 +63,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
     pub(super) fn archive_run(&mut self, run: LiquidityRun, end_ms: i64) {
         debug_assert!(
             self.archived
-                .back()
-                .and_then(|previous| previous.end_ms)
+                .last_end_ms()
                 .is_none_or(|previous_end| previous_end <= end_ms),
             "archived runs must remain ordered by end time"
         );
@@ -85,7 +84,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
                 end_ms: None,
                 left_view: false,
             };
-            self.exact.open(key, run.clone());
+            self.exact.open(key, run);
             self.active.insert(key, run);
             self.counters.runs_created += 1;
         }
@@ -163,7 +162,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.truncate_before(cutoff);
 
         while self.archived.len() > self.capture.max_history_runs {
-            let Some(end_ms) = self.archived.front().and_then(|run| run.end_ms) else {
+            let Some(end_ms) = self.archived.front_end_ms() else {
                 break;
             };
             self.truncate_before(end_ms);
@@ -180,9 +179,9 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         // The exact log first, under its own share: the display loop below
         // then truncates both, so neither share can push out the other.
         let (display_bytes, exact_bytes) = self.capture.history_byte_split();
-        self.exact.cap(self.capture.max_history_runs, exact_bytes);
+        self.exact.cap(exact_bytes);
         while self.display_history_bytes() > display_bytes {
-            let run_time = self.archived.front().and_then(|run| run.end_ms);
+            let run_time = self.archived.front_end_ms();
             let aggression_time = self.aggressions.front().map(|trade| trade.timestamp_ms);
             match (run_time, aggression_time) {
                 (Some(run), Some(trade)) if trade < run => self.pop_aggression_front(),
@@ -211,12 +210,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
                 retained_from_ms,
             });
         }
-        while self
-            .archived
-            .front()
-            .and_then(|run| run.end_ms)
-            .is_some_and(|end| end <= cutoff)
-        {
+        while (self.archived.front_end_ms()).is_some_and(|end| end <= cutoff) {
             if let Some(end_ms) = self.archived.pop_front().and_then(|run| run.end_ms) {
                 self.runs_evicted_through_ms = self.runs_evicted_through_ms.max(Some(end_ms));
             }

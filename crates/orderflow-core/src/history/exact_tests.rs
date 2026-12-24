@@ -28,50 +28,29 @@ fn replayed(config: CaptureConfig, updates: usize) -> LiquidityHistory {
 #[test]
 fn the_same_updates_give_the_same_records() {
     let (a, b) = (replayed(config(), 600), replayed(config(), 600));
-    let records = |history: &LiquidityHistory| history.exact_runs().cloned().collect::<Vec<_>>();
+    let records = |history: &LiquidityHistory| history.exact_runs().collect::<Vec<_>>();
     assert!(!records(&a).is_empty());
     assert_eq!(records(&a), records(&b));
 }
 
 #[test]
-fn the_caps_bound_the_exact_log() {
-    let rows = [
-        (
-            "run cap",
-            CaptureConfig {
-                max_history_runs: 300,
-                ..config()
-            },
-        ),
-        (
-            "byte cap",
-            CaptureConfig {
-                max_history_bytes: 64 * 1_024,
-                ..config()
-            },
-        ),
-    ];
-    for (row, capped) in rows {
-        let history = replayed(capped.clone(), 2_000);
-        let closed = history
-            .exact_runs()
-            .filter(|run| run.end_ms.is_some())
-            .count();
-        assert!(
-            closed <= capped.max_history_runs,
-            "{row}: {closed} closed records"
-        );
-        let (_, exact_share) = capped.history_byte_split();
-        assert!(history.exact_log_bytes() <= exact_share, "{row}");
-        assert!(
-            history.approximate_history_bytes() <= capped.max_history_bytes,
-            "{row}: the exact log and the display side share one cap"
-        );
-        assert!(
-            history.exact_evicted_through_ms().is_some(),
-            "{row}: nothing evicted"
-        );
-    }
+fn the_byte_cap_bounds_the_exact_log() {
+    let capped = CaptureConfig {
+        max_history_bytes: 256 * 1_024,
+        ..config()
+    };
+    let history = replayed(capped.clone(), 6_000);
+    let (_, exact_share) = capped.history_byte_split();
+    assert!(history.exact_log_bytes() <= exact_share);
+    assert!(
+        history.exact_log_bytes() > exact_share / 4,
+        "evicted no further than one block past the cap"
+    );
+    assert!(
+        history.approximate_history_bytes() <= capped.max_history_bytes,
+        "the exact log and the display side share one cap"
+    );
+    assert!(history.exact_evicted_through_ms().is_some());
 }
 
 /// Release bench over the full-depth fixture: ingest time per update and
@@ -113,12 +92,12 @@ fn exact_log_bench() {
         history.exact_log_bytes(),
     );
     let capped = CaptureConfig {
-        max_history_runs: 5_000,
+        max_history_bytes: 1_024 * 1_024,
         ..config()
     };
     let history = replayed(capped, UPDATES);
     println!(
-        "run cap 5,000: exact log {} records, {} bytes, evicted through {:?}",
+        "byte cap 1 MiB: exact log {} records, {} bytes, evicted through {:?}",
         history.exact_runs().count(),
         history.exact_log_bytes(),
         history.exact_evicted_through_ms(),

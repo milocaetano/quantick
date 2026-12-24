@@ -186,3 +186,92 @@ pub fn btc_depth_updates(count: usize) -> (BookSnapshot, Vec<(i64, BookDelta)>) 
         .collect();
     (snapshot, updates)
 }
+
+/// Changes a second the busiest crypto book of 2026-12-22 closed in the
+/// exact log over ten minutes, and in the display runs: the app's own count.
+pub const BUSY_CHANGES_PER_S: usize = 691;
+pub const BUSY_RUNS_PER_S: usize = 372;
+
+/// A crypto ladder of [`Self::LEVELS`] levels a side at that rate, ten
+/// updates a second, moved mostly near the touch: prices step by a half,
+/// sizes are thousandths.
+pub struct BusyBook {
+    seed: u64,
+    /// Thousandths resting at each level, bids then asks, touch first.
+    sizes: [Vec<i64>; 2],
+    update_id: u64,
+}
+
+impl BusyBook {
+    pub const LEVELS: usize = 8_000;
+    pub const UPDATE_MS: i64 = 100;
+    /// The best bid; the best ask is a half above it.
+    pub const TOUCH: i64 = 87_000;
+
+    /// The book, and the snapshot it opens on.
+    pub fn open() -> (Self, BookSnapshot) {
+        let mut book = Self {
+            seed: 7,
+            sizes: [Vec::new(), Vec::new()],
+            update_id: 1,
+        };
+        for side in 0..2 {
+            book.sizes[side] = (0..Self::LEVELS).map(|_| book.size()).collect();
+        }
+        let levels = |side: usize| {
+            (book.sizes[side].iter().enumerate())
+                .map(|(depth, size)| Self::level(side, depth, *size))
+                .collect()
+        };
+        let snapshot = BookSnapshot::new(1, levels(0), levels(1), BookCoverage::Full);
+        (book, snapshot)
+    }
+
+    fn below(&mut self, bound: u64) -> i64 {
+        self.seed = (self.seed)
+            .wrapping_mul(6_364_136_223_846_793_005)
+            .wrapping_add(1_442_695_040_888_963_407);
+        ((self.seed >> 33) % bound) as i64
+    }
+
+    /// Mostly small, a few walls.
+    fn size(&mut self) -> i64 {
+        let most = 10_u64.pow(2 + self.below(4) as u32);
+        1 + self.below(most)
+    }
+
+    fn level(side: usize, depth: usize, size: i64) -> BookLevel {
+        let halves = 2 * Self::TOUCH + [-(depth as i64), 1 + depth as i64][side];
+        BookLevel::new(Decimal::new(halves * 5, 1), Decimal::new(size, 3)).unwrap()
+    }
+
+    /// The next update: one change in ten empties its level, and four move it
+    /// by under a tenth, which the display runs absorb.
+    pub fn update(&mut self) -> BookDelta {
+        let mut changed = [
+            std::collections::BTreeMap::new(),
+            std::collections::BTreeMap::new(),
+        ];
+        // Some change nothing: they open a level or empty an empty one.
+        for _ in 0..76 {
+            let side = self.below(2) as usize;
+            let reach = [150, 1_000, Self::LEVELS as u64][self.below(3) as usize];
+            let depth = self.below(reach) as usize;
+            let held = self.sizes[side][depth];
+            let size = match self.below(100) {
+                0..10 => 0,
+                10..50 if held > 40 => held + held / 25,
+                _ => self.size(),
+            };
+            self.sizes[side][depth] = size;
+            changed[side].insert(depth, size);
+        }
+        self.update_id += 1;
+        let [bids, asks] = [0, 1].map(|side| {
+            (changed[side].iter())
+                .map(|(depth, size)| Self::level(side, *depth, *size))
+                .collect()
+        });
+        BookDelta::new(self.update_id, self.update_id, bids, asks)
+    }
+}

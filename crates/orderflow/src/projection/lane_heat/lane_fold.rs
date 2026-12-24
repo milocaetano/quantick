@@ -236,7 +236,7 @@ impl Fold {
             .runs_intersecting(floor_ms, i64::MAX)
             .filter(|run| run.end_ms.is_some());
         for run in closed.chain(history.open_runs()) {
-            let row = fold.row_of(run);
+            let row = fold.row_of(&run);
             events.push(Event {
                 at_ms: run.start_ms.max(floor_ms),
                 began_ms: run.start_ms,
@@ -253,7 +253,8 @@ impl Fold {
                     delta: -run.quantity,
                 }),
                 None => {
-                    fold.open.insert(base_of(run), (run.start_ms, run.quantity));
+                    fold.open
+                        .insert(base_of(&run), (run.start_ms, run.quantity));
                 }
             }
         }
@@ -273,10 +274,10 @@ impl Fold {
             let Some(end_ms) = run.end_ms else {
                 return false;
             };
-            let row = self.row_of(run);
-            match self.open.get(&base_of(run)) {
+            let row = self.row_of(&run);
+            match self.open.get(&base_of(&run)) {
                 Some(&(start_ms, _)) if start_ms == run.start_ms => {
-                    self.open.remove(&base_of(run));
+                    self.open.remove(&base_of(&run));
                 }
                 _ if run.start_ms >= self.frontier_ms => events.push(Event {
                     at_ms: run.start_ms.max(self.from_ms),
@@ -297,13 +298,13 @@ impl Fold {
         }
         let mut open = BTreeMap::new();
         for run in history.open_runs() {
-            let base = base_of(run);
+            let base = base_of(&run);
             match self.open.remove(&base) {
                 Some(held) if held == (run.start_ms, run.quantity) => {}
                 None if run.start_ms >= self.frontier_ms => events.push(Event {
                     at_ms: run.start_ms.max(self.from_ms),
                     began_ms: run.start_ms,
-                    row: self.row_of(run),
+                    row: self.row_of(&run),
                     base: run.price_bucket,
                     delta: run.quantity,
                 }),

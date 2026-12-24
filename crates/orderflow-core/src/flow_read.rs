@@ -54,9 +54,8 @@
 //!   instant and `after` its total after the instant's last update, so every
 //!   fall, however small, is visited with its true quantities. Updates sharing
 //!   one millisecond fold into one observation: a fall a rise undid within it
-//!   is not seen. The log is bounded by the capture's retention and, apart
-//!   from the display runs, by the run count cap and its share of the byte
-//!   cap; what they evicted raises the reductions' floor. [`FlowRead::resting`] still visits the
+//!   is not seen. The log is bounded by the capture's retention and by
+//!   its own share of the byte cap; what they evicted raises the reductions' floor. [`FlowRead::resting`] still visits the
 //!   display runs, whose quantity is a run's opening total.
 //! - A reduction is a fall in displayed depth. Its label is
 //!   [`DepthOnly`](interaction::LiquidityEvidence::DepthOnly) or
@@ -78,6 +77,7 @@
 //! - A run never bridges a coverage gap: runs never cross a generation, and the
 //!   gaps themselves are read through [`FlowRead::gaps`].
 
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
 use std::ops::ControlFlow;
 
@@ -391,8 +391,8 @@ enum Paged {
 
 /// Visit `items`, in key order, after passing over `window.skip` of them,
 /// until the cap is reached; it pulls at most `window.needed()` of them.
-fn page<'h, T: 'h>(
-    items: impl IntoIterator<Item = (i64, &'h T)>,
+fn page<T>(
+    items: impl IntoIterator<Item = (i64, impl Borrow<T>)>,
     window: FlowWindow,
     visit: &mut Visit<'_, T>,
 ) -> Paged {
@@ -415,7 +415,7 @@ fn page<'h, T: 'h>(
         if index < window.skip {
             continue;
         }
-        if visit(item).is_break() {
+        if visit(item.borrow()).is_break() {
             return Paged::Stopped;
         }
         visited += 1;
@@ -430,7 +430,7 @@ fn resting_items<C: CaptureSettings>(
     history: &LiquidityHistory<C>,
     from_ms: i64,
     until_ms: i64,
-) -> impl Iterator<Item = (i64, &LiquidityRun)> {
+) -> impl Iterator<Item = (i64, LiquidityRun)> {
     // The same effective end `runs_intersecting` tests, so a resumed read
     // admits exactly the runs this one did not visit.
     let latest = history.latest_book_ms().unwrap_or(until_ms);

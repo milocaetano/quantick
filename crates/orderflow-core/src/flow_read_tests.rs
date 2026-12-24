@@ -124,7 +124,6 @@ fn window_intersection_is_exact() {
     let mut expected: Vec<_> = history
         .runs()
         .filter(|run| run.start_ms < 300 && run.end_ms.unwrap_or(400) > 200)
-        .cloned()
         .collect();
     expected.sort_by_key(|run| (run.end_ms.unwrap_or(400).min(300), run.start_ms));
     assert_eq!(runs.len(), expected.len(), "runs: {runs:?}");
@@ -660,7 +659,7 @@ fn every_reduction_of_the_full_depth_fixture_is_the_exact_book() {
 #[test]
 fn a_capped_exact_log_reports_its_floor_and_stays_exact_after_it() {
     let capped = CaptureConfig {
-        max_history_runs: 300,
+        max_history_bytes: 48 * 1_024,
         ..config()
     };
     let (snapshot, updates) = btc_depth_updates(1_000);

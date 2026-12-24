@@ -198,12 +198,8 @@ fn indexed_run_query_matches_full_intersection_filter() {
     let expected: Vec<_> = history
         .runs()
         .filter(|run| run.start_ms < end_ms && run.end_ms.unwrap_or(latest_ms) > start_ms)
-        .cloned()
         .collect();
-    let indexed: Vec<_> = history
-        .runs_intersecting(start_ms, end_ms)
-        .cloned()
-        .collect();
+    let indexed: Vec<_> = history.runs_intersecting(start_ms, end_ms).collect();
     assert_eq!(indexed, expected);
 }
 

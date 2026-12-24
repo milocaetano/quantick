@@ -18,17 +18,22 @@ mod exact;
 mod heat_scale;
 mod ingest;
 mod openings;
+mod packed;
 mod queries;
 #[cfg(test)]
 mod reconcile_tests;
 mod runs;
 mod settings;
 mod tape_range;
+#[cfg(test)]
+#[allow(clippy::unwrap_used)]
+mod two_hours_tests;
 pub use bbo::{BboStep, BboTrail};
 pub use heat_scale::HeatScale;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 pub use openings::{RecordedOpeningAnchors, RecordedOpenings};
+use packed::ClosedRuns;
 
 /// Resting side represented by a liquidity run.
 pub type RestingSide = BookSide;
@@ -36,7 +41,7 @@ pub type RestingSide = BookSide;
 pub type AggressorSide = Side;
 
 /// One constant-quantity interval at one aggregated price bucket.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct LiquidityRun {
     /// Synchronization generation. Runs never cross a generation boundary.
     pub generation: u64,
@@ -101,6 +106,25 @@ pub struct BookEviction {
     pub captured_from_ms: i64,
     /// The first instant whose book is still kept.
     pub retained_from_ms: i64,
+}
+
+/// How much book is held, and what keeps it from being more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BookHeld {
+    /// Market time from the oldest book held to the newest, gaps included.
+    pub span_ms: i64,
+    pub limit: HeldLimit,
+}
+
+/// What ends the held book at its old side.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeldLimit {
+    /// Nothing: it is held since the recording began.
+    Start,
+    /// [`CaptureConfig::retention_ms`].
+    Retention,
+    /// A run, print or byte cap, before retention.
+    Memory,
 }
 
 /// An interval across which the renderer must not connect liquidity runs.
@@ -275,7 +299,7 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     /// The print count cap leaves every print at or after this instant: the
     /// drawn tape's live half (`protect_prints_from`).
     protected_from_ms: Option<i64>,
-    archived: VecDeque<LiquidityRun>,
+    archived: ClosedRuns,
     active: BTreeMap<LevelKey, LiquidityRun>,
     /// Levels the book held on each side (bids, asks) when it was last
     /// reconciled: what tells a ladder that slid from one that thinned.
@@ -329,7 +353,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             truncated_through_ms: None,
             book_eviction: None,
             protected_from_ms: None,
-            archived: VecDeque::new(),
+            archived: ClosedRuns::default(),
             active: BTreeMap::new(),
             side_levels: (0, 0),
             exact: exact::ExactLog::default(),

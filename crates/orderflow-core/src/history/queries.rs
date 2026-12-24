@@ -165,6 +165,23 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         self.book_eviction
     }
 
+    /// The book held now; `None` before any was recorded.
+    #[must_use]
+    pub fn book_held(&self) -> Option<BookHeld> {
+        let from_ms = self.coverage.front()?.start_ms;
+        let limit = match self.book_eviction {
+            None => HeldLimit::Start,
+            Some(cut) if self.retention_start_ms() >= Some(cut.retained_from_ms) => {
+                HeldLimit::Retention
+            }
+            Some(_) => HeldLimit::Memory,
+        };
+        Some(BookHeld {
+            span_ms: self.latest_book_ms?.saturating_sub(from_ms),
+            limit,
+        })
+    }
+
     /// The first instant any stream reached this history: nothing before it
     /// was recorded, so a window that starts earlier is incomplete.
     #[must_use]
@@ -206,7 +223,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
     /// runs and aggressions, plus the session scales, the one accumulation
     /// retention does *not* bound.
     pub(super) fn display_history_bytes(&self) -> usize {
-        self.archived.len() * size_of::<LiquidityRun>()
+        self.archived.bytes()
             + self.aggressions.len() * size_of::<Aggression>()
             + self.scale.approximate_bytes()
             + self.summary_scale.approximate_bytes()
@@ -219,23 +236,23 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
     }
 
     /// Finalized runs followed by active runs (`end_ms == None`).
-    pub fn runs(&self) -> impl Iterator<Item = &LiquidityRun> {
-        self.archived.iter().chain(self.active.values())
+    pub fn runs(&self) -> impl Iterator<Item = LiquidityRun> {
+        (self.archived.since(0)).chain(self.active.values().copied())
     }
 
     /// The runs finalized after the first `closed` this history finalized
     /// ([`HistoryCounters::runs_closed`]), oldest first; `None` when one of
     /// them is already evicted, so a reader that folds runs once refolds.
     #[must_use]
-    pub fn runs_closed_since(&self, closed: u64) -> Option<impl Iterator<Item = &LiquidityRun>> {
+    pub fn runs_closed_since(&self, closed: u64) -> Option<impl Iterator<Item = LiquidityRun>> {
         let new = usize::try_from(self.counters.runs_closed.checked_sub(closed)?).ok()?;
         let from = self.archived.len().checked_sub(new)?;
-        Some(self.archived.range(from..))
+        Some(self.archived.since(from))
     }
 
     /// The runs still open: one per side and bucket of the current book.
-    pub fn open_runs(&self) -> impl Iterator<Item = &LiquidityRun> {
-        self.active.values()
+    pub fn open_runs(&self) -> impl Iterator<Item = LiquidityRun> {
+        self.active.values().copied()
     }
 
     /// Runs intersecting `[start_ms, end_ms)` after applying the retention
@@ -247,7 +264,7 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         &self,
         start_ms: i64,
         end_ms: i64,
-    ) -> impl Iterator<Item = &LiquidityRun> {
+    ) -> impl Iterator<Item = LiquidityRun> {
         self.intersecting(&self.archived, &self.active, start_ms, end_ms)
     }
 
@@ -258,14 +275,14 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
         &self,
         start_ms: i64,
         end_ms: i64,
-    ) -> impl Iterator<Item = &LiquidityRun> {
+    ) -> impl Iterator<Item = LiquidityRun> {
         self.intersecting(&self.exact.archived, &self.exact.active, start_ms, end_ms)
     }
 
     /// The exact level log's closed records, oldest first, then its open ones.
     #[cfg(test)]
-    pub(crate) fn exact_runs(&self) -> impl Iterator<Item = &LiquidityRun> {
-        self.exact.archived.iter().chain(self.exact.active.values())
+    pub(crate) fn exact_runs(&self) -> impl Iterator<Item = LiquidityRun> {
+        (self.exact.archived.since(0)).chain(self.exact.active.values().copied())
     }
 
     /// Approximate bytes of the exact level log's closed records, held under
@@ -285,21 +302,19 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
 
     fn intersecting<'a>(
         &'a self,
-        archived: &'a VecDeque<LiquidityRun>,
+        archived: &'a ClosedRuns,
         active: &'a BTreeMap<LevelKey, LiquidityRun>,
         start_ms: i64,
         end_ms: i64,
-    ) -> impl Iterator<Item = &'a LiquidityRun> {
+    ) -> impl Iterator<Item = LiquidityRun> {
         let effective_start = self
             .retention_start_ms()
             .map_or(start_ms, |retained| start_ms.max(retained));
-        let low = archived.partition_point(|run| run.end_ms.unwrap_or(i64::MAX) <= effective_start);
         let latest_ms = self.latest_book_ms.unwrap_or(end_ms);
         let valid_window = end_ms > effective_start;
         archived
-            .iter()
-            .skip(low)
-            .chain(active.values())
+            .ended_after(effective_start)
+            .chain(active.values().copied())
             .filter(move |run| {
                 let run_end = run.end_ms.unwrap_or(latest_ms);
                 valid_window && run.start_ms < end_ms && run_end > effective_start

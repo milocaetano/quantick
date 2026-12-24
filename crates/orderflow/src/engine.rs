@@ -240,6 +240,10 @@ mod book_carry_tests;
 mod live_perf_tests;
 
 #[cfg(test)]
+#[path = "engine_two_hours_perf_tests.rs"]
+mod two_hours_perf_tests;
+
+#[cfg(test)]
 #[path = "engine_rebuild_cause_tests.rs"]
 mod rebuild_cause_tests;
 

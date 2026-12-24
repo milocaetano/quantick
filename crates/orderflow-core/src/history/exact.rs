@@ -7,8 +7,8 @@
 //! Updates sharing one millisecond fold into the last total of that instant:
 //! the instant is the finest time a reduction is keyed by. Closed records are
 //! kept in market order (end, then key within one update). Retention bounds the
-//! log with the display runs; the run count cap and the log's share of the
-//! byte cap (`CaptureConfig::history_byte_split`) bound it on their own, and
+//! log with the display runs; the log's share of the byte cap
+//! (`CaptureConfig::history_byte_split`) bounds it on its own, and
 //! [`ExactLog::evicted_through_ms`] tells a read where that left it
 //! incomplete. Nothing here changes the display runs.
 
@@ -18,7 +18,7 @@ use super::*;
 #[derive(Debug, Clone, Default)]
 pub(super) struct ExactLog {
     /// Closed records, in end order.
-    pub(super) archived: VecDeque<LiquidityRun>,
+    pub(super) archived: ClosedRuns,
     /// One open record per non-empty bucket of the current book.
     pub(super) active: BTreeMap<LevelKey, LiquidityRun>,
     /// The latest end among the records retention or a cap has evicted.
@@ -53,7 +53,7 @@ impl ExactLog {
             // Mutated in place, so a changed total allocates nothing but its
             // closed copy's slot.
             (Some(run), Some((_, quantity))) => {
-                let mut closed = run.clone();
+                let mut closed = *run;
                 closed.end_ms = Some(timestamp_ms);
                 run.quantity = quantity;
                 run.start_ms = timestamp_ms;
@@ -96,20 +96,14 @@ impl ExactLog {
     /// Evict the records that ended at or before `cutoff`. Open records keep
     /// their start: a read clips them to its window.
     pub(super) fn truncate_before(&mut self, cutoff: i64) {
-        while self
-            .archived
-            .front()
-            .and_then(|run| run.end_ms)
-            .is_some_and(|end| end <= cutoff)
-        {
+        while (self.archived.front_end_ms()).is_some_and(|end| end <= cutoff) {
             self.pop_front();
         }
     }
 
-    /// Evict the oldest records until the log holds at most `max_runs`
-    /// closed records and `max_bytes` of them.
-    pub(super) fn cap(&mut self, max_runs: usize, max_bytes: usize) {
-        while self.archived.len() > max_runs || self.bytes() > max_bytes {
+    /// Evict the oldest records until the closed ones take at most `max_bytes`.
+    pub(super) fn cap(&mut self, max_bytes: usize) {
+        while self.bytes() > max_bytes {
             if !self.pop_front() {
                 break;
             }
@@ -126,7 +120,7 @@ impl ExactLog {
 
     /// Approximate bytes of the closed records, the part the caps bound.
     pub(super) fn bytes(&self) -> usize {
-        self.archived.len() * size_of::<LiquidityRun>()
+        self.archived.bytes()
     }
 
     /// The latest end among the evicted records: an update at or before it

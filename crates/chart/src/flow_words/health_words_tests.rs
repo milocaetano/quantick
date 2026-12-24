@@ -15,8 +15,19 @@ fn book_health_names_the_ladder_only_while_one_is_published() {
     assert!(words.levels.ends_with("· 0 bid / 0 ask levels"));
     assert_eq!(
         words.retained,
-        "0 runs · 0.0 MiB retained · projection 0.0 ms"
+        "no book held · 0 runs · 0.0 MiB · projection 0.0 ms"
     );
+    for (limit, why) in [
+        (HeldLimit::Start, "all since capture began"),
+        (HeldLimit::Retention, "limit: retention min"),
+        (HeldLimit::Memory, "limit: memory for one book"),
+    ] {
+        let span_ms = 95 * 60_000 + 59_999;
+        published.health.book_held = Some(BookHeld { span_ms, limit });
+        let retained = BookHealthWords::of(&published).retained;
+        let held = format!("book goes back 95 min ({why}) · 0 runs");
+        assert!(retained.starts_with(&held), "{retained}");
+    }
     published.ladder = Some(Arc::new(BookLadder {
         best_bid: Some(level(100, 3)),
         best_ask: None,

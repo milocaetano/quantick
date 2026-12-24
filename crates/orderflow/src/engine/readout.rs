@@ -44,6 +44,7 @@ impl BookEngine {
             archived_runs: self.history.archived_run_count(),
             aggression_count: self.history.aggression_count(),
             history_bytes: self.history.approximate_history_bytes(),
+            book_held: self.history.book_held(),
             projection_cells: self.stats.cells,
             projection_aggressions: self.stats.aggressions,
             projection_liquidity_events: self.stats.liquidity_events,

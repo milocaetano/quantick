@@ -100,7 +100,7 @@ pub fn gap_label(reason: &str) -> &'static str {
     match reason {
         BEFORE_CAPTURE => "L2 unavailable before capture",
         BOOK_PENDING => "L2 loading for this stretch",
-        HISTORY_EVICTED => "L2 history beyond retention",
+        HISTORY_EVICTED => "L2 history no longer kept",
         BOOK_BEYOND_LEAD => "L2 not read this far from the window",
         BOOK_NOT_CURRENT => "L2 not current · no book past NOW",
         "capture_disabled" => "L2 capture disabled",
