@@ -206,7 +206,7 @@ its `hello`, and again when the link changes.
 | `exec_link` | `up: bool`, `sentence?: String` | The plugin's link to the broker. |
 | `exec_status` | `entries: "allowed" \| "blocked"`, `sentence?: String` | Whether the plugin takes new entries. |
 | `order_report` | `id?: String`, `own: bool`, `venue_ref?: String`, `symbol: String`, `side: OrderSide`, `kind: OrderKind`, `role?: OrderRole`, `status: OrderStatus`, `quantity: Decimal`, `filled: Decimal`, `avg_price?: Decimal`, `price?: Decimal`, `stop_price?: Decimal`, `triggered?: bool`, `text?: String` | State of one order. `filled` is cumulative; with `status: "unknown"` it is what the plugin has seen, not a final amount. `price` is the limit price, of a limit order or of a stop that has one. The orders of a `protect_place` have the role `"stop"` and `"target"`. `own: true` requires an `id`. The closing orders of a flatten are reported `own: false`, `role: "close"`, with the `id` of rule 12; no other foreign order has that role. |
-| `position_report` | `symbol: String`, `net: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`. It includes every fill reported before it. A plugin that cannot assure that, or has no link to the broker, says `inferred: true`. |
+| `position_report` | `symbol: String`, `net?: Decimal`, `avg_price?: Decimal`, `inferred: bool` | Net position on `symbol`, negative when short. It includes every fill reported before it. A plugin that cannot assure that, or has no link to the broker, says `inferred: true`. Without `net` (absent or null) the position is unknown, never zero; that needs `inferred: true` and no `avg_price`. |
 | `request_result` | `request: u64`, `ok: bool`, `text?: String` | Result of the `order_amend` or `order_cancel` that carried `request`. |
 | `flatten_result` | `request: u64`, `sent: bool`, `orders: order_report[]`, `text?: String` | Answer to `flatten`, by rule 12. |
 | `exec_snapshot` | `request: u64`, `symbol: String`, `orders: order_report[]`, `position: position_report`, `complete: bool` | Response to `exec_snapshot_request`. Nested objects carry no `type`. `complete: false` says an order or the position may be missing; a plugin without its link to the broker always says so. `orders` lists every order on the symbol not known to be final, own or foreign and of any day, `"unknown"` included, and every final order of the trading day the plugin received from the core or sent for a flatten. After a plugin restart, an order it never sent to the broker may be missing. |
@@ -244,7 +244,7 @@ its `hello`, and again when the link changes.
 6. Orders it did not receive from the core are reported with `own: false` and
    never touched. A `flatten` alone may cancel them: the closing orders of earlier
    flattens, and every order at a plugin that declared `flatten_cancels: "all"`.
-7. Unknown is said, never guessed: `status: "unknown"`, `inferred: true`.
+7. Unknown is said, never guessed: `status: "unknown"`, `inferred: true`, no `net`.
 8. A refused `order_place` or `protect_place` is answered with an `order_report`
    of `status: "rejected"` and a `text`, one for each `id` it carried. They carry
    no `request`, so no `request_result` follows.
@@ -275,6 +275,18 @@ its `hello`, and again when the link changes.
     to close it is `true` only when the broker itself shows that. `orders` lists
     every order of the symbol still working or `"unknown"`, foreign ones included.
     Only a position report says that the position is flat.
+
+### Position Without `net`
+
+- A plugin leaves `net` out when it cannot tell the sign, when an order was changed
+  outside it after a fill and the broker does not show the position, or when it
+  cannot tell whether a known fill is already included. A position that only lacks
+  known fills is corrected and sent with `inferred: true`, as in rule 11.
+- Only a later report with `net` ends this, never fills alone.
+- An absent `net` alone does not make a snapshot `complete: false`.
+- A flatten then cancels, closes nothing and is answered `sent: false` with a `text`
+  that says so, unless the broker has a call of its own that closes the whole
+  position.
 
 ### What the Core Does
 

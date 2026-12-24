@@ -469,3 +469,65 @@ fn a_flatten_result_always_says_what_was_sent_and_what_is_left() {
         );
     }
 }
+
+/// Each form alone and nested in a snapshot, which must judge it alike.
+#[test]
+fn a_position_without_net_is_unknown_and_only_when_inferred() {
+    let known = Some(Decimal::from(-2));
+    for (fields, expected) in [
+        (
+            json!({"net": "-2", "avg_price": "5", "inferred": false}),
+            Some(known),
+        ),
+        (json!({"net": "-2", "inferred": true}), Some(known)),
+        (
+            json!({"net": "0", "inferred": true}),
+            Some(Some(Decimal::ZERO)),
+        ),
+        (json!({"inferred": true}), Some(None)),
+        (
+            json!({"net": null, "avg_price": null, "inferred": true}),
+            Some(None),
+        ),
+        (json!({"inferred": false}), None),
+        (json!({"net": null, "inferred": false}), None),
+        (json!({"avg_price": "5", "inferred": true}), None),
+        (
+            json!({"net": null, "avg_price": "5", "inferred": true}),
+            None,
+        ),
+        (json!({"net": -2, "inferred": false}), None),
+        (json!({"net": "", "inferred": true}), None),
+        (json!({"net": "-2"}), None),
+    ] {
+        let mut alone = fields.clone();
+        alone["symbol"] = json!("X");
+        let nested = json!({"type": "exec_snapshot", "request": 1, "symbol": "X", "orders": [],
+            "position": alone, "complete": true});
+        alone["type"] = json!("position_report");
+        let position = match PluginToHostMsg::deserialize(&alone) {
+            Ok(PluginToHostMsg::PositionReport(position)) => Some(position),
+            _ => None,
+        };
+        let in_snapshot = match PluginToHostMsg::deserialize(&nested) {
+            Ok(PluginToHostMsg::ExecSnapshot { position, .. }) => Some(position),
+            _ => None,
+        };
+        assert_eq!(position, in_snapshot, "{fields}");
+        assert_eq!(
+            position.as_ref().map(|position| position.net),
+            expected,
+            "{fields}"
+        );
+        if let Some(position) = position {
+            let written = serde_json::to_value(&position).expect("a position encodes");
+            assert_eq!(
+                written.get("net").is_some(),
+                position.net.is_some(),
+                "{written}"
+            );
+            let again = PositionReport::deserialize(written).expect("what is written is read");
+            assert_eq!(again, position, "{fields}");
+        }
+    }
+}
