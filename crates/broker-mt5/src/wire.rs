@@ -112,6 +112,15 @@ fn logged_in<'de, D: Deserializer<'de>>(line: D) -> Result<Option<AccountLine>, 
     Ok(line.filter(|line| line.login != 0))
 }
 
+/// A text, empty for anything else: that field is not read, and the state
+/// around it still is.
+fn text<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
+    Ok(match Value::deserialize(value)? {
+        Value::String(text) => text,
+        _ => String::new(),
+    })
+}
+
 /// Own exposure on one other symbol: net volume (bought positive), open
 /// positions and working orders.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -136,8 +145,11 @@ pub struct AccountLine {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct PositionLine {
     pub ticket: u64,
+    #[serde(default, deserialize_with = "text")]
     pub side: String,
+    #[serde(default, deserialize_with = "text")]
     pub volume: String,
+    #[serde(default, deserialize_with = "text")]
     pub price_open: String,
     pub sl: Option<String>,
     pub tp: Option<String>,

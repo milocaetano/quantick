@@ -470,6 +470,7 @@ fn the_open_row_names_its_source_and_splits_its_figures() {
             stop_loss: None,
             take_profit: None,
             laddered: false,
+            last_read: false,
         },
         mark_price: Some(Decimal::from(115)),
         held_ms: Some(90_000),
@@ -483,16 +484,20 @@ fn the_open_row_names_its_source_and_splits_its_figures() {
     assert_eq!(words.pnl, pnl.row_split(Decimal::from(30), Decimal::TWO));
     assert_eq!(words.pnl.0, "+15 pts");
 
+    assert_eq!(words.head, "LONG 2");
+
     // Before a mark there is no figure to write.
     let unmarked = OpenRow {
         summary: PositionSummary {
             open_points: None,
+            last_read: true,
             ..open.summary
         },
         ..open
     };
     let words = TradeWords::open(&unmarked, pnl, "WDOZ26");
     assert_eq!(words.pnl, (String::new(), String::new()));
+    assert_eq!(words.head, "LONG 2 (last read)");
     assert_eq!(
         words.symbol,
         Some("WINZ26"),

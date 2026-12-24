@@ -567,17 +567,20 @@ impl BrokerCore {
     pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
         let (mut own, mut unread) = (None, None);
         for line in lines {
+            let of = line.magic == self.config.magic;
+            let volume = wire::decimal(&line.volume);
             let (Some(side), Some(quantity), Some(avg_price)) = (
                 wire::side(&line.side),
-                wire::decimal(&line.volume),
+                // An open position of nothing was not read.
+                volume.filter(|volume| !of || *volume > Decimal::ZERO),
                 wire::decimal(&line.price_open),
             ) else {
                 // One rule for all three: without the price it has no result
                 // and no stop to judge either.
-                unread = unread.or((line.magic == self.config.magic).then_some(line.ticket));
+                unread = unread.or(of.then_some(line.ticket));
                 continue;
             };
-            if line.magic == self.config.magic {
+            if of {
                 own = Some((line, side, quantity, avg_price));
             } else {
                 self.foreign.positions.push(ForeignPosition {

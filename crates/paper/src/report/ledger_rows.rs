@@ -160,9 +160,14 @@ impl<'a> TradeWords<'a> {
         Self {
             side: summary.side,
             head: format!(
-                "{} {}",
+                "{} {}{}",
                 position_word(summary.side),
-                display_decimal(summary.quantity)
+                display_decimal(summary.quantity),
+                if summary.last_read {
+                    " (last read)"
+                } else {
+                    ""
+                }
             ),
             route: format!("{} → {}", display_decimal(summary.avg_price), exit),
             symbol: shown_symbol(pnl.symbol, chart),

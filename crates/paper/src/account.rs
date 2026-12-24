@@ -678,6 +678,7 @@ impl PaperAccount {
             stop_loss: position.stop_loss.or(guard.stop_loss()),
             take_profit: position.take_profit.or(guard.take_profit()),
             laddered: guard.is_laddered(),
+            last_read: self.last_read(),
         })
     }
 

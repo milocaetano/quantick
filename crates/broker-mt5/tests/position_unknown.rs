@@ -16,22 +16,44 @@ use rust_decimal::Decimal;
 use serde_json::{Value, json};
 use support::{MAGIC, SYMBOL, Snapshot, deal, dec, notices, only, order, position, reply, venue};
 
-const UNREADABLE: [(&str, &str); 3] = [("side", "none"), ("volume", "two"), ("price_open", "")];
+/// A field and what it holds, or nothing where it is left out.
+type Field = (&'static str, Option<Value>);
+
+fn unreadable() -> Vec<Field> {
+    let mut fields = vec![
+        ("side", Some(json!("none"))),
+        ("volume", Some(json!("two"))),
+        ("volume", Some(json!("0"))),
+        ("volume", Some(json!("-1"))),
+        ("price_open", Some(json!(""))),
+    ];
+    for name in ["side", "volume", "price_open"] {
+        fields.extend([
+            (name, Some(Value::Null)),
+            (name, Some(json!(2))),
+            (name, None),
+        ]);
+    }
+    fields
+}
 
 /// The broker's long of 2 at 125000, ticket 77.
 fn long() -> Snapshot {
     Snapshot::new().position(position(77, "buy", 2, 125_000, MAGIC))
 }
 
-/// The same line with `field` as `text`.
-fn unread((field, text): (&str, &str), magic: u64) -> Value {
+/// The same line with that field.
+fn unread((name, value): &Field, magic: u64) -> Value {
     let mut line = position(77, "buy", 2, 125_000, magic);
-    line[field] = json!(text);
+    match value {
+        Some(value) => line[*name] = value.clone(),
+        None => drop(line.as_object_mut().unwrap().remove(*name)),
+    }
     line
 }
 
 fn unknown() -> Snapshot {
-    Snapshot::new().position(unread(UNREADABLE[1], MAGIC))
+    Snapshot::new().position(unread(&unreadable()[1], MAGIC))
 }
 
 fn push(venue: &mut Mt5Venue, bridge: &FakeBridgeHandle, state: &Snapshot) -> Vec<VenueEvent> {
@@ -82,8 +104,8 @@ fn at(timestamp_ms: i64) -> Trade {
 
 #[test]
 fn an_unreadable_line_in_the_first_state_is_unknown_and_the_first_that_reads_is_the_start() {
-    for field in UNREADABLE {
-        let first = Snapshot::new().position(unread(field, MAGIC));
+    for field in unreadable() {
+        let first = Snapshot::new().position(unread(&field, MAGIC));
         let (mut venue, bridge, events) = read(&first);
         assert!(venue.position().is_none() && venue.position_unknown());
         assert!(!venue.is_idle(), "{field:?}");
@@ -110,7 +132,7 @@ fn an_unreadable_line_in_the_first_state_is_unknown_and_the_first_that_reads_is_
 
 #[test]
 fn an_unreadable_line_in_a_later_state_sizes_nothing_until_one_reads() {
-    for field in UNREADABLE {
+    for field in unreadable() {
         let (mut venue, bridge) = support::venue();
         bridge.connect("bridge-1");
         venue.on_trade(&at(5_000));
@@ -119,7 +141,7 @@ fn an_unreadable_line_in_a_later_state_sizes_nothing_until_one_reads() {
         bridge.take_sent();
         venue.on_trade(&at(9_000));
 
-        let line = Snapshot::new().position(unread(field, MAGIC));
+        let line = Snapshot::new().position(unread(&field, MAGIC));
         for _ in 0..3 {
             push(&mut venue, &bridge, &line);
             assert!(venue.position().is_none() && venue.position_unknown());
@@ -148,8 +170,8 @@ fn an_unreadable_line_in_a_later_state_sizes_nothing_until_one_reads() {
 
 #[test]
 fn another_programs_unreadable_line_says_nothing_of_the_own_position() {
-    for field in UNREADABLE {
-        let foreign = unread(field, 42);
+    for field in unreadable() {
+        let foreign = unread(&field, 42);
         let (venue, _bridge, _) = read(&Snapshot::new().position(foreign.clone()));
         assert!(!venue.position_unknown(), "{field:?}");
         let (venue, _bridge, _) = read(&long().position(foreign));
@@ -319,4 +341,34 @@ fn an_asset_left_while_unknown_is_left_open() {
     assert_eq!(notices(&venue.set_symbol("WDOZ26")), [left]);
     assert!(!venue.position_unknown(), "that was the other asset's");
     assert!(venue.core().own_open_on(SYMBOL));
+}
+
+/// Deals the unread position cannot explain may be half of a fill: a flatten
+/// waits for a state without new ones, 6 seconds at most.
+#[test]
+fn a_flatten_beside_new_deals_waits_while_unknown() {
+    let bought = |ticket| deal(ticket, 700 + ticket, 77, "buy", "in", "expert", 1, 125_000);
+    let (mut venue, bridge, _) = read(&unknown());
+    push(&mut venue, &bridge, &unknown().deal(bought(60)));
+    assert_eq!(notices(&venue.flatten()), [VenueNotice::ExitWaits]);
+    assert!(closes(&bridge).is_empty());
+    push(&mut venue, &bridge, &unknown());
+    push(&mut venue, &bridge, &unknown());
+    assert_eq!(closes(&bridge).len(), 1, "once it is whole");
+
+    let (mut venue, bridge, _) = read(&unknown());
+    push(&mut venue, &bridge, &unknown().deal(bought(60)));
+    venue.flatten();
+    for second in 1..6_u32 {
+        venue.tick(i64::from(second) * 1_000);
+        push(
+            &mut venue,
+            &bridge,
+            &unknown().deal(bought(60 + u64::from(second))),
+        );
+        assert!(closes(&bridge).is_empty(), "{second} s");
+    }
+    venue.tick(6_000);
+    push(&mut venue, &bridge, &unknown().deal(bought(70)));
+    assert_eq!(closes(&bridge).len(), 1, "no wait without an end");
 }

@@ -399,16 +399,17 @@ impl BrokerCore {
             self.torn = false;
             return;
         }
-        if self.position_unknown() {
-            // Nothing shown to be half of a fill.
-            (self.torn, self.torn_since) = (false, None);
-            return;
-        }
+        // Not read, the position cannot explain them either.
+        let unknown = self.position_unknown();
         let unbooked = self.shown_net() - self.recon.booked;
-        let half_read = new_deals && !unbooked.is_zero() && unbooked != self.unbooked;
+        let unexplained = !unbooked.is_zero() && unbooked != self.unbooked;
+        let half_read = new_deals && (unknown || unexplained);
         let since = self.torn_since.or(self.silence.clock);
         self.torn_since = since.filter(|_| half_read);
         self.torn = half_read && !self.is_overdue(since);
+        if unknown {
+            return;
+        }
         // While something is unsettled its deals may only be late: what they
         // leave unexplained for now is no lasting difference.
         let lasting = self.unsettled().next().is_none();
