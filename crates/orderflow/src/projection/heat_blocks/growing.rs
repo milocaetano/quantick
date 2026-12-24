@@ -145,7 +145,8 @@ impl GrowingBars {
     }
 
     /// The reductions the newest bar adding up holds after `after_ms`, and
-    /// the instant it holds them through; `None` when it holds none from there.
+    /// the instant it holds them through; `None` when it holds none from
+    /// there on the rows `ask` draws.
     pub(super) fn reductions_after(
         &self,
         ask: &HeatAsk<'_>,
@@ -153,7 +154,9 @@ impl GrowingBars {
     ) -> Option<(Vec<LiquidityEvent>, i64)> {
         let (_, bar) = self.bars.last_key_value()?;
         let through_ms = bar.cut_ms.saturating_sub(1);
-        if bar.from_ms.saturating_sub(1) > after_ms || through_ms <= after_ms {
+        // Off screen, the bar keeps the rows it was last asked for.
+        let rows = bar.prices.low <= ask.prices.low && ask.prices.high <= bar.prices.high;
+        if !rows || bar.from_ms.saturating_sub(1) > after_ms || through_ms <= after_ms {
             return None;
         }
         let from = (bar.events).partition_point(|event| event.timestamp_ms <= after_ms);

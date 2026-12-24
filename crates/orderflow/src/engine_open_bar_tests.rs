@@ -545,7 +545,7 @@ fn a_price_move_without_a_tape_reads_the_open_bar_once() {
     };
     let near = ask(&book, MID);
     let opened = book.work(&near).runs_swept;
-    let far = ask(&book, MID + 150);
+    let far = ask(&book, MID + 400);
     let moved = book.work(&far).runs_swept;
     let (open_ms, now_ms) = (book.session.bars[0].open_time, book.session.latest_ms);
     let history = &book.session.engine.history;
@@ -558,7 +558,19 @@ fn a_price_move_without_a_tape_reads_the_open_bar_once() {
     }
     let (settled, whole) = settled_against_cold(&mut book.session, &far);
     assert_eq!(settled.live_events, whole.live_events);
-    assert!(settled.live_events.iter().count() > 100);
+}
+
+/// The open bar left on far rows hands an older slice beside the tape none
+/// of its reductions: it never read theirs.
+#[test]
+fn an_open_bar_off_screen_hands_no_rows_it_never_read() {
+    let mut book = Book::new(120_000, 5, config(false, 15_000));
+    book.advance(180_000, 100);
+    book.build(&book.ask((1, 2), MID + 1_000, 60));
+    let older = book.ask((0, 1), MID, 100);
+    let (settled, cold) = settled_against_cold(&mut book.session, &older);
+    assert!(cold.live_events.iter().count() > 100);
+    assert_eq!(settled.live_events, cold.live_events);
 }
 
 /// A heat profile left and taken again measures the past anew, and nothing
@@ -583,6 +595,7 @@ fn a_heat_profile_taken_again_colours_the_past_anew() {
     let (settled, cold) = settled_against_cold(&mut book.session, &ask);
     assert_eq!(rounded(&settled), rounded(&cold));
     assert_eq!(settled.live_unmatched, cold.live_unmatched);
+    assert_eq!(settled.liquidity_events, cold.liquidity_events);
 }
 
 /// Without a print to match, the live half reads only the reductions drawn
