@@ -44,7 +44,7 @@ fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
     assert!(!lit(h.state()));
 }
 
-/// Dark has no lit surface: its band ends on the gear, and the call refuses
+/// Dark has no lit surface: its band has no lamp, and the call refuses
 /// and keeps nothing.
 #[test]
 fn dark_has_no_lamp_and_refuses_the_call() {

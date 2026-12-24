@@ -473,8 +473,8 @@ fn settings_gear(
 }
 
 /// A bare key on the flow band, recorded as `control`: `glyph` in the gear's
-/// ink, the key-up ink while hovered or pressed, the pressed plate while
-/// `open` or held down.
+/// ink, the lamp's yellow while `lit`, the key-up ink while hovered or
+/// pressed, the pressed plate while `open` or held down.
 fn bare_key(
     ui: &egui::Ui,
     (rect, id): (egui::Rect, egui::Id),
