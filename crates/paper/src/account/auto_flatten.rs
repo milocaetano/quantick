@@ -72,7 +72,9 @@ impl PaperAccount {
                 }
                 | VenueNotice::NotSent {
                     request: VenueRequest::Close,
-                }),
+                }
+                | VenueNotice::ExitDropped
+                | VenueNotice::ExitCut { .. }),
             ) => notice.to_string(),
             VenueEvent::Notice(VenueNotice::AccountChanged) => return self.leave_lock_close(),
             _ => return,

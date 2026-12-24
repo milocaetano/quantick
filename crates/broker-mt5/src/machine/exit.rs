@@ -10,6 +10,10 @@
 //! No wait is without an end: an order at the exchange fills or ends, and
 //! everything else is given up on after [`STALE_AFTER_MS`]. The last close is
 //! sent once; its refusal is said, never resent.
+//!
+//! While the account cannot be read, or the caller was away, nobody knows what
+//! the trader does by hand: an exit [`STALE_AFTER_MS`] old by then is dropped
+//! aloud, never sent.
 
 use quantick_engine::Side;
 use quantick_trading::{
@@ -27,6 +31,12 @@ pub(super) struct WaitingExit {
     doubt: bool,
     /// The state count when nothing was unsettled any more.
     quiet_at: Option<u64>,
+    /// The told time of the last press.
+    pressed: Option<i64>,
+    /// The last told time at which the account could be traded.
+    seen: Option<i64>,
+    /// What was sent of it so far.
+    sent: Decimal,
 }
 
 /// One order or close that may still change the position by `left`.
@@ -76,6 +86,8 @@ pub(super) struct Loose {
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
+    /// An exit dropped while nothing could be pressed: said again on return.
+    dropped: Option<VenueNotice>,
 }
 
 impl BrokerCore {
@@ -173,14 +185,52 @@ impl BrokerCore {
         if let Some((ticket, side, volume)) = part {
             self.send_close(ticket, side, volume);
         }
-        if self.exit.is_none() {
-            self.exit = Some(WaitingExit::default());
+        let sent = part.map_or(Decimal::ZERO, |(.., volume)| volume);
+        let now = self.silence.clock;
+        let Some(exit) = &mut self.exit else {
+            self.exit = Some(WaitingExit {
+                pressed: now,
+                seen: now,
+                sent,
+                ..WaitingExit::default()
+            });
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
-        }
+        };
+        exit.sent += sent;
+        exit.pressed = now;
         if part.is_none() {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(EXIT_WAITS))];
         }
         Vec::new()
+    }
+
+    /// Drop a waiting exit too old to be sent after a gap: the account out of
+    /// reach with the press [`STALE_AFTER_MS`] old, or that long between two
+    /// told times. With every line, before it is read, and every tick. While
+    /// the account is in reach an exit has no age.
+    pub(crate) fn drop_old_exit(&mut self) -> Vec<VenueEvent> {
+        let away = self.write_block().is_some();
+        let Some(exit) = &self.exit else {
+            return Vec::new();
+        };
+        let mut events = Vec::new();
+        if self.is_overdue(if away { exit.pressed } else { exit.seen }) {
+            self.drop_exit(&mut events);
+            if let (true, [VenueEvent::Notice(said)]) = (away, events.as_slice()) {
+                self.loose.dropped = Some(said.clone());
+            }
+        } else if let (false, Some(exit)) = (away, &mut self.exit) {
+            exit.seen = self.silence.clock;
+        }
+        events
+    }
+
+    /// Say a drop again with the first position read after it: the trader can
+    /// press only now.
+    pub(super) fn say_dropped(&mut self) -> Option<VenueEvent> {
+        self.write_block().is_none().then_some(())?;
+        let said = self.loose.dropped.take()?;
+        (self.book.position().is_some()).then_some(VenueEvent::Notice(said))
     }
 
     /// Send the rest of a waiting exit, if it is time. After every line; only
@@ -425,11 +475,15 @@ impl BrokerCore {
         self.torn_since = None;
     }
 
-    /// The view the exit was pressed on is gone: it is not finished, on this
-    /// symbol or any other, and that is said.
+    /// The view the exit was pressed on is gone, or the exit is too old: it is
+    /// not finished, on this symbol or any other, and that is said.
     pub(super) fn drop_exit(&mut self, events: &mut Vec<VenueEvent>) {
-        if self.exit.take().is_some() {
-            events.push(VenueEvent::Notice(VenueNotice::ExitDropped));
+        if let Some(WaitingExit { sent, .. }) = self.exit.take() {
+            events.push(VenueEvent::Notice(if sent.is_zero() {
+                VenueNotice::ExitDropped
+            } else {
+                VenueNotice::ExitCut { sent }
+            }));
         }
     }
 

@@ -268,7 +268,8 @@ fn an_exit_before_the_first_read_of_a_login_is_counted() {
 }
 
 /// The bridge follows no order from before the re-read, so an order or a
-/// close gone meanwhile is taken off, and the next close is whole.
+/// close gone meanwhile is taken off, and the exit still waiting closes the
+/// whole position, once.
 #[test]
 fn what_ended_while_logged_out_holds_nothing_back() {
     let (mut venue, bridge) = long();
@@ -283,17 +284,24 @@ fn what_ended_while_logged_out_holds_nothing_back() {
     let id = close.and_then(|line| line["id"].as_str()).expect("a close");
     bridge.push(&reply(id, 10009, "Request executed", 700));
     venue.poll();
-    assert_eq!(venue.core().closes_in_flight(), 1);
+    // The close, and the exit: it waits for the cancel of the resting order.
+    assert_eq!(venue.core().closes_in_flight(), 2);
 
     let out = on(SYMBOL).account(Value::Null);
     assert!(closed(&mut venue, &bridge, &out).is_empty());
-    let _ = log_in(&mut venue, &bridge, &on(SYMBOL).position(held));
-    assert_eq!(venue.core().closes_in_flight(), 0);
+    let back = on(SYMBOL).position(held);
+    let _ = log_in(&mut venue, &bridge, &back);
     assert!(venue.working_orders().is_empty());
+    let sent = bridge.take_sent();
+    let is_close = |line: &&Value| line["type"] == "close";
+    assert_eq!(sent.iter().filter(is_close).count(), 0, "one more look");
+    assert!(closed(&mut venue, &bridge, &back).is_empty());
+    let sent = bridge.take_sent();
+    assert_eq!(only(&sent, "close")["volume"], "2", "by the exit itself");
+    assert_eq!(venue.core().closes_in_flight(), 1, "that one");
     venue.flatten();
     let sent = bridge.take_sent();
-    let close = sent.iter().find(|line| line["type"] == "close");
-    assert_eq!(close.expect("a new close")["volume"], json!("2"));
+    assert_eq!(sent.iter().filter(is_close).count(), 0, "never a second");
 }
 
 /// Known at once, not after the states a mismatch needs to be believed; and

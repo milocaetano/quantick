@@ -477,6 +477,7 @@ fn an_order_in_doubt_outlives_its_tab_after_simulated() {
     let _ = tabs.active().set_symbol("WDOZ26");
     desk.frame(&mut tabs, LIVE, 11_000);
     assert_eq!(tabs.active().entry_block(), None, "another asset");
+    assert!(tabs.active().leave_block().is_some(), "still known here");
     let _ = tabs.active().set_symbol("WINZ26");
     desk.frame(&mut tabs, LIVE, 12_000);
     assert!(!enters(&mut tabs, &script), "and back");

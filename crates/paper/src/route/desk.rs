@@ -449,6 +449,7 @@ impl BrokerDesk {
     /// with a heartbeat can be declared lost while it says nothing.
     fn poll(&mut self, port: &mut dyn AccountsPort, now_ms: i64) -> Vec<VenueNotice> {
         if let Some(loose) = self.loose.as_mut() {
+            loose.clock(now_ms);
             let mut events = loose.poll();
             events.extend(loose.tick(now_ms));
             return events
