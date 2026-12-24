@@ -78,7 +78,10 @@ fn a_flatten_during_a_close_cancels_the_orders_and_closes_nothing_more() {
     venue.poll();
     bridge.take_sent();
     assert!(venue.close(CloseAmount::All).is_empty());
-    assert!(venue.flatten().is_empty());
+    assert_eq!(
+        venue.flatten(),
+        [VenueEvent::Notice(VenueNotice::ExitWaits)]
+    );
     let sent = bridge.take_sent();
     assert_eq!(closes(&sent).len(), 1, "never a second close: {sent:?}");
     assert!(

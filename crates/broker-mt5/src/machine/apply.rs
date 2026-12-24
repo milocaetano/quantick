@@ -11,7 +11,8 @@ use rust_decimal::Decimal;
 
 use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
-    OwnElsewhere, Pending, accepted, unsure,
+    OwnElsewhere, Pending, accepted,
+    exit::{Closing, unsure},
 };
 use crate::account::facts_from_line;
 use crate::wire::{
@@ -50,7 +51,7 @@ impl BrokerCore {
     /// The bridge's socket closed. Reads stay as they were, stale.
     pub fn on_disconnected(&mut self) -> Vec<VenueEvent> {
         self.has_state = false;
-        self.absent.clear();
+        self.count_absent_anew();
         self.silence.stalled = false;
         if self.link != LinkState::Up {
             return Vec::new();
@@ -72,6 +73,9 @@ impl BrokerCore {
         let mut events = Vec::new();
         let same_bridge = self.instance.as_deref() == Some(instance.as_str());
         if same_bridge {
+            for request in self.requests.values_mut() {
+                request.sent = self.silence.clock;
+            }
             // The bridge still remembers every reply it gave, so a request
             // whose reply was lost is asked about again, same id, for that
             // answer only: one the bridge never received comes back
@@ -84,6 +88,13 @@ impl BrokerCore {
                     .filter(|line| !line.is_empty()),
             );
         } else {
+            // The old process may still be sending what it was asked.
+            let asked: Vec<Pending> = (self.requests.values())
+                .map(|request| request.pending.clone())
+                .collect();
+            for pending in &asked {
+                self.doubt_answer(pending);
+            }
             self.abandon_unanswered(&mut events);
         }
         self.instance = Some(instance);
@@ -115,10 +126,7 @@ impl BrokerCore {
 
     /// Stop waiting for one request whose outcome this side cannot know.
     pub(super) fn abandon(&mut self, pending: Pending, events: &mut Vec<VenueEvent>) {
-        if let (Pending::Submit(_) | Pending::Close { .. }, Some(exit)) = (&pending, &mut self.exit)
-        {
-            exit.doubt = true;
-        }
+        self.doubt_exit();
         let id = match pending {
             Pending::Watch | Pending::Halt | Pending::Resume => return,
             Pending::Submit(id) => {
@@ -143,6 +151,7 @@ impl BrokerCore {
     /// Take an own order out of the working list or the in-flight entries.
     fn remove_own(&mut self, id: OrderId) -> Option<Order> {
         self.ids.retired.insert(id);
+        self.forget_submit(id);
         if let Some(index) = self.working.iter().position(|order| order.id == id) {
             return Some(self.working.remove(index));
         }
@@ -189,8 +198,9 @@ impl BrokerCore {
             }
         };
         let ok = accepted(reply.retcode);
-        if unsure(reply) && matches!(request.pending, Pending::Submit(_) | Pending::Close { .. }) {
-            self.doubt_answer();
+        let unticketed = ok && reply.order == 0;
+        if unsure(reply) || (unticketed && matches!(request.pending, Pending::Close { .. })) {
+            self.doubt_answer(&request.pending);
         }
         let mut events = Vec::new();
         match request.pending {
@@ -213,6 +223,14 @@ impl BrokerCore {
                     if let Some(reason) = self.cancel_on_ack.remove(&id) {
                         self.cancel_working(id, reason);
                     }
+                } else {
+                    // Still waited for, and given up on like the unanswered.
+                    // No line: there is nothing left to ask again.
+                    let waiting = super::Unanswered {
+                        line: String::new(),
+                        ..request
+                    };
+                    self.requests.insert(number, waiting);
                 }
             }
             Pending::Submit(id) => {
@@ -254,10 +272,14 @@ impl BrokerCore {
                     });
                 }
             }
-            Pending::Close { volume } if ok => {
-                // Zero: sent on a symbol or account no longer shown.
+            Pending::Close { side, volume } if ok => {
                 if reply.order != 0 && !volume.is_zero() {
-                    self.closing.insert(reply.order, volume);
+                    let close = Closing {
+                        side,
+                        left: volume,
+                        filled: false,
+                    };
+                    self.closing.insert(reply.order, close);
                     self.close_tickets.insert(reply.order);
                 }
             }
@@ -281,6 +303,8 @@ impl BrokerCore {
             return Vec::new();
         }
         self.state_reads += 1;
+        self.closing.retain(|_, close| !close.filled);
+        let booked = self.recon.booked;
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
         let baseline = !self.deals.baselined;
@@ -300,6 +324,8 @@ impl BrokerCore {
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
+        self.torn =
+            !baseline && self.recon.booked != booked && self.shown_net() != self.recon.booked;
         if baseline {
             self.ids.adopted.clear();
             let (net, orders) = (self.recon.booked, self.working.len());
@@ -326,7 +352,7 @@ impl BrokerCore {
             .filter(|line| line.net_volume.is_none() && !before.contains(line));
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
-        let idle = !in_flight && self.entries.is_empty() && self.closing.is_empty();
+        let idle = !in_flight && self.entries.is_empty() && self.closing.values().all(|c| c.filled);
         self.recon.paused = !(self.has_state && idle && !self.account_unread());
         if self.recon.paused {
             // Two transients either side of a skip are not one that persists.
@@ -489,7 +515,7 @@ impl BrokerCore {
     }
 
     fn apply_orders(&mut self, lines: &[OrderLine]) {
-        self.unclaimed.clear();
+        self.forget_unclaimed();
         for line in lines {
             let (Some(quantity), Some(price)) =
                 (wire::decimal(&line.volume), wire::decimal(&line.price))
@@ -551,11 +577,12 @@ impl BrokerCore {
     /// ticket, now known by the deal's order ticket. A reply that carried no
     /// ticket must not leave its entry in flight forever.
     fn claim_unticketed_entry(&mut self, side: Side, ticket: u64) -> Option<OrderId> {
-        let id = self
-            .entries
-            .iter()
-            .find(|order| order.side == side && self.ids.ticket(order.id).is_none())?
+        let loose = self.may_be_loose(side);
+        let id = (self.entries.iter())
+            .filter(|order| order.side == side && self.ids.ticket(order.id).is_none())
+            .find(|order| !loose || self.accepted_unticketed(order.id))?
             .id;
+        self.forget_submit(id);
         self.ids.bind(id, ticket);
         Some(id)
     }
@@ -577,12 +604,14 @@ impl BrokerCore {
                 // A filled order is answered by its deals; a close is done
                 // taking anything off, whatever its deals still say.
                 "filled" => {
-                    self.closing.remove(&line.ticket);
+                    if let Some(close) = self.closing.get_mut(&line.ticket) {
+                        close.filled = true;
+                    }
                     continue;
                 }
                 _ => {}
             }
-            if let Some(unfilled) = self.closing.remove(&line.ticket) {
+            if let Some(Closing { left: unfilled, .. }) = self.closing.remove(&line.ticket) {
                 // A close the broker accepted and then dropped, in whole or
                 // in part: that much of the position is still open, and the
                 // trader has to know.
@@ -620,7 +649,7 @@ impl BrokerCore {
             return;
         };
         let is_close = self.close_tickets.contains(&deal.order);
-        if let Some(left) = self.closing.get_mut(&deal.order) {
+        if let Some(Closing { left, .. }) = self.closing.get_mut(&deal.order) {
             // Only what this deal filled stops closing: the rest of a
             // partly filled close still works at the exchange.
             *left = left.saturating_sub(quantity);

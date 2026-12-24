@@ -92,13 +92,6 @@ fn accepted(retcode: Option<i64>) -> bool {
     retcode.is_some_and(|code| ACCEPTED_RETCODES.contains(&code))
 }
 
-/// Whether the terminal could not say if the request went out: it returned
-/// nothing, or timed out (`10012`).
-fn unsure(reply: &crate::wire::Reply) -> bool {
-    let no_result = |error: &str| error.starts_with("order_send returned nothing");
-    reply.retcode == Some(10012) || reply.error.as_deref().is_some_and(no_result)
-}
-
 /// What the venue is told once, at construction.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BrokerConfig {
@@ -180,8 +173,10 @@ enum Pending {
     PositionStops {
         previous: (Option<Decimal>, Option<Decimal>),
     },
-    /// A close of `volume`, sized against what was already closing.
+    /// A close of `volume` on `side`, sized against what was already closing.
+    /// No volume: sent on a symbol or account no longer shown.
     Close {
+        side: Side,
         volume: Decimal,
     },
     Halt,
@@ -207,6 +202,8 @@ impl Pending {
 struct Unanswered {
     pending: Pending,
     line: String,
+    /// The told time it was sent, or asked about again.
+    sent: Option<i64>,
 }
 
 /// The broker venue's state machine. See the module doc.
@@ -248,15 +245,16 @@ pub struct BrokerCore {
     /// Close orders the terminal accepted that are still taking quantity
     /// off, by ticket, with what each has left to fill. A close sent with
     /// return filling can fill in parts while its remainder keeps working.
-    closing: BTreeMap<u64, Decimal>,
+    closing: BTreeMap<u64, exit::Closing>,
     /// Every close order the terminal accepted: a deal of one of these is
     /// the close's, whenever it arrives.
     close_tickets: BTreeSet<u64>,
     /// An exit not finished yet ([`exit`]).
     exit: Option<exit::WaitingExit>,
-    unclaimed: Vec<exit::Unclaimed>,
-    /// Accepted tickets the last state did not list, and since when.
-    absent: BTreeMap<u64, Option<i64>>,
+    loose: exit::Loose,
+    /// The last state carried a deal and the position from before it: the
+    /// bridge reads the position first. The next state is whole.
+    torn: bool,
     deals: DealCursor,
     malformed_lines: usize,
     silence: Silence,
@@ -390,8 +388,8 @@ impl BrokerCore {
             closing: BTreeMap::new(),
             close_tickets: BTreeSet::new(),
             exit: None,
-            unclaimed: Vec::new(),
-            absent: BTreeMap::new(),
+            loose: exit::Loose::default(),
+            torn: false,
             deals: DealCursor::default(),
             malformed_lines: 0,
             silence: Silence::default(),
@@ -640,8 +638,8 @@ impl BrokerCore {
 
     /// Close some or all of the position. Sized against what earlier closes
     /// still take off, unanswered or accepted and unfilled: on a netting
-    /// account a close for more than is open would open the other way. With an
-    /// entry still on its way, closing all of it may take two steps ([`exit`]).
+    /// account a close for more than is open would open the other way. With
+    /// anything else unsettled, closing all may take two steps ([`exit`]).
     pub fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
@@ -649,17 +647,19 @@ impl BrokerCore {
         let (Some(open), Some(ticket)) = (self.book.position(), self.position_ticket) else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
-        if self.exit_waits() || (amount == CloseAmount::All && self.entry_on_its_way()) {
+        let side = open.side.opposite();
+        let available = self.free_to_close(open);
+        // Earlier closes of this position only make this one smaller.
+        let others = self.torn
+            || self
+                .unsettled()
+                .any(|sent| !sent.close || sent.side != side);
+        let waits = self.exit_waits() && !self.kill.latched;
+        if waits || (amount == CloseAmount::All && others) {
             return self.exit_in_parts();
         }
-        let crossing = self.crossing_quantity(open.side);
-        let uncrossed = self.held(open).saturating_sub(self.closing_quantity());
-        if uncrossed <= Decimal::ZERO {
-            return Self::blocked(CLOSE_PENDING);
-        }
-        let available = uncrossed.saturating_sub(crossing);
         if available <= Decimal::ZERO {
-            return Self::blocked(ORDER_CROSSES);
+            return Self::blocked(if others { ORDER_CROSSES } else { CLOSE_PENDING });
         }
         let volume = match amount {
             CloseAmount::All => available,
@@ -668,47 +668,26 @@ impl BrokerCore {
             }
             CloseAmount::Partial(quantity) => quantity.min(available),
         };
-        self.send_close(ticket, volume);
+        self.send_close(ticket, side, volume);
         Vec::new()
     }
 
-    fn send_close(&mut self, position: u64, volume: Decimal) {
+    fn send_close(&mut self, position: u64, side: Side, volume: Decimal) {
         self.queue(
-            Pending::Close { volume },
+            Pending::Close { side, volume },
             &Request::Close { position, volume },
         );
-    }
-
-    /// What closes already sent will take off the position.
-    fn closing_quantity(&self) -> Decimal {
-        let unanswered = self
-            .requests
-            .values()
-            .filter_map(|request| match request.pending {
-                Pending::Close { volume } => Some(volume),
-                _ => None,
-            });
-        unanswered
-            .chain(self.closing.values().copied())
-            .fold(Decimal::ZERO, Decimal::saturating_add)
     }
 
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
-        let ids: Vec<OrderId> = self.working.iter().map(|order| order.id).collect();
-        for id in ids {
-            self.cancel_working(id, CancelReason::Flatten);
-        }
-        if self.exit_waits() || self.entry_on_its_way() {
+        self.cancel_resting();
+        if self.exit_must_wait() {
             return self.exit_in_parts();
         }
-        // A close already taking everything off is the flatten's close.
-        let rest = self.book.position().map_or(Decimal::ZERO, |open| {
-            self.held(open).saturating_sub(self.closing_quantity())
-        });
-        if rest > Decimal::ZERO {
+        if self.book.position().is_some() {
             return self.close(CloseAmount::All);
         }
         Vec::new()
@@ -721,6 +700,7 @@ impl BrokerCore {
         self.kill.latched = true;
         self.kill.resume_answered = false;
         self.kill.halted_from = self.next_request;
+        self.doubt_exit(); // the sweep changes the position too
         if self.link == LinkState::Up {
             self.ask_halt_again();
         }
@@ -803,13 +783,7 @@ impl BrokerCore {
         self.stops_pending = false;
         self.closing.clear();
         self.close_tickets.clear();
-        self.unclaimed.clear();
-        self.absent.clear();
-        for request in self.requests.values_mut() {
-            if let Pending::Close { volume } = &mut request.pending {
-                *volume = Decimal::ZERO;
-            }
-        }
+        self.forget_unsettled();
         self.deals = DealCursor::default();
         self.has_state = false;
         // `booked` restarts at the next first state; `elsewhere` is account-wide.
@@ -843,7 +817,7 @@ impl BrokerCore {
         }
         self.link = LinkState::Lost;
         self.has_state = false;
-        self.absent.clear();
+        self.count_absent_anew();
         self.silence = Silence {
             stalled: true,
             clock: Some(now_ms),
@@ -890,7 +864,13 @@ impl BrokerCore {
             },
         );
         self.outbox.push(line.clone());
-        self.requests.insert(number, Unanswered { pending, line });
+        let sent = self.silence.clock;
+        let request = Unanswered {
+            pending,
+            line,
+            sent,
+        };
+        self.requests.insert(number, request);
     }
 
     /// Request lines waiting for the link, oldest first.
@@ -932,28 +912,19 @@ impl BrokerCore {
         &self.working
     }
 
-    /// Market entries awaiting their fill, plus closes awaiting theirs.
+    /// Everything unsettled ([`exit`]), and an exit still waiting.
     #[must_use]
     pub fn in_flight(&self) -> usize {
-        self.entries.len() + self.unclaimed.len() + self.closes_in_flight()
+        self.unsettled().count() + usize::from(self.exit_waits())
     }
 
     /// Closes the bridge has not answered, accepted ones not filled, and the
     /// rest of an exit still waiting.
     #[must_use]
     pub fn closes_in_flight(&self) -> usize {
-        self.closes_sent() + usize::from(self.exit_waits())
-    }
-
-    fn closes_sent(&self) -> usize {
-        let closes = self
-            .requests
-            .values()
-            .filter(
-                |request| matches!(request.pending, Pending::Close { volume } if !volume.is_zero()),
-            )
-            .count();
-        closes + self.closing.len()
+        let filled = self.closing.values().filter(|close| close.filled).count();
+        let closes = self.unsettled().filter(|sent| sent.close).count();
+        closes.saturating_sub(filled) + usize::from(self.exit_waits())
     }
 
     /// States of the watched symbol read so far.

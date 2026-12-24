@@ -443,9 +443,10 @@ fn flatten_cancels_every_own_order_and_closes_the_position() {
     };
     let second = only(&bridge.take_sent(), "submit");
 
-    assert!(
-        venue.flatten().is_empty(),
-        "everything flatten does is on its way"
+    assert_eq!(
+        venue.flatten(),
+        [VenueEvent::Notice(VenueNotice::ExitWaits)],
+        "both orders may still fill before they are cancelled"
     );
     let sent = bridge.take_sent();
     assert_eq!(

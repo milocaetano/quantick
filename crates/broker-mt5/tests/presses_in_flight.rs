@@ -325,8 +325,13 @@ fn an_exit_with_nothing_on_its_way_is_sent_whole() {
         let mut desk = Desk::new(2);
         desk.exit(first);
         desk.exit(second);
-        assert!(!desk.venue.exit_waits());
+        assert_eq!(
+            desk.venue.exit_waits(),
+            matches!(second, Exit::Flatten),
+            "a Flatten also closes what the first close may leave"
+        );
         desk.settle();
+        assert!(!desk.venue.exit_waits());
         assert_eq!(desk.log(), "close -2");
         assert_eq!(desk.net(), 0);
     }
@@ -532,6 +537,13 @@ fn a_log_out_during_the_wait_gives_up_nothing() {
     desk.settle();
     assert_eq!(desk.log(), "submit -2, close 1");
     assert_eq!(desk.net(), 0);
+    let unknown = |event: &VenueEvent| {
+        matches!(
+            event,
+            VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+        )
+    };
+    assert!(!desk.said.iter().any(unknown), "{:?}", desk.said);
 }
 
 /// An order whose answer was lost fills in parts: the exit waits for all.
@@ -557,6 +569,7 @@ fn an_unknown_order_filled_in_parts_holds_the_exit_until_it_is_done() {
         desk.exchange.bridge.take_sent();
         assert!(desk.venue.exit_waits(), "{left} left");
     }
+    desk.now += 7_000;
     desk.settle();
     assert_eq!(desk.log(), "submit 3, close -3");
     assert_eq!(desk.net(), 0);
@@ -633,4 +646,30 @@ fn an_unanswered_limit_is_on_its_way() {
     let sent = desk.exchange.bridge.take_sent();
     assert!(desk.venue.exit_waits());
     assert!(sent.iter().all(|line| line["type"] != "close"));
+}
+
+/// What Reverse asks before it sizes itself: an unanswered limit and an order
+/// that timed out are still on their way, the second for six seconds.
+#[test]
+fn an_unanswered_limit_and_a_timed_out_order_are_in_flight() {
+    let mut desk = Desk::new(1);
+    let limit = OrderIntent::limit(Side::Sell, Decimal::ONE, Decimal::from(10_000));
+    desk.said.extend(desk.venue.submit(limit));
+    assert_eq!(desk.venue.in_flight(), 1);
+    let sent = desk.exchange.bridge.take_sent();
+    desk.exchange.reply(&sent[0], 10008, 940);
+    desk.poll();
+    assert_eq!(desk.venue.in_flight(), 0, "it rests");
+
+    desk.order(-2);
+    let sent = desk.exchange.bridge.take_sent();
+    desk.exchange.reply(&sent[0], 10012, 0);
+    desk.poll();
+    assert_eq!(desk.venue.in_flight(), 1, "it may still go out");
+    for _ in 0..7 {
+        desk.now += 1_000;
+        desk.exchange.state();
+        desk.poll();
+    }
+    assert_eq!(desk.venue.in_flight(), 0);
 }

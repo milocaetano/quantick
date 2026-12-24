@@ -393,6 +393,19 @@ impl PaperAccount {
             .map(|broker| broker.venue.as_ref())
     }
 
+    /// Closes on their way at the venue shown, an exit that waits included.
+    #[must_use]
+    pub fn closes_in_flight(&self) -> usize {
+        match self.broker() {
+            Some(broker) if self.venue.broker_shown() => broker.closes_in_flight(),
+            _ => {
+                let mut entries = Vec::new();
+                self.venue.in_flight_entries(&mut entries);
+                self.venue.in_flight().saturating_sub(entries.len())
+            }
+        }
+    }
+
     pub(super) fn venue_broker_mut(&mut self) -> Option<&mut (dyn BrokerVenue + 'static)> {
         self.venue
             .broker
