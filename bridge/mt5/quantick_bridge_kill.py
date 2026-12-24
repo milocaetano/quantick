@@ -24,11 +24,16 @@ DEFAULT_DEVIATION = 10
 HALT_RETRY_S = 1.0
 CLOSE_RESTING_S = 3.0
 CANCEL_TRIES = 3
+#: How often at most the wait after an unclear close doubles: 96 seconds.
+MAX_DOUBLINGS = 5
 
-#: The terminal's codes for a request it took, and every refusal's code here.
-TAKEN = (10008, 10009)
+#: The terminal's codes for a request it took, a part of it included, and
+#: every refusal's code here.
+TAKEN = (10008, 10009, 10010)
 #: Its codes for a request whose fate is not known yet.
-UNCLEAR = (10010, 10011, 10012, 10023, 10028, 10031)
+UNCLEAR = (10011, 10012, 10023, 10028, 10031)
+#: What the sweep's own closes say.
+COMMENT = "quantick kill switch"
 HALTED = "kill.halted"
 
 
@@ -52,9 +57,11 @@ class KillSwitch:
         # The file lacks something held here: written again until it does not.
         self.unread = self.unsaved = False
         self.next_sweep_at = 0.0
-        # The sweep's own closes, by position ticket: (order, sent at); the
-        # order is 0 while no answer named one.
+        # The sweep's own closes, by position ticket: (order, since when, not
+        # seen listed yet); the order is 0 while neither answer nor list named one.
         self.closing: dict[int, tuple[int, float, bool]] = {}
+        # Unclear closes in a row, by position ticket.
+        self.unclear: dict[int, int] = {}
         self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
@@ -128,6 +135,7 @@ class KillSwitch:
         self.latched = self.older_halt = self.owed = self.unread = self.unsaved = False
         self.accounts = []
         self.closing.clear()
+        self.unclear.clear()
         self.cancel_fails.clear()
         log("EXEC_KILL_SWITCH_RESUMED", halt_file=self.path)
         return None
@@ -180,8 +188,7 @@ class KillSwitch:
             self.save()
         if not self.covers(here):
             return
-        working, fresh = {int(o.ticket) for o in all_orders}, time.monotonic() - CLOSE_RESTING_S
-        self.closing = {p: c for p, c in self.closing.items() if c[1] > fresh and (c[2] or c[0] in working)}
+        self.follow_closes(all_orders, all_positions)
         mine = {t for t, *_ in self.closing.values()}
         orders = [o for o in all_orders if int(o.magic) == self.magic and int(o.ticket) not in mine]
         own = [p for p in all_positions if int(p.magic) == self.magic and int(p.ticket) not in self.closing]
@@ -198,6 +205,11 @@ class KillSwitch:
             ticket = int(position.ticket)
             if position.symbol in waiting:
                 continue
+            # The sends before this one took their time: a stop may have filled.
+            now = terminal.positions_get(ticket=ticket)
+            if not now or int(now[0].type) != int(position.type):
+                log("EXEC_KILL_SWITCH_POSITION_CHANGED", position=ticket, read=now is not None, action="retry")
+                continue
             tick = terminal.symbol_info_tick(position.symbol)
             if tick is None:
                 log("EXEC_KILL_SWITCH_NO_PRICE", symbol=str(position.symbol), position=ticket, action="retry")
@@ -206,22 +218,57 @@ class KillSwitch:
             trade = {
                 "action": const(terminal, "TRADE_ACTION_DEAL", 1),
                 "symbol": position.symbol,
-                "volume": float(position.volume),
+                "volume": min(float(position.volume), float(now[0].volume)),
                 "type": const(terminal, "ORDER_TYPE_BUY", 0) if closing_buy else const(terminal, "ORDER_TYPE_SELL", 1),
                 "position": ticket,
                 "price": float(tick.ask if closing_buy else tick.bid),
                 "deviation": self.deviation,
                 "magic": self.magic,
-                "comment": "quantick kill switch",
+                "comment": COMMENT,
                 "type_filling": filling(terminal, terminal.symbol_info(position.symbol)),
             }
             if not self.still(terminal, here, [], own[at:]):
                 return
             retcode, order = self.send(terminal, trade, "close")
             if order or retcode is None or retcode in TAKEN + UNCLEAR:
-                # Unclear, it is held even if the order it names is not listed.
-                unclear = not order or retcode is None or retcode in UNCLEAR
-                self.closing[ticket] = (order, time.monotonic(), unclear)
+                self.closing[ticket] = (order, time.monotonic(), True)
+            if retcode is None or retcode in UNCLEAR or (retcode in TAKEN and not order):
+                self.unclear[ticket] = self.unclear.get(ticket, 0) + 1
+            else:
+                self.unclear.pop(ticket, None)
+
+    def follow_closes(self, orders, positions) -> None:
+        """Find the sweep's closes among the listed `orders`, by the position
+        they name too, and let go of those that are over: listed before and
+        gone, or older than their wait."""
+        now, listed = time.monotonic(), {int(o.ticket) for o in orders}
+        for position in positions:
+            ticket = int(position.ticket)
+            if ticket not in self.closing or self.closing[ticket][0] in listed:
+                continue
+            for order in orders:
+                if self.closes(order, position):
+                    self.closing[ticket] = (int(order.ticket), now, True)
+                    break
+        for ticket, (order, since, _) in self.closing.items():
+            if order in listed:
+                # Known now: from here on it rests like any other.
+                since = now if self.unclear.pop(ticket, 0) else since
+                self.closing[ticket] = (order, since, False)
+        self.closing = {
+            p: c for p, c in self.closing.items()
+            if c[1] > now - CLOSE_RESTING_S * 2 ** min(self.unclear.get(p, 1) - 1, MAX_DOUBLINGS) and (c[2] or c[0] in listed)
+        }
+
+    def closes(self, order, position) -> bool:
+        """Whether `order` is the sweep's close of `position`. A terminal may
+        name the position only once the order fills: then its words count."""
+        market = int(order.type) == 1 - int(position.type)  # the other side's
+        if not market or int(order.magic) != self.magic or order.symbol != position.symbol:
+            return False
+        named = int(getattr(order, "position_id", 0) or 0)
+        ours = getattr(order, "comment", "") == COMMENT
+        return named in (int(position.ticket), int(getattr(position, "identifier", 0))) if named else ours
 
     @staticmethod
     def still(terminal, here: dict, orders: list, positions: list) -> bool:
