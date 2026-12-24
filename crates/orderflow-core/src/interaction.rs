@@ -95,9 +95,8 @@ pub struct LiquidityEvent {
     pub price_bucket: Decimal,
     pub timestamp_ms: i64,
     /// The range's total before the reduction, as its source runs carry it
-    /// ([`LiquidityTransition::before`]): exact when read through
-    /// [`FlowRead`](crate::flow_read::FlowRead), which sweeps the exact level
-    /// log; a display run's opening quantity, within the 10% churn band, on a chart.
+    /// ([`LiquidityTransition::before`]): their opening quantities, within
+    /// [`DEPTH_PRECISION`](crate::history::DEPTH_PRECISION) of the live total.
     pub before: Decimal,
     /// Displayed quantity after the reduction's instant.
     pub after: Decimal,

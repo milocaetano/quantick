@@ -14,7 +14,6 @@ use crate::capture::{BubbleSizeReference, CaptureConfig, CaptureSettings, Intens
 use crate::constants::PRESENCE_INTENSITY;
 
 mod bbo;
-mod exact;
 mod heat_scale;
 mod ingest;
 mod openings;
@@ -29,6 +28,11 @@ pub use heat_scale::HeatScale;
 #[cfg(any(test, feature = "test-support"))]
 pub mod fixtures;
 pub use openings::{RecordedOpeningAnchors, RecordedOpenings};
+
+/// How far, relative to the larger of the two, a bucket's live total may move
+/// from its open run's quantity before a new run is cut. Every depth fact read
+/// from the runs is exact only to it.
+pub const DEPTH_PRECISION: Decimal = Decimal::from_parts(1, 0, 0, false, 1);
 
 /// Resting side represented by a liquidity run.
 pub type RestingSide = BookSide;
@@ -280,8 +284,6 @@ pub struct LiquidityHistory<C: CaptureSettings = CaptureConfig> {
     /// Levels the book held on each side (bids, asks) when it was last
     /// reconciled: what tells a ladder that slid from one that thinned.
     side_levels: (usize, usize),
-    /// Every bucket total the book held, beside the display runs (`exact`).
-    exact: exact::ExactLog,
     aggressions: VecDeque<Aggression>,
     /// Index-aligned with `aggressions`: the newest timestamp among that
     /// print and every print recorded before it. Non-decreasing even where
@@ -332,7 +334,6 @@ impl<C: CaptureSettings> LiquidityHistory<C> {
             archived: VecDeque::new(),
             active: BTreeMap::new(),
             side_levels: (0, 0),
-            exact: exact::ExactLog::default(),
             aggressions: VecDeque::new(),
             aggression_max_ms: VecDeque::new(),
             coverage: VecDeque::new(),
