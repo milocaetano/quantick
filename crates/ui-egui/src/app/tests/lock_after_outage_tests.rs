@@ -80,3 +80,17 @@ fn a_limit_crossed_in_a_long_outage_or_after_it_closes_once_when_a_state_is_read
         day.fill_the_one_close();
     }
 }
+
+/// The position went during the outage: the lock sends nothing for it.
+#[test]
+fn a_position_gone_in_the_outage_is_not_closed_by_the_lock() {
+    let mut day = Day::after_an_outage(PAST_THE_LIMIT);
+    day.exchange.stop();
+    day.second(false);
+    for _ in 0..5 {
+        day.second(true);
+        day.charts.print(WIN, PAST_THE_LIMIT);
+    }
+    assert_eq!(day.closes(), 0, "{:?}", day.exchange.log);
+    assert_eq!(day.exchange.net, 0);
+}
