@@ -5,8 +5,8 @@ use egui::RichText;
 use egui_phosphor::regular as icons;
 use quantick_session::strategy_desk::DeskSent as Sent;
 use quantick_ui_model::error::ModelError;
-use quantick_ui_model::strategy_desk::{ActionDraft, EMPTY, Group, Header, Ink, Line, Page};
-use quantick_ui_model::strategy_desk::{StrategyWindow, Toggle, verb};
+use quantick_ui_model::strategy_desk::{ActionDraft, Group, Header, Ink, Line, Page};
+use quantick_ui_model::strategy_desk::{StrategyWindow, Toggle, note, verb};
 
 use crate::theme;
 
@@ -15,9 +15,7 @@ pub(crate) struct Rail(pub(super) Vec<Group>);
 
 impl Rail {
     pub(crate) fn show(&self, ui: &mut egui::Ui) {
-        if self.0.is_empty() {
-            ui.label(RichText::new(EMPTY).color(ink(ui, Ink::Muted)));
-        }
+        ui.label(RichText::new(note(&self.0)).color(ink(ui, Ink::Muted)));
         egui::ScrollArea::vertical().show(ui, |ui| {
             for group in &self.0 {
                 header(ui, &group.header);

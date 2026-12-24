@@ -324,7 +324,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Play, pause or restart a replay",
         keys: &[(
             Source::Authored,
-            "transport bar buttons and the Space key the replay bar reads directly, not entries in an action enum",
+            "buttons and the Space key read directly, not entries in an action enum",
         )],
         mapping: Mapping::Capabilities(&["replay.transport.set"]),
     },
@@ -333,17 +333,14 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Change how fast a replay plays",
         keys: &[(
             Source::Authored,
-            "speed chips the replay bar draws from the clock's speed list",
+            "speed chips drawn from the clock's speed list",
         )],
         mapping: Mapping::Capabilities(&["replay.transport.set"]),
     },
     UiBehaviour {
         id: "replay.transport.seek",
         title: "Jump to a point of the replayed session",
-        keys: &[(
-            Source::Authored,
-            "a pointer gesture on the seek track the replay bar handles directly",
-        )],
+        keys: &[(Source::Authored, "a seek gesture handled directly")],
         mapping: Mapping::Capabilities(&["replay.transport.set"]),
     },
     UiBehaviour {
@@ -351,7 +348,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "See which sessions the replay folder holds",
         keys: &[(
             Source::Authored,
-            "rows of the replay browser's panel, not entries in an action enum",
+            "browser rows, not entries in an action enum",
         )],
         mapping: Mapping::Capabilities(&["replay.library.list"]),
     },

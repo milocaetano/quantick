@@ -121,7 +121,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Snap drawing anchors to the candle's open, high, low or close",
         keys: &[(
             Source::Authored,
-            "the rail's magnet button and its More menu entry are widgets, not registry entries",
+            "the magnet button and its menu entry are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["annotate.magnet.set"]),
     },
@@ -130,7 +130,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Snap one drawing to the candle's open, high, low or close, whatever the rail says",
         keys: &[(
             Source::Authored,
-            "the context bar's magnet button is a widget, not a registry entry",
+            "the magnet button is a widget, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&["annotate.drawing_magnet.set"]),
     },

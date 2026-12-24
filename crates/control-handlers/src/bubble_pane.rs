@@ -169,11 +169,11 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     keys: &[
         (
             Source::Authored,
-            "chart-only preset picker under the whole-look presets",
+            "chart-only style pictures are widgets, not registry entries",
         ),
         (
             Source::Authored,
-            "sphere opacity slider under the picker (opacity)",
+            "the opacity slider is a widget, not a registry entry (opacity)",
         ),
     ],
     mapping: Mapping::Capabilities(&["orderflow.bubbles.tick.set"]),

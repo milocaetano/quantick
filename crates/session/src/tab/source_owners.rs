@@ -2,10 +2,13 @@
 //! [`crate::tab_core::source`] decides, carried out on the feed
 //! link, the panes, the paper account and the book.
 
+use std::borrow::Borrow as _;
+
 use crate::Act;
 use crate::pane_stack::TabPane;
 use crate::tab_core::source::{
     self, RecordingNote, SourceCommand, SourceFacts, SourceOutcome, SourceOwners, SourceParts,
+    SourceRefusal,
 };
 use crate::tab_shell::{LiveSpawn, TabShell};
 use quantick_drawings::DrawingId;
@@ -24,13 +27,21 @@ pub(super) fn execute<S: TabShell>(
     command: SourceCommand<S::Recording>,
     spawn: &mut LiveSpawn<'_, S::Handle>,
 ) -> SourceOutcome {
+    let leave_block = tab.paper.account().borrow().leave_block();
     let facts = SourceFacts {
         recording_attached: tab.link.replay.is_some(),
         transport: tab.capabilities(config).transport,
         latest_trade_ms: tab.link.latest_trade_ms,
+        broker_holds: leave_block.is_some(),
     };
     let mut owners = TabSource { tab, config, spawn };
-    source::execute(command, config, facts, &mut owners)
+    let outcome = source::execute(command, config, facts, &mut owners);
+    if outcome == SourceOutcome::Refused(SourceRefusal::BrokerHolds)
+        && let Some(why) = leave_block
+    {
+        tab.paper.show_toast(why);
+    }
+    outcome
 }
 
 /// The tab, its config and the live spawn one command uses.

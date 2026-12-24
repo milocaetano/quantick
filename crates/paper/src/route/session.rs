@@ -406,7 +406,8 @@ impl<'a> RouteCall<'a> {
 
     /// The trader's ack of the broker's mismatches `revision` showed.
     pub fn ack_reconcile(&mut self, actor: Actor, revision: u64) -> Result<(), Refusal> {
-        let acked = self.session.desk.ack(&mut *self.host, actor, revision);
+        let now_ms = self.host.now_ms();
+        let acked = (self.session.desk).ack(&mut *self.host, actor, revision, now_ms);
         self.session.refresh(&*self.host);
         acked
     }

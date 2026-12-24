@@ -55,7 +55,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     title: "Mirror price hover into one non-price indicator pane",
     keys: &[(
         Source::Authored,
-        "the indicator pane's Mouse vertical line checkbox",
+        "the Mouse vertical line checkbox is a widget, not a registry entry",
     )],
     mapping: Mapping::Capabilities(&["indicator.mouse_vertical_line.set"]),
 }];

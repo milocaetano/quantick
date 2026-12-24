@@ -12,6 +12,8 @@ use serde::{Deserialize, Serialize};
 
 /// Why entries wait: a persisting mismatch unacknowledged, or the account unread.
 pub const UNRECONCILED: &str = "the broker and the book disagree - the trader must acknowledge it in the Trading panel (trade.reconcile.ack)";
+/// Why entries wait: a new order got no clear answer, so it may be live.
+pub const ORDER_IN_DOUBT: &str = "an order got no clear answer and may be live - check the terminal, then acknowledge it in the Trading panel (trade.reconcile.ack)";
 pub const ACCOUNT_UNREAD: &str =
     "the broker's account could not be read - entries wait until it can";
 
@@ -94,6 +96,16 @@ pub enum MismatchKind {
     OrderUnknown(OrderLine),
     /// Own exposure on another symbol, which the local view never holds.
     ExposureElsewhere(SymbolSummary),
+    /// A new order the broker gave no clear answer to: it may be live. `tag`
+    /// is the comment it carries at the broker; no `price` is a market order.
+    OrderInDoubt {
+        tag: String,
+        #[serde(with = "SideDef")]
+        #[schemars(with = "SideDef")]
+        side: Side,
+        volume: Decimal,
+        price: Option<Decimal>,
+    },
 }
 
 impl Mismatch {
@@ -106,8 +118,15 @@ impl Mismatch {
             MismatchKind::OrderMissing(_) => 3,
             MismatchKind::OrderUnknown(_) => 4,
             MismatchKind::ExposureElsewhere(_) => 5,
+            MismatchKind::OrderInDoubt { .. } => 6,
         };
         MismatchKey(self.symbol.clone(), rank, self.ticket)
+    }
+
+    /// Whether it is an order nobody knows the fate of, not a disagreement.
+    #[must_use]
+    pub fn is_doubt(&self) -> bool {
+        matches!(self.kind, MismatchKind::OrderInDoubt { .. })
     }
 
     /// What acking it moves the deal-booked net by: the broker's less the book's.
@@ -137,6 +156,20 @@ impl std::fmt::Display for Mismatch {
             K::PositionMissing { local } => (z, *local),
             K::OrderMissing(o) => return write!(f, "order {} gone at the broker: {o}", o.ticket),
             K::OrderUnknown(o) => return write!(f, "order {} unknown to the book: {o}", o.ticket),
+            K::OrderInDoubt {
+                tag,
+                side,
+                volume,
+                price,
+            } => {
+                let side = side.as_str();
+                let at = price.map_or("at market".to_owned(), |price| format!("@ {price}"));
+                let ticket = (self.ticket).map_or(String::new(), |t| format!("ticket {t}, "));
+                return write!(
+                    f,
+                    "order may be live: {side} {volume} {s} {at} - check the terminal ({ticket}comment {tag})"
+                );
+            }
             K::ExposureElsewhere(e) => return write!(f, "own exposure on {s}: net {}", e.net),
         };
         write!(f, "{s} position: broker {broker}, book {book}")
@@ -165,11 +198,17 @@ impl ReconcileReport {
         (self.mismatches.iter().filter(blocks)).filter(|m| !self.acked.contains(m))
     }
 
-    /// Why an ack of what `revision` showed is refused now, if it is.
+    /// Why an ack of the mismatches `revision` showed is refused now, if it is.
     pub fn ack_block(&self, revision: u64) -> Option<&'static str> {
         if self.paused {
             return Some("the broker view is settling - acknowledge again in a moment");
         }
+        self.doubt_ack_block(revision)
+    }
+
+    /// The same for the orders in doubt: only that the list moved. Nothing in
+    /// flight or unread can say more of an order whose answer is over.
+    pub fn doubt_ack_block(&self, revision: u64) -> Option<&'static str> {
         (revision != self.revision).then_some("the mismatches changed since they were shown")
     }
 }

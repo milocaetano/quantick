@@ -12,7 +12,7 @@ use crate::pane_header::{PaintedControls, record};
 use crate::panel_chrome;
 use crate::shell::Tab;
 use quantick_stores::config::FeedCapabilities;
-use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelSection};
+use quantick_workspace::orderflow_panel::{AssetFolds, OrderFlowPanel, PanelSection};
 
 mod page;
 

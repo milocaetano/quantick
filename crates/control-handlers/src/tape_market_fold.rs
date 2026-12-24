@@ -51,7 +51,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     title: "Fold the tape while the market is closed",
     keys: &[(
         Source::Authored,
-        "the per-asset checkbox in the Bubbles settings is not a pane header control",
+        "the per-asset checkbox is a widget, not a registry entry",
     )],
     mapping: Mapping::Capabilities(&["orderflow.tape.market_fold.set"]),
 }];

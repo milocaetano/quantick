@@ -22,7 +22,7 @@ const RAIL: &[UiBehaviour] = &[
         title: "Pick a starred drawing tool from the popup Ctrl opens beside the pointer",
         keys: &[(
             Source::Authored,
-            "the Ctrl popup is a widget over the rail's favorites, not a registry entry",
+            "the Ctrl popup is a widget, not a registry entry",
         )],
         mapping: ARM_TOOL,
     },
@@ -47,8 +47,7 @@ const OBJECTS: &[UiBehaviour] = &[
         title: "Delete a drawing",
         keys: &[(
             Source::Authored,
-            "the object context bar, the canvas right-click menu and the object manager rows, \
-             resolved per click",
+            "buttons and menu rows resolved per click, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["annotate.remove"]),
     },
@@ -57,8 +56,7 @@ const OBJECTS: &[UiBehaviour] = &[
         title: "Copy a drawing: duplicate it in place, or copy it and paste it on any chart",
         keys: &[(
             Source::Authored,
-            "the Duplicate button, Ctrl+D and the native copy and paste events are read per frame \
-             by `app/drawing_input.rs` and the context bar, not entries in a hotkey registry",
+            "the Duplicate button, Ctrl+D and the native copy and paste events are read per frame, not entries in a hotkey registry",
         )],
         mapping: Mapping::Excluded {
             class: ExclusionClass::PendingCapability,
@@ -71,9 +69,7 @@ const OBJECTS: &[UiBehaviour] = &[
         title: "Measure a range with a right-drag and turn it into a volume profile",
         keys: &[(
             Source::Authored,
-            "a secondary-button drag read per frame by `pane/quick_range.rs`, and the action \
-             bar `surfaces/drawing_chrome/quick_range.rs` lays out over it; neither is an \
-             entry in a registry the drift guard walks",
+            "a secondary-button drag read per frame and its action bar; neither is an entry in a registry the drift guard walks",
         )],
         mapping: Mapping::Capabilities(&["annotate.fixed_range_profile.create"]),
     },
@@ -165,7 +161,7 @@ const OBJECTS: &[UiBehaviour] = &[
         title: "Delete every drawing on a chart, behind a count-bearing confirmation",
         keys: &[(
             Source::Authored,
-            "a menu entry and a manager button that ask the same question",
+            "a menu entry and a button that ask the same question, not registry entries",
         )],
         mapping: Mapping::Excluded {
             class: ExclusionClass::PendingCapability,
