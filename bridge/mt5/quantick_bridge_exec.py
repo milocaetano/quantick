@@ -574,7 +574,7 @@ class ExecSession(TransportMixin):
 
     def account(self) -> dict | None:
         info = self.terminal.account_info()
-        if info is None:
+        if info is None or not int(info.login):
             return None
         return {
             "login": int(info.login),

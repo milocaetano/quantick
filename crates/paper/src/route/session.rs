@@ -79,8 +79,8 @@ pub struct BrokerSession {
     revived_ms: Option<i64>,
     /// The kill switch is tripped.
     killed: bool,
-    /// An earlier run tripped it, and it was not pressed in this one.
-    kept: bool,
+    /// It was pressed with no venue there to take it.
+    pressed: bool,
     /// The accounts the halt is for, for a venue built again.
     halted_on: Vec<HaltedAccount>,
     /// A trip whose day is not locked yet ([`TradingLock::trip_day`]).
@@ -108,7 +108,7 @@ impl BrokerSession {
     /// The same, tripped from the start: a halt file the bridge left.
     #[must_use]
     pub fn tripped(mut self, killed: bool) -> Self {
-        (self.killed, self.kept) = (killed, killed);
+        self.killed = killed;
         self
     }
 
@@ -131,9 +131,10 @@ impl BrokerSession {
             self.halted_on.clear();
         }
         self.ensure_venue(host);
-        self.kept &= !on;
         let refused = self.desk.kill(host, on) && !on;
-        self.killed = on || refused;
+        self.pressed = on && self.desk.venue(host).is_none();
+        // A refused clear leaves the halt as it was, a clear on its way too.
+        self.killed = on || (refused && self.killed);
         self.day_pending |= on;
         self.hold_kill(host);
         self.refresh(host);
@@ -348,9 +349,10 @@ impl BrokerSession {
             return;
         }
         if let Some(mut venue) = self.desk.connector.connect(account.symbol()) {
-            if self.killed && (self.kept || !self.halted_on.is_empty()) {
+            if self.killed {
                 let _ = venue.hold_halt(&self.halted_on);
-            } else if self.killed {
+            }
+            if std::mem::take(&mut self.pressed) {
                 let _ = venue.halt();
             }
             self.desk.install(venue);

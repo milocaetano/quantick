@@ -659,6 +659,43 @@ def test_a_file_that_cannot_be_read_now_is_read_later_and_never_replaced():
         shutil.rmtree(folder, ignore_errors=True)
 
 
+def test_a_halt_is_written_once_an_unreadable_file_is_gone():
+    folder = a_folder()
+    try:
+        broker = FakeBroker()
+        latched_session(broker, folder).answer({"type": "halt", "id": "h-1", "accounts": [THERE]})
+        s = latched_session(broker, folder)
+
+        def busy(*_args, **_named):
+            raise PermissionError("in use")
+
+        kill_module.open = busy
+        s.answer({"type": "halt", "id": "h-2", "accounts": [HERE]})
+        del kill_module.open
+        os.remove(s.kill.path)
+        again(s)
+        restarted = latched_session(broker, folder)
+        restarted.pump()
+        check("written", restarted.kill.accounts == [HERE], restarted.kill.accounts)
+    finally:
+        kill_module.__dict__.pop("open", None)
+        shutil.rmtree(folder, ignore_errors=True)
+
+
+def test_a_terminal_that_answers_login_zero_is_logged_out():
+    broker = FakeBroker()
+    first = broker.account
+    another(broker, login=0, server="")
+    broker.positions = [held(77)]
+    s = older_app(broker, None)
+    s.answer({"type": "halt", "id": "h-1"})
+    s.pump()
+    check("nothing sent, no account named", broker.sent == [] and s.lines[-1]["account"] is None, s.lines[-1])
+    broker.account = first
+    again(s)
+    check("the first to log in is meant", s.kill.accounts == [HERE] and closed(broker) == [77], broker.sent)
+
+
 def test_a_resume_forgets_every_account():
     broker = FakeBroker()
     s = latched_session(broker, None)

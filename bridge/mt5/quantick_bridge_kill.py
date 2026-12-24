@@ -55,13 +55,16 @@ class KillSwitch:
         self.cancel_fails: dict[str, int] = {}
 
     def refresh(self) -> None:
-        if (self.latched and not self.unread) or not self.path or not os.path.exists(self.path):
+        if (self.latched and not self.unread) or not self.path or not (self.unread or os.path.exists(self.path)):
             return
         try:
             with open(self.path, encoding="utf-8-sig") as file:
                 text = file.read()
             self.unread = False
             self.accounts += [a for a in accounts_in(json.loads(text.partition("\n")[2])) if a not in self.accounts]
+        except FileNotFoundError:
+            self.unread = False
+            return
         except (OSError, ValueError) as error:
             self.unread = isinstance(error, OSError)
             if not self.latched:
@@ -243,7 +246,7 @@ class KillSwitch:
 def account_of(terminal) -> dict | None:
     """The account logged in, as a halt names it."""
     info = terminal.account_info()
-    return None if info is None else {"login": int(info.login), "server": str(info.server)}
+    return None if info is None or not int(info.login) else {"login": int(info.login), "server": str(info.server)}
 
 
 def accounts_in(value: object) -> list[dict]:
