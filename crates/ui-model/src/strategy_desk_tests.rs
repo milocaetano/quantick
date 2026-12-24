@@ -279,3 +279,20 @@ fn the_action_chip_sends_one_set_action_or_says_what_is_missing() {
     let refused = draft.sent().expect_err("not a number");
     assert!(refused.message().contains("`two`"), "{refused}");
 }
+
+#[test]
+fn the_tab_says_arming_does_not_survive_a_restart() {
+    let armed = DeskGroup {
+        asset: asset(),
+        paused: false,
+        rows: vec![row(1, DeskState::Watching, DeskLink::Chart)],
+    };
+    let armed = rail(&[armed], &Actions::new());
+    for (row, groups) in [("none armed", Vec::new()), ("one armed", armed)] {
+        let said = note(&groups);
+        assert!(
+            said.contains("until Quantick closes: arm again after a restart"),
+            "{row}: {said}"
+        );
+    }
+}

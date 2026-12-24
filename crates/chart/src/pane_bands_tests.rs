@@ -41,11 +41,11 @@ fn the_pane_header_costs_the_chart_its_own_height() {
 /// pane rather than overlaid on market data or reserved once globally.
 #[test]
 fn the_layout_strip_costs_each_pane_its_own_footer() {
-    let bands = split_pane_layout_strip(rect(20.0, 10.0, 420.0, 610.0), 28.0);
+    let bands = split_pane_layout_strip(rect(20.0, 10.0, 420.0, 610.0));
     assert_eq!(bands.body, rect(20.0, 10.0, 420.0, 582.0), "no overlap");
     assert_eq!(bands.layout_strip, rect(20.0, 582.0, 420.0, 610.0));
 
-    let tiny = split_pane_layout_strip(rect(0.0, 0.0, 100.0, 10.0), 28.0);
+    let tiny = split_pane_layout_strip(rect(0.0, 0.0, 100.0, 10.0));
     assert_eq!(tiny.body.height(), 0.0, "a tiny band never inverts");
     assert_eq!(tiny.layout_strip.height(), 10.0, "the footer stays bounded");
 }

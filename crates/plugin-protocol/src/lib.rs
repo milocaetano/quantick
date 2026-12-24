@@ -132,6 +132,10 @@ pub struct PluginManifest {
     pub bridged: bool,
     #[serde(default)]
     pub default_symbols: Vec<String>,
+    /// Families of dated contracts that are one market (`"WIN*"`), for every
+    /// feed of this plugin that declares none. Empty, each symbol is its own.
+    #[serde(default)]
+    pub asset_families: Vec<String>,
 }
 
 /// Validate a plugin identifier: non-empty lowercase kebab-case (`a-z`, `0-9`,
@@ -227,18 +231,23 @@ impl PluginManifest {
                 self.id
             )));
         }
-        for symbol in &self.default_symbols {
-            if symbol.trim().is_empty() {
-                return Err(ProtocolError::new(format!(
-                    "plugin '{}' lists an empty default symbol",
-                    self.id
-                )));
-            }
-            if symbol.trim() != symbol {
-                return Err(ProtocolError::new(format!(
-                    "plugin '{}' lists default symbol '{symbol}' with surrounding whitespace",
-                    self.id
-                )));
+        for (what, names) in [
+            ("default symbol", &self.default_symbols),
+            ("asset family", &self.asset_families),
+        ] {
+            for name in names {
+                if name.trim().is_empty() {
+                    return Err(ProtocolError::new(format!(
+                        "plugin '{}' lists an empty {what}",
+                        self.id
+                    )));
+                }
+                if name.trim() != name {
+                    return Err(ProtocolError::new(format!(
+                        "plugin '{}' lists {what} '{name}' with surrounding whitespace",
+                        self.id
+                    )));
+                }
             }
         }
         Ok(())

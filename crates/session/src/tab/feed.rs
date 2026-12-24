@@ -596,6 +596,7 @@ impl<S: TabShell> Tab<S> {
 
     /// Make a recorded session the chart's source
     /// ([`SourceCommand::OpenRecording`]); the live selection is untouched.
+    /// Refused, with the reason as the toast, while the broker holds something here.
     pub fn open_replay(&mut self, config: &AppConfig, request: S::Recording) {
         let open = SourceCommand::OpenRecording(request);
         let _ = super::source_owners::execute(self, config, open, &mut S::spawn_live);

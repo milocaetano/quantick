@@ -10,9 +10,10 @@ use std::rc::Rc;
 use quantick_engine::Trade;
 use quantick_sim::Simulator;
 pub use quantick_trading::TradeMode;
+use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
-    Order, OrderId, OrderIntent, TradingVenue, VenueEvent,
+    Order, OrderId, OrderIntent, RejectReason, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -45,12 +46,25 @@ pub struct Script {
     /// The terminal is logged out, or gone: its states name no account and
     /// list nothing, over a link that is up.
     pub logged_out: bool,
+    /// An exit waits for an order on its way.
+    pub exit_waits: bool,
+    /// The account named has nothing open: another login than the fills'.
+    pub flat: bool,
+    /// The account named was not read yet.
+    pub unread: bool,
+    /// The other symbols the account has something open on.
+    pub open_on: Vec<String>,
+    /// The symbols with a close whose result is not read, and those of them
+    /// that filled since.
+    pub unread_on: Vec<String>,
+    pub filled_on: Vec<String>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
 struct FakeBroker {
     sim: Simulator,
     nothing: Book,
+    symbol: String,
     facts: AccountFacts,
     script: Rc<RefCell<Script>>,
 }
@@ -69,6 +83,9 @@ impl FakeBroker {
 
 impl TradingVenue for FakeBroker {
     fn submit(&mut self, intent: OrderIntent) -> Vec<VenueEvent> {
+        if let Some(why) = self.entry_block() {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(why))];
+        }
         self.script.borrow_mut().submits += 1;
         self.sim.submit(intent)
     }
@@ -123,7 +140,8 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
-        if self.script.borrow().logged_out {
+        let script = self.script.borrow();
+        if script.logged_out || script.flat {
             return &self.nothing;
         }
         self.sim.book()
@@ -167,7 +185,8 @@ impl BrokerVenue for FakeBroker {
         script.ticked.push(now_ms);
         std::mem::take(&mut script.on_tick)
     }
-    fn set_symbol(&mut self, _symbol: &str) -> Vec<VenueEvent> {
+    fn set_symbol(&mut self, symbol: &str) -> Vec<VenueEvent> {
+        symbol.clone_into(&mut self.symbol);
         Vec::new()
     }
     fn account(&self) -> Option<&AccountFacts> {
@@ -180,7 +199,10 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().link.unwrap_or(LinkState::Up)
     }
     fn entry_block(&self) -> Option<&'static str> {
-        None
+        let report = self.reconcile();
+        let here = |m: &Mismatch| m.is_doubt() && m.symbol == self.symbol;
+        let doubted = report.unacked().any(here);
+        doubted.then_some(ORDER_IN_DOUBT)
     }
     fn foreign_counts(&self) -> (usize, usize) {
         (1, 0)
@@ -193,8 +215,23 @@ impl BrokerVenue for FakeBroker {
         self.sim.in_flight_entries(&mut entries);
         self.sim.in_flight() - entries.len()
     }
+    fn exit_waits(&self) -> bool {
+        self.script.borrow().exit_waits
+    }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads
+    }
+    fn is_read(&self) -> bool {
+        self.account().is_some() && !self.script.borrow().unread
+    }
+    fn own_open_on(&self, symbol: &str) -> bool {
+        self.script.borrow().open_on.iter().any(|own| own == symbol)
+    }
+    fn exit_unread_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().unread_on.iter()).any(|left| left == symbol)
+    }
+    fn unread_fill_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().filled_on.iter()).any(|left| left == symbol)
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)
@@ -206,8 +243,20 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().reconcile.clone()
     }
     fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
-        let fresh: Vec<_> = self.reconcile().unacked().cloned().collect();
+        let report = self.reconcile();
+        let fresh = report.unacked().filter(|m| !m.is_doubt()).cloned();
         self.script.borrow_mut().reconcile.acked.extend(fresh);
+        Ok(())
+    }
+    fn doubt_on(&self) -> Option<String> {
+        let report = self.reconcile();
+        let doubt = report.unacked().find(|m| m.is_doubt());
+        doubt.map(|doubt| doubt.symbol.clone())
+    }
+    fn ack_doubts(&mut self, revision: u64) -> Result<(), &'static str> {
+        let report = &mut self.script.borrow_mut().reconcile;
+        report.doubt_ack_block(revision).map_or(Ok(()), Err)?;
+        report.mismatches.retain(|m| !m.is_doubt());
         Ok(())
     }
 }
@@ -219,6 +268,7 @@ pub fn broker(mode: TradeMode) -> (Box<dyn BrokerVenue>, Rc<RefCell<Script>>) {
     let venue = FakeBroker {
         sim: Simulator::new(),
         nothing: Book::default(),
+        symbol: String::new(),
         facts: AccountFacts {
             login: 51_234_567,
             server: "XPMT5-PRD".to_owned(),
