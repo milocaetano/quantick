@@ -486,6 +486,16 @@ impl Exchange {
         }));
     }
 
+    /// A trade made outside this app while it could not look.
+    pub fn by_hand(&mut self, signed: i64) {
+        if signed != 0 {
+            self.excused = true;
+            self.tag = "by hand".to_owned();
+            let ticket = self.ticket();
+            self.deal(ticket, signed, "client", false);
+        }
+    }
+
     /// The protective stop at the broker takes the whole position off.
     pub fn stop(&mut self) {
         if self.net != 0 {

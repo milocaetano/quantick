@@ -259,9 +259,10 @@ fn a_resting_limit_filled_before_its_cancel_ends_flat() {
 
 // --- leaving during the wait --------------------------------------------------
 
-/// Logged out with the order never answered, then with the link lost too.
+/// Logged out longer than the exit lives, then with the link lost too: it is
+/// given up aloud, and a new press ends flat.
 #[test]
-fn a_log_out_during_the_wait_ends_flat_and_calls_nothing_unknown() {
+fn a_long_log_out_during_the_wait_drops_the_exit_aloud() {
     for link_lost in [false, true] {
         let mut desk = Desk::new(1);
         desk.order(-2);
@@ -274,13 +275,15 @@ fn a_log_out_during_the_wait_ends_flat_and_calls_nothing_unknown() {
         if link_lost {
             desk.drop_link(true, false, true);
         }
-        assert!(desk.venue.exit_waits(), "{link_lost}");
-        assert!(!desk.said_unknown(), "{link_lost}: {:?}", desk.said);
         desk.exchange.logged_out = false;
-        desk.pump(100);
+        for _ in 0..10 {
+            desk.pump(100);
+        }
+        assert!(!desk.venue.exit_waits(), "{link_lost}");
+        assert!(desk.exit_said(), "{link_lost}: {:?}", desk.said);
+        desk.exit(Exit::Flatten);
         desk.settle();
         assert_eq!(desk.flat(), Ok(()), "{link_lost}");
-        assert!(!desk.said_unknown(), "{link_lost}: {:?}", desk.said);
     }
 }
 
@@ -410,6 +413,11 @@ fn no_wait_is_longer_than_ten_seconds() {
             }
             let waited = desk.now - pressed;
             desk.settle();
+            if desk.flat().is_err() && desk.exit_said() {
+                // Dropped at the end of its life, aloud: one more press.
+                desk.exit(Exit::Flatten);
+                desk.settle();
+            }
             if waited > 10_000 || desk.flat().is_err() {
                 let end = desk.flat();
                 wrong.push(format!("{answer:?}, {reached}: {waited} ms, {end:?}"));

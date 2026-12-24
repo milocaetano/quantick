@@ -12,3 +12,5 @@ mod exits;
 mod half_read;
 #[path = "independent/random.rs"]
 mod random;
+#[path = "independent/waiting_exit.rs"]
+mod waiting_exit;

@@ -817,7 +817,7 @@ const SOURCE: SourceFacts = SourceFacts {
 };
 
 impl Two {
-    fn to_simulated(&mut self, leave: Option<Leave>) -> bool {
+    fn go_simulated(&mut self, leave: Option<Leave>) -> bool {
         let ask = RouteRequest::new(Route::Sim, Actor::Trader, leave);
         let desk = &mut self.charts.desk;
         let taken = desk.request(&mut self.charts.tabs, SOURCE, ask).is_ok();
@@ -860,33 +860,81 @@ impl Two {
 #[test]
 fn a_doubt_outlives_simulated_and_its_tab() {
     for symbols in [[W, W], [W, D]] {
-        let mut two = Two::on(&symbols, 0, 0);
-        two.doubt(WIN);
-        assert!(two.held(WIN), "{symbols:?}");
-        assert!(two.to_simulated(None), "{symbols:?}: Simulated");
-        two.steps(5);
-        assert!(!two.held(WIN), "{symbols:?}: free after Simulated");
-        two.charts.tabs.accounts.remove(&WIN);
-        two.show(WDO);
-        two.steps(100);
-        assert!(two.charts.arm_real(), "{symbols:?}: REAL again");
-        two.steps(20);
-        two.prints();
-        let same = symbols[1] == W;
-        assert_eq!(enters(&mut two, WDO), !same, "{symbols:?}: an entry");
-        if same {
-            assert!(two.ack());
-            two.steps(3);
-            assert!(enters(&mut two, WDO), "acknowledged");
-        } else {
-            two.settle();
-            let _ = two.at(WDO).flatten();
-            two.settle();
-            let _ = two.at(WDO).set_symbol(W);
+        for at_once in [true, false] {
+            let case = format!("{symbols:?}, Simulated at once {at_once}");
+            let mut two = Two::on(&symbols, 0, 0);
+            two.doubt(WIN);
+            assert!(two.held(WIN), "{case}");
+            if at_once {
+                // The order may still go out: how to leave is asked first.
+                assert!(!two.go_simulated(None), "{case}: asked how to leave");
+                assert!(two.go_simulated(Some(Leave::LeaveAtBroker)), "{case}");
+            } else {
+                two.steps(70);
+                assert!(two.held(WIN), "{case}: still held");
+                assert!(two.go_simulated(None), "{case}: Simulated");
+            }
+            two.steps(70);
+            assert!(!two.held(WIN), "{case}: free after Simulated");
+            two.charts.tabs.accounts.remove(&WIN);
+            two.show(WDO);
+            two.steps(100);
+            assert!(two.charts.arm_real(), "{case}: REAL again");
             two.steps(20);
             two.prints();
-            assert!(!enters(&mut two, WDO), "back on the first asset");
+            let same = symbols[1] == W;
+            assert_eq!(enters(&mut two, WDO), !same, "{case}: an entry");
+            if same {
+                assert!(two.ack(), "{case}");
+                two.steps(3);
+                assert!(enters(&mut two, WDO), "{case}: acknowledged");
+            } else {
+                two.settle();
+                let _ = two.at(WDO).flatten();
+                two.settle();
+                let _ = two.at(WDO).set_symbol(W);
+                two.steps(20);
+                two.prints();
+                assert!(!enters(&mut two, WDO), "{case}: back on the first asset");
+            }
         }
+    }
+}
+
+/// A doubt on WIN, a position on WDO, Simulated, both links fine: the ways the
+/// trader has to free WDO's tab.
+#[test]
+fn a_tab_held_in_simulated_by_another_assets_doubt_can_be_freed() {
+    for way in ["REAL on WIN and acknowledge", "close WDO's position"] {
+        let mut two = Two::on(&[W, D], 0, 1);
+        two.doubt(WIN);
+        two.look_at(WDO);
+        two.steps(70);
+        assert!(two.go_simulated(Some(Leave::LeaveAtBroker)));
+        two.steps(20);
+        let held = two.held(WDO);
+        if way.starts_with("REAL") {
+            two.look_at(WIN);
+            assert!(two.charts.arm_real(), "{way}");
+            two.steps(20);
+            two.prints();
+            assert!(!enters(&mut two, WIN), "{way}: still in doubt");
+            assert!(two.ack(), "{way}");
+        } else {
+            let _ = two.at(WDO).flatten();
+            two.settle();
+        }
+        two.steps(20);
+        random::log(&format!(
+            "HELD IN SIMULATED {held}, then {way}: held {:?}, WDO {}",
+            [two.held(WIN), two.held(WDO)],
+            two.broker.at(D).net
+        ));
+        if way.starts_with("REAL") {
+            assert!(two.go_simulated(Some(Leave::LeaveAtBroker)), "{way}");
+            two.steps(20);
+        }
+        assert_eq!([two.held(WIN), two.held(WDO)], [false; 2], "{way}");
     }
 }
 
@@ -896,7 +944,7 @@ fn a_doubt_outlives_simulated_and_its_tab() {
 fn a_doubt_beside_a_position_keeps_the_tab_until_it_is_acknowledged() {
     let mut two = Two::on(&[W, D], 2, 0);
     two.doubt(WIN);
-    assert!(two.to_simulated(Some(Leave::LeaveAtBroker)));
+    assert!(two.go_simulated(Some(Leave::LeaveAtBroker)));
     two.steps(100);
     assert!(two.held(WIN), "held after Simulated");
     assert!(two.ack());
@@ -923,7 +971,7 @@ fn a_doubt_and_a_position_elsewhere_with_the_bridge_gone_trap_nobody() {
             }
             let held = [two.held(WIN), two.held(WDO)];
             let keeper = two.held_by();
-            let simulated = two.to_simulated(Some(Leave::LeaveAtBroker));
+            let simulated = two.go_simulated(Some(Leave::LeaveAtBroker));
             for _ in 0..20 {
                 two.frame();
             }
@@ -951,7 +999,9 @@ fn a_doubt_and_a_position_elsewhere_with_the_bridge_gone_trap_nobody() {
                 }
                 let end = [two.held(WIN), two.held(WDO)];
                 random::log(&format!("BRIDGE BACK {case}: held {end:?}"));
-                if end != [false, false] {
+                // On WDO the venue stays with the position; the ways out of that
+                // are the test above.
+                if end != [false, false] && !wdo_shown {
                     wrong.push(format!("{case}: held after it came back, {end:?}"));
                 }
             }
