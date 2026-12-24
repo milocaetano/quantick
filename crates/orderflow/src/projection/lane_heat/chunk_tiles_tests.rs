@@ -2,7 +2,7 @@ use rust_decimal::Decimal;
 
 use quantick_orderbook::{BookDelta, BookLevel};
 
-use super::{CHUNK_MS, Fineness, Piece, Stretch, cut_to_fit};
+use super::{CHUNK_MS, Fineness, Length, Piece, Stretch, cut_to_fit};
 use crate::history::fixtures::{WIN_ASKS, WIN_BIDS, WIN_TOUCH, win_snapshot};
 use crate::projection::heat_cells::finish_capped;
 use crate::projection::lane_heat::{LaneFold, project_lane_heat_scaled};
@@ -71,7 +71,7 @@ fn prices(shift: i64) -> PriceWindow {
     .unwrap()
 }
 
-fn grouping(multiple: u32) -> EffectiveGrouping {
+pub(super) fn grouping(multiple: u32) -> EffectiveGrouping {
     EffectiveGrouping::resolve(DisplayGrouping::Multiple(multiple), 5.into(), 400.into())
 }
 
@@ -80,7 +80,7 @@ fn timeline(now_ms: i64) -> BarTimeline {
     timeline_over(now_ms, LANE_MS)
 }
 
-fn timeline_over(now_ms: i64, lane_ms: i64) -> BarTimeline {
+pub(super) fn timeline_over(now_ms: i64, lane_ms: i64) -> BarTimeline {
     let bar = quantick_engine::Bar {
         open_time: 0,
         close_time: 300_000,
@@ -174,9 +174,8 @@ fn a_sealed_chunk_is_the_chunk_cut_from_the_history() {
     let now_ms = 4 * CHUNK_MS;
     let mut fold = LaneFold::default();
     let (cells, _) = lane(&history, &mut fold, now_ms, prices(0), grouping(1));
-    // The lane opens at 60 s: its chunks are 60-90 s and 90-120 s, and the
-    // one before them says how finely they may be cut.
-    assert_eq!(fold.tiles.built(), 3);
+    // The lane opens at 60 s: its chunks are 60-90 s and 90-120 s.
+    assert_eq!(fold.tiles.built(), 2);
     let config = history.config();
     let key = crate::projection::heat_cells::HeatKey {
         scales: &history,
@@ -233,9 +232,8 @@ fn a_pan_builds_only_the_chunks_it_brings_in() {
     let mut fold = LaneFold::default();
     let built = |fold: &LaneFold| fold.tiles.built();
     lane(&history, &mut fold, 100_000, prices(0), grouping(1));
-    // 40-100 s of a book recorded to 240 s: 30-60 s, 60-90 s and 90-120 s,
-    // and 0-30 s before them.
-    assert_eq!(built(&fold), 4);
+    // 40-100 s of a book recorded to 240 s: 30-60 s, 60-90 s and 90-120 s.
+    assert_eq!(built(&fold), 3);
     for (case, now_ms, shift, more) in [
         ("the same view", 100_000, 0, 0),
         ("a vertical pan", 100_000, 50, 0),
@@ -292,7 +290,7 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
             // the book stood.
             let columns = (fold.tiles.chunks.get(&(sealed_ms - CHUNK_MS)))
                 .and_then(|tiles| tiles[0].drawn.as_ref())
-                .map_or(1, |drawn| drawn.fits.0.min(drawn.asked.2.0).min(64));
+                .map_or(1, |drawn| drawn.columns.0.min(64));
             let closed_ms = sealed_ms - CHUNK_MS / i64::try_from(columns).unwrap();
             for cell in drawn.iter().filter(|cell| {
                 cell.x0 >= x(sealed_ms - CHUNK_MS) && cell.x1 <= x(closed_ms) && !cell.current_book
@@ -373,14 +371,13 @@ fn the_store_drops_the_tile_read_longest_ago() {
     let read = |fold: &mut LaneFold, now_ms, multiple| {
         lane(&history, fold, now_ms, prices(0), grouping(multiple));
     };
-    // Two chunks and the one before them under another grouping, then seven
-    // under one, the first again.
+    // Two chunks under another grouping, then six under one, the first again.
     read(&mut fold, 90_000, 2);
     for now_ms in [90_000, 150_000, 210_000, 90_000] {
         read(&mut fold, now_ms, 1);
     }
     let all = opens(&fold);
-    assert_eq!((all.len(), fold.tiles.held().0), (7, 10));
+    assert_eq!((all.len(), fold.tiles.held().0), (6, 8));
     let bands = |fold: &LaneFold| -> usize {
         (fold.tiles.chunks.values().flatten())
             .map(|tile| tile.bands.len())
@@ -388,10 +385,10 @@ fn the_store_drops_the_tile_read_longest_ago() {
     };
     let kept = bands(&fold);
     fold.tiles.evict(kept - 1);
-    assert_eq!((opens(&fold), fold.tiles.held().0), (all.clone(), 9));
+    assert_eq!((opens(&fold), fold.tiles.held().0), (all.clone(), 7));
     fold.tiles.evict(0);
-    assert_eq!(opens(&fold), all[..3], "only the newest read's tiles stay");
-    assert_eq!(fold.tiles.held().0, 3);
+    assert_eq!(opens(&fold), all[..2], "only the newest read's tiles stay");
+    assert_eq!(fold.tiles.held().0, 2);
 }
 
 /// A thin book that changes all the time around the touch, between walls a
@@ -476,8 +473,8 @@ fn an_open_chunk_does_not_turn_coarser_as_it_fills() {
         // The first chunk has none before it.
         if now_ms > 2 * CHUNK_MS {
             let sealed = fold.tiles.chunks[&CHUNK_MS][0].drawn.as_ref().unwrap();
-            assert!(sealed.fits < Fineness::EXACT, "past its share");
-            let column_ms = CHUNK_MS / i64::try_from(sealed.fits.0).unwrap();
+            assert!(sealed.columns < Fineness::EXACT, "past its share");
+            let column_ms = CHUNK_MS / i64::try_from(sealed.columns.0).unwrap();
             let closed_ms = (now_ms - 250).div_euclid(column_ms) * column_ms;
             for cell in before.iter().filter(|cell| {
                 cell.x0 >= x(2 * CHUNK_MS) && cell.x1 <= x(closed_ms) && !cell.current_book
@@ -500,21 +497,63 @@ fn piece(row: i64, generation: u64, quantity: i64, from: u16, to: u16) -> Piece 
     }
 }
 
-/// A quiet chunk after a busy one is drawn as coarse as the busy one, and
-/// passes on that it fits as it is, so the next starts exact again.
+/// A quiet chunk is drawn as coarse as it is asked, not as it fits, and a
+/// sealed one as it was sealed, past its share or not.
 #[test]
-fn a_quiet_chunk_after_a_busy_one_is_as_coarse_and_passes_its_own_fit_on() {
+fn a_chunk_is_cut_as_its_length_says() {
     let quiet = [piece(1, 1, 5, 0, 1_000), piece(1, 1, 9, 1_000, 2_000)];
-    let (fits, drawn) = cut_to_fit(&quiet, 100, Fineness(4));
-    assert_eq!(fits, Fineness::EXACT);
+    let (columns, drawn) = cut_to_fit(&quiet, 100, Length::AtMost(Fineness(4)));
+    assert_eq!(columns, Fineness(4));
     let whole = Stretch {
         index: 1,
         from: 0,
         to: 2_000,
     };
     assert_eq!(drawn, Some(vec![whole]));
-    let exact = cut_to_fit(&quiet, 100, Fineness::EXACT);
-    assert_eq!(exact, (Fineness::EXACT, None));
+    let exact = Length::AtMost(Fineness::EXACT);
+    assert_eq!(cut_to_fit(&quiet, 100, exact), (Fineness::EXACT, None));
+    let (columns, over) = cut_to_fit(&quiet, 1, Length::Sealed(Fineness::EXACT));
+    assert_eq!(columns, Fineness::EXACT);
+    assert_eq!(over.map(|over| over.len()), Some(2));
+    let far = [piece(1, 1, 5, 0, 1_000), piece(1, 1, 9, 20_000, 21_000)];
+    let (columns, over) = cut_to_fit(&far, 1, Length::Sealed(Fineness(2)));
+    assert_eq!(
+        (columns, over.map(|over| over.len())),
+        (Fineness(2), Some(2))
+    );
+    assert_eq!(cut_to_fit(&far, 1, exact).0, Fineness(1));
+}
+
+/// A long tape starts in columns of its span over 128, a short one exact.
+#[test]
+fn a_long_tape_starts_merged_by_its_span_alone() {
+    for (minutes, starting) in [(4, Fineness::EXACT), (5, Fineness(8)), (14, Fineness(4))] {
+        assert_eq!(Fineness::starting(minutes * 60_000), starting, "{minutes}");
+    }
+    assert_eq!(Fineness::starting(1_800_000), Fineness(2));
+}
+
+/// Cut straight into any number of columns, a chunk is what a finer cut of
+/// it is once halved to as many.
+#[test]
+fn a_coarse_cut_is_a_finer_one_halved() {
+    let pieces: Vec<Piece> = (0..600_u16)
+        .map(|at| {
+            piece(
+                i64::from(at) % 7,
+                1,
+                1 + i64::from(at) * 13 % 17,
+                at * 49,
+                at * 49 + 43,
+            )
+        })
+        .collect();
+    let mut halved = super::Columns::of(&pieces, super::FINEST);
+    while halved.count > 1 {
+        halved.halve(&pieces);
+        let straight = super::Columns::of(&pieces, halved.count);
+        assert_eq!(straight.stretches(), halved.stretches(), "{}", halved.count);
+    }
 }
 
 /// Growing, a chunk only gets coarser, and no cut joins two bands across a
@@ -529,14 +568,14 @@ fn a_growing_chunk_only_gets_coarser_and_no_cut_crosses_a_resync() {
         .collect();
     let mut held = Fineness::EXACT;
     for end in 1..=pieces.len() {
-        let (fits, drawn) = cut_to_fit(&pieces[..end], 40, Fineness::EXACT);
+        let (fits, drawn) = cut_to_fit(&pieces[..end], 40, Length::AtMost(Fineness::EXACT));
         assert!(fits <= held, "{end} pieces: finer again");
         assert!(drawn.is_none_or(|drawn| drawn.len() <= 40), "{end} pieces");
         held = fits;
     }
     assert!(held < Fineness::EXACT);
     let resynced = [piece(1, 1, 5, 0, 1_000), piece(1, 2, 9, 1_500, 2_000)];
-    let (_, drawn) = cut_to_fit(&resynced, 100, Fineness(1));
+    let (_, drawn) = cut_to_fit(&resynced, 100, Length::AtMost(Fineness(1)));
     assert_eq!(drawn.map(|drawn| drawn.len()), Some(2));
 }
 
@@ -582,9 +621,13 @@ fn a_pulled_wall_does_not_stand_at_the_edge() {
         piece(1, 1, 5, 1_000, 11_000),
         piece(1, 1, 7, 11_000, 12_000),
     ];
-    let mut drawn = cut_to_fit(&row, 100, Fineness(1)).1.unwrap();
+    let mut drawn = cut_to_fit(&row, 100, Length::AtMost(Fineness(1)))
+        .1
+        .unwrap();
     assert_eq!(super::merged_ms(&row, &drawn, Fineness(1)), Some(30_000));
-    let alone = cut_to_fit(&row[..1], 100, Fineness(8)).1.unwrap();
+    let alone = cut_to_fit(&row[..1], 100, Length::AtMost(Fineness(8)))
+        .1
+        .unwrap();
     assert_eq!(super::merged_ms(&row[..1], &alone, Fineness(8)), None);
     super::stand_at_edge(&row, &mut drawn, 12_000);
     let stretch = |index, from, to| Stretch { index, from, to };

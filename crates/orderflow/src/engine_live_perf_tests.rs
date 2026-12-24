@@ -444,12 +444,14 @@ fn full_depth_projection_cost() {
 }
 
 /// The live half of a tape 14 and 30 minutes wide over a full book, every
-/// chunk past its share of the cap: the first read, then one per delta.
+/// chunk past its share of the cap, and over a quiet one: the first read,
+/// then one per delta.
 #[test]
 #[ignore = "manual measurement; run in release with no concurrent compilation"]
 fn a_wide_tape_past_its_cap_cost() {
-    for minutes in [14, 30] {
-        let mut session = session_churning(minutes + 1, config(false, minutes * 60_000), 7, None);
+    for (minutes, churn) in [(14, 7), (30, 7), (14, 0), (30, 0)] {
+        let on = config(false, minutes * 60_000);
+        let mut session = session_churning(minutes + 1, on, churn, None);
         // The open chunk is nearly full: a delta sweeps the most it ever does.
         session.advance(20_000);
         let bars = session.bars.len();
@@ -469,9 +471,9 @@ fn a_wide_tape_past_its_cap_cost() {
         let first = read(false);
         let mut passes: Vec<f32> = (0..200).map(|_| read(true)).collect();
         passes.sort_by(f32::total_cmp);
-        assert!(dropped > 0, "the tape is past its cap");
+        assert!(dropped > 0 || churn == 0, "the tape is past its cap");
         println!(
-            "wide_tape minutes={minutes} dropped={dropped} first_ms={first:.1} median_ms={:.2} p95_ms={:.2} worst_ms={:.2}",
+            "wide_tape minutes={minutes} churn={churn} dropped={dropped} first_ms={first:.1} median_ms={:.2} p95_ms={:.2} worst_ms={:.2}",
             passes[100], passes[190], passes[199]
         );
     }
