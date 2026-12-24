@@ -438,6 +438,9 @@ fn wheel_over_the_tape_with_the_bubble_settings_open(preset: &str) {
 /// Open the order-flow panel on Bubbles as the window menu's row does.
 fn open_bubbles(app: &mut QuantickApp) {
     let tab = app.runtime.tabs.active_id();
-    let open = open_section(tab, quantick_stores::ui_state::PanelSection::Bubbles);
+    let open = open_section(
+        tab,
+        quantick_workspace::orderflow_panel::PanelSection::Bubbles,
+    );
     _ = app.control_action(open.id, open.version, ActionOrigin::Human, open.input);
 }

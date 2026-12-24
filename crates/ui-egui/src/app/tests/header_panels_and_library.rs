@@ -366,11 +366,10 @@ fn the_panel_sections_fold_by_click_and_stand_in_the_scene() {
 fn the_panel_survives_a_save_and_a_restore_only_where_flow_shows() {
     let (mut h, _ends) = flow_harness();
     let app = h.state_mut();
-    let restore =
-        |app: &mut QuantickApp, tabs: &[ui_state::SavedTab], chrome: &ui_state::SavedChrome| {
-            let file = ui_state::Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
-            app.restore_workspace(file);
-        };
+    let restore = |app: &mut QuantickApp, tabs: &[SavedTab], chrome: &SavedChrome| {
+        let file = Workspace::new(true, None, 0, tabs.to_vec(), Some(chrome.clone()));
+        app.restore_workspace(file);
+    };
     settings_call(app, OPEN_CAPABILITY_ID, json!({})).unwrap();
     let fold = |open| json!({ "section": "l2", "open": open });
     settings_call(app, SECTION_CAPABILITY_ID, fold(false)).unwrap();
@@ -386,7 +385,7 @@ fn the_panel_survives_a_save_and_a_restore_only_where_flow_shows() {
         "and the fold"
     );
 
-    chrome.dock_tab = Some(ui_state::SavedDockTab::L2);
+    chrome.dock_tab = Some(SavedDockTab::L2);
     chrome.dock_visible = true;
     tabs[0].orderflow_panel = Default::default();
     for (collapsed, opens) in [(true, false), (false, true)] {

@@ -1,9 +1,9 @@
 //! Golden paint lists for the drawing tool rail, its flyout rows, pinned
 //! favorites badge, scroll chevrons, and drop-dock preview.
 
-use quantick_appearance::scene::testkit::{FixedMeasure, lines};
 use super::*;
 use quantick_appearance::ResolvedTheme;
+use quantick_appearance::scene::testkit::{FixedMeasure, lines};
 
 #[track_caller]
 fn golden(prims: &[ScenePrim], expected: &[&str]) {
@@ -65,7 +65,12 @@ fn drop_preview_paints_tinted_band_and_accent_edge() {
 
 #[test]
 fn badge_sizes_from_measured_text_and_anchors_bottom_right() {
-    let prims = badge([10.0, 20.0, 42.0, 52.0], "2/3", Token::Accent.into(), &FixedMeasure);
+    let prims = badge(
+        [10.0, 20.0, 42.0, 52.0],
+        "2/3",
+        Token::Accent.into(),
+        &FixedMeasure,
+    );
     golden(
         &prims,
         &[
@@ -96,7 +101,14 @@ fn family_caret_switches_ink_across_armed_hovered_and_idle() {
 fn flyout_row_paints_glyph_tool_with_hover_star_name_and_shortcut() {
     let theme = ResolvedTheme::bundled_dark();
     let trend_line = DrawingTool::by_id("trend-line").expect("trend-line registered");
-    let prims = flyout_row([0.0, 0.0, 200.0, 26.0], trend_line, false, true, false, theme);
+    let prims = flyout_row(
+        [0.0, 0.0, 200.0, 26.0],
+        trend_line,
+        false,
+        true,
+        false,
+        theme,
+    );
     golden(
         &prims,
         &[
@@ -116,7 +128,11 @@ fn flyout_row_paints_vector_icon_strokes_dots_and_letter_when_present() {
     let prims = flyout_row([0.0, 0.0, 200.0, 26.0], fib, true, false, true, theme);
     assert!(matches!(prims[0], ScenePrim::Rect(_, 4.0, Ink::Rgba(_))));
     assert!(prims.iter().any(|p| matches!(p, ScenePrim::Line(_, _))));
-    assert!(prims.iter().any(|p| matches!(p, ScenePrim::Circle(_, _, _))));
+    assert!(
+        prims
+            .iter()
+            .any(|p| matches!(p, ScenePrim::Circle(_, _, _)))
+    );
     assert!(prims.iter().any(|p| matches!(p, ScenePrim::FixedText(_))));
     assert!(prims.iter().any(|p| matches!(
         p,

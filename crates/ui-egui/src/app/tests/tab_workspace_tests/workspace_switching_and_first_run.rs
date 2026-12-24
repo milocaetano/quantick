@@ -646,7 +646,7 @@ fn the_real_frame_adopts_a_restored_tab_on_its_saved_workspace() {
     saved.workspace = Some("Scalp".to_owned());
     saved.workspace_copy = None;
     let config = app.config.clone();
-    let desk = ui_state::Workspace::new(true, None, 0, vec![saved], None);
+    let desk = Workspace::new(true, None, 0, vec![saved], None);
     app.restore_workspace(ui_state::restore(
         desk,
         &config,

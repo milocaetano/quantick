@@ -238,7 +238,13 @@ pub fn flyout_row(
             size: FLYOUT_GLYPH_PX,
         }));
     } else {
-        push_vector_icon(&mut prims, glyph_center, FLYOUT_ICON_BOX_PX, member, glyph_ink);
+        push_vector_icon(
+            &mut prims,
+            glyph_center,
+            FLYOUT_ICON_BOX_PX,
+            member,
+            glyph_ink,
+        );
     }
     if favorite || hovered {
         let star_ink = if favorite {
@@ -265,7 +271,10 @@ pub fn flyout_row(
     }));
     if let Some(shortcut) = Tool::Drawing(member).shortcut_label() {
         prims.push(ScenePrim::Text(TextRun {
-            at: [right - FLYOUT_STAR_SLOT_PX - FLYOUT_SHORTCUT_INSET_PX, mid_y],
+            at: [
+                right - FLYOUT_STAR_SLOT_PX - FLYOUT_SHORTCUT_INSET_PX,
+                mid_y,
+            ],
             text: shortcut,
             ink: Token::TextFaint.into(),
             align: Align::Right,
@@ -297,7 +306,11 @@ fn push_vector_icon(
         ));
     }
     for &dot in member.icon_dots() {
-        prims.push(ScenePrim::Circle(at(dot), side * ICON_DOT_RADIUS_RATIO, ink));
+        prims.push(ScenePrim::Circle(
+            at(dot),
+            side * ICON_DOT_RADIUS_RATIO,
+            ink,
+        ));
     }
     if let Some(letter) = member.icon_letter() {
         prims.push(ScenePrim::FixedText(FixedRun {

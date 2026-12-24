@@ -86,7 +86,7 @@ pub struct CanvasChrome<'a> {
         &'a mut quantick_layers::LayerActions,
     ),
     /// Which order-flow panel sections are open, per asset.
-    pub panel_folds: &'a mut quantick_stores::ui_state::AssetFolds,
+    pub panel_folds: &'a mut quantick_workspace::orderflow_panel::AssetFolds,
 }
 
 /// How one frame of the canvas is carved up: which columns show, where the
