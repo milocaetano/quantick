@@ -126,12 +126,12 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
 }
 
 /// One picture over its name, both in the accent colour when worn; answers whether it was clicked.
-fn picture(ui: &mut egui::Ui, it: &Picture, samples: &Samples<'_>, at: [f32; 2]) -> bool {
-    let [width, high] = at;
-    let size = egui::vec2(width, high + 16.0 + flow_page::CHOSEN_FRAME);
+/// The name is a child of its own, wrapped and centred under the frame, so it never moves the row.
+fn picture(ui: &mut egui::Ui, it: &Picture, from: &Samples<'_>, [w, h]: [f32; 2]) -> bool {
+    let size = egui::vec2(w, h + flow_page::NAME + flow_page::CHOSEN_FRAME);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let frame = egui::Rect::from_min_size(rect.min, egui::vec2(width, high));
-    paint(ui, samples, it, frame);
+    let frame = egui::Rect::from_min_size(rect.min, egui::vec2(w, h));
+    paint(ui, from, it, frame);
     let quiet = ui.visuals().widgets.noninteractive;
     let accent = ui.visuals().selection.stroke.color;
     let chosen = egui::Stroke::new(flow_page::CHOSEN_FRAME, accent);
@@ -139,10 +139,10 @@ fn picture(ui: &mut egui::Ui, it: &Picture, samples: &Samples<'_>, at: [f32; 2])
     let ink = [quiet.fg_stroke.color, accent][usize::from(it.worn)];
     (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Outside);
     let name = egui::RichText::new(&it.label).small().color(ink);
-    let words = egui::Label::new(name).truncate().selectable(false);
-    // A child of its own, under the frame: the name must not move the row the pictures wrap in.
-    let below = egui::UiBuilder::new().max_rect(rect.with_min_y(rect.bottom() - 16.0));
-    ui.new_child(below).add(words);
+    let words = egui::Label::new(name).wrap().selectable(false);
+    let centred = egui::Layout::top_down(egui::Align::Center);
+    let below = egui::UiBuilder::new().max_rect(rect.with_min_y(rect.bottom() - flow_page::NAME));
+    ui.new_child(below.layout(centred)).add(words);
     response.on_hover_text(&it.label).clicked()
 }
 

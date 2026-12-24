@@ -38,7 +38,9 @@ use quantick_stores::bubble_look::BubbleLook;
 pub const SIZE_STEP: f32 = 0.05;
 /// The width in points of the frame round the picture worn, drawn outside it.
 pub const CHOSEN_FRAME: f32 = 2.5;
-/// A picture's width and height in points, over the line of its name.
+/// The room in points under a picture for its name, which wraps onto two lines.
+pub const NAME: f32 = 28.0;
+/// A picture's width and height in points, over its name.
 pub const PICTURE: [f32; 2] = [86.0, 44.0];
 /// The same for a block's large picture, the ground's lamp.
 pub const LAMP: [f32; 2] = [84.0, 112.0];
