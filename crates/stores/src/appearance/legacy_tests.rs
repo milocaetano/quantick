@@ -35,7 +35,7 @@ fn kept_blobs_hash_into_their_tables_and_any_one_byte_edit_does_not() {
 }
 
 #[test]
-fn historical_dark_choice_retains_builtin_identity_and_rendered_values() {
+fn historical_dark_choice_retains_builtin_identity_and_loads_current_dark() {
     for source in [DARK_BLOB.to_owned(), DARK_BLOB.replace('\n', "\r\n")] {
         let scratch = ScratchDir::new("legacy-dark-choice");
         let path = scratch.join("appearance.toml");
@@ -44,7 +44,8 @@ fn historical_dark_choice_retains_builtin_identity_and_rendered_values() {
         let store = AppearanceStore::open(path.clone());
         assert_eq!(store.builtin(), Some(Builtin::Dark));
         assert_eq!(store.source(), Some(quantick_appearance::DARK));
-        assert_eq!(store.resolved(), &ResolvedTheme::parse(&source).unwrap());
+        let current = ResolvedTheme::parse(quantick_appearance::DARK).unwrap();
+        assert_eq!(store.resolved(), &current);
         assert_eq!(std::fs::read_to_string(&choice_path).unwrap(), source);
         let custom = format!("# Authored copy\n{source}");
         std::fs::write(&choice_path, &custom).unwrap();
