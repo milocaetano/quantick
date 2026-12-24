@@ -176,8 +176,10 @@ enum Step {
     Grouping(u32),
     /// The prints drawn in another look, the tape's depth averaged or not.
     Looks(Look, bool),
-    /// The book read in other colours, as a pick on the settings page does.
+    /// The book read in other colours.
     Colours(HeatColours),
+    /// Colours and their ground in one frame, as a press on the settings page.
+    Pick(HeatColours, [u8; 4]),
     /// The worker's frame withheld, as a tape started over does.
     FrameOwed,
     Surface([u8; 4]),
@@ -361,7 +363,10 @@ impl Pane {
                 self.config = look.config((averaged, self.config.heat_profile));
                 self.configure();
             }
-            Step::Colours(colours) => {
+            Step::Colours(colours) | Step::Pick(colours, _) => {
+                if let Step::Pick(_, canvas) = step {
+                    view.canvas = canvas;
+                }
                 self.config.heat_profile = colours.profile();
                 self.configure();
             }
@@ -661,13 +666,19 @@ fn events() -> Vec<(&'static str, Vec<Step>)> {
             ],
         ),
         (
+            // Each pick answered before the next, then two at once.
             "other colours",
-            vec![
-                Colours(HeatColours::BlackAndWhite),
-                Wait,
-                Colours(HeatColours::Bluish),
-                Colours(HeatColours::Classic),
-            ],
+            ([Colours(HeatColours::BlackAndWhite)].into_iter())
+                .chain(repeat(Wait, 2 * LATE + 2))
+                .chain([Colours(HeatColours::Bluish), Colours(HeatColours::Classic)])
+                .collect(),
+        ),
+        (
+            "colours with their ground, and back",
+            ([Pick(HeatColours::BlackAndWhite, LIGHT)].into_iter())
+                .chain(repeat(Wait, 2 * LATE + 2))
+                .chain([Pick(HeatColours::Bluish, DARK)])
+                .collect(),
         ),
         (
             "colours mid-pan",
@@ -726,7 +737,7 @@ fn run(mut pane: Pane, name: &str, steps: &[Step]) -> (usize, usize, Option<Stri
         judged += 1;
         let restyled = matches!(
             step,
-            Step::Surface(_) | Step::PriceZoom(_) | Step::PriceShift(_) | Step::Colours(_)
+            Step::Surface(_) | Step::PriceZoom(_) | Step::PriceShift(_) | Step::Pick(..)
         );
         let faults: Vec<String> = (settles.ink.iter())
             .filter_map(|(slot, &settled)| {
