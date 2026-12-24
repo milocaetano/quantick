@@ -3,7 +3,7 @@
 //! past `crates/appearance/themes/{light,dark}.toml`, frozen beside the commit
 //! it came from. Only a byte-exact document hashes into a table.
 
-const LIGHT_HASHES: [u64; 16] = [
+const LIGHT_HASHES: [u64; 22] = [
     0xdde0_f212_3162_e309, // e4a9249b
     0x8392_443f_543b_1914, // e24a42a3
     0xa1bb_57fb_7807_ae1d, // 8bb894e1
@@ -20,13 +20,23 @@ const LIGHT_HASHES: [u64; 16] = [
     0xb93b_7924_2fe7_6481, // 4b4dbe17
     0xb0e4_e1b2_cb54_527b, // 1a94dcf5
     0x4720_bc55_cd82_4e24, // 087454de
+    0xd89b_8b6c_933b_041e, // a1bee7e4
+    0x3640_611e_70fb_dd9a, // 6a5551a0
+    0xa7aa_c0eb_0b4a_65dd, // d7c2ceba
+    0xad17_2359_d1fa_fd54, // 3d072cc2
+    0xf2b4_d530_54f6_6f44, // e09a084f
+    0xe3b9_3034_fd03_b2d0, // a6784e11
 ];
-const DARK_HASHES: [u64; 5] = [
+const DARK_HASHES: [u64; 9] = [
     0x83a1_6641_7cb8_4c86, // 66aa9abc
     0xf18e_d510_a38f_db31, // 7ec67e50
     0xbc0d_56fb_325b_dd4b, // d4a42dc1
     0x7b52_6919_49e5_723b, // ee7ea6b5
     0xf6b0_0634_faf2_609b, // f32407a0
+    0x91e8_9206_c438_ee24, // e4be9c08
+    0xcd14_dd22_cbde_e4c1, // 6a5551a0
+    0x3627_6835_03ee_7f87, // d7c2ceba
+    0x67e8_99fa_b5d9_a9f9, // e09a084f
 ];
 
 /// Only generated choice siblings call this; authored base documents stay exact.
