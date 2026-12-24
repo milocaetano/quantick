@@ -92,24 +92,7 @@ fn a_source_with_no_book_never_banks_the_heatmap_as_switched_off() {
 /// dragged back over the future has to resume with no button pressed.
 #[test]
 fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
-    fn print(app: &mut QuantickApp, id: &mut u64, price: &str) {
-        *id += 1;
-        let trade = quantick_engine::Trade {
-            agg_id: *id,
-            timestamp_ms: 1_700_000_000_000 + *id as i64 * 100,
-            price: rust_decimal::Decimal::from_str_exact(price).unwrap(),
-            quantity: rust_decimal::Decimal::ONE,
-            side: quantick_engine::Side::Buy,
-        };
-        app.active_tab_mut()
-            .ingest_live_trade_at(&trade, trade.timestamp_ms);
-    }
-    fn bar(app: &mut QuantickApp, id: &mut u64, open: &str, close: &str) {
-        for _ in 0..49 {
-            print(app, id, open);
-        }
-        print(app, id, close);
-    }
+    use super::paper_trading_tests::{bar, print};
 
     let (mut app, _events, _commands, _book) = test_app();
     let rectangle = quantick_drawings::DRAWING_TOOLS
