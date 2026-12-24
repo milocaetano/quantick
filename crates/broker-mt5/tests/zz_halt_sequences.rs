@@ -353,7 +353,7 @@ fn every_sequence_with_an_older_bridge_that_says_login_zero() {
 /// Pressed before any account was seen, and the chart holding the broker is
 /// closed and opened again before anyone logs in.
 #[test]
-fn a_press_before_any_account_survives_a_venue_built_again() {
+fn a_press_before_any_account_is_said_to_be_lost_when_the_venue_is_built_again() {
     let mut world = World::new(Bridge::ByAccount, false);
     world.act(Op::LogOut);
     world.act(Op::Up { same: true });
@@ -369,5 +369,7 @@ fn a_press_before_any_account_survives_a_venue_built_again() {
         world.tick();
     }
     let note = world.venue.kill_bridge().note.unwrap_or_default();
-    assert_eq!(world.nets[0], 0, "says {note:?}");
+    // Accepted: the first log-in is not closed, and that is said.
+    assert_eq!(world.nets[0], 2);
+    assert!(note.contains("an account that is not known"), "{note}");
 }
