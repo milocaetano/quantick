@@ -20,8 +20,5 @@ tokio = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
 
-[dev-dependencies]
-quantick-test-support = { path = "../test-support" }
-
 [lints]
 workspace = true

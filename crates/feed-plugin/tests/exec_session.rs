@@ -6,7 +6,8 @@
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use quantick_feed_plugin::exec_session::{EVENT_CAPACITY, OUTGOING_CAPACITY};
@@ -20,8 +21,6 @@ use tokio::io::AsyncReadExt as _;
 use tokio::net::{TcpListener, TcpStream};
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
-
-quantick_test_support::scratch!();
 
 const PLUGIN_ID: &str = "small-plugin";
 /// Longer than any end the session allows a plugin.
@@ -131,16 +130,42 @@ fn manifest(mode: &str, alive_port: u16) -> PluginManifest {
     .unwrap()
 }
 
+/// A folder of one test, removed with it. Cargo's own folder for tests holds it:
+/// a feed crate links no test helper.
+struct Folder(PathBuf);
+
+impl Folder {
+    fn new() -> Self {
+        static NEXT: AtomicU64 = AtomicU64::new(0);
+        let name = format!(
+            "exec-session-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let path = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+        // What an earlier process of the same number may have left.
+        let _ = std::fs::remove_dir_all(&path);
+        std::fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Folder {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// One plugin folder and the sessions started in it.
 struct Bench {
-    dir: ScratchDir,
+    dir: Folder,
     alive: TcpListener,
 }
 
 impl Bench {
     async fn new() -> Self {
         Self {
-            dir: ScratchDir::new("exec-session"),
+            dir: Folder::new(),
             alive: TcpListener::bind(("127.0.0.1", 0)).await.unwrap(),
         }
     }
@@ -158,7 +183,7 @@ impl Bench {
         manifest: PluginManifest,
         options: LaunchOptions,
     ) -> (ExecSession, JoinHandle<()>) {
-        let (session, work) = exec_session(manifest, self.dir.path().to_path_buf(), options);
+        let (session, work) = exec_session(manifest, self.dir.0.clone(), options);
         (session, tokio::spawn(work))
     }
 
@@ -175,7 +200,7 @@ impl Bench {
 
     /// The cancels the plugin read, by request number.
     fn cancels(&self) -> Vec<u64> {
-        received(self.dir.path())
+        received(&self.dir.0)
             .iter()
             .filter(|msg| msg["type"] == "order_cancel")
             .map(|msg| msg["request"].as_u64().unwrap())
@@ -284,7 +309,7 @@ async fn a_flatten_queued_just_before_the_drop_reaches_the_plugin() {
     session.send(number, flatten).unwrap();
     drop(session);
     timeout(PATIENCE, work).await.unwrap().unwrap();
-    let all = received(bench.dir.path());
+    let all = received(&bench.dir.0);
     let types: Vec<&str> = all
         .iter()
         .map(|msg| msg["type"].as_str().unwrap())
@@ -375,7 +400,7 @@ async fn a_start_that_fails_a_check_says_why_and_leaves_no_process() {
         let (events, reason) = until_end(&mut session).await;
         assert!(events.is_empty(), "{mode}: {events:?}");
         assert!(reason.contains(why), "{mode}: {reason}");
-        let secret = std::fs::read_to_string(bench.dir.join(SECRET)).unwrap();
+        let secret = std::fs::read_to_string(bench.dir.0.join(SECRET)).unwrap();
         assert!(!reason.contains(&secret), "{mode}: tells the secret");
         assert!(!reason.contains(LOGIN), "{mode}: tells the login");
         assert_gone(process, mode).await;
@@ -416,7 +441,8 @@ async fn a_launch_that_fails_a_check_starts_no_process() {
 #[tokio::test]
 async fn the_right_hash_starts_the_plugin_with_its_settings_file() {
     let bench = Bench::new().await;
-    let settings = bench.dir.write("mine.toml", "");
+    let settings = bench.dir.0.join("mine.toml");
+    std::fs::write(&settings, "").unwrap();
     let program = std::fs::read(std::env::current_exe().unwrap()).unwrap();
     let options = LaunchOptions {
         config: Some(settings.clone()),
@@ -424,7 +450,7 @@ async fn the_right_hash_starts_the_plugin_with_its_settings_file() {
     };
     let (mut session, _work) = bench.start_with(bench.manifest("answers"), options);
     connected(&mut session).await;
-    let arguments = std::fs::read_to_string(bench.dir.join(ARGUMENTS)).unwrap();
+    let arguments = std::fs::read_to_string(bench.dir.0.join(ARGUMENTS)).unwrap();
     let expected = format!("--config\n{}", settings.display());
     assert!(arguments.ends_with(&expected), "{arguments}");
 }
@@ -459,7 +485,7 @@ async fn a_refused_line_is_reported_without_its_content_and_the_session_goes_on(
     let bench = Bench::new().await;
     let (mut session, _work) = bench.start("bad_lines");
     let number = connected(&mut session).await;
-    let secret = std::fs::read_to_string(bench.dir.join(SECRET)).unwrap();
+    let secret = std::fs::read_to_string(bench.dir.0.join(SECRET)).unwrap();
     for line in ["account", "inexact price", "price of zero", "second hello"] {
         let ExecEvent::Refused { why } = next(&mut session).await else {
             panic!("{line}: not refused");

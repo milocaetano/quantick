@@ -3699,7 +3699,6 @@ dependencies = [
  "quantick-engine",
  "quantick-orderbook",
  "quantick-sources",
- "quantick-test-support",
  "rust_decimal",
  "serde",
  "serde_json",
