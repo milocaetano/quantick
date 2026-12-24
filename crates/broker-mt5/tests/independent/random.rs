@@ -10,7 +10,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use proptest::prelude::*;
 use proptest::test_runner::{Config, RngSeed, TestError, TestRunner};
 use quantick_broker_mt5::machine::{CLOSE_PENDING, EXIT_WAITS};
-use quantick_trading::{RejectReason, TradingVenue, VenueEvent};
+use quantick_trading::{BrokerVenue, RejectReason, TradingVenue, VenueEvent};
 
 use super::desk::{Desk, Exit};
 use super::exchange::{Answer, Exchange};
