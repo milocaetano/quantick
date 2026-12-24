@@ -9,7 +9,7 @@ use rust_decimal::prelude::FromPrimitive as _;
 use super::price_rows::PriceRows;
 use super::{BookEngine, ProjectionLayout, ProjectionRequest, VisibleOrderflow, typical_bar_ms};
 use crate::duty_cycle::{DutyCycle, DutyStage};
-use crate::projection::{BookRead, HeatBlockStats, HeatBlocks, PIECE_RUNS, project_settled_piece};
+use crate::projection::{BookRead, HeatBlockStats, HeatBlocks, project_settled_piece};
 use crate::{BarTimeline, HeatmapConfig, LiveEdge, PriceWindow, SettledProjection, VolumeDots};
 
 mod causes;
@@ -229,7 +229,7 @@ impl BookEngine {
     ) -> Option<Arc<VisibleOrderflow>> {
         let resumed = self.settled_cache.reading.take();
         let read = BookRead::Piece {
-            runs: PIECE_RUNS,
+            runs: self.piece_runs,
             from_newest: request.on_newest_bar,
         };
         let frame = self.project_frame(request, age, (read, resumed), clock);
