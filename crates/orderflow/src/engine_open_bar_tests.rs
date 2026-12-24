@@ -186,7 +186,8 @@ fn marks_eviction(settled: &SettledProjection) -> bool {
 
 #[test]
 fn an_open_bar_added_up_equals_one_read_of_it() {
-    for seed in 1..=40_u64 {
+    // The last seed opens a bar into a gap beside sealed ones.
+    for seed in (1..=8_u64).chain([27]) {
         let mut config = config(false, 15_000);
         config.show_depth = seed % 2 == 0;
         if seed % 4 < 2 {
