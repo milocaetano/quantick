@@ -358,6 +358,7 @@ impl PastHeat {
             prices: self.prices,
             effective_grouping: self.effective_grouping,
             heat_profile: self.heat_profile,
+            column_ms: self.column_ms.max(older.column_ms),
             cells,
             gaps,
             bbo_lines: self.bbo_lines.iter().cloned().chain(older_lines).collect(),

@@ -5,7 +5,9 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use quantick_orderflow::kept_screen::KeptScreen;
-use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, FadingHeat, HeldHeat, MarketTransform};
+use quantick_orderflow::projection::{
+    CARRIED_BOOK_ALPHA, FadingHeat, HeldHeat, MarketTransform, PastHeat, PastTape, PriceWindow,
+};
 
 use quantick_appearance::scene::{ScenePrim, texts};
 use quantick_orderflow::config::theme::OrderflowRenderStyle;
@@ -368,6 +370,70 @@ fn the_bubble_pass_draws_what_the_tape_and_flow_leave_it() {
     assert!(pass(true, false) > 0, "the live frame's print draws");
     assert_eq!(pass(false, false), 0, "a held tape waits for its past");
     assert_eq!(pass(true, true), 0, "FLOW owns the history's executions");
+}
+
+/// A held tape says what its own book was merged in, never the live frame's
+/// under it, nor anything before its past arrives.
+#[test]
+fn a_held_tape_says_its_own_merged_column() {
+    let viewport = Viewport::new();
+    let mut live = empty_projection();
+    live.heat_column_ms = Some(15_000);
+    let frame = VisibleOrderflow::fixture(Arc::new(live), 4);
+    let style = OrderflowRenderStyle {
+        lane_depth_layer: true,
+        ..OrderflowRenderStyle::default()
+    };
+    let past = |column_ms| {
+        let prices = PriceWindow::from_f64_range((90.0, 110.0)).unwrap();
+        let grouping = frame.projection.effective_grouping;
+        let mut heat = PastHeat::empty(0, 60_000, prices, grouping);
+        heat.column_ms = column_ms;
+        PastTape {
+            end_ms: 60_000,
+            window_ms: 60_000,
+            block_ms: 30_000,
+            from_ms: 0,
+            until_ms: 60_000,
+            settled_through_ms: 60_000,
+            retained_from_ms: None,
+            rungs: (0, 0),
+            projection: Arc::new(empty_projection()),
+            heat: Arc::new(heat),
+        }
+    };
+    let (dots, rungs) = (RefCell::default(), DotRungMemory::default());
+    let says = |past: Option<&PastTape>| {
+        let pass = BubblePass {
+            frame: &frame,
+            layout: ProjectedLayout::new(rect(400.0, 200.0), &viewport, 4, 0, 4, 100.0),
+            style: style.clone(),
+            price_range: (90.0, 110.0),
+            tick_chart: true,
+            flow_replaces_history: false,
+            dot_rungs: &rungs,
+            memory: TapeMemory {
+                dots: &dots,
+                rebuilds: &NoRebuilds,
+            },
+            native_tape: true,
+            tape_live: false,
+            past_tape: past,
+            screen: &KeptScreen::default(),
+            carried: None,
+            tape_edge: Some(LiveEdge::new(60_000, 60_000)),
+            feed_gaps: &[],
+            outgoing: None,
+        };
+        let layers = bubble_layers(&pass, &painted_bubbles(&pass), &FixedMeasure, "+");
+        let texts = layers.iter().flat_map(|layer| texts(&layer.prims));
+        texts.map(str::to_owned).collect::<Vec<_>>()
+    };
+    let label = "past · double-click for live";
+    assert_eq!(says(None), [label]);
+    assert_eq!(says(Some(&past(None))), [label]);
+    let merged = format!("{label} · L2 largest per 3.8 s");
+    assert_eq!(says(Some(&past(Some(3_750)))), [merged]);
 }
 
 /// A look whose candles' bubbles FLOW still owes has none in its own frame:

@@ -244,7 +244,7 @@ fn merged_ms(pieces: &[Piece], stretches: &[Stretch], columns: Fineness) -> Opti
 /// End each of `stretches` that reaches `edge`, where the book stands now,
 /// where the row's run standing there begins, and draw that run from there:
 /// at most one band more a row, past the chunk's share. The window's shares
-/// left free ([`ChunkCut::tile_cap`]) hold them unless every chunk is full.
+/// left free ([`ChunkCut::tile_cap`]) hold them unless they are nearly full.
 fn stand_at_edge(pieces: &[Piece], stretches: &mut Vec<Stretch>, edge: u16) {
     let standing: BTreeMap<(Decimal, bool, u64), usize> = (pieces.iter().enumerate())
         .filter(|(_, piece)| piece.to == edge)

@@ -17,7 +17,7 @@ use super::bbo_lines::{BboFade, BboView, bbo_lines};
 use super::context::RenderContext;
 use super::heatmap::FlowFrame;
 use super::lane::{
-    FEED_GAP_LABEL, averaged_book_label, feed_gap_marks, live_lane_marks, past_tape_edge, tape_path,
+    FEED_GAP_LABEL, averaged_book_label, feed_gap_marks, live_lane_marks, tape_path,
 };
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::viewport::Viewport;
@@ -87,18 +87,15 @@ fn only_a_tape_drawing_averaged_levels_says_so() {
     }
 }
 
-/// A tape past its cell cap says how coarse its book is drawn, live and
-/// held, while it draws it.
+/// A live tape past its cell cap says how coarse its book is drawn, while it
+/// draws it.
 #[test]
 fn a_tape_whose_book_was_merged_says_its_column() {
     let viewport = Viewport::new();
-    let past = "past · double-click for live";
-    let merged = "L2 largest per 3.8 s";
-    let both = format!("{past} · {merged}");
-    for (depth, column_ms, live, held) in [
-        (true, Some(3_750), Some(merged), both.as_str()),
-        (true, None, None, past),
-        (false, Some(3_750), None, past),
+    for (depth, column_ms, says) in [
+        (true, Some(3_750), Some("L2 largest per 3.8 s")),
+        (true, None, None),
+        (false, Some(3_750), None),
     ] {
         let mut projection = projection();
         projection.heat_column_ms = column_ms;
@@ -106,23 +103,17 @@ fn a_tape_whose_book_was_merged_says_its_column() {
             lane_depth_layer: depth,
             ..OrderflowRenderStyle::default()
         };
-        let frame = || FlowFrame {
+        let said = averaged_book_label(FlowFrame {
             projection: &projection,
             layout: ProjectedLayout::new(chart(1000.0, 100.0), &viewport, 4, 0, 4, 5.0),
             style: &style,
             now_ms: None,
-        };
-        let text = |prims: Vec<ScenePrim>| match prims.into_iter().next() {
+        });
+        let text = said.and_then(|layer| match layer.prims.into_iter().next() {
             Some(ScenePrim::Text(run)) => Some(run.text),
             _ => None,
-        };
-        let said = averaged_book_label(frame()).and_then(|layer| text(layer.prims));
-        assert_eq!(said.as_deref(), live);
-        let edge = past_tape_edge(frame(), Some(LiveEdge::new(60_000, 60_000)), Some(None));
-        assert_eq!(
-            edge.and_then(|layer| text(layer.prims)).as_deref(),
-            Some(held)
-        );
+        });
+        assert_eq!(text.as_deref(), says);
     }
 }
 

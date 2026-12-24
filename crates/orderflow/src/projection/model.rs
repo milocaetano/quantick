@@ -422,7 +422,8 @@ pub struct HeatmapProjection {
     pub summary_reference: Decimal,
     /// The tape's book past its share of the cell cap: the longest column of
     /// market time its runs were merged in, each row showing its largest size
-    /// there. `None` when every run on the tape is drawn as it was.
+    /// there. Rows read off the screen count. `None` when no run was merged;
+    /// rows left out are in [`dropped_cells`](Self::dropped_cells) alone.
     pub heat_column_ms: Option<i64>,
     /// Cells omitted by the configured primitive cap.
     pub dropped_cells: usize,
