@@ -253,6 +253,55 @@ fn a_refused_close_says_it_is_not_sent_again() {
     );
     let stops = said(&mut account, quantick_trading::VenueRequest::Stops);
     assert!(!stops.contains(not_resent), "not a close: {stops}");
+
+    script.borrow_mut().said.push(close_unclear());
+    let _ = account.poll_broker(0);
+    let unclear = "DEMO: no answer: the close may have gone through, check the terminal";
+    assert_eq!(
+        account.take_toast(),
+        Some(format!("{unclear} - {not_resent}"))
+    );
+}
+
+/// A close the broker's answer says nothing sure about.
+fn close_unclear() -> VenueEvent {
+    VenueEvent::Rejected(RejectReason::Unclear {
+        code: Some(10_012),
+        message: quantick_trading::VenueText::new("Request timed out"),
+        request: quantick_trading::VenueRequest::Close,
+    })
+}
+
+/// The lock's popup gives the reason in the same words as the toast.
+#[test]
+fn a_lock_close_with_no_clear_answer_or_never_sent_is_explained_in_its_popup() {
+    let request = quantick_trading::VenueRequest::Close;
+    let notice = VenueEvent::Notice;
+    for (said, why) in [
+        (close_unclear(), request.unclear()),
+        (
+            notice(quantick_trading::VenueNotice::OutcomeUnknown { request, id: None }),
+            request.unclear(),
+        ),
+        (
+            notice(quantick_trading::VenueNotice::NotSent { request }),
+            request.not_sent(),
+        ),
+        (
+            notice(quantick_trading::VenueNotice::ExitDropped),
+            "was NOT sent",
+        ),
+    ] {
+        let dir = ScratchDir::new("account-lock-close-unclear");
+        let (mut account, _lock, script) = long_on_demo(&dir);
+        script.borrow_mut().loses_flattens = true;
+        account.on_trade(&print(3, 8900));
+        script.borrow_mut().said.push(said);
+        let popup = (1..5).find_map(|at| frame(&mut account, at * 100));
+        let popup = popup.expect("raised");
+        assert_eq!(popup.title, "DEMO: LOCKX is still open");
+        assert!(popup.message.contains(why), "{}", popup.message);
+    }
 }
 
 /// The broker's refusal of a close, whoever sent it.

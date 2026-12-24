@@ -44,7 +44,7 @@ pub struct Reply {
     /// The request id this answers; `None` for a request that had none.
     pub id: Option<String>,
     /// The terminal's return code; `None` when the bridge refused before
-    /// asking the terminal, and `error` says why.
+    /// asking the terminal or `order_send` returned nothing: `error` says which.
     pub retcode: Option<i64>,
     #[serde(default)]
     pub comment: Option<String>,
@@ -139,6 +139,10 @@ pub struct OrderLine {
     pub sl: Option<String>,
     pub tp: Option<String>,
     pub magic: u64,
+    /// The order's comment, the id of the request that placed it. An older
+    /// bridge does not say it.
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -152,6 +156,9 @@ pub struct DealLine {
     pub volume: String,
     pub price: String,
     pub magic: u64,
+    /// As on [`OrderLine`].
+    #[serde(default)]
+    pub comment: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]

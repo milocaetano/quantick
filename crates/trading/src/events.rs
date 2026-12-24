@@ -134,6 +134,34 @@ impl VenueRequest {
             Self::Close => "close",
         }
     }
+
+    /// What is said when its answer does not say whether it was carried out.
+    #[must_use]
+    pub const fn unclear(self) -> &'static str {
+        match self {
+            Self::Submit => "no answer: the order may be live, check the terminal",
+            Self::Cancel => "no answer: the cancel may have gone through, check the terminal",
+            Self::Modify => {
+                "no answer: the change may have gone through, check the terminal - the prices shown are not confirmed"
+            }
+            Self::Stops => {
+                "no answer: the stop and target change may have gone through, check the terminal - the prices shown are not confirmed"
+            }
+            Self::Close => "no answer: the close may have gone through, check the terminal",
+        }
+    }
+
+    /// What is said when the broker never got it.
+    #[must_use]
+    pub const fn not_sent(self) -> &'static str {
+        match self {
+            Self::Submit => "nothing was sent: the order never reached the broker",
+            Self::Cancel => "nothing was sent: the cancel never reached the broker",
+            Self::Modify => "nothing was sent: the change never reached the broker",
+            Self::Stops => "nothing was sent: the stop and target change never reached the broker",
+            Self::Close => "nothing was sent: the close never reached the broker",
+        }
+    }
 }
 
 /// Why a command was refused. Messages are written for a beginner: they say
@@ -170,6 +198,13 @@ pub enum RejectReason {
         code: Option<i64>,
         message: VenueText,
         request: Option<VenueRequest>,
+    },
+    /// The venue's answer does not say whether it carried `request` out:
+    /// neither done nor refused. `code` and `message` as in [`Self::Venue`].
+    Unclear {
+        code: Option<i64>,
+        message: VenueText,
+        request: VenueRequest,
     },
     /// The venue adapter will not carry the command to the venue at all:
     /// the link is down, the account cannot be traded here, or the command
@@ -296,6 +331,7 @@ impl std::fmt::Display for RejectReason {
                 message,
                 ..
             } => write!(f, "the broker bridge refused: {message}"),
+            Self::Unclear { request, .. } => f.write_str(request.unclear()),
             Self::Blocked(sentence) => f.write_str(sentence),
             Self::KillHalted => write!(
                 f,
@@ -367,10 +403,26 @@ pub enum VenueNotice {
     AccountChanged,
     /// The venue's account cannot be traded from here; the sentence says why.
     AccountRefused(&'static str),
-    /// An action was sent but its answer was lost with the link, and
+    /// An action was sent but its answer was lost or not clear, and
     /// resending it could repeat it. Its outcome is whatever the venue's own
     /// state shows next, never assumed.
-    OutcomeUnknown { id: Option<OrderId> },
+    OutcomeUnknown {
+        request: VenueRequest,
+        id: Option<OrderId>,
+    },
+    /// An action never reached the venue, and never will.
+    NotSent { request: VenueRequest },
+    /// An exit was pressed while an order was still on its way: the rest of it
+    /// waits for that order.
+    ExitWaits,
+    /// A close was sized while the venue's reads of the position kept
+    /// changing under it: it may leave some open.
+    CloseWhileChanging,
+    /// A waiting exit was given up, with its symbol or account or after a gap,
+    /// before anything of it was sent.
+    ExitDropped,
+    /// The same with `sent` of it sent already.
+    ExitCut { sent: Decimal },
     /// An own position the book no longer held, closed at the broker: no round trip.
     UnattributedClose {
         side: Side,
@@ -409,13 +461,30 @@ impl std::fmt::Display for VenueNotice {
                 "the terminal is logged into a different account now - nothing from the previous one carries over"
             ),
             Self::AccountRefused(sentence) => f.write_str(sentence),
-            Self::OutcomeUnknown { id: Some(id) } => write!(
+            Self::OutcomeUnknown {
+                request: VenueRequest::Submit,
+                id: Some(id),
+            } => write!(
                 f,
-                "the answer for order {id} was lost with the link - check the broker's state before acting again"
+                "no clear answer for order {id}: it may be live at the broker - check the terminal before acting again"
             ),
-            Self::OutcomeUnknown { id: None } => write!(
+            Self::OutcomeUnknown { request, .. } => f.write_str(request.unclear()),
+            Self::NotSent { request } => f.write_str(request.not_sent()),
+            Self::ExitWaits => write!(
                 f,
-                "the answer for an action was lost with the link - check the broker's state before acting again"
+                "an order is still on its way - the exit closes what is left as soon as it is answered"
+            ),
+            Self::CloseWhileChanging => write!(
+                f,
+                "the position was still changing when it was closed - check what is left"
+            ),
+            Self::ExitDropped => write!(
+                f,
+                "the exit that was waiting was NOT sent - check the position and press again"
+            ),
+            Self::ExitCut { sent } => write!(
+                f,
+                "only {sent} of the exit was sent, the rest was NOT - check the position before you press again"
             ),
             Self::UnattributedClose {
                 side,

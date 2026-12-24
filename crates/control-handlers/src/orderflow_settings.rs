@@ -4,7 +4,7 @@
 
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_stores::ui_state::{
+use quantick_workspace::orderflow_panel::{
     AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
 };
 use schemars::JsonSchema;

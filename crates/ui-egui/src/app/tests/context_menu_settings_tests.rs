@@ -82,7 +82,7 @@ fn the_l2_and_bubbles_entries_open_the_gears_panel_on_its_page() {
         assert!(!app.active_tab().tape().settings_panel.is_open());
         click(&mut app, &menu, label);
         let symbol = app.active_tab().core.symbol.clone();
-        let mut folds = quantick_stores::ui_state::AssetFolds::default();
+        let mut folds = quantick_workspace::orderflow_panel::AssetFolds::default();
         let panel = &mut app.active_tab_mut().tape_mut().settings_panel;
         assert!(panel.is_open(), "{label} opens the panel");
         assert_eq!(

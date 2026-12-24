@@ -468,22 +468,6 @@ impl WorkspaceRecipe {
         }
     }
 
-    /// What a new workspace starts from: this recipe with every pane bare of
-    /// indicators. The canvas, its sizes and folds, the
-    /// layer switches and the pane settings stay as the tab reads them back,
-    /// so the tab on it reads clean once its panes stand again.
-    #[must_use]
-    pub fn emptied(&self) -> Self {
-        let bare = |pane: &PaneRecipe| PaneRecipe {
-            indicators: Vec::new(),
-            ..pane.clone()
-        };
-        Self {
-            panes: self.panes.iter().map(bare).collect(),
-            ..self.clone()
-        }
-    }
-
     /// One line the workspace menu and `workspace.list` show beside the name:
     /// [`Self::summary_of`] the canvas it shows.
     #[must_use]

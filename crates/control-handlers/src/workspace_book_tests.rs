@@ -20,6 +20,8 @@ struct FakeHost {
     followed: Vec<u64>,
     desk_writes: Vec<bool>,
     closed: Vec<u64>,
+    /// The broker holds something on this tab's asset.
+    held: Option<u64>,
     market: Option<MarketSettingsStore>,
     layout_writes: usize,
     layout_fails: bool,
@@ -71,6 +73,9 @@ impl WorkspaceOwner for FakeHost {
         self.desk_writes.push(on);
         Ok(())
     }
+    fn tab_leave_block(&self, tab: u64) -> Option<String> {
+        (self.held == Some(tab)).then(|| format!("SYM{tab} is held"))
+    }
     fn close_market_tab(&mut self, tab: u64, close: bool) -> bool {
         if self.tabs.len() < 2 || !close {
             return self.tabs.len() >= 2;
@@ -117,6 +122,7 @@ fn autosaving() -> (FakeHost, FakeAccess, ActorContext) {
         followed: Vec::new(),
         desk_writes: Vec::new(),
         closed: Vec::new(),
+        held: None,
         market: None,
         layout_writes: 0,
         layout_fails: false,
@@ -1539,6 +1545,24 @@ fn closing_the_last_tab_refuses_before_it_writes() {
         assert_eq!((host.writes, access.events.len()), (0, 0), "{save:?}");
         assert!(host.book.differs(1));
     }
+}
+
+/// A tab the broker holds something on refuses before anything is written,
+/// by the call and by the window's close, which asks nothing first.
+#[test]
+fn closing_a_tab_the_broker_holds_refuses_before_it_writes() {
+    let (mut host, mut access, actor) = autosaving();
+    host.held = Some(1);
+    edit(&mut host, 1);
+    let value = json!({ "tab_id": "1", "save": true });
+    let error = on_book::<TabCloseInput, _, _>(&mut host, &mut access, &actor, &value).unwrap_err();
+    assert_eq!(detail(&error), BROKER_HOLDS_CODE);
+    let mut menu = WorkspaceMenuState::default();
+    let close = WorkspaceCommand::Close(CloseScope::Tabs, vec![1]);
+    let said = row(&mut host, &mut access, &actor, &mut menu, close);
+    assert_eq!(said.as_deref(), Some("SYM1 is held"));
+    assert_eq!((host.writes, access.events.len()), (0, 0));
+    assert_eq!(host.tabs, [1, 2]);
 }
 
 /// Autosave on, a write-through that fails: the tab reads modified, the
