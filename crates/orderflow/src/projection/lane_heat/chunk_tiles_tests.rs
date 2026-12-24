@@ -274,6 +274,7 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
     let x = |time_ms: i64| timeline.locate_in_lane_clamped(time_ms).unwrap().normalized;
     let mut before: Option<(i64, Vec<HeatmapCell>)> = None;
     let mut seals = 0;
+    let mut compared = 0;
     for now_ms in (250..=110_000).step_by(250) {
         feed(&mut history, now_ms, now_ms);
         let (cells, dropped, _) =
@@ -287,10 +288,16 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
         {
             seals += 1;
             let sealed_ms = now_ms.div_euclid(CHUNK_MS) * CHUNK_MS;
-            // Bands that had ended by then, inside the chunk now sealed.
+            // Bands of the chunk now sealed, up to its last column, where
+            // the book stood.
+            let columns = (fold.tiles.chunks.get(&(sealed_ms - CHUNK_MS)))
+                .and_then(|tiles| tiles[0].drawn.as_ref())
+                .map_or(1, |drawn| drawn.fits.0.min(drawn.asked.2.0).min(64));
+            let closed_ms = sealed_ms - CHUNK_MS / i64::try_from(columns).unwrap();
             for cell in drawn.iter().filter(|cell| {
-                cell.x0 >= x(sealed_ms - CHUNK_MS) && cell.x1 < x(*then_ms) && !cell.current_book
+                cell.x0 >= x(sealed_ms - CHUNK_MS) && cell.x1 <= x(closed_ms) && !cell.current_book
             }) {
+                compared += 1;
                 assert!(
                     cells.contains(cell),
                     "{case} {now_ms}: {cell:?} left at the seal"
@@ -300,6 +307,7 @@ fn seals_change_nothing(case: &str, retention_ms: i64) {
         before = Some((now_ms, cells));
     }
     assert_eq!(seals, 3, "{case}");
+    assert!(compared > 0, "{case}");
 }
 
 /// The same window reads byte-equal bands, colours included, whether the
@@ -529,6 +537,52 @@ fn a_growing_chunk_only_gets_coarser_and_no_cut_crosses_a_resync() {
     let resynced = [piece(1, 1, 5, 0, 1_000), piece(1, 2, 9, 1_500, 2_000)];
     let (_, drawn) = cut_to_fit(&resynced, 100, Fineness(1));
     assert_eq!(drawn.map(|drawn| drawn.len()), Some(2));
+}
+
+/// A wall pulled in the open column is not drawn where the book stands: the
+/// row shows the size it holds, from when it holds it, whether the book just
+/// updated or is carried on to now.
+#[test]
+fn a_pulled_wall_does_not_stand_at_the_edge() {
+    let until_ms = 130_000;
+    let mut history = thin_between_walls(400, until_ms);
+    let price = WIN_TOUCH - 45;
+    let mut id = u64::try_from(until_ms / 100 + 1).unwrap();
+    for (at_ms, size) in [(130_100, 90_000), (130_200, 3), (130_900, 40), (131_500, 7)] {
+        id += 1;
+        let bids = vec![BookLevel::new(price.into(), size.into()).unwrap()];
+        let delta = BookDelta::new(id, id, bids, vec![]);
+        history.apply_delta(at_ms, &delta).unwrap();
+    }
+    for now_ms in [131_500, 131_800] {
+        let mut fold = LaneFold::default();
+        let (cells, dropped) = lane(&history, &mut fold, now_ms, prices(0), grouping(1));
+        assert!(dropped > 0);
+        let edge = timeline(now_ms).locate_in_lane_clamped(131_500).unwrap();
+        let standing: Vec<Decimal> = (cells.iter())
+            .filter(|cell| {
+                cell.price_bucket == Decimal::from(price)
+                    && !cell.current_book
+                    && cell.x1 > edge.normalized
+            })
+            .map(|cell| cell.quantity)
+            .collect();
+        let expected = if now_ms > 131_500 {
+            vec![7.into()]
+        } else {
+            vec![]
+        };
+        assert_eq!(standing, expected, "{now_ms}");
+    }
+    let row = [
+        piece(1, 1, 900, 0, 1_000),
+        piece(1, 1, 5, 1_000, 11_000),
+        piece(1, 1, 7, 11_000, 12_000),
+    ];
+    let mut drawn = cut_to_fit(&row, 100, Fineness(1)).1.unwrap();
+    super::stand_at_edge(&row, &mut drawn, 12_000);
+    let stretch = |index, from, to| Stretch { index, from, to };
+    assert_eq!(drawn, [stretch(0, 0, 11_000), stretch(2, 11_000, 12_000)]);
 }
 
 /// With more rows than a chunk's share, the ones nearest the middle of the

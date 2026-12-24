@@ -11,15 +11,19 @@
 //! chunks its window touches from their tiles; only the open chunk, and a
 //! stretch the history's floor cuts, are swept fresh. Every chunk, sealed or
 //! fresh, draws at most [`ChunkCut::tile_cap`] bands on the window's rows.
-//! Past that it is drawn coarser in time, never with a row left out: cut into
-//! equal columns, each row shows its strongest run in each, over what the
-//! row's runs cover there ([`Columns`]). A chunk is cut no finer than the
-//! sealed one before it fits ([`ChunkTiles::before`]), so an open one starts
-//! as coarse as the book has been, and gets coarser only when it outgrows its
-//! own share. The cut reads the chunk and the one before it, whatever part of
-//! them the window shows: sealing a chunk or sliding the window changes
-//! nothing drawn. So the same window reads the same bands live or held, a pan
-//! builds only the chunks no read built before, and a vertical pan inside
+//! Past that it is drawn coarser in time, never with a row left out while the
+//! share holds a band a row: cut into equal columns, each row shows its
+//! strongest run in each, from the row's first run there to its last, holes
+//! between them included ([`Columns`]). At the book's newest edge a row shows
+//! the run that stands, never a stronger one that ended ([`stand_at_edge`]);
+//! once that column closes it is drawn as the others. A chunk is cut no finer
+//! than the sealed one before it fits ([`ChunkTiles::before`]), so an open
+//! one starts as coarse as the book has been, and gets coarser only when it
+//! outgrows its own share. The cut reads the chunk and the one before it,
+//! whatever part of them the window shows: sealing a chunk or sliding the
+//! window changes no closed column. Only eviction, which takes runs out of a
+//! chunk or the one before it, and new price rows cut a chunk again.
+//! So the same window reads the same bands live or held, a pan builds only the chunks no read built before, and a vertical pan inside
 //! the band builds none. Tiles are a cache of at most [`MAX_KEPT_BANDS`],
 //! least recently read out first, so a price zoom left behind goes before
 //! time still read: the history's runs stay the store, and a tile read again
@@ -159,6 +163,17 @@ impl Columns {
         }
     }
 
+    /// How many bands [`Self::stretches`] draws.
+    fn bands(&self) -> usize {
+        let of = |row: &[Option<Stretch>]| {
+            let mut last = None;
+            (row.iter().flatten())
+                .filter(|stretch| last.replace(stretch.index) != Some(stretch.index))
+                .count()
+        };
+        self.rows.iter().map(|row| of(&row[..self.count])).sum()
+    }
+
     /// The bands drawn: neighbouring columns showing one run are one band.
     fn stretches(&self) -> Vec<Stretch> {
         let mut stretches: Vec<Stretch> = Vec::new();
@@ -203,21 +218,47 @@ fn cut_to_fit(pieces: &[Piece], cap: usize, before: Fineness) -> (Fineness, Opti
     }
     let mut columns = Columns::of(pieces);
     loop {
-        let stretches = columns.stretches();
-        if fits.is_none() && (stretches.len() <= cap || columns.count == 1) {
+        if fits.is_none() && (columns.bands() <= cap || columns.count == 1) {
             fits = Some(Fineness(columns.count));
         }
         if let Some(fits) = fits
             && Fineness(columns.count) <= fits.min(before)
         {
-            return (fits, Some(stretches));
+            return (fits, Some(columns.stretches()));
         }
         columns.halve(pieces);
     }
 }
 
+/// End each of `stretches` that reaches `edge`, where the book stands now,
+/// where the row's run standing there begins, and draw that run from there:
+/// at most one band more a row, for which the window keeps shares free
+/// ([`ChunkCut::tile_cap`]).
+fn stand_at_edge(pieces: &[Piece], stretches: &mut Vec<Stretch>, edge: u16) {
+    let standing: BTreeMap<(Decimal, bool, u64), usize> = (pieces.iter().enumerate())
+        .filter(|(_, piece)| piece.to == edge)
+        .map(|(index, piece)| (piece.row, index))
+        .collect();
+    for at in 0..stretches.len() {
+        let Stretch { index, to, .. } = stretches[at];
+        if to != edge || pieces[index].to == edge {
+            continue;
+        }
+        if let Some(&stands) = standing.get(&pieces[index].row) {
+            let from = pieces[stands].from;
+            stretches[at].to = from;
+            stretches.push(Stretch {
+                index: stands,
+                from,
+                to: edge,
+            });
+        }
+    }
+}
+
 /// Keep `cap` of `bands`, the rows nearest the middle of `prices` first: the
-/// rows are read around the screen, further than it shows either way.
+/// prices read reach past the screen on both sides, centred on it when they
+/// were last read.
 fn keep_middle<T>(
     bands: &mut Vec<T>,
     cap: usize,
@@ -418,8 +459,19 @@ impl<'a> ChunkCut<'a> {
             })
             .collect();
         let cap = self.tile_cap();
-        if let (_, Some(stretches)) = cut_to_fit(&pieces, cap, before) {
+        if let (_, Some(mut stretches)) = cut_to_fit(&pieces, cap, before) {
             let swept = runs.len();
+            keep_middle(&mut stretches, cap, self.prices, |stretch| {
+                pieces[stretch.index].row.0
+            });
+            // Only a chunk the book has not passed reaches where it stands.
+            if self.open_run_end_ms <= chunk_ms + CHUNK_MS {
+                stand_at_edge(
+                    &pieces,
+                    &mut stretches,
+                    offset_ms(self.open_run_end_ms - chunk_ms),
+                );
+            }
             runs = (stretches.into_iter())
                 .map(|stretch| VisualLiquidityRun {
                     start_ms: chunk_ms + i64::from(stretch.from),
@@ -427,7 +479,6 @@ impl<'a> ChunkCut<'a> {
                     ..runs[stretch.index].clone()
                 })
                 .collect();
-            keep_middle(&mut runs, cap, self.prices, |run| run.price_bucket);
             *dropped += swept.saturating_sub(runs.len());
         }
         for run in &mut runs {
