@@ -695,7 +695,7 @@ Stops and targets are always the terminal's native SL/TP. A `close` for a
 position that is not open is refused by the bridge without calling
 `order_send`: on a netting account that deal would open a new position.
 Quantick asks for more than any position holds when it flattens a `positions`
-line whose side, volume or price it could not read.
+line whose side, volume, price, stop or target it could not read.
 
 **Every price is put on the tick grid before `order_send`.** Each positive
 `price`, `sl` and `tp` of the built request is moved to the nearest multiple
