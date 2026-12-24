@@ -12,12 +12,24 @@ use super::exchange::{Answer, Exchange};
 
 /// Both found a position left open without a word.
 const SEEDS: [u64; 2] = [1_798_086_535_111_236_457, 1_798_087_019_551_374_901];
+/// Each found a limit that still rested at the broker and was not listed.
+const LATE_SEEDS: [u64; 5] = [
+    1_798_100_640_632_664_893,
+    1_798_100_640_632_664_894,
+    1_798_101_127_790_980_900,
+    1_798_101_127_790_980_901,
+    1_798_101_741_813_867_501,
+];
 const CASES: u32 = 5_000;
 
 /// Take the cases of each seed and report the smallest failure of each.
-fn try_all<S: Strategy>(strategy: &S, run: impl Fn(&S::Value) -> Result<(), String>) {
+fn try_all<S: Strategy>(
+    seeds: &[u64],
+    strategy: &S,
+    run: impl Fn(&S::Value) -> Result<(), String>,
+) {
     let given = std::env::var("QUANTICK_TEST_SEED").ok();
-    let seeds = given.map_or_else(|| SEEDS.to_vec(), |seed| vec![seed.parse().unwrap()]);
+    let seeds = given.map_or_else(|| seeds.to_vec(), |seed| vec![seed.parse().unwrap()]);
     let mut failures = Vec::new();
     for seed in seeds {
         let mut runner = TestRunner::new(Config {
@@ -212,6 +224,13 @@ fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
             desk.exchange.logged_out = false;
         }
         desk.exchange.withhold = false;
+        for _ in 0..4 {
+            desk.pump(100);
+        }
+        let quiet = desk.venue.in_flight() == 0 && !desk.venue.exit_waits();
+        if quiet && desk.forgotten_orders() > 0 && !desk.said_unknown() {
+            return Err(format!("an order rests and is not shown: {}", desk.log()));
+        }
         desk.settle();
         let end = desk.flat();
         if end.is_ok() {
@@ -234,6 +253,14 @@ fn session(start: i64, steps: &[Step], after: &[Step]) -> Result<(), String> {
 }
 
 fn sessions(step: impl Strategy<Value = Step>, after: Option<BoxedStrategy<Step>>) {
+    sessions_of(&SEEDS, step, after);
+}
+
+fn sessions_of(
+    seeds: &[u64],
+    step: impl Strategy<Value = Step>,
+    after: Option<BoxedStrategy<Step>>,
+) {
     let most = if after.is_some() { 8 } else { 1 };
     let after = after.unwrap_or_else(|| Just(Step::Pump).boxed());
     let strategy = (
@@ -241,7 +268,7 @@ fn sessions(step: impl Strategy<Value = Step>, after: Option<BoxedStrategy<Step>
         prop::collection::vec(step, 1..18),
         prop::collection::vec(after, 0..most),
     );
-    try_all(&strategy, |(start, steps, after)| {
+    try_all(seeds, &strategy, |(start, steps, after)| {
         session(*start, steps, after)
     });
 }
@@ -270,6 +297,44 @@ fn whatever_the_answers_say_the_last_flatten_ends_flat() {
 fn whatever_the_limits_do_the_last_flatten_ends_flat() {
     let step = prop_oneof![3 => press(), 2 => limit(), 5 => market()];
     sessions(step, None);
+}
+
+/// And the terminal lists their deals late.
+#[test]
+fn whatever_late_deals_do_to_limits_the_last_flatten_ends_flat() {
+    let late = any::<bool>().prop_map(Step::Withhold);
+    let step = prop_oneof![3 => press(), 3 => limit(), 5 => market(), 2 => late];
+    sessions_of(&LATE_SEEDS, step, None);
+}
+
+/// A limit of 2 fills 1 and the terminal lists that deal one state late: the
+/// 1 left is shown, and Flatten cancels it.
+#[test]
+fn a_limit_whose_first_deal_is_late_is_shown_and_cancelled() {
+    use Step::{Fill, Limit, Pump, Withhold};
+    let steps = [
+        Limit(2),
+        Pump,
+        Withhold(true),
+        Fill(0, 1),
+        Pump,
+        Withhold(false),
+        Pump,
+    ];
+    for start in [0, 3] {
+        let mut desk = Desk::new(start);
+        for step in steps {
+            take(&mut desk, step);
+        }
+        assert_eq!(desk.exchange.queue.len(), 1);
+        assert_eq!(desk.venue.working_orders().len(), 1, "from {start}");
+        desk.exit(Exit::Flatten);
+        for _ in 0..5 {
+            desk.pump(100);
+        }
+        assert!(desk.exchange.queue.is_empty(), "from {start}");
+        assert!(desk.venue.working_orders().is_empty(), "from {start}");
+    }
 }
 
 /// Everything above, before the Flatten and after it.
