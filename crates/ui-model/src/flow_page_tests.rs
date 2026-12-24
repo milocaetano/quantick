@@ -355,6 +355,16 @@ fn every_look_is_offered_on_each_ground_and_the_pair_worn_is_the_one_marked() {
     assert_eq!((style.lit(false), style.lit(true)), (false, true));
 }
 
+/// The lamp beside the colours; no other block has a picture beside it.
+fn lamp_of(page: &Page) -> Option<Picture> {
+    let mut beside = page.blocks.iter().filter_map(|block| {
+        let aside = block.aside.clone()?;
+        assert_eq!(block.title, COLOURS);
+        Some(aside)
+    });
+    beside.next()
+}
+
 /// The lamp shows the ground worn and a press flips the ground alone: twice
 /// is back at the start, and the colours framed stay the colours.
 #[test]
@@ -366,14 +376,7 @@ fn the_lamp_flips_the_ground_and_keeps_the_colours() {
         for _ in 0..2 {
             let on = facts.heat.lights == Some(true);
             let page = page(&facts);
-            let row = find(&page, COLOURS, "Light");
-            assert_eq!(row.off, None);
-            let Control::Pictures { pictures, .. } = &row.control else {
-                panic!("{:?}", row.control);
-            };
-            let [lamp] = pictures.as_slice() else {
-                panic!("one lamp");
-            };
+            let lamp = lamp_of(&page).expect("a lamp");
             assert_eq!((&lamp.what, lamp.worn), (&Pictured::Lamp(on), on));
             assert_eq!(lamp.label, if on { "Light on" } else { "Light off" });
             let framed: Vec<_> = [false, true]
@@ -391,8 +394,9 @@ fn the_lamp_flips_the_ground_and_keeps_the_colours() {
         }
         assert_eq!(facts.heat.lights, start, "two presses are none");
     }
+    // One ground, no lamp: the On white row says why.
     facts.heat.lights = None;
-    assert!(find(&page(&facts), COLOURS, "Light").off.is_some());
+    assert_eq!(lamp_of(&page(&facts)), None);
 }
 
 /// A press sends the colours and its picture's ground, and nothing else; in

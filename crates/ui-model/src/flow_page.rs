@@ -38,6 +38,16 @@ use quantick_stores::bubble_look::BubbleLook;
 pub const SIZE_STEP: f32 = 0.05;
 /// The width in points of the frame round the picture worn, drawn outside it.
 pub const CHOSEN_FRAME: f32 = 2.5;
+/// A picture's width and height in points, over the line of its name.
+pub const PICTURE: [f32; 2] = [86.0, 44.0];
+/// The same for a block's large picture, the ground's lamp.
+pub const LAMP: [f32; 2] = [84.0, 112.0];
+/// The sizes a side's bubbles may be scaled to.
+pub const SIZES: std::ops::RangeInclusive<f32> =
+    quantick_orderflow::MIN_BUBBLE_DISPLAY_SCALE..=quantick_orderflow::MAX_BUBBLE_DISPLAY_SCALE;
+/// What a picture is drawn from: the looks, the settings worn and whether the
+/// pane is on the white ground.
+pub type Samples<'a> = (&'a BubbleLook, &'a HeatmapConfig, bool);
 
 const TICK_BARS_ONLY: &str = "tick bars only";
 const NOT_ON_THIS_FEED: &str = "not on this feed";
@@ -474,6 +484,8 @@ pub struct Row {
 pub struct Block {
     pub title: &'static str,
     pub rows: Vec<Row>,
+    /// A large picture beside the rows, [`LAMP`] in size.
+    pub aside: Option<Picture>,
 }
 
 /// The caption over the sections every other control stays in, folded until asked for.
@@ -591,25 +603,20 @@ fn colour_rows(heat: Heat) -> Vec<Row> {
             note: None,
         }
     };
-    // The lamp flips the ground and keeps the colours: the frame below moves
-    // to the same look in the other row.
-    let lamp = Picture {
-        what: Pictured::Lamp(on_white),
-        label: if on_white { "Light on" } else { "Light off" }.to_owned(),
-        worn: on_white,
-        act: Act::Ground(!on_white),
-    };
-    let light = Row {
-        label: "Light",
-        control: Control::Pictures {
-            pictures: vec![lamp],
-            per_row: 4,
-            current: None,
-        },
-        off: heat.lights.is_none().then_some(NO_WHITE_GROUND),
-        note: Some("Switches the ground between dark and white. The colours stay."),
-    };
-    vec![light, row("On dark", false), row("On white", true)]
+    vec![row("On dark", false), row("On white", true)]
+}
+
+/// The ground's lamp beside the colours, where the theme has two grounds:
+/// a press flips the ground and keeps the colours, so the frame moves to the
+/// same look in the other row.
+fn lamp(heat: Heat) -> Option<Picture> {
+    let on = heat.lights?;
+    Some(Picture {
+        what: Pictured::Lamp(on),
+        label: if on { "Light on" } else { "Light off" }.to_owned(),
+        worn: on,
+        act: Act::Ground(!on),
+    })
 }
 
 /// The page for a pane showing `facts`.
@@ -639,15 +646,20 @@ pub fn page(facts: &Facts) -> Page {
             "Saving is off for this asset: styles and sizes last until the chart closes.".to_owned()
         }
     };
-    let block = |title, rows| Block { title, rows };
+    let block = |title, rows| Block {
+        title,
+        rows,
+        aside: None,
+    };
+    let colours = "L2 COLOURS · Tape and Trail together";
     Page {
         blocks: vec![
             block("TAPE", side_rows(LaneSide::Tape, facts)),
             block("TRAIL", trail),
-            block(
-                "L2 COLOURS · Tape and Trail together",
-                colour_rows(facts.heat),
-            ),
+            Block {
+                aside: lamp(facts.heat),
+                ..block(colours, colour_rows(facts.heat))
+            },
         ],
         scope,
     }
