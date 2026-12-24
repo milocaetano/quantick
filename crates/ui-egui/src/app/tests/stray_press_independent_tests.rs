@@ -7,6 +7,14 @@ use quantick_paper::desk::geometry::{
     CLICK_TRAVEL_PX, bracket_handle_rect, clamp_tag_center, close_button_rect,
 };
 
+/// Shown for a passing test too, unlike `println!`.
+macro_rules! tell {
+    ($($word:tt)*) => {{
+        use std::io::Write as _;
+        let _ = writeln!(std::io::stderr(), $($word)*);
+    }};
+}
+
 /// `None` is the bare hand.
 const HANDS: [Option<Entry>; 5] = [
     None,
@@ -248,7 +256,7 @@ fn a_flick_within_the_press_frame_changes_nothing() {
             }
         }
     }
-    println!("FLICKS: {pressed} pressed, {} wrong", wrong.len());
+    tell!("FLICKS: {pressed} pressed, {} wrong", wrong.len());
     none_wrong(&wrong);
 }
 
@@ -333,7 +341,7 @@ fn a_press_on_a_drawings_handle_that_drifts_off_it_is_no_entry() {
                     let row = format!(
                         "HANDLE {hand:?}, pressed {reach} px from it, drift {drift} px {toward:?}, {let_go:?}: label before {label:?}, orders {orders:?}"
                     );
-                    println!("{row}");
+                    tell!("{row}");
                     if !orders.is_empty() {
                         wrong.push(row);
                     }
@@ -418,7 +426,7 @@ fn any_flick_changes_nothing() {
             }
         }
     }
-    println!(
+    tell!(
         "RANDOM flicks: seeds {first} to {}, 500 cases each, {} failed",
         first + 9,
         wrong.len()
@@ -455,7 +463,7 @@ fn a_press_that_trembles_does_what_a_still_one_does() {
                 changed += u32::from(still != start);
             } else if trembled == start {
                 nothing += 1;
-                println!("TREMBLE took nothing: {hand:?}, {name}, {from:?} to {to:?}");
+                tell!("TREMBLE took nothing: {hand:?}, {name}, {from:?} to {to:?}");
             } else {
                 wrong.push(format!(
                     "seed {seed} case {case}: {hand:?}, {name}, {from:?} to {to:?}:\n  still {still}\n  trembled {trembled}"
@@ -463,7 +471,7 @@ fn a_press_that_trembles_does_what_a_still_one_does() {
             }
         }
     }
-    println!(
+    tell!(
         "RANDOM trembles: seeds {first} to {}, 24 cases each: {same} as a still press ({changed} of them did something), {nothing} took nothing, {} wrong",
         first + 4,
         wrong.len()
@@ -556,7 +564,7 @@ fn how_often_an_honest_grab_of_the_stop_is_lost() {
                 }
             }
             let most = in_press_frame.iter().copied().fold(0.0, f32::max);
-            println!(
+            tell!(
                 "HONEST GRAB frame {frame_ms} ms, {pull:?}: lost {lost} of {PHASES}, at most {most:.1} px in the press's frame, the prices held still {kept_view} of {PHASES}"
             );
         }
