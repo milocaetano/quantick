@@ -58,8 +58,8 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     app.drain_tabs();
     assert!(app.active_tab().paper.status_cell().is_some());
     app.indicator_owners().attach_script(
-        "owned".into(),
-        "indicator(\"owned\")\nplot(close)".into(),
+        "owned.js".into(),
+        "indicator(\"owned\");\nplot(close[0], \"close\");".into(),
         true,
     );
     settle_indicators(&mut app);
@@ -127,7 +127,7 @@ fn workspace_lifetime_native_rebind_retains_the_full_runtime_and_drains_without_
     let drawings = app.active_tab().flow_pane.drawings.items().len();
     let side = app.active_tab().focused_side();
     app.indicator_wiring().open_indicator_picker_on(side);
-    app.surfaces.indicator_picker.model_state.picker.query = "owned".into();
+    app.surfaces.indicator_picker.model_state.picker.query = "owned.js".into();
     let picker = app.surfaces.indicator_picker.model_state.picker.clone();
     let destination = egui::ViewportId::from_hash_of("rebound-workspace");
     app.presentation.rebind(&app.runtime, destination).unwrap();
@@ -297,8 +297,8 @@ fn workspace_lifetime_rebind_keeps_report_and_popup_while_unpresented_tail_settl
 fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach() {
     let (mut app, _events, _commands, _book) = test_app();
     app.indicator_owners().attach_script(
-        "owned".into(),
-        "indicator(\"owned\")\nplot(close)".into(),
+        "owned.js".into(),
+        "indicator(\"owned\");\nplot(close[0], \"close\");".into(),
         true,
     );
     let target = *app
@@ -359,8 +359,8 @@ fn workspace_lifetime_refuses_foreign_missing_and_replaced_targets_before_detach
         registry.attach_script(
             &mut CapturedHost(invalid),
             (invalid.tab, invalid.side),
-            "owned".into(),
-            "indicator(\"owned\")\nplot(close)".into(),
+            "owned.js".into(),
+            "indicator(\"owned\");\nplot(close[0], \"close\");".into(),
             true,
         );
         let original = std::mem::replace(&mut app.runtime.indicators.registry, registry);
@@ -521,8 +521,8 @@ fn workspace_lifetime_reordered_pane_never_retargets_a_captured_slot() {
 fn workspace_lifetime_deferred_state_waits_for_its_stable_pane_not_a_replacement() {
     let (mut app, _events, _commands, _book) = test_app();
     app.indicator_owners().attach_script(
-        "pending".into(),
-        "indicator(\"pending\")\nplot(close)".into(),
+        "pending.js".into(),
+        "indicator(\"pending\");\nplot(close[0], \"close\");".into(),
         true,
     );
     settle_indicators(&mut app);

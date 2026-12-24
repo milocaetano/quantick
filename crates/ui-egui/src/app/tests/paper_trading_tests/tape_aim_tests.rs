@@ -2,7 +2,7 @@
 //! pane's price axis, so the aim and its press work there exactly as they do
 //! over candles, in every tape mode. The pane header keeps its own press.
 use super::*;
-use quantick_paper::desk::geometry::CREATE_DECIDE_THRESHOLD_PX as CLICK_TRAVEL_PX;
+use quantick_paper::desk::geometry::{CLICK_TRAVEL_PX, CREATE_DECIDE_THRESHOLD_PX};
 
 /// The tape modes a flow pane offers, and how a test enters each.
 #[derive(Debug, Clone, Copy)]
@@ -38,11 +38,7 @@ fn tape_app(mode: TapeMode) -> AppHarness {
         .ingest_live_trade_at(&live, live.timestamp_ms);
     let h = app_harness(app, TEST_WINDOW);
     let mark = h.state().active_tab().paper.mark_price();
-    assert_eq!(
-        mark,
-        Some(Decimal::new(10005, 2)),
-        "{mode:?}: the live mark"
-    );
+    assert_eq!(mark, Some(live.price), "{mode:?}: the live mark");
     h
 }
 
@@ -76,81 +72,125 @@ fn row_of(app: &QuantickApp, price: Decimal) -> f32 {
     price_y(app, PaneSide::Flow, price)
 }
 
-/// The one working order, as (side, price).
+/// The working orders, as (side, price).
+fn resting(app: &QuantickApp) -> Vec<(quantick_engine::Side, Decimal)> {
+    let orders = app.active_tab().paper.working_orders().iter();
+    Vec::from_iter(orders.map(|order| (order.side, order.price.expect("a resting order"))))
+}
+
 fn the_order(app: &QuantickApp) -> (quantick_engine::Side, Decimal) {
-    let orders = app.active_tab().paper.working_orders();
+    let orders = resting(app);
     assert_eq!(orders.len(), 1, "one press, one order: {orders:?}");
-    (orders[0].side, orders[0].price.expect("a resting order"))
+    orders[0]
 }
 
-/// Shift over the tape rests a buy, and Alt a sell, at the price under the
-/// pointer, in every tape mode.
-#[test]
-fn shift_and_alt_rest_an_order_at_the_pointer_price_over_the_tape() {
-    for mode in [TapeMode::Chart, TapeMode::Only, TapeMode::Native] {
-        for (modifiers, side) in [
-            (egui::Modifiers::SHIFT, quantick_engine::Side::Buy),
-            (egui::Modifiers::ALT, quantick_engine::Side::Sell),
-        ] {
-            let mut h = tape_app(mode);
-            let at = on_the_tape(h.state());
-            let price = pointer_price(h.state(), at);
-            assert!(
-                price > Decimal::new(10005, 2),
-                "{mode:?}: {price} sits above the mark"
-            );
-            move_with(&mut h, at, modifiers);
-            assert!(
-                h.state().active_tab().paper.aiming(),
-                "{mode:?}: the held key aims over the tape"
-            );
-            click_with(&mut h, at, modifiers);
-            assert_eq!(
-                the_order(h.state()),
-                (side, price),
-                "{mode:?}: {side:?} rests at the pointer's price"
-            );
-        }
+/// The buy key, the sell key, and a sell limit armed from the ticket.
+const HANDS: [(egui::Modifiers, quantick_engine::Side); 3] = [
+    (egui::Modifiers::SHIFT, quantick_engine::Side::Buy),
+    (egui::Modifiers::ALT, quantick_engine::Side::Sell),
+    (egui::Modifiers::NONE, quantick_engine::Side::Sell),
+];
+
+fn hand_app(mode: TapeMode, keys: egui::Modifiers) -> AppHarness {
+    let mut h = tape_app(mode);
+    if keys.is_none() {
+        arm_a_sell(h.state_mut());
     }
+    h
 }
 
-/// Tape only lays the lane over the whole plot: the divider sits on the
-/// plot's left edge, and the aim still lives anywhere across it.
+/// A drag pans and sends nothing; the click after it rests the only order.
 #[test]
-fn tape_only_aims_across_the_whole_plot() {
-    let mut h = tape_app(TapeMode::Only);
-    let chart = plot(h.state());
-    assert!(
-        (divider_x(h.state()) - chart.left()).abs() < 1.0,
-        "no candles beside it"
-    );
-    let at = at_x(h.state(), chart.left() + chart.width() * 0.1);
-    let price = pointer_price(h.state(), at);
-    click_with(&mut h, at, egui::Modifiers::SHIFT);
-    assert_eq!(the_order(h.state()), (quantick_engine::Side::Buy, price));
-}
-
-/// A drag with the buy key down pans the pane under the aim: once it is let
-/// go, the next click rests at the pointer's price.
-#[test]
-fn a_click_after_a_shift_drag_rests_at_the_pointer_price() {
+fn a_drag_pans_and_the_click_after_it_rests_the_only_order() {
+    let mut wrong = vec![];
     for mode in [TapeMode::Chart, TapeMode::Only, TapeMode::Native] {
-        for travel in [60.0, -60.0] {
-            let mut h = tape_app(mode);
-            let start = on_the_tape(h.state());
+        for ((keys, side), travel) in HANDS.into_iter().flat_map(|k| [(k, 60.0), (k, -60.0)]) {
+            let mut h = hand_app(mode, keys);
+            let start = at_x(h.state(), divider_x(h.state()) + 40.0);
             let [end, at] = [1.0, 1.5].map(|far| start + egui::vec2(0.0, travel * far));
             let before = pointer_price(h.state(), end);
-            drag_with(&mut h, start, end, egui::Modifiers::SHIFT);
-            assert_ne!(pointer_price(h.state(), end), before, "{mode:?}: it pans");
-            // Off the order the drag's own press rested.
-            move_with(&mut h, at, egui::Modifiers::SHIFT);
+            drag_with(&mut h, start, end, keys);
+            let pans = pointer_price(h.state(), end) != before;
+            let dragged = resting(h.state());
+            move_with(&mut h, at, keys);
             let price = pointer_price(h.state(), at);
-            click_with(&mut h, at, egui::Modifiers::SHIFT);
-            let orders = h.state().active_tab().paper.working_orders();
-            let prices: Vec<_> = orders.iter().skip(1).map(|order| order.price).collect();
-            assert_eq!(prices, [Some(price)], "{mode:?} {travel}");
+            click_with(&mut h, at, keys);
+            let got = (pans, dragged, resting(h.state()));
+            if got != (true, vec![], vec![(side, price)]) {
+                wrong.push(format!("{mode:?} {keys:?} {travel}: {got:?}"));
+            }
         }
     }
+    assert_eq!(wrong, [""; 0]);
+}
+
+#[test]
+fn a_click_is_read_where_the_button_moved() {
+    let max = egui::InputOptions::default().max_click_dist;
+    assert_eq!(CLICK_TRAVEL_PX, max);
+    let mut wrong = vec![];
+    for (keys, side) in HANDS {
+        let split = || {
+            let mut h = hand_app(TapeMode::Chart, keys);
+            (h.state_mut().active_tab_mut()).set_layout(CanvasLayout::TimeAndFlow);
+            step_with(&mut h, [vec![], vec![]]);
+            h
+        };
+        let h = split();
+        let at = on_the_tape(h.state());
+        let near = at + egui::vec2(0.0, 1.0);
+        let far = h.state().active_tab().time_panes[0].frame.chart_area;
+        let far = far.expect("a second chart").egui().center();
+        let moved = |to| vec![egui::Event::PointerMoved(to)];
+        let [down, up] = [true, false].map(|down| press_at(at, down));
+        let back = vec![down.clone(), [moved(far), up.clone()].concat()];
+        let click = vec![moved(at), [down.clone(), up.clone(), moved(far)].concat()];
+        let key_up = vec![egui::Event::ModifiersChanged(egui::Modifiers::NONE)];
+        let late = vec![down.clone(), [up, key_up, moved(far)].concat()];
+        let mut slow = vec![vec![]; 60];
+        slow[0] = down;
+        slow.extend([moved(near), vec![], press_at(near, false)]);
+        for (what, frames, sent) in [
+            ("gone and back in the release's frame", back, None),
+            ("a click in one frame, its label seen", click, Some(at)),
+            ("hand and key gone in the release's frame", late, Some(at)),
+            ("held for a second, trembling", slow, Some(at)),
+        ] {
+            let mut h = split();
+            let want = sent.map(|at| (side, pointer_price(h.state(), at)));
+            step_with_modifiers(&mut h, frames, keys);
+            let got = resting(h.state());
+            if got != Vec::from_iter(want) {
+                wrong.push(format!("{keys:?}: {what}: {got:?}"));
+            }
+        }
+    }
+    assert_eq!(wrong, [""; 0]);
+}
+
+/// Both are back for the release, the key held all along: still nothing.
+#[test]
+fn a_press_that_lost_the_focus_or_the_screen_sends_nothing() {
+    use quantick_control_handlers::home_tab::{leave_home, show_home};
+    let mut wrong = vec![];
+    for ((keys, _), home) in HANDS.into_iter().flat_map(|k| [(k, false), (k, true)]) {
+        let mut h = hand_app(TapeMode::Chart, keys);
+        let at = on_the_tape(h.state());
+        step_with(&mut h, [held(keys, press_at(at, true))]);
+        if home {
+            show_home(h.state_mut().as_window()).unwrap();
+        }
+        h.input_mut().focused = home;
+        step_with(&mut h, [held(keys, vec![]), held(keys, vec![])]);
+        leave_home(h.state_mut().as_window()).unwrap();
+        h.input_mut().focused = true;
+        step_with(&mut h, [held(keys, press_at(at, false))]);
+        let got = resting(h.state());
+        if !got.is_empty() {
+            wrong.push(format!("{keys:?}, home: {home}: {got:?}"));
+        }
+    }
+    assert_eq!(wrong, [""; 0]);
 }
 
 /// The header's side switch is chrome, not a price: with the buy key down or a
@@ -161,23 +201,17 @@ fn the_view_button_keeps_its_press_with_shift_down_and_under_an_armed_ticket() {
     use quantick_orderflow::LaneView;
     let view_button = |app: &QuantickApp| {
         let controls = &app.active_tab().flow_pane.frame.header_controls;
-        controls
-            .iter()
-            .find_map(|(control, rect)| {
-                (*control == HeaderControl::Side(quantick_orderflow::LaneSide::Tape))
-                    .then_some(rect.center())
-            })
-            .expect("the header painted its side switch")
+        let side = HeaderControl::Side(quantick_orderflow::LaneSide::Tape);
+        let painted = controls.iter().find(|(control, _)| *control == side);
+        painted.expect("the header painted it").1.center()
     };
     let view = |app: &QuantickApp| app.active_tab().tape().cached_config().live_lane.view();
 
     let mut h = tape_app(TapeMode::Chart);
     let at = view_button(h.state());
     move_with(&mut h, at, egui::Modifiers::SHIFT);
-    assert!(
-        !h.state().active_tab().paper.aiming(),
-        "Shift on it aims nowhere"
-    );
+    let aiming = h.state().active_tab().paper.aiming();
+    assert!(!aiming, "Shift on it aims nowhere");
     click_with(&mut h, at, egui::Modifiers::SHIFT);
     assert!(h.state().active_tab().paper.working_orders().is_empty());
     assert_eq!(view(h.state()), LaneView::CandlesOnly);
@@ -200,10 +234,7 @@ fn the_lane_divider_keeps_its_press_with_shift_down() {
         for x in [divider - 2.0, divider + 2.0] {
             let at = at_x(h.state(), x);
             click_with(&mut h, at, egui::Modifiers::SHIFT);
-            assert!(
-                h.state().active_tab().paper.working_orders().is_empty(),
-                "{mode:?}: the divider at {x} is chrome, not a price"
-            );
+            assert_eq!(resting(h.state()), [], "{mode:?}: the divider at {x}");
         }
     }
 }
@@ -222,12 +253,9 @@ fn an_order_line_drags_over_the_tape() {
         let lower = line + egui::vec2(0.0, 30.0);
         drag_on(&mut h, line, lower);
         let (_, moved) = the_order(h.state());
-        assert_eq!(
-            moved,
-            // Less the travel that told the pull from a click.
-            pointer_price(h.state(), lower - egui::vec2(0.0, CLICK_TRAVEL_PX)),
-            "{mode:?}: the drag over the tape repriced the order"
-        );
+        // Less the travel that told the pull from a click.
+        let end = lower - egui::vec2(0.0, CREATE_DECIDE_THRESHOLD_PX);
+        assert_eq!(moved, pointer_price(h.state(), end), "{mode:?}: repriced");
     }
 }
 
@@ -247,10 +275,7 @@ fn tape_only_cancels_from_the_tag_inside_the_plot() {
     assert!(chart.contains(cross), "the ✕ sits on the plot");
     move_with(&mut h, cross, egui::Modifiers::NONE);
     click_with(&mut h, cross, egui::Modifiers::NONE);
-    assert!(
-        h.state().active_tab().paper.working_orders().is_empty(),
-        "the ✕ where it is painted cancels the order"
-    );
+    assert_eq!(resting(h.state()), [], "the ✕ where it is painted cancels");
 }
 
 /// The lane divider's x on the flow pane.

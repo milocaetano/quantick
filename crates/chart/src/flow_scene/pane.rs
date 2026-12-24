@@ -105,7 +105,6 @@ pub(super) fn named_depth_layers(
         layout.on_frame(pass.frame, Some(pass.price_range)),
         pass.style,
     )
-    .with_current_book_live(pass.frame.current_book_live)
     .with_clock(pass.kept.now_ms.filter(|_| pass.tape_live))
     .heat_frame();
     let book = FlowFrame {

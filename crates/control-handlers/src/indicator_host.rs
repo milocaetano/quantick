@@ -53,7 +53,7 @@ pub trait IndicatorPickerPort {
 
 /// Indicator scripts an operator attaches and detaches.
 pub trait ScriptsPort {
-    /// Attach compiled `source` to the focused pane of the tab on screen, as
+    /// Attach loaded `source` to the focused pane of the tab on screen, as
     /// an operator's or the trader's own; answers where it landed.
     fn attach_script(&mut self, name: String, source: String, by_operator: bool) -> AttachedScript;
     /// Detach an operator-attached slot; `Ok(false)` when there was nothing

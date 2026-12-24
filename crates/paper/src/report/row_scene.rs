@@ -20,13 +20,14 @@ use quantick_appearance::scene::{
 };
 use quantick_appearance::{BOLD_STRIKE_PX, FontRole, ResolvedTheme, Token};
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use rust_decimal::Decimal;
 
 use super::fit::{FittedPieces, fit_trade_row};
 use super::layout::TRADE_LIST_COLUMNS;
 use super::ledger_rows::{ExitWords, TradeWords};
 use super::{CellInk, ReportView, SessionSource};
-use crate::format::{fmt_decimal, fmt_points, signed_figure};
+use crate::format::signed_figure;
 
 /// The size the group caption, the "show older" row and the trade list are
 /// set in, in reference points.
@@ -580,7 +581,8 @@ pub fn tiles(view: &ReportView, theme: &ResolvedTheme) -> [Tile; 3] {
         },
         Tile {
             label: "WIN RATE",
-            value: rate.map_or_else(|| "—".to_owned(), |rate| fmt_decimal(rate.round_dp(0))) + "%",
+            value: rate.map_or_else(|| "—".to_owned(), |rate| display_decimal(rate.round_dp(0)))
+                + "%",
             ink: Token::TextPrimary,
             subline: format!(
                 "{} W · {} L · {} scratch",
@@ -589,12 +591,12 @@ pub fn tiles(view: &ReportView, theme: &ResolvedTheme) -> [Tile; 3] {
         },
         Tile {
             label: "PROFIT FACTOR",
-            value: factor.map_or_else(|| "—".to_owned(), fmt_points),
+            value: factor.map_or_else(|| "—".to_owned(), display_decimal),
             ink: Token::TextPrimary,
             subline: format!(
                 "+{} / -{}",
-                fmt_points(report.gross_profit),
-                fmt_points(report.gross_loss)
+                display_decimal(report.gross_profit),
+                display_decimal(report.gross_loss)
             ),
         },
     ]

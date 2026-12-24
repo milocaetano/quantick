@@ -293,7 +293,7 @@ fn picker_active_controls_preserve_slot_actions_and_error_stale_status() {
 #[test]
 fn script_row_code_icon_opens_source_and_keys_add_or_open() {
     let scripts = [ScriptEntry {
-        name: "zz-probe.pine".into(),
+        name: "zz-probe.js".into(),
         origin: ScriptOrigin::Embedded("plot(close)"),
     }];
     let size = egui::vec2(1000.0, 700.0);
@@ -317,7 +317,7 @@ fn script_row_code_icon_opens_source_and_keys_add_or_open() {
         frame_with_entries(&mut surface, &ctx, click(at, false), size, &[], &scripts);
     let late = response.late();
     assert!(late.indicator_actions.is_empty(), "the icon adds nothing");
-    let id = "zz-probe.pine".into();
+    let id = "zz-probe.js".into();
     assert_eq!(late.hand, vec![by_hand(EditorOperation::Open { id })]);
     for (modifiers, adds) in [
         (egui::Modifiers::NONE, true),

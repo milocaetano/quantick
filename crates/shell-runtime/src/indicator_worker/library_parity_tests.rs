@@ -12,10 +12,7 @@ use quantick_stores::script_library::EMBEDDED_SCRIPTS;
 
 use crate::scripts::script_runtime;
 
-const LIBRARY: &str = concat!(
-    env!("CARGO_MANIFEST_DIR"),
-    "/../pine/tests/fixtures/library"
-);
+const LIBRARY: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/library");
 
 fn read(file: &str) -> String {
     std::fs::read_to_string(format!("{LIBRARY}/{file}")).expect("a library fixture")

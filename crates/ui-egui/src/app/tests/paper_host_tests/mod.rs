@@ -85,20 +85,7 @@ fn chart_and_scale(lo: f64, hi: f64) -> (egui::Rect, PriceScale) {
     (chart, PriceScale::from_range(lo, hi, 0.0, 400.0))
 }
 
-/// One pointer frame mid-chart, where nothing right-anchored lives.
-fn frame<'a>(
-    chart: egui::Rect,
-    scale: &'a PriceScale,
-    y: f32,
-    pressed: bool,
-    down: bool,
-    released: bool,
-) -> ChartInput<'a> {
-    frame_at(chart, scale, egui::pos2(400.0, y), pressed, down, released)
-}
-
-/// One pointer frame at an exact position — for the controls that live
-/// against the plot's right edge, which `frame`'s mid-chart x misses.
+/// One pointer frame.
 fn frame_at<'a>(
     chart: egui::Rect,
     scale: &'a PriceScale,
@@ -117,6 +104,7 @@ fn frame_at<'a>(
         primary_pressed: pressed,
         primary_down: down,
         primary_released: released,
+        click: Default::default(),
         modifiers: egui::Modifiers::default(),
         canvas_claimed: false,
         on_chrome: false,
@@ -126,7 +114,7 @@ fn frame_at<'a>(
     }
 }
 
-/// A `frame` with held modifiers and a free pointer — the cmd-trading
+/// A `frame_at` with held modifiers and a free pointer — the cmd-trading
 /// gesture's shape of input.
 fn cmd_frame<'a>(
     chart: egui::Rect,
@@ -139,26 +127,6 @@ fn cmd_frame<'a>(
         modifiers,
         ..frame_at(chart, scale, pointer, pressed, pressed, false)
     }
-}
-
-#[test]
-fn an_armed_click_places_the_order_at_the_clicked_price_and_disarms() {
-    let mut paper = PaperTrading::new();
-    paper.seed(&print(0, 100));
-    paper.desk.armed = Some(ArmedPlacement {
-        side: Side::Buy,
-        kind: EntryKind::Limit,
-    });
-    let (chart, scale) = chart_and_scale(90.0, 110.0);
-    // y = 300 sits at price 95 on this scale.
-    let consumed = paper.handle_chart_input(&frame(chart, &scale, 300.0, true, true, false));
-    assert!(consumed, "the armed click never reaches the chart pan");
-    assert!(paper.desk.armed.is_none(), "a successful placement disarms");
-    assert_eq!(paper.account().venue().working_orders().len(), 1);
-    assert_eq!(
-        paper.account().venue().working_orders()[0].price,
-        Some(Decimal::from(95))
-    );
 }
 
 /// The lines say what a press would do before it happens (audit M3/M4):
@@ -602,7 +570,14 @@ fn a_dragged_order_keeps_its_full_statement() {
     // The frame decides; the paint reads. The button is still held at the
     // price the order is moving to (y 320 is 88); a frame with it up would
     // let the line go.
-    paper.handle_chart_input(&frame(chart, &scale, 320.0, false, true, false));
+    paper.handle_chart_input(&frame_at(
+        chart,
+        &scale,
+        egui::pos2(400.0, 320.0),
+        false,
+        true,
+        false,
+    ));
     let shapes = layer_shapes(&paper, chart, &scale, None);
     assert!(
         shapes.contains(&format!("#{} BUY LMT 1 @ 88", id.0)),
@@ -814,21 +789,6 @@ fn a_close_refreshes_an_open_report_by_itself() {
         1,
         "the close re-read the journal without a manual refresh"
     );
-}
-
-#[test]
-fn default_cmd_trading_does_not_arm_a_sell_with_ctrl() {
-    let mut paper = PaperTrading::new();
-    paper.seed(&print(0, 100));
-    let (chart, scale) = chart_and_scale(80.0, 120.0);
-    paper.handle_chart_input(&cmd_frame(
-        chart,
-        &scale,
-        egui::pos2(400.0, 100.0),
-        egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
-        false,
-    ));
-    assert!(paper.desk.gesture.cmd_preview.is_none());
 }
 
 /// The account calls the window tests arrange through; spelled

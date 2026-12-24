@@ -94,7 +94,7 @@ impl BookEngine {
 /// cannot continue advertising an exact current-book preview.
 pub(super) fn forget_current_book(frame: Option<&mut Arc<VisibleOrderflow>>) {
     if let Some(frame) = frame
-        && frame.projection.cells.iter().any(|cell| cell.current_book)
+        && frame.projection.current_book.is_some()
     {
         let frame = Arc::make_mut(frame);
         let projection = Arc::make_mut(&mut frame.projection);

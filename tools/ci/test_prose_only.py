@@ -18,7 +18,7 @@ import affected_crates  # noqa: E402
 import prose_only  # noqa: E402
 
 PACKAGES = {
-    "quantick-pine": {"dir": "crates/pine", "deps": set()},
+    "quantick-indicators": {"dir": "crates/indicators", "deps": set()},
     "quantick-guards": {"dir": "crates/guards", "deps": set()},
 }
 
@@ -42,7 +42,7 @@ class Synthetic(unittest.TestCase):
         self.assertEqual(4, len(reasons))
 
     def test_any_code_path_builds(self):
-        for path in ("crates/pine/src/lib.rs", "tools/ci/prose_only.py", ".github/workflows/ci.yml",
+        for path in ("crates/indicators/src/lib.rs", "tools/ci/prose_only.py", ".github/workflows/ci.yml",
                      ".claude/hooks/full_ci.sh", "Cargo.lock", "quantick.toml"):
             with self.subTest(path=path):
                 verdict, reasons = prose_only.decide(["docs/a.md", path], PACKAGES, NOBODY)
@@ -56,22 +56,22 @@ class Synthetic(unittest.TestCase):
                 self.assertEqual("build", prose_only.decide([path], PACKAGES, NOBODY)[0])
 
     def test_a_doc_a_crate_reads_builds(self):
-        referrers = referrers_from({"docs/pine-dialect.md": ["crates/pine/tests/combined_parity.rs"]})
-        verdict, reasons = prose_only.decide(["docs/pine-dialect.md"], PACKAGES, referrers)
+        referrers = referrers_from({"docs/dialect.md": ["crates/indicators/tests/combined_parity.rs"]})
+        verdict, reasons = prose_only.decide(["docs/dialect.md"], PACKAGES, referrers)
         self.assertEqual("build", verdict)
-        self.assertIn("quantick-pine", reasons[0])
+        self.assertIn("quantick-indicators", reasons[0])
 
     def test_a_doc_only_the_gate_crate_reads_stays_prose(self):
         referrers = referrers_from({"docs/workflow/delivery.md": ["crates/guards/src/context.rs"]})
         self.assertEqual("prose", prose_only.decide(["docs/workflow/delivery.md"], PACKAGES, referrers)[0])
 
     def test_a_named_ancestor_directory_builds(self):
-        referrers = referrers_from({"docs/quality": ["crates/pine/src/lib.rs"]})
+        referrers = referrers_from({"docs/quality": ["crates/indicators/src/lib.rs"]})
         self.assertEqual("build", prose_only.decide(["docs/quality/x/y.md"], PACKAGES, referrers)[0])
 
     def test_a_reader_in_any_searched_revision_builds(self):
         head = referrers_from({})
-        merge = referrers_from({"docs/foo.md": ["crates/pine/tests/doc.rs"]})
+        merge = referrers_from({"docs/foo.md": ["crates/indicators/tests/doc.rs"]})
         either = prose_only.union_referrers([head, merge])
         self.assertEqual("prose", prose_only.decide(["docs/foo.md"], PACKAGES, head)[0])
         self.assertEqual("build", prose_only.decide(["docs/foo.md"], PACKAGES, either)[0])
@@ -91,7 +91,7 @@ class Workspace(unittest.TestCase):
         return prose_only.decide([path], self.packages, self.referrers)[0]
 
     def test_docs_a_test_reads_build(self):
-        for path in ("docs/pine-dialect.md", "docs/quality/live-envelope.md",
+        for path in ("docs/quality/live-envelope.md",
                      "docs/ui-harness/hook-prose.md"):
             with self.subTest(path=path):
                 self.assertEqual("build", self.decide(path))

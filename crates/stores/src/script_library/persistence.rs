@@ -1,7 +1,7 @@
 //! Validated, exclusive copy creation and atomic source replacement.
-use super::{ScriptDocument, ScriptLibrary, ScriptLibraryPort, ScriptOrigin};
+use super::{ScriptDocument, ScriptLibrary, ScriptLibraryPort, ScriptOrigin, is_pine};
 use crate::StoreError;
-use quantick_indicators::script_runtime::ScriptLanguage;
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, ScriptLanguage};
 use std::{
     io::{Read, Write},
     path::Path,
@@ -26,6 +26,9 @@ pub(super) fn read_source(path: &Path) -> Result<String, StoreError> {
 /// A library name: letters, digits, underscores or hyphens, then a
 /// [`ScriptLanguage`]'s lowercase extension.
 pub(super) fn validate_id(id: &str) -> Result<(), StoreError> {
+    if is_pine(id) {
+        return Err(StoreError::invalid(NOT_JAVASCRIPT));
+    }
     let suffixes = ScriptLanguage::ALL.map(|language| format!(".{}", language.extension()));
     let stem = (suffixes.iter()).find_map(|suffix| id.strip_suffix(suffix.as_str()));
     let valid = |stem: &str| {
@@ -128,7 +131,13 @@ impl ScriptLibrary {
             .entries
             .iter()
             .find(|e| e.name == document.id)
-            .ok_or_else(|| StoreError::invalid("unknown script"))?;
+            .ok_or_else(|| {
+                StoreError::invalid(if is_pine(&document.id) {
+                    NOT_JAVASCRIPT
+                } else {
+                    "unknown script"
+                })
+            })?;
         let ScriptOrigin::File(path) = &entry.origin else {
             return Err(StoreError::invalid(
                 "built-in scripts are read-only; create an editable copy",

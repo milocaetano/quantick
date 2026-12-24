@@ -51,8 +51,6 @@ pub struct RenderContext<'a> {
     /// place of a projection ([`CarriedTape::onto`]).
     pub carried: Option<&'a CarriedTape>,
     pub tape_overlay: Option<&'a Arc<TapeOverlay>>,
-    /// The frame's verdict on its current book (`VisibleOrderflow::current_book_live`).
-    pub current_book_live: bool,
     /// The market's clock while the pane's tape follows it
     /// ([`FlowFrame::now_ms`](super::heatmap::FlowFrame::now_ms)).
     pub now_ms: Option<i64>,
@@ -89,7 +87,6 @@ impl<'a> RenderContext<'a> {
             past_tape: None,
             carried: None,
             tape_overlay: None,
-            current_book_live: true,
             now_ms: None,
             painted: None,
             feed_gaps: &[],
@@ -114,14 +111,6 @@ impl<'a> RenderContext<'a> {
     #[must_use]
     pub fn with_clock(mut self, now_ms: Option<i64>) -> Self {
         self.now_ms = now_ms;
-        self
-    }
-
-    /// Whether the pane holds the frame's current book current: only then
-    /// are its rows stretched over the tape.
-    #[must_use]
-    pub fn with_current_book_live(mut self, live: bool) -> Self {
-        self.current_book_live = live;
         self
     }
 
@@ -186,7 +175,6 @@ impl<'a> RenderContext<'a> {
             projection: self.projection,
             layout: self.layout,
             style: self.style,
-            current_book_live: self.current_book_live,
             now_ms: self.now_ms,
             strip: None,
         }

@@ -15,7 +15,6 @@ const WIRE_MAY_REACH: &[&str] = &[
     "operability",
     "orderbook",
     "orderflow",
-    "pine",
     "session",
     "stores",
     "trading",

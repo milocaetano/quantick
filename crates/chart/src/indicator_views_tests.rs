@@ -97,7 +97,7 @@ const RED: Rgba8 = Rgba8::opaque(255, 0, 0);
 const BLUE: Rgba8 = Rgba8::opaque(0, 0, 255);
 
 /// A paint-only indicator: no plots at all, which is exactly the shape
-/// `force_bar.pine` has and the shape a row count derived from `columns`
+/// `force_bar.js` has and the shape a row count derived from `columns`
 /// would get wrong.
 fn paint_only(views: &mut IndicatorViews, rows: usize) -> SlotId {
     let slot = views.allocate_slot("script.force_bar");
@@ -484,17 +484,17 @@ fn an_ordinal_is_the_lowest_one_no_live_view_of_the_kind_holds() {
     assert_eq!(ordinal(&views, second), 1, "the survivor keeps its key");
     let readded = add(&mut views, "native.cvd");
     assert_eq!(ordinal(&views, readded), 0, "the re-added pane comes home");
-    let other = add(&mut views, "script.zigzag.pine");
+    let other = add(&mut views, "script.zigzag.js");
     assert_eq!(ordinal(&views, other), 0, "each kind counts its own");
 }
 
 #[test]
 fn an_unloaded_script_takes_a_titled_error_slot_of_its_script_kind() {
     let mut views = IndicatorViews::new();
-    let slot = views.show_unloaded_script("zigzag.pine", "zigzag".into(), "gone".into());
+    let slot = views.show_unloaded_script("zigzag.js", "zigzag".into(), "gone".into());
     let view = views.all().iter().find(|view| view.slot == slot);
     let view = view.expect("the failed add still takes its slot");
-    assert_eq!(&*view.kind, "script.zigzag.pine");
+    assert_eq!(&*view.kind, "script.zigzag.js");
     assert_eq!(view.descriptor.title, "zigzag");
     assert_eq!(
         view.error.as_ref().map(|error| error.message.as_str()),

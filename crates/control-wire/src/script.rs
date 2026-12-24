@@ -1,14 +1,9 @@
-//! An indicator written in conversation: compile Quantick Pine, read the
-//! diagnostics as data, attach what compiled, detach it again.
+//! An indicator written in conversation: load its JavaScript, read the
+//! diagnostics as data, attach what loaded, detach it again.
 //!
-//! This is the closed loop the plan calls the highest-value capability on its
-//! list (§PR 5b), and it is cheap because both halves already exist:
-//! `quantick_pine::compile` returns `Vec<PineError>` with a stable code, a
-//! byte span, a message and notes, and the indicator host is headless. What
-//! this module adds is refusing to render them into a string first — an agent
-//! that has to parse "line 4, column 12: …" back out of prose cannot fix its
-//! own script reliably, and a rendered error is exactly the pixels-instead-of-
-//! data failure the control plane exists to end.
+//! An error reaches the caller as data, never only as a rendered string: an
+//! agent that has to parse a position back out of prose cannot fix its own
+//! script reliably.
 
 use quantick_control::annotation::PaneSideDto;
 use quantick_control_host::authority::{
@@ -21,6 +16,9 @@ use quantick_control::{
     registry::IdempotencyPolicy,
     wire::WireU64,
 };
+
+use quantick_indicators::javascript::{JsError, JsScript, fix};
+use quantick_indicators::script_runtime::{NOT_JAVASCRIPT, ScriptRuntime, is_javascript};
 
 use schemars::JsonSchema;
 
@@ -63,9 +61,10 @@ pub const SCRIPT_PERMISSIONS: &[&str] = &[ANNOTATE_PERMISSION_ID, SCRIPT_PERMISS
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct AttachInput {
+    /// A `.js` name.
     #[schemars(length(min = 1, max = SCRIPT_NAME_MAX_BYTES))]
     pub name: String,
-    /// Quantick Pine source, exactly as a `.pine` file would hold it.
+    /// JavaScript source, as a `.js` file holds it.
     #[schemars(length(min = 1, max = SCRIPT_MAX_BYTES))]
     pub source: String,
 }
@@ -109,11 +108,11 @@ pub struct DetachResult {
     pub detached: bool,
 }
 
-/// One compile problem, as data: the stable code, the byte span, the message
+/// One load problem, as data: the stable code, the byte span, the message
 /// and the notes — never a rendered line an agent has to parse.
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct ScriptDiagnostic {
-    /// The stable `pine.*` code.
+    /// The stable `JS_*` code.
     pub code: String,
     /// First byte of the offending text.
     pub start: u32,
@@ -144,7 +143,7 @@ pub const ATTACH: Spec = Spec {
     id: ATTACH_CAPABILITY_ID,
     module: SCRIPT_MODULE_ID,
     title: "Attach a script indicator",
-    description: "Imports a TradingView indicator: compiles Quantick Pine and attaches the indicator it produces to the focused pane. A script that does not compile is refused with its diagnostics as structured data — code, span, line, column, message and notes — never as a rendered string. A .js name is refused: write JavaScript with script.api, script.check and script.save.",
+    description: "Loads a JavaScript indicator and attaches it to the focused pane without saving it; script.save keeps one in the library, and script.api answers the contract. A script that does not load is refused with its diagnostics as structured data — code, span, line, column, message and notes. A name that is not .js is refused.",
     permissions: SCRIPT_PERMISSIONS,
     stale_input_safety: SLOT_STALE,
     posture: SCRIPT,
@@ -162,50 +161,58 @@ pub const DETACH: Spec = Spec {
     pagination: None,
 };
 
-/// Compile `source` before anything touches a chart, answering the input
-/// names it declares; a script that cannot run is refused with every
-/// problem as data ([`compile_error`]).
+/// Load `source` on `runtime` before anything touches a chart, answering the
+/// input names it declares.
 ///
 /// # Errors
 ///
-/// The compile refusal, its diagnostics in the details.
-pub fn declared_inputs(source: &str, name: &str) -> Result<Vec<String>, ControlError> {
-    let compiled =
-        quantick_pine::compile(source, name).map_err(|errors| compile_error(&errors, source))?;
-    Ok(compiled
-        .inputs
-        .iter()
+/// A name that is not `.js`, no `runtime`, or the load's fault as data
+/// ([`load_error`]).
+pub fn declared_inputs(
+    runtime: Option<&'static dyn ScriptRuntime>,
+    source: &str,
+    name: &str,
+) -> Result<Vec<String>, ControlError> {
+    if !is_javascript(name) {
+        return Err(ControlError::invalid_request(NOT_JAVASCRIPT));
+    }
+    let runtime =
+        runtime.ok_or_else(|| ControlError::invalid_request("this window runs no JavaScript"))?;
+    let loaded = JsScript::load(runtime, source).map_err(|error| load_error(&error, source))?;
+    Ok((loaded.declaration().inputs.iter())
         .map(|spec| spec.name().to_owned())
         .collect())
 }
 
-/// The script editor's check of an edited buffer: the inputs it declares, or
-/// its first errors rendered as text. MCP and the window validate through this
-/// one entry, so the editor never links the compiler itself.
-pub use quantick_pine::validate as validate_script;
-
-/// Every compile problem, as data, on one refusal.
-pub fn compile_error(errors: &[quantick_pine::PineError], source: &str) -> ControlError {
-    let diagnostics = errors
-        .iter()
-        .map(|error| {
-            // Pine floors an interior byte offset to a character boundary.
-            let (line, column) = error.span.line_col(source);
-            ScriptDiagnostic {
-                code: error.code.as_str().to_owned(),
-                start: u32::try_from(error.span.start).unwrap_or(u32::MAX),
-                end: u32::try_from(error.span.end).unwrap_or(u32::MAX),
-                line: u32::try_from(line).unwrap_or(u32::MAX),
-                column: u32::try_from(column).unwrap_or(u32::MAX),
-                message: error.message.clone(),
-                notes: error.notes.clone(),
-            }
-        })
-        .collect::<Vec<_>>();
+/// Why `source` did not load, as data. The engine names a line at most, so
+/// the span is that whole line, or the whole source when it names none.
+pub fn load_error(error: &JsError, source: &str) -> ControlError {
+    let (start, text) = match error.line {
+        Some(line) => {
+            let start = (source.split_inclusive('\n').take(line.saturating_sub(1)))
+                .map(str::len)
+                .sum();
+            (
+                start,
+                source.lines().nth(line.saturating_sub(1)).unwrap_or(""),
+            )
+        }
+        None => (0, source),
+    };
+    let wire = |value: usize| u32::try_from(value).unwrap_or(u32::MAX);
+    let diagnostic = ScriptDiagnostic {
+        code: error.code.to_owned(),
+        start: wire(start),
+        end: wire(start + text.len()),
+        line: wire(error.line.unwrap_or(1)),
+        column: 1,
+        message: error.message.clone(),
+        notes: vec![format!("Fix: {}.", fix(error.code))],
+    };
     let mut control_error =
-        ControlError::known(codes::INVALID_REQUEST, "the script does not compile", false);
-    control_error.context.details = Some(json!({ "diagnostics": diagnostics }));
-    control_error.context.next_steps = vec!["Fix the reported spans and attach again.".to_owned()];
+        ControlError::known(codes::INVALID_REQUEST, "the script does not load", false);
+    control_error.context.details = Some(json!({ "diagnostics": [diagnostic] }));
+    control_error.context.next_steps = vec!["Fix the reported line and attach again.".to_owned()];
     control_error
 }
 
@@ -227,7 +234,7 @@ pub const READBACKS: &[Readback] = &[
     .replays(
         1,
         Expect::Stays,
-        r#"{"name": "keyed", "source": "//@version=5\nindicator(\"agent ema\")\nplot(close)\n"}"#,
+        r#"{"name": "keyed.js", "source": "indicator(\"agent close\");\nplot(close[0], \"close\");\n"}"#,
     ),
     journal(
         "indicator.script.detach",

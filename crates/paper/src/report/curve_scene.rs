@@ -10,12 +10,13 @@ use quantick_appearance::color::with_opacity;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, ResolvedTheme, Token};
 use quantick_engine::civil::fmt_offset_minute;
+use quantick_engine::display::display_decimal;
 use rust_decimal::Decimal;
 
 use super::ReportView;
 use super::layout::{CURVE_FILL_ALPHA, CURVE_GRID_LINE_ALPHA, CURVE_GUTTER_PX, CURVE_MAX_POINTS};
 use super::readout::EquityWalk;
-use crate::format::{fmt_decimal, fmt_points, position_word};
+use crate::format::position_word;
 
 /// The size every curve word is set in, in reference points.
 const WORD_SIZE: f32 = 10.0;
@@ -148,7 +149,8 @@ impl CurveFrame<'_> {
             let y = self.y_at(tick);
             self.prims
                 .push(ScenePrim::Segment([[left, y], [right, y]], line));
-            let text = fmt_points(Decimal::from_f64_retain(f64::from(tick)).unwrap_or_default());
+            let text =
+                display_decimal(Decimal::from_f64_retain(f64::from(tick)).unwrap_or_default());
             let at = [left - 6.0, y];
             self.word(
                 at,
@@ -274,7 +276,7 @@ impl CurveFrame<'_> {
                 view.positions.ordinal(k - 1) + 1,
                 row.symbol,
                 position_word(row.trade.side),
-                fmt_decimal(row.trade.quantity),
+                display_decimal(row.trade.quantity),
                 view.trade_text(k - 1),
             )
         };

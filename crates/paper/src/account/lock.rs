@@ -18,11 +18,11 @@
 //! and poll (`auto_flatten.rs`).
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{Bracket, ClosedTrade, OrderId, TradeMode};
 use rust_decimal::Decimal;
 
-use super::{PaperAccount, RiskRefusal};
-use crate::format::fmt_decimal;
+use super::{AccountEnv, PaperAccount, RiskRefusal};
 use crate::route::Route;
 use crate::trading_lock::{
     Entry, LockHandle, LockMarks, LockMode, LockRefusal, LockSeat, MarkBasis, MarkDisplay,
@@ -220,6 +220,33 @@ impl PaperAccount {
         )
     }
 
+    /// The size and bracket an entry at `price` goes out with, as
+    /// [`Self::place_resting`] works them out: the risk per trade or the typed
+    /// size, then the lock's trim. `None` where one of them refuses it.
+    #[must_use]
+    pub fn entry_as_sent(
+        &self,
+        side: Side,
+        price: Decimal,
+        ticket: Bracket,
+        env: &AccountEnv,
+    ) -> Option<(Decimal, Bracket)> {
+        let (state, resting) = self.risk_sized(side, price, ticket, env);
+        if state.blocks_entry(self.lock_mode()) {
+            return None;
+        }
+        let (quantity, bracket) = match state.derived_quantity() {
+            Some(quantity) => (quantity, resting),
+            None => {
+                let quantity = env.form.quantity.clone().ok()?;
+                let bracket = self.aim_bracket(side, price, quantity, ticket, env);
+                (quantity, bracket)
+            }
+        };
+        let admit = self.lock_entry(side, quantity, price, &bracket).ok()?;
+        Some((admit.quantity, bracket))
+    }
+
     /// The lock's word on moving working order `id` to `price`: judged as
     /// the entry it becomes there, its stop measured from the new price,
     /// when it would grow exposure. A working order keeps its size, so one
@@ -238,7 +265,7 @@ impl PaperAccount {
                 sentence: format!(
                     "a working order of {} is not trimmed - cancel it and place the size \
                      allowed ({})",
-                    fmt_decimal(order.quantity),
+                    display_decimal(order.quantity),
                     note.sentence,
                 ),
             }),

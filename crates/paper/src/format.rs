@@ -65,7 +65,7 @@ pub fn aim_label(
     kind: EntryKind,
     quantity: Option<Decimal>,
 ) -> String {
-    let quantity = quantity.map_or_else(|| "?".to_owned(), fmt_decimal);
+    let quantity = quantity.map_or_else(|| "?".to_owned(), display_decimal);
     let words = format!("{} {} {quantity}", side_word_upper(side), kind_word(kind));
     if route.is_broker() {
         format!("{} {words}", route.word())
@@ -106,12 +106,12 @@ pub fn order_tag_text(
 ) -> String {
     let name = order_line_name(order);
     if !expanded {
-        return format!("{name} {}", fmt_decimal(order.quantity));
+        return format!("{name} {}", display_decimal(order.quantity));
     }
     format!(
         "#{plate} {name} {} @ {}{}",
-        fmt_decimal(order.quantity),
-        fmt_decimal(shown),
+        display_decimal(order.quantity),
+        display_decimal(shown),
         cancels(order),
     )
 }
@@ -122,8 +122,8 @@ pub fn order_row_text(order: &quantick_trading::Order) -> String {
     format!(
         "{} {} @ {}{}",
         kind_short(order.kind),
-        fmt_decimal(order.quantity),
-        order.price.map_or_else(String::new, fmt_decimal),
+        display_decimal(order.quantity),
+        order.price.map_or_else(String::new, display_decimal),
         cancels(order),
     )
 }
@@ -132,7 +132,7 @@ pub fn order_row_text(order: &quantick_trading::Order) -> String {
 /// one: an order that can vanish on its own never does so unannounced.
 fn cancels(order: &quantick_trading::Order) -> String {
     order.cancel_at.map_or_else(String::new, |cancel| {
-        format!(" · cancels @ {}", fmt_decimal(cancel))
+        format!(" · cancels @ {}", display_decimal(cancel))
     })
 }
 
@@ -152,15 +152,14 @@ pub fn rung_tag_text(
     format!(
         "{} {} · {} · {}",
         leg.word(),
-        fmt_decimal(shown),
-        fmt_decimal(share),
+        display_decimal(shown),
+        display_decimal(share),
         pnl.reader.compact(pnl.symbol, points, share),
     )
 }
 
-/// A value for display: at most two places, trailing zeros stripped —
-/// prices and quantities on every paper surface, so an average price of
-/// `1.3333333333` reads `1.33`.
+/// [`display_decimal`] under its older name, kept only for the `account`,
+/// `account::venues` and `trading_lock` callers.
 pub fn fmt_decimal(value: Decimal) -> String {
     display_decimal(value)
 }
@@ -171,18 +170,13 @@ pub fn fmt_exact(value: Decimal) -> String {
     value.normalize().to_string()
 }
 
-/// Points rounded for display (the stored value stays exact).
-pub fn fmt_points(value: Decimal) -> String {
-    fmt_decimal(value)
-}
-
 /// Signed points: an explicit `+` on gains so a green `12` can never be
 /// misread as a count.
 pub fn fmt_signed_points(value: Decimal) -> String {
     if value > Decimal::ZERO {
-        format!("+{}", fmt_points(value))
+        format!("+{}", display_decimal(value))
     } else {
-        fmt_points(value)
+        display_decimal(value)
     }
 }
 
@@ -263,7 +257,7 @@ pub fn caret_text(summary: &PositionSummary, drift: EntryDrift) -> Option<String
     };
     Some(format!(
         "entry {} {word} the view",
-        fmt_decimal(summary.avg_price)
+        display_decimal(summary.avg_price)
     ))
 }
 
@@ -273,14 +267,14 @@ pub fn close_hover(summary: &PositionSummary) -> String {
     format!(
         "exit the {} {} at the next print (market)",
         position_word(summary.side),
-        fmt_decimal(summary.quantity)
+        display_decimal(summary.quantity)
     )
 }
 
 /// The HUD Reverse button's hover: the position it closes and the one it opens.
 #[must_use]
 pub fn reverse_hover(summary: &PositionSummary) -> String {
-    let qty = fmt_decimal(summary.quantity);
+    let qty = display_decimal(summary.quantity);
     format!(
         "close the {} {qty} and open {} {qty} at the next print",
         position_word(summary.side),

@@ -375,6 +375,7 @@ mod cases {
                 primary_pressed: pressed,
                 primary_down: pressed,
                 primary_released: !pressed,
+                click: Default::default(),
                 modifiers: Default::default(),
                 canvas_claimed: false,
                 on_chrome: false,

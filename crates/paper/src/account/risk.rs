@@ -6,13 +6,13 @@
 //! reaches a venue or draws; placement is [`super::orders`].
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{
     Bracket, Currency, InstrumentMoney, Money, OcoId, OrderIntent, OrderRole, Position,
 };
 use rust_decimal::Decimal;
 
 use super::{AccountEnv, PaperAccount};
-use crate::format::fmt_decimal;
 use crate::pnl::{PnlBook, PnlSettings};
 use crate::risk_sizing::{self, Capital, InstrumentBook, RiskSettings};
 use crate::route::Route;
@@ -39,9 +39,9 @@ impl RiskRefusal {
         match self {
             Self::OverBudget { risk, budget } => format!(
                 "this order risks {} {} - over your {} {} risk per trade. Raise the risk, or set the trading lock to warn.",
-                crate::format::fmt_decimal(risk.amount),
+                display_decimal(risk.amount),
                 risk.currency.code(),
-                crate::format::fmt_decimal(budget.amount),
+                display_decimal(budget.amount),
                 budget.currency.code(),
             ),
             Self::InAnotherCurrency { budget, instrument } => format!(
@@ -398,7 +398,7 @@ impl PaperAccount {
         let unit = self
             .symbol_money()
             .map_or(Decimal::ONE, |money| money.size_step);
-        fmt_decimal(notches.saturating_mul(unit))
+        display_decimal(notches.saturating_mul(unit))
     }
 }
 /// The step a notch walks when the trader has named none, as a fraction of
