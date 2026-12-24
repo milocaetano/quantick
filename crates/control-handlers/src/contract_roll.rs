@@ -140,7 +140,8 @@ fn resolve<H: MarketTabHost + ?Sized>(
     if !feed_offers(host.config(), feed_id, Some(&next)) {
         return Err(RollRefusal::TargetNotOffered);
     }
-    if host.open_tab(index).is_some_and(|tab| tab.paper_open()) {
+    let tab = host.open_tab(index);
+    if tab.is_some_and(|tab| tab.paper_open() || tab.leave_block().is_some()) {
         return Err(RollRefusal::PaperNotFlat);
     }
     if host.drawing_gesture_on(feed_id, symbol, &next) {

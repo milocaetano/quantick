@@ -11,6 +11,7 @@ use quantick_broker_mt5::machine::{LINK_DOWN, NO_CLOCK, STALE_AFTER_MS};
 use quantick_engine::{Side, Trade};
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use support::{MAGIC, Snapshot, connected, dec, notices, only, position, reply};
 
@@ -97,9 +98,13 @@ fn a_silence_declared_loss_abandons_every_unanswered_request() {
         vec![
             VenueNotice::LinkLost,
             VenueNotice::OutcomeUnknown {
+                request: VenueRequest::Submit,
                 id: Some(placed.id)
             },
-            VenueNotice::OutcomeUnknown { id: None },
+            VenueNotice::OutcomeUnknown {
+                request: VenueRequest::Close,
+                id: None
+            },
         ]
     );
     assert_eq!(venue.in_flight(), 0, "nothing is waited for any more");

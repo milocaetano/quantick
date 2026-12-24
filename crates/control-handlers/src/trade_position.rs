@@ -20,7 +20,6 @@ use quantick_control::registry::RegistryError;
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_host::authority::{Spec, TRADE_MODULE_ID, TRADE_PERMISSION_ID};
 use quantick_operability::{Mapping, Source, UiBehaviour};
-use quantick_paper::PaperAccount;
 use quantick_session::paper::{
     CANCEL_ALL_EVENT_KIND, CLOSE_EVENT_KIND, CancelAllInput, ClosePositionInput,
     PROTECT_EVENT_KIND, ProtectInput, TradeCommand, TradeRefusal, TradeResult,
@@ -50,18 +49,19 @@ pub fn cancel_all() -> Invoke {
     Invoke::new(CANCEL_ALL_COMMAND, &CancelAllInput {})
 }
 
-/// Run the command `state` reads off the active desk's account, refusing
-/// what the tab refused, and answer what the desk shows after it.
+/// Run `command` on the active desk, refusing what the tab refused, and
+/// answer what the desk shows after it. The desk reads the account, not the
+/// caller: while the broker venue is away it would read flat.
 fn run<E: ToString>(
     paper: &mut dyn PaperOwner,
     actor: &ActorContext,
-    state: impl FnOnce(&PaperAccount) -> Result<TradeCommand, E>,
+    command: Result<TradeCommand, E>,
 ) -> Result<TradeResult, ControlError> {
     // A broker order from anyone but the trader's hand is the config's to
     // allow, an exit included: the route's rule, not this family's.
     crate::trade_account::write_allowed(paper, actor)?;
     let desk = paper.active_desk_mut().ok_or_else(no_chart_open)?;
-    let command = state(desk.account()).map_err(crate::invalid)?;
+    let command = command.map_err(crate::invalid)?;
     let outcome = desk.execute_as(command, crate::trade_account::origin_of(actor));
     if let Some(refusal) = outcome.refusal {
         return Err(match refusal {
@@ -123,9 +123,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ClosePosition {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
-        run(&mut *host.lend(), cx.actor, |_| {
-            TradeCommand::try_from(input)
-        })
+        run(&mut *host.lend(), cx.actor, TradeCommand::try_from(input))
     }
 
     fn entry(asked: Value, answer: &Value) -> Value {
@@ -162,9 +160,8 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for ProtectPosition {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
-        run(&mut *host.lend(), cx.actor, |account| {
-            TradeCommand::try_from((input, account))
-        })
+        let command = Ok::<_, String>(TradeCommand::Protect(Box::new(input)));
+        run(&mut *host.lend(), cx.actor, command)
     }
 
     fn entry(asked: Value, answer: &Value) -> Value {
@@ -204,9 +201,7 @@ impl<H: Lend<Paper> + ?Sized> Call<H> for CancelAllOrders {
         host: &mut H,
         cx: &mut CallCx<'_, A>,
     ) -> Result<TradeResult, ControlError> {
-        run(&mut *host.lend(), cx.actor, |_| {
-            TradeCommand::try_from(input)
-        })
+        run(&mut *host.lend(), cx.actor, TradeCommand::try_from(input))
     }
 
     fn entry(asked: Value, answer: &Value) -> Value {
