@@ -235,7 +235,7 @@ impl Desk {
             | VenueEvent::Rejected(RejectReason::Unclear { request, .. }) => {
                 matches!(request, VenueRequest::Close | VenueRequest::Cancel)
             }
-            VenueEvent::Notice(VenueNotice::ExitDropped) => true,
+            VenueEvent::Notice(VenueNotice::ExitDropped | VenueNotice::ExitCut { .. }) => true,
             _ => false,
         };
         self.close_refused() || self.said_changing() || self.said.iter().any(of_exit)

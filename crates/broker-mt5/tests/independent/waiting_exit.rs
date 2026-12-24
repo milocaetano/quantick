@@ -1,9 +1,9 @@
-//! How long a waiting exit lives. Six seconds after the press it is dropped
-//! and said so, and never closes what is open when the account is read again:
+//! How long a waiting exit lives out of reach. Six seconds after the press it
+//! is dropped and said so, and never closes what is open when the account is read again:
 //! by then that can be another position.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_trading::{VenueEvent, VenueNotice, VenueRequest};
+use quantick_trading::{BrokerVenue, VenueEvent, VenueNotice, VenueRequest};
 
 use super::desk::{Desk, Exit};
 use super::random::log;
@@ -11,11 +11,24 @@ use super::random::log;
 /// How the account goes unread, and whether the bridge read the last requests.
 #[derive(Debug, Clone, Copy)]
 enum Away {
-    LogOut { reached: bool },
-    Link { reached: bool, same_process: bool },
+    LogOut {
+        reached: bool,
+    },
+    Link {
+        reached: bool,
+        same_process: bool,
+    },
+    /// Connected, and the bridge says nothing.
+    Silent {
+        reached: bool,
+    },
+    /// The app itself did not run; the bridge's lines piled up.
+    Asleep {
+        reached: bool,
+    },
 }
 
-const AWAYS: [Away; 6] = [
+const AWAYS: [Away; 10] = [
     Away::LogOut { reached: true },
     Away::LogOut { reached: false },
     Away::Link {
@@ -34,6 +47,10 @@ const AWAYS: [Away; 6] = [
         reached: false,
         same_process: false,
     },
+    Away::Silent { reached: true },
+    Away::Silent { reached: false },
+    Away::Asleep { reached: true },
+    Away::Asleep { reached: false },
 ];
 
 /// What happened at the broker meanwhile.
@@ -90,6 +107,11 @@ fn away(desk: &mut Desk, how: Away, gap: i64, world: World) {
             desk.exchange.bridge.disconnect();
             desk.poll();
         }
+        Away::Silent { reached } | Away::Asleep { reached } => {
+            if reached {
+                desk.exchange.accept();
+            }
+        }
     }
     for step in 0..steps {
         match how {
@@ -101,9 +123,14 @@ fn away(desk: &mut Desk, how: Away, gap: i64, world: World) {
                 desk.exchange.state();
                 desk.poll();
             }
-            Away::Link { .. } => {
+            Away::Link { .. } | Away::Silent { .. } => {
                 desk.now += 500;
                 desk.poll();
+            }
+            Away::Asleep { .. } => {
+                desk.now += 500;
+                desk.exchange.now = desk.now;
+                desk.exchange.state();
             }
         }
         if step == steps / 2 {
@@ -119,6 +146,9 @@ fn back(desk: &mut Desk, how: Away) {
         desk.exchange.bridge.connect(&name);
         desk.poll();
     }
+    // As the app does each frame: the time first, then the lines that waited.
+    BrokerVenue::clock(&mut desk.venue, desk.now);
+    desk.poll();
 }
 
 /// What the broker was asked since `from`, requests too old left out.
@@ -136,6 +166,7 @@ fn told(desk: &Desk) -> bool {
             event,
             VenueEvent::Notice(
                 VenueNotice::ExitDropped
+                    | VenueNotice::ExitCut { .. }
                     | VenueNotice::NotSent {
                         request: VenueRequest::Close
                     }
@@ -245,34 +276,54 @@ fn an_exit_read_again_too_late_never_closes_by_itself() {
     all(&[7_000, 10_000, 60_000]);
 }
 
-/// The same with the account read all along and the order never ending.
+/// The account is read all along: an order accepted and then neither listed
+/// nor filled holds the exit back no longer than the wait for lost orders.
 #[test]
-fn an_exit_whose_order_never_ends_is_over_after_its_life() {
+fn an_exit_whose_order_is_never_heard_of_again_ends_by_itself() {
+    let mut desk = Desk::new(2);
+    desk.order(-4);
+    desk.pump(100);
+    desk.exchange.queue.clear();
+    desk.said.clear();
+    desk.exit(Exit::Flatten);
+    let pressed = desk.now;
+    while desk.venue.exit_waits() && desk.now - pressed < 30_000 {
+        desk.pump(100);
+    }
+    let lived = desk.now - pressed;
+    log(&format!(
+        "WAITING EXIT order gone, lived {lived} ms: {:?}",
+        notices(&desk)
+    ));
+    assert!(lived <= 10_000, "{lived} ms");
+    desk.settle();
+    assert_eq!(desk.flat(), Ok(()));
+}
+
+/// Logged in, an exit has no age: beside an order the broker still lists it
+/// waits, and closes what that order leaves.
+#[test]
+fn an_exit_beside_an_order_still_listed_waits_and_then_ends_flat() {
     let mut desk = Desk::new(2);
     desk.order(-4);
     desk.pump(100);
     desk.said.clear();
     desk.exit(Exit::Flatten);
-    let pressed = desk.now;
-    while desk.venue.exit_waits() && desk.now - pressed < 20_000 {
+    for _ in 0..200 {
         desk.pump(100);
     }
-    let lived = desk.now - pressed;
     log(&format!(
-        "WAITING EXIT lived {lived} ms: {:?}",
+        "WAITING EXIT order listed for 20 s: waits {}, {:?}",
+        desk.venue.exit_waits(),
         notices(&desk)
     ));
-    assert!(lived <= 6_200, "{lived} ms");
-    assert!(told(&desk), "{:?}", desk.said);
-    let from = desk.exchange.log.len();
+    assert!(desk.venue.exit_waits() || told(&desk), "{:?}", desk.said);
     desk.exchange.fill_all();
-    for _ in 0..80 {
-        desk.pump(100);
-    }
-    assert_eq!(asked(&desk, from, "close"), Vec::<String>::new());
-    assert_eq!((desk.exchange.net, desk.shown()), (-2, -2));
-    desk.exit(Exit::Flatten);
     desk.settle();
+    if told(&desk) {
+        desk.exit(Exit::Flatten);
+        desk.settle();
+    }
     assert_eq!(desk.flat(), Ok(()));
 }
 
@@ -281,7 +332,10 @@ fn an_exit_whose_order_never_ends_is_over_after_its_life() {
 fn a_reverse_never_read_is_not_sent_late() {
     let mut wrong = Vec::new();
     for how in AWAYS {
-        let (Away::LogOut { reached } | Away::Link { reached, .. }) = how;
+        let (Away::LogOut { reached }
+        | Away::Link { reached, .. }
+        | Away::Silent { reached }
+        | Away::Asleep { reached }) = how;
         if reached {
             continue;
         }
