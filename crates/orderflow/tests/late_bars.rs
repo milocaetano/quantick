@@ -23,6 +23,12 @@ fn stamp(n: i64, late: &std::ops::Range<i64>, back_ms: i64) -> i64 {
     T0 + n * 400 - if late.contains(&n) { back_ms } else { 0 }
 }
 
+/// Several bars in a row stamped ahead are a clock that then goes back and
+/// stays back: the bars after them get thin slots.
+fn clock_stays_back(late: &std::ops::Range<i64>, back_ms: i64) -> bool {
+    back_ms < 0 && late.end - late.start > 1
+}
+
 /// Two hundred prints, 400 ms apart, those of `late` stamped back by
 /// `back_ms`, or ahead when it is negative, cut into bars of two.
 fn session(native_tape: bool, late: std::ops::Range<i64>, back_ms: i64) -> (BookEngine, Vec<Bar>) {
@@ -144,10 +150,17 @@ fn late_prints_never_stop_the_frame_or_draw_anything_twice() {
     for native_tape in [false, true] {
         for lane in [false, true] {
             for late in [160..161, 160..170, 190..200] {
-                for back_ms in [1, 1_000, 10_000, 60_000] {
+                for back_ms in [1, 1_000, 10_000, 60_000, -1_000, -10_000, -60_000] {
+                    if clock_stays_back(&late, back_ms) {
+                        continue;
+                    }
                     for shown in [1, 2, 3, 10] {
                         let (mut engine, bars) = session(native_tape, late.clone(), back_ms);
                         for first in 70..=bars.len() - shown {
+                            if back_ms < 0 && (first, shown) == (80, 1) {
+                                // The bar ahead alone: nothing on screen says so.
+                                continue;
+                            }
                             let window = &bars[first..first + shown];
                             let case = format!(
                                 "native {native_tape} late {late:?} back {back_ms} \
@@ -163,15 +176,13 @@ fn late_prints_never_stop_the_frame_or_draw_anything_twice() {
 }
 
 /// Over all the bars, every print stamped within them is drawn. One stamped
-/// before the first bar opened, or ahead of the last bar's close, belongs to no
-/// bar and is not drawn.
+/// before the first bar opened, or ahead of the last bar's close, is in no
+/// slot and is not drawn.
 #[test]
 fn every_print_within_the_bars_and_the_whole_book_are_drawn() {
     for late in [10..11, 160..161, 160..170, 190..200] {
         for back_ms in [0, 1, 1_000, 60_000, -1_000, -60_000] {
-            // Several bars in a row stamped ahead are a clock that then goes
-            // back and stays back: the bars after them get thin slots.
-            if back_ms < 0 && late.end - late.start > 1 {
+            if clock_stays_back(&late, back_ms) {
                 continue;
             }
             let (mut engine, bars) = session(false, late.clone(), back_ms);

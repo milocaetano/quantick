@@ -116,7 +116,7 @@ type Spans = &'static [(i64, i64)];
 
 #[test]
 fn a_bar_out_of_order_fits_between_its_neighbours() {
-    let cases: [(&str, Spans, Spans); 5] = [
+    let cases: [(&str, Spans, Spans); 7] = [
         (
             "late",
             &[(100, 190), (200, 290), (150, 390), (400, 490)],
@@ -133,19 +133,29 @@ fn a_bar_out_of_order_fits_between_its_neighbours() {
             &[(100, 200), (200, 290), (290, 291), (290, 400)],
         ),
         (
+            "the first bar ahead: every bar after it keeps its times",
+            &[(9_000, 9_000), (100, 190), (200, 290), (300, 390)],
+            &[(100, 101), (100, 200), (200, 300), (300, 390)],
+        ),
+        (
+            "a late bar second: the first keeps its open",
+            &[(200, 290), (150, 390), (400, 490)],
+            &[(200, 290), (290, 400), (400, 490)],
+        ),
+        (
             "a clock that steps back and stays: thin slots until it catches up",
-            &[(9_000, 9_090), (100, 190), (200, 290), (300, 390)],
+            &[(9_000, 9_090), (9_100, 9_190), (100, 190), (200, 290)],
             &[
-                (9_000, 9_090),
-                (9_090, 9_091),
-                (9_091, 9_092),
-                (9_092, 9_093),
+                (9_000, 9_100),
+                (9_100, 9_190),
+                (9_190, 9_191),
+                (9_191, 9_192),
             ],
         ),
         (
             "the stamps of the panic seen in the book worker",
             &[(12_300, 12_300), (1_400, 1_400)],
-            &[(12_300, 12_301), (12_301, 12_302)],
+            &[(1_400, 1_401), (1_400, 1_401)],
         ),
     ];
     for (case, stamps, expected) in cases {

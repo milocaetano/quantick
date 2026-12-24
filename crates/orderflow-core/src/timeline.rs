@@ -117,25 +117,35 @@ impl LiveEdge {
 }
 
 /// When each bar's slot starts, in time order: at its open, unless the bar is
-/// out of time order. A late one opens before the slot ahead of it; one
-/// stamped ahead opens after the next bar does, though the next opens once the
-/// bar before both closed. Such a bar starts once the bar before it closed, by
-/// the next bar's open, so it squeezes no bar after it.
+/// out of time order.
+///
+/// A late bar opens before the slot ahead of it. A bar stamped ahead opens
+/// after the next one does; the bar before it, or for the first bar the third,
+/// tells it from a good bar with a late one behind it. Either starts once the
+/// bar before it closed, but by the next bar's open: the bars after it keep
+/// their slots.
 fn slot_starts(bars: &[&Bar]) -> Vec<i64> {
     let mut starts: Vec<i64> = Vec::with_capacity(bars.len());
     // When the bar before closed, on its slot's clock.
     let mut closed_ms = 0;
     for (offset, bar) in bars.iter().enumerate() {
         let (mut start_ms, mut close_ms) = (bar.open_time, bar.close_time);
-        if let Some(&before_ms) = starts.last() {
-            let next =
-                (bars.get(offset + 1).map(|next| next.open_time)).filter(|&next| next > before_ms);
-            let ahead = next.is_some_and(|next| next < start_ms && next >= closed_ms);
-            if start_ms < before_ms || ahead {
-                let by_next = |ms: i64| next.map_or(ms, |next| ms.min(next));
-                start_ms = by_next(closed_ms.max(before_ms.saturating_add(1)));
-                close_ms = by_next(close_ms.max(start_ms));
-            }
+        let before = starts.last().copied();
+        let next = (bars.get(offset + 1).map(|next| next.open_time))
+            .filter(|&next| before.is_none_or(|before| next > before));
+        let late = before.is_some_and(|before| start_ms < before);
+        let ahead = next.is_some_and(|next| {
+            next < start_ms
+                && match before {
+                    Some(_) => next >= closed_ms,
+                    None => (bars.get(2)).is_none_or(|third| third.open_time < start_ms),
+                }
+        });
+        if late || ahead {
+            let by_next = |ms: i64| next.map_or(ms, |next| ms.min(next));
+            let after = before.map(|before| closed_ms.max(before.saturating_add(1)));
+            start_ms = by_next(after.unwrap_or(start_ms));
+            close_ms = by_next(close_ms.max(start_ms));
         }
         closed_ms = close_ms;
         starts.push(start_ms);
