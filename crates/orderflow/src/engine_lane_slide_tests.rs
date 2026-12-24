@@ -115,8 +115,8 @@ fn a_clock_slide_rebuilds_the_live_half_only_for_new_data() {
 /// the lane as segments, every position rounded to `1e-9` of the frame.
 fn painted(frame: &VisibleOrderflow, edge: Option<LiveEdge>) -> Vec<String> {
     let projection = &frame.projection;
-    let map = MarketTransform::on_clock(projection, edge, frame.slot_count)
-        .carrying_to_now(projection, true);
+    let map =
+        MarketTransform::on_clock(projection, edge, frame.slot_count).carrying_to_now(projection);
     let q = |x: f64| (x * 1e9).round() as i64;
     let opening = (frame.slot_count - 1) as f64 / frame.slot_count as f64;
     let mut drawn: Vec<String> = projection

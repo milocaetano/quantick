@@ -215,6 +215,27 @@ fn ordinary_lane_opening_never_stretches_old_depth_across_forward_space() {
     }
 }
 
+/// A band that begins exactly at the tape's opening is the tape's at every
+/// count of slots: `1 - 1/7` lies past `6/7`, and a band taken for a candle's
+/// there was painted over the strip as well.
+#[test]
+fn a_band_from_the_tapes_opening_stays_on_the_tape_at_every_slot_count() {
+    let chart = rect(0.0, 0.0, 1000.0, 100.0);
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-160.0, 500);
+    for slots in 2..=400_usize {
+        let layout = ProjectedLayout::new(chart, &viewport, 500, 500 - slots, slots, 300.0);
+        let divider = layout.lane_left_x().unwrap();
+        let opening = (slots - 1) as f64 / slots as f64;
+        let band = layout.band(opening, 1.0, 0.2, 0.3, 1.0);
+        assert!(
+            band.left >= divider - 0.01,
+            "{slots} slots: the band starts at {}, left of the divider {divider}",
+            band.left
+        );
+    }
+}
+
 /// A live strip on the candles' side of the divider: the candles' pane, and every
 /// bar mapped into it, ends where the strip starts; the tape still opens on the
 /// divider, as wide as it was.

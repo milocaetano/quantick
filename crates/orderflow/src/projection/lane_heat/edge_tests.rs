@@ -1,6 +1,5 @@
 //! The tape's insets at every bubble size the trader can reach, in every
-//! state the tape is drawn in: live at its edge, live with a book that is no
-//! longer current, and held in the past. Each edge of the lane is covered by
+//! state the tape is drawn in: live at its edge, and held in the past. Each edge of the lane is covered by
 //! recorded depth or by a labelled gap, never left a dark strip.
 
 use super::lead_tests::{
@@ -11,7 +10,7 @@ use super::*;
 use crate::config::{BubbleScaleTarget, MAX_BUBBLE_DISPLAY_SCALE, MAX_BUBBLE_MAX_RADIUS};
 use crate::projection::{
     BOOK_BEYOND_LEAD, BOOK_NOT_CURRENT, DotRungMemory, HeatmapProjection, PaneGeometry,
-    TapeHorizontalGeometry, project_past_heat, stale_book_gap,
+    TapeHorizontalGeometry, project_past_heat,
 };
 use crate::{DisplayGrouping, HeatmapConfig};
 
@@ -120,7 +119,7 @@ fn the_live_tape_covers_both_edges_at_every_size() {
             let (lead_ms, capped) = lead_at(&config, width);
             let timeline = timeline(lead_ms).with_lane_lead_capped(capped);
             let regions = timeline.region_count();
-            let (cells, _, source) = project_lane_heat(&history, &timeline, prices(), grouping());
+            let (cells, _, _) = project_lane_heat(&history, &timeline, prices(), grouping());
             let gaps = lead_gaps(&history, &timeline);
             let mut live = book(painted(geometry, &cells, regions, true));
             live.extend(gap_px(geometry, &gaps, regions));
@@ -134,21 +133,92 @@ fn the_live_tape_covers_both_edges_at_every_size() {
             if width >= 310.0 {
                 assert_eq!(left, Some(None), "{case}: the lead reads depth there");
             }
+        }
+    }
+}
 
-            // The same frame drawn once its book is no longer current.
+/// A book quiet for longer than the window and its lead: the walls still
+/// cover the tape from its left edge to its right, inset and all, with no
+/// hole where the last update fell out of the window. Nor does one open
+/// while the clock alone moves the frame, up to the second a frame is reused
+/// for, its last update crossing the opening on the way.
+#[test]
+fn a_quiet_book_leaves_no_hole_on_the_tape_or_its_inset() {
+    let quiet = [
+        WINDOW_MS / 2,
+        WINDOW_MS - 10,
+        WINDOW_MS + 50,
+        4 * WINDOW_MS,
+        3_600_000,
+    ];
+    for (max_radius, gain) in SIZES {
+        for (width, quiet_ms) in WIDTHS
+            .into_iter()
+            .flat_map(|width| quiet.map(|ms| (width, ms)))
+        {
+            let config = sized(max_radius, gain);
+            let geometry =
+                TapeHorizontalGeometry::from_config(&config, width, LANE_HEIGHT_PX).unwrap();
+            let history = history_from(RECORDED_FROM_MS, config.clone());
+            let (lead_ms, capped) = lead_at(&config, width);
+            let now_ms = LATEST_BOOK_MS + quiet_ms;
+            let bar = quantick_engine::Bar {
+                open_time: 0,
+                close_time: now_ms,
+                open: 100.into(),
+                high: 101.into(),
+                low: 99.into(),
+                close: 100.into(),
+                buy_volume: Decimal::ONE,
+                sell_volume: Decimal::ONE,
+                trade_count: 2,
+            };
+            let edge = crate::LiveEdge::new(now_ms, WINDOW_MS);
+            let timeline = BarTimeline::from_bars(0, &[bar], None, Some(edge))
+                .with_full_lane_coverage()
+                .with_lane_lead_ms(lead_ms)
+                .with_lane_lead_capped(capped);
+            let regions = timeline.region_count();
             let mut projection = HeatmapProjection::empty(true, grouping());
-            projection.current_book = source;
-            let stale = stale_book_gap(&projection, false);
-            assert!(stale_book_gap(&projection, true).is_none());
-            let mut held_back = book(painted(geometry, &cells, regions, false));
-            held_back.extend(gap_px(geometry, &gaps, regions));
-            held_back.extend(gap_px(geometry, stale.as_slice(), regions));
-            let (_, right) = edges(&held_back, width);
-            assert_eq!(
-                right,
-                Some(Some(BOOK_NOT_CURRENT.to_owned())),
-                "{case}: no stale book is carried past NOW, and the inset says so"
-            );
+            projection.lane_ms = timeline.lane_bounds_ms();
+            projection.live_now_x = Some(1.0);
+            let (cells, _, _) = project_lane_heat(&history, &timeline, prices(), grouping());
+            let gaps = lead_gaps(&history, &timeline);
+            for moved_ms in [0, 1, 16, 250, 999, 1_000] {
+                let case = format!(
+                    "radius {max_radius} x{gain}, {width} px, {quiet_ms} ms quiet, \
+                     the clock {moved_ms} ms on"
+                );
+                let painted_at = crate::LiveEdge::new(now_ms + moved_ms, WINDOW_MS);
+                let map = crate::projection::MarketTransform::on_clock(
+                    &projection,
+                    Some(painted_at),
+                    regions,
+                )
+                .carrying_to_now(&projection);
+                let wall: Vec<_> = (cells.iter())
+                    .filter(|cell| cell.price_bucket == Decimal::from(95))
+                    .filter_map(|cell| map.cell_on(cell, true))
+                    .map(std::borrow::Cow::into_owned)
+                    .collect();
+                let moved: Vec<_> = (gaps.iter())
+                    .filter_map(|gap| map.gap(std::borrow::Cow::Borrowed(gap)))
+                    .map(std::borrow::Cow::into_owned)
+                    .collect();
+                let mut marks = book(painted(geometry, &wall, regions, true));
+                marks.extend(gap_px(geometry, &moved, regions));
+                marks.retain(|((x0, x1), _)| x1 > x0);
+                marks.sort_by(|a, b| a.0.0.total_cmp(&b.0.0));
+                let mut reached = 0.0_f32;
+                for ((x0, x1), _) in &marks {
+                    assert!(
+                        *x0 <= reached + 0.5,
+                        "{case}: bare from {reached} to {x0} px"
+                    );
+                    reached = reached.max(*x1);
+                }
+                assert!(reached >= width - 0.5, "{case}: bare from {reached} px on");
+            }
         }
     }
 }

@@ -246,9 +246,6 @@ pub struct HeatmapConfig {
     pub liquidity_correlation_ms: i64,
     /// Whether the renderer should show its visual legend.
     pub show_legend: bool,
-    /// Retired with the book's badge: nothing reads it. Kept so a stored asset
-    /// written while it was a setting still parses.
-    pub show_status_badge: bool,
     pub palette: theme::PaletteChoice,
     /// Maximum number of closed RLE runs retained. Active levels are separate.
     pub max_history_runs: usize,
@@ -303,7 +300,6 @@ impl Default for HeatmapConfig {
             min_unattributed_pull_share: 0.25,
             liquidity_correlation_ms: capture.liquidity_correlation_ms,
             show_legend: true,
-            show_status_badge: true,
             palette: theme::PaletteChoice::Inherited,
             max_history_runs: capture.max_history_runs,
             max_history_bytes: capture.max_history_bytes,

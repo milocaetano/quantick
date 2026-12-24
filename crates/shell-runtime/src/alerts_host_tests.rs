@@ -192,8 +192,7 @@ fn a_dense_tape_that_fires_nothing_allocates_nothing() {
     );
 }
 
-/// An armed JavaScript alarm's ring takes the indicators' script-alarm path:
-/// the frame records it in the script history, answers it for the journal,
+/// An armed JavaScript alarm's ring: the frame records it in the script history, answers it for the journal,
 /// toasts it with the tab's market and sounds once.
 #[test]
 fn an_armed_script_ring_reaches_the_history_the_journal_and_a_toast() {
