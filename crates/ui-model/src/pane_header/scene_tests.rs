@@ -112,7 +112,7 @@ fn bars_control_double_strikes_at_rest_and_single_strikes_while_rebuilding() {
 
 #[test]
 fn bare_key_emits_well_and_centred_glyph() {
-    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, None, 1.0);
+    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", true, false, false, 1.0);
     assert_golden(
         &prims,
         &[
@@ -121,6 +121,22 @@ fn bare_key_emits_well_and_centred_glyph() {
             "text \"B\" 112,15 Centre Body@14 FlowKeyUpInk*1",
         ],
     );
+}
+
+#[test]
+fn a_lit_bare_key_wears_the_lamps_yellow_and_a_glow() {
+    let yellow = |alpha| Ink::Rgba(rgba_unmultiplied(0xff, 0xc8, 0x3d, alpha));
+    let prims = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, true, 1.0);
+    assert_eq!(
+        prims[..2],
+        [
+            ScenePrim::Circle([112.0, 15.0], 10.0, yellow(20)),
+            ScenePrim::Circle([112.0, 15.0], 8.5, yellow(51)),
+        ]
+    );
+    assert_golden(&prims[2..], &["text \"B\" 112,15 Centre Body@14 #ffc83dff"]);
+    let unlit = bare_key([100.0, 4.0, 124.0, 26.0], "B", false, false, false, 1.0);
+    assert_golden(&unlit, &["text \"B\" 112,15 Centre Body@14 FlowGearInk*1"]);
 }
 
 #[test]

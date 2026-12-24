@@ -22,7 +22,8 @@ const LAMP_PLATE: [u8; 3] = [0xee, 0xf0, 0xf3];
 const LAMP_EDGE: [u8; 3] = [0x4a, 0x51, 0x5c];
 const LAMP_PLATE_LIT: [u8; 3] = [0xff, 0xf6, 0xda];
 const LAMP_EDGE_LIT: [u8; 3] = [0xb8, 0x7a, 0x00];
-const LAMP_LIT: [u8; 3] = [0xff, 0xc8, 0x3d];
+/// The lit lamp's yellow, the same on the page and on the band's small key.
+pub const LAMP_LIT: [u8; 3] = [0xff, 0xc8, 0x3d];
 const LAMP_LINE_PX: f32 = 2.6;
 /// The steps a colour look's ramp is drawn in.
 const RAMP_STEPS: f32 = 8.0;

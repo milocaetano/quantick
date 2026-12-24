@@ -6,7 +6,7 @@
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
-use quantick_appearance::{FontRole, Token, scene::TextMeasure};
+use quantick_appearance::{FontRole, scene::TextMeasure};
 use quantick_chart::flow_band::{
     DOCKED_CAPSULE_HEIGHT_PX, DOCKED_SLOT_HEIGHT_PX, FRAME_PX, SIDE_GAP_PX, SIDE_PAD_RIGHT_PX,
     SideWidths, WINDOW_SELECTOR_HINT, docked_capsule_corner, docked_slot_origin, side_fit,
@@ -433,9 +433,8 @@ fn ground_lamp(
 ) {
     let id = ui.scope_id().with(("pane_ground_lamp", salt));
     let glyph = [icons::LIGHTBULB, icons::LIGHTBULB_FILAMENT][usize::from(on)];
-    let lit = on.then_some(Token::FlowBulbLit);
     let control = HeaderControl::Settings(PanelControl::Lights);
-    let response = bare_key(ui, (rect, id), (glyph, false, lit), control, painted);
+    let response = bare_key(ui, (rect, id), (glyph, false, on), control, painted);
     if response.on_hover_text(LIGHTS_NAME).clicked() {
         *intent = Some(Intent::Request(HeaderIntent::SetLights(!on)));
     }
@@ -453,7 +452,7 @@ fn settings_gear(
 ) {
     let id = ui.scope_id().with(("pane_settings_gear", salt));
     let control = HeaderControl::Settings(PanelControl::Gear);
-    let response = bare_key(ui, (rect, id), (icons::GEAR, open, None), control, painted);
+    let response = bare_key(ui, (rect, id), (icons::GEAR, open, false), control, painted);
     if response.clicked() {
         *intent = Some(Intent::Request(HeaderIntent::ToggleSettings));
     }
@@ -479,7 +478,7 @@ fn settings_gear(
 fn bare_key(
     ui: &egui::Ui,
     (rect, id): (egui::Rect, egui::Id),
-    (glyph, open, lit): (&str, bool, Option<Token>),
+    (glyph, open, lit): (&str, bool, bool),
     control: HeaderControl,
     painted: &mut PaintedControls,
 ) -> egui::Response {

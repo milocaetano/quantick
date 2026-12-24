@@ -39,12 +39,19 @@ fn the_band_ends_on_a_lamp_and_a_click_lights_the_pane() {
         palette.color(quantick_appearance::Token::ChartCanvas),
         egui::Color32::WHITE
     );
+    click_at(&mut h, lamp);
+    h.step();
+    assert!(!lit(h.state()));
 }
 
-/// Dark has no lit surface: the call refuses and keeps nothing.
+/// Dark has no lit surface: its band ends on the gear, and the call refuses
+/// and keeps nothing.
 #[test]
-fn dark_refuses_the_call() {
+fn dark_has_no_lamp_and_refuses_the_call() {
     let (mut h, _ends) = in_theme(quantick_appearance::DARK);
+    let band = &h.state().active_tab().flow_pane.frame.header_controls;
+    let lamp = HeaderControl::Settings(PanelControl::Lights);
+    assert!(band.iter().all(|(control, _)| *control != lamp));
     let app = h.state_mut();
     let refused = settings_call(app, LIGHTS_CAPABILITY_ID, json!({ "on": true }));
     assert!(refused.is_err());
