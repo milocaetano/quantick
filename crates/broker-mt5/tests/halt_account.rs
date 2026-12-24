@@ -383,6 +383,7 @@ fn the_wait_of_a_position_left_open_belongs_to_its_account() {
         venue.poll();
         venue.tick(second * 1_000);
         let said = note(&venue).contains("not closed yet");
-        assert_eq!(said, second >= 23, "at {second} s");
+        // The other account's position is read a second after its log-in.
+        assert_eq!(said, second >= 24, "at {second} s");
     }
 }
