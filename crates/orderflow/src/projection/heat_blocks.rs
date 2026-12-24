@@ -40,9 +40,11 @@ mod growing;
 mod marks;
 mod reductions;
 mod standing;
+mod strongest;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
 use standing::Standing;
+use strongest::Strongest;
 pub(super) use tiles::ColourKey;
 
 /// Everything a block's content depends on besides its bar's span, compared
@@ -58,6 +60,8 @@ struct BlockEpoch {
     /// A tape on screen: each bar draws summary bands, not its runs.
     lane_form: bool,
     events: bool,
+    /// The most bands a window draws, so the most runs a bar keeps.
+    cells: usize,
 }
 
 /// The settings a closed bar's tile and marks read: all but the painter's
@@ -77,7 +81,7 @@ pub(crate) struct HeatBlock {
     /// bar is drawn in.
     summary: Vec<DraftCell>,
     /// The runs inside the bar, cut at its edges; without a tape only.
-    pieces: Vec<Piece>,
+    runs: Strongest,
     /// The reductions observed inside the bar, before correlation.
     events: Vec<LiquidityEvent>,
     /// The first instant of a bar whose oldest book was evicted while it
@@ -363,17 +367,18 @@ impl HeatBlocks {
             return SettledHeat::default();
         }
         let lane_form = ask.timeline.lane_start_ms().is_some();
-        let epoch = Some(BlockEpoch {
+        let epoch = BlockEpoch {
             history: ask.epoch.history,
             grouping: ask.grouping,
             prices: ask.prices,
             lane_form,
             events: ask.events,
-        });
-        if self.epoch != epoch {
+            cells: ask.history.config().max_visible_cells,
+        };
+        if self.epoch != Some(epoch) {
             self.blocks.clear();
             self.tiles.clear();
-            self.epoch = epoch;
+            self.epoch = Some(epoch);
         }
         // Runs at or before the floor are evicted, or soon will be: a block
         // there would keep heat the history no longer has. Retention or a
@@ -486,7 +491,7 @@ impl HeatBlocks {
         if swept_from < read_to {
             gaps.push((swept_from, read_to));
         }
-        let grows = lane_form && self.grows();
+        let grows = self.grows();
         if grows {
             let blocks = &self.blocks;
             self.growing.advance(
@@ -496,8 +501,6 @@ impl HeatBlocks {
                 |slot| kept(blocks, slot).is_some(),
                 &mut self.stats,
             );
-        } else if !lane_form && swept_from < read_to {
-            self.stats.read_open_bar("no_tape");
         }
         let grown = self.growing.within(if grows { &slots } else { &[] });
         let read: Vec<(i64, i64)> = (grown.iter())
@@ -540,7 +543,7 @@ impl HeatBlocks {
                 })
                 .copied()
                 .collect();
-            let built = build_blocks(&sealed, part, &fresh_summary, &mut rows, lane_form);
+            let built = build_blocks(&sealed, part, &fresh_summary, &mut rows, epoch);
             for (slot, block) in sealed.iter().zip(built) {
                 let key = (slot.start_ms, slot.end_ms);
                 self.tiles.forget(key);
@@ -551,7 +554,7 @@ impl HeatBlocks {
 
         // The live half is handed the forming bar's reductions from the log.
         let drawn_before_ms = (ask.timeline.live_boundary_ms())
-            .filter(|_| config.native_tape())
+            .filter(|_| lane_form && config.native_tape())
             .unwrap_or(i64::MAX);
         let grown_events: Vec<(i64, Vec<LiquidityEvent>)> = (grown.iter())
             .map(|(slot, bar)| (slot.start_ms, bar.events_before(ask, drawn_before_ms)))
@@ -559,7 +562,6 @@ impl HeatBlocks {
         let (grown_blocks, held_from_ms) =
             growing::closed_blocks(ask, &grown, &fresh_summary, closed, stored);
         for (key, block) in grown_blocks {
-            self.growing.remove(key.0);
             self.tiles.forget(key);
             self.blocks.insert(key, Arc::new(block));
             self.stats.blocks_built = self.stats.blocks_built.saturating_add(1);
@@ -597,7 +599,17 @@ impl HeatBlocks {
                 .iter()
                 .map(|(slot, _)| (slot.start_ms, slot.end_ms))
                 .collect();
-            let untiled: Vec<Fresh> = fresh.iter().map(|part| part.outside(&cuts)).collect();
+            let mut untiled: Vec<Fresh> = fresh.iter().map(|part| part.outside(&cuts)).collect();
+            let open = (grown.iter())
+                .filter(|(slot, _)| cuts.binary_search(&(slot.start_ms, slot.end_ms)).is_err());
+            let mut outranked: usize = (tiled.iter()).map(|(_, block)| block.runs.dropped).sum();
+            for (_, bar) in open {
+                untiled.push(bar.read());
+                outranked += bar.runs.dropped;
+            }
+            if config.show_liquidity {
+                heat.tile_dropped += outranked;
+            }
             let runs = stitch(ask, &untiled, restarted);
             heat.drafts.reserve(runs.len());
             for run in runs {
@@ -924,11 +936,15 @@ fn build_blocks(
     part: &Fresh,
     fresh_summary: &[(usize, DraftCell)],
     rows: &mut PriceRows,
-    lane_form: bool,
+    epoch: BlockEpoch,
 ) -> Vec<HeatBlock> {
     let mut cut: Vec<Vec<Piece>> = vec![Vec::new(); slots.len()];
     // A summary block keeps no piece: cut none.
-    let pieces = if lane_form { &[][..] } else { &part.pieces[..] };
+    let pieces = if epoch.lane_form {
+        &[][..]
+    } else {
+        &part.pieces[..]
+    };
     for piece in pieces {
         if rows.get(piece.run.price_bucket).is_none() {
             continue;
@@ -948,10 +964,7 @@ fn build_blocks(
     slots
         .iter()
         .zip(cut)
-        .map(|(slot, mut pieces)| {
-            // One order whichever sweep cut the bar, so a block is the same
-            // built at its seal or late.
-            pieces.sort_unstable_by(|a, b| sweep_order(&a.run, &b.run));
+        .map(|(slot, pieces)| {
             let events_from = part
                 .events
                 .partition_point(|event| event.timestamp_ms < slot.start_ms);
@@ -961,7 +974,7 @@ fn build_blocks(
             HeatBlock {
                 end_ms: slot.end_ms,
                 summary: slot_summary(fresh_summary, slot.index),
-                pieces: if lane_form { Vec::new() } else { pieces },
+                runs: Strongest::of(pieces, epoch.cells),
                 events: part.events[events_from..events_to].to_vec(),
                 held_from_ms: None,
             }

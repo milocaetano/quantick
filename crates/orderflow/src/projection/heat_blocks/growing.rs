@@ -1,11 +1,13 @@
 //! The forming bar's heat, added up as the book arrives.
 //!
-//! Contract: under a tape a bar draws sums over its time ([`SlotHeat`]), so
-//! the newest bar keeps the sums and reductions of the book a little behind
-//! the newest and a build reads only from there on, whatever the bar's age
+//! Contract: under a tape a bar draws sums over its time ([`SlotHeat`]),
+//! without one its runs ([`Strongest`]), so the newest bar keeps the sums or
+//! runs and the reductions of the book a little behind the newest and a
+//! build reads only from there on, whatever the bar's age
 //! and however quiet the tape. What it draws equals one read of the whole
 //! bar. Its rows reach a window past the ones asked for on each side, so a
-//! small price move carries on. Another history epoch, grouping or
+//! small price move carries on; runs are ranked, so theirs are the rows
+//! asked for alone. Another history epoch, grouping or
 //! reductions switch, a price window outside those rows, book evicted before
 //! it was read, or a bar whose end moved back reads the bar whole; so does,
 //! at every build, a newest bar that shares its open. Each is counted with
@@ -18,15 +20,16 @@
 //! read again from what is left ([`super::floor_ms`]).
 //!
 //! A bar is kept here until its block is sealed, and while the view is
-//! elsewhere if it is the newest. Without a tape a bar draws its runs one by
-//! one and is read whole.
+//! elsewhere if it is the newest.
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 
 use rust_decimal::Decimal;
 
-use super::{BarKey, HeatAsk, HeatBlock, HeatBlockStats, SlotHeat, slot_summary, sweep};
+use super::{
+    BarKey, Fresh, HeatAsk, HeatBlock, HeatBlockStats, SlotHeat, Strongest, slot_summary, sweep,
+};
 use crate::grouping::EffectiveGrouping;
 use crate::history::RestingSide;
 use crate::interaction::LiquidityEvent;
@@ -40,6 +43,8 @@ struct Key {
     history: u64,
     grouping: EffectiveGrouping,
     events: bool,
+    /// The most runs a bar keeps, without a tape.
+    runs: Option<usize>,
 }
 
 /// One bar's sums over `[from_ms, cut_ms)`.
@@ -51,7 +56,10 @@ pub(super) struct Growing {
     pub(super) cut_ms: i64,
     /// The rows the sums hold.
     prices: PriceWindow,
+    /// A tape's sums, empty without one.
     pub(super) levels: BTreeMap<(Decimal, RestingSide), SlotHeat>,
+    /// The runs, empty under a tape.
+    pub(super) runs: Strongest,
     events: Vec<LiquidityEvent>,
 }
 
@@ -66,17 +74,38 @@ impl Growing {
         self.events[..to].iter().filter(drawn).cloned().collect()
     }
 
-    /// Add the book of `[cut_ms, to_ms)`.
-    fn read_to(&mut self, ask: &HeatAsk<'_>, to_ms: i64, stats: &mut HeatBlockStats) {
-        let part = sweep(ask, self.prices, self.cut_ms, to_ms);
-        for piece in &part.pieces {
-            (self.levels)
-                .entry((piece.run.price_bucket, piece.run.side))
-                .or_insert_with(SlotHeat::new)
-                .add(piece, piece.run.end_ms - piece.run.start_ms);
+    /// The stretch its runs were read over.
+    pub(super) fn read(&self) -> Fresh {
+        Fresh {
+            from_ms: self.from_ms,
+            to_ms: self.cut_ms,
+            pieces: self.runs.pieces.clone(),
+            events: Vec::new(),
+            runs_read: 0,
         }
-        for level in self.levels.values_mut() {
-            level.forget_outranked();
+    }
+
+    /// Add the book of `[cut_ms, to_ms)`, at most `runs` of it one by one.
+    fn read_to(
+        &mut self,
+        ask: &HeatAsk<'_>,
+        to_ms: i64,
+        runs: Option<usize>,
+        stats: &mut HeatBlockStats,
+    ) {
+        let part = sweep(ask, self.prices, self.cut_ms, to_ms);
+        if let Some(runs) = runs {
+            self.runs.add(part.pieces, (self.cut_ms, to_ms), runs);
+        } else {
+            for piece in &part.pieces {
+                (self.levels)
+                    .entry((piece.run.price_bucket, piece.run.side))
+                    .or_insert_with(SlotHeat::new)
+                    .add(piece, piece.run.end_ms - piece.run.start_ms);
+            }
+            for level in self.levels.values_mut() {
+                level.forget_outranked();
+            }
         }
         self.events.extend(part.events);
         self.cut_ms = to_ms;
@@ -131,6 +160,8 @@ impl GrowingBars {
             history: ask.epoch.history,
             grouping: ask.grouping,
             events: ask.events,
+            runs: (ask.timeline.lane_start_ms().is_none())
+                .then(|| ask.history.config().max_visible_cells),
         };
         if let Some(old) = self.key.replace(key).filter(|old| *old != key)
             && !self.bars.is_empty()
@@ -140,6 +171,8 @@ impl GrowingBars {
                 "history"
             } else if old.grouping != key.grouping {
                 "grouping"
+            } else if old.runs != key.runs {
+                "tape"
             } else {
                 "reductions"
             });
@@ -175,7 +208,10 @@ impl GrowingBars {
             if let Some(bar) = self.bars.get(&open_ms) {
                 let lost = if slot.end_ms < bar.cut_ms {
                     Some("bar")
-                } else if ask.prices.low < bar.prices.low || ask.prices.high > bar.prices.high {
+                } else if ask.prices.low < bar.prices.low
+                    || ask.prices.high > bar.prices.high
+                    || key.runs.is_some() && ask.prices != bar.prices
+                {
                     Some("prices")
                 } else if bar.cut_ms < slot.end_ms && floor.is_some_and(|floor| floor >= bar.cut_ms)
                 {
@@ -196,7 +232,10 @@ impl GrowingBars {
                 Entry::Vacant(_) if to_ms <= from_ms => continue,
                 Entry::Vacant(new) => {
                     stats.read_open_bar(self.lost.take().unwrap_or("new_bar"));
-                    let reach = ask.prices.high - ask.prices.low;
+                    let reach = match key.runs {
+                        Some(_) => Decimal::ZERO,
+                        None => ask.prices.high - ask.prices.low,
+                    };
                     new.insert(Growing {
                         from_ms: floor.map_or(from_ms, |floor| floor.max(from_ms)),
                         cut_ms: from_ms,
@@ -205,12 +244,13 @@ impl GrowingBars {
                             high: ask.prices.high + reach,
                         },
                         levels: BTreeMap::new(),
+                        runs: Strongest::default(),
                         events: Vec::new(),
                     })
                 }
             };
             if to_ms > bar.cut_ms {
-                bar.read_to(ask, to_ms, stats);
+                bar.read_to(ask, to_ms, key.runs, stats);
             }
         }
     }
@@ -255,7 +295,7 @@ pub(super) fn closed_blocks(
             let block = HeatBlock {
                 end_ms: slot.end_ms,
                 summary: slot_summary(summary, slot.index),
-                pieces: Vec::new(),
+                runs: (bar.runs.clone()).closed(ask.history.config().max_visible_cells),
                 events: bar.events_before(ask, i64::MAX),
                 held_from_ms: held,
             };
