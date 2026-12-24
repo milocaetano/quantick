@@ -42,7 +42,7 @@ fn paint(ui: &egui::Ui, samples: &Samples<'_>, picture: &Picture, rect: egui::Re
         return;
     }
     let &(look, config, lights) = samples;
-    let surface = quantick_appearance::ChartSurface::pane(Some(lights));
+    let surface = quantick_appearance::ChartSurface::pane(Some(picture.what.lit(lights)));
     let palette = theme::surface(ui.ctx(), surface);
     let (canvas, frame) = (palette.canvas(), flow_rect(rect));
     let looks = (look, config);
