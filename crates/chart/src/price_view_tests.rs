@@ -618,3 +618,30 @@ fn a_gutter_holds_the_tags_longer_than_its_own_prices() {
         .open_gutter(Some(&Bar::opened_by(&print("169800"))));
     assert_eq!(opening.width(), eight, "from the first frame");
 }
+
+/// Closed, a gutter is a 5 px strip under any theme and over panes, its tags as
+/// wide inside the plot as it was; opened again it stands at its own width.
+#[test]
+fn a_closed_gutter_is_a_strip_and_opens_at_its_own_width() {
+    let fixed = AxisMetrics {
+        fixed_gutter: Some(90.0),
+        ..light_axes()
+    };
+    let range = (169_000.0, 170_500.0);
+    for metrics in [light_axes(), fixed] {
+        let mut gutter = Gutter::of(0, metrics);
+        let open = gutter.settled("169800", range);
+        assert!(gutter.view.is_axis_open(), "an axis opens open");
+        assert_eq!(gutter.view.scale(range, 0.0, 600.0).inside_tags(), None);
+        assert!(!gutter.view.set_axis_open(true), "nothing moved");
+        assert!(gutter.view.set_axis_open(false));
+        gutter.over_panes = true;
+        assert_eq!(gutter.settled("169800", range), 5.0);
+        gutter.view.measure_inside_tags(&metrics);
+        let scale = gutter.view.scale(range, 0.0, 600.0);
+        assert_eq!(scale.inside_tags(), Some(open));
+        gutter.over_panes = false;
+        assert!(gutter.view.set_axis_open(true));
+        assert_eq!(gutter.settled("169800", range), open);
+    }
+}

@@ -61,10 +61,12 @@ impl PaperTrading {
     ) {
         let palette = theme::get(painter.ctx());
         let measure = scene_painter::FontMeasure(painter.ctx(), &palette);
+        let (axis_x, inside) = scale.line_end(axis_x);
         let frame = PaperFrame {
             chart: scene_painter::flow_rect(chart_rect),
             tag_right,
             axis_x,
+            inside,
             reserved_chip_y,
             pointer: pointer.map(Into::into),
         };

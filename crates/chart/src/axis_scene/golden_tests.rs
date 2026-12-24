@@ -192,6 +192,8 @@ fn a_progress_line_too_wide_for_the_gutter_is_set_smaller() {
         second: Some(("999.9K/999.9K".to_owned(), 55.0)),
         fill: PremultipliedRgba::from_rgb(1, 2, 3),
         ink: PremultipliedRgba::from_rgb(250, 250, 250),
+        inside: false,
+        edge: None,
     };
     assert_golden(
         &price_tag(500.0, 120.0, tag, &FixedMeasure),
@@ -511,4 +513,63 @@ fn light_grid_aligns_at_each_dpi_without_moving_prices_or_excluded_grids() {
             "{dpi}: the fixture must land between device pixels"
         );
     }
+}
+
+/// Beside a closed gutter the grid writes no number, only a ruler tick on the
+/// strip, and every tag ends at the strip: the last price filled, the crosshair's
+/// and a level's outlined on the ground.
+#[test]
+fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
+    let scale = scale().with_tag_room(-60.0);
+    let axis = axis(&scale);
+    let theme = dark();
+    let mut style = ChartStyle::default();
+    style.canvas.time_grid_enabled = false;
+    let look = GridLook {
+        style: &style,
+        flow: false,
+        time_grid_xs: &[],
+        pixels_per_point: 1.0,
+    };
+    // A claim hides a number, never a tick.
+    let claims = [scale.y(106.0)].into_iter();
+    let prims = grid(&axis, &look, &theme, claims, &FixedMeasure);
+    assert!(quantick_appearance::scene::texts(&prims).next().is_none());
+    let ticks = (prims.iter()).filter(|prim| {
+        matches!(
+            prim,
+            ScenePrim::Segment([[503.0, _], _] | [_, [503.0, _]], _)
+        )
+    });
+    assert_eq!(ticks.count(), 11, "one for every grid price: {prims:?}");
+
+    let candles = CandlePreset::OrderFlow.style();
+    assert_golden(
+        &last_price(&axis, &bar(104, 105), None, &candles, &theme, &FixedMeasure),
+        &[
+            "dashed 0,150 500,150 w1 #397b6f8c 4/4",
+            "rect 461,143.5 500,156.5 r2 #68e0c9ff",
+            "text \"105.00\" 464,144.5 TopLeft ChartAxis@11 #0e121aff",
+        ],
+    );
+    let level = AxisLevel {
+        y: 150.0,
+        price: 105.0,
+        color: PremultipliedRgba::from_rgb(240, 180, 60),
+    };
+    assert_golden(
+        &level_tags(&axis, [level], &theme, &FixedMeasure),
+        &[
+            "plate 461,143.5 500,156.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #f0b43cff",
+            "text \"105.00\" 464,144.5 TopLeft ChartAxis@11 #f0b43cff",
+        ],
+    );
+    let cross = crosshair(&axis, [250.0, 75.0], &theme, &theme, &FixedMeasure);
+    assert_golden(
+        &cross[2..],
+        &[
+            "plate 461,68.5 500,81.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1 #d2dae2ff",
+            "text \"107.50\" 464,69.5 TopLeft ChartAxis@11 #d2dae2ff",
+        ],
+    );
 }

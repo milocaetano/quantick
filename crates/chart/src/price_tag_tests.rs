@@ -120,3 +120,34 @@ fn a_price_never_takes_more_decimals_than_a_price_can_hold() {
     let widest = price_text(1.5, Decimal::MAX_SCALE);
     assert_eq!(price_text(1.5, u32::MAX), widest);
 }
+
+/// Whatever the plot's width, what is anchored at its clear edge never reaches
+/// the band a closed axis is scaled from; an open axis takes nothing.
+#[test]
+fn a_closed_gutter_keeps_the_order_tags_clear_of_its_tags_and_its_grab_band() {
+    let across = |left: f32, right: f32| FlowRect {
+        left,
+        top: 0.0,
+        right,
+        bottom: 300.0,
+    };
+    let open = PriceScale::from_range(100.0, 110.0, 0.0, 300.0);
+    let closed = open.with_tag_room(-60.0);
+    for width in [20.0_f32, 119.0, 121.0, 900.0] {
+        let (plot, strip) = (across(0.0, width), across(width, width + CLOSED_GUTTER_PX));
+        assert_eq!(open.clear_right(plot), width, "{width}: open");
+        let clear = closed.clear_right(plot);
+        assert!(clear <= grab_left(strip), "{width}: {clear}");
+        assert!(in_closed_grab(strip, grab_left(strip)) && !in_closed_grab(strip, clear - 0.1));
+    }
+    assert_eq!(closed.clear_right(across(0.0, 900.0)), 840.0);
+    let gutter = across(900.0, 960.0);
+    assert_eq!((is_closed(gutter), grab_left(gutter)), (false, 900.0));
+    assert!(!in_closed_grab(gutter, 959.0), "an open gutter is no plot");
+    // The marks of the gutter move into the plot, a line still runs to the axis.
+    let strip = across(955.0, 960.0);
+    assert_eq!(open.tag_column(gutter), (900.0, 960.0));
+    assert_eq!(closed.tag_column(strip), (895.0, 955.0));
+    assert_eq!(open.line_end(900.0), (900.0, false));
+    assert_eq!(closed.line_end(895.0), (955.0, true));
+}

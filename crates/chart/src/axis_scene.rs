@@ -65,7 +65,8 @@ pub struct GridLook<'a> {
 ///
 /// A label stands aside where one of `claims` (a chip's height) lands on
 /// it, and where it would be cut by the pane's edge; the line is drawn
-/// either way, since a gridline under a chip is still the grid.
+/// either way, since a gridline under a chip is still the grid. A closed
+/// gutter writes no label: each line ends in a short ruler tick on the strip.
 pub fn grid(
     axis: &PriceAxis<'_>,
     look: &GridLook<'_>,
@@ -110,6 +111,11 @@ pub fn grid(
             width,
             grid_ink,
         ));
+        if scale.inside_tags().is_some() {
+            let end = axis_x + price_tag::RULER_TICK_PX;
+            prims.push(segment([axis_x, line_y], [end, line_y], width, ink));
+            continue;
+        }
         if claimed(y, label_height, label_height, claims.clone()) {
             continue;
         }
@@ -138,6 +144,20 @@ pub fn grid(
     prims
 }
 
+/// The last price of `bar` and the row its tag stands on, `None` off the chart.
+#[must_use]
+pub fn last_price_row(
+    chart: FlowRect,
+    scale: &PriceScale,
+    bar: &quantick_engine::Bar,
+) -> Option<(f64, f32)> {
+    let price = bar.close.to_f64()?;
+    let y = scale.y(price);
+    (chart.top..=chart.bottom)
+        .contains(&y)
+        .then_some((price, y))
+}
+
 /// The dashed last-price line across the chart and the chip it ends in,
 /// carrying the forming bar's `progress` under the price when that is on.
 /// Nothing when the close is off the pane.
@@ -156,13 +176,9 @@ pub fn last_price(
         axis_x,
         scale,
     } = *axis;
-    let Some(price) = bar.close.to_f64() else {
+    let Some((price, y)) = last_price_row(chart, scale, bar) else {
         return Vec::new();
     };
-    let y = scale.y(price);
-    if y < chart.top || y > chart.bottom {
-        return Vec::new();
-    }
     // Same predicate the candle uses, so the chip and the bar it reports can
     // never disagree about direction; the colours are the theme's choice.
     let up = crate::style::is_bullish(bar);
@@ -179,11 +195,14 @@ pub fn last_price(
         LAST_PRICE_DASH_PX,
         LAST_PRICE_GAP_PX,
     )];
+    let inside = scale.inside_tags().is_some();
     let tag = Tag {
         text: price_text(price, scale.decimals()),
-        second: progress.map(|reading| (reading.tag_text(), scale.tag_room())),
+        second: progress.map(|reading| (reading.tag_text(), scale.text_room())),
         fill: color,
         ink: surface.color(Token::ChipInk),
+        inside,
+        edge: None,
     };
     price_tag_into(&mut prims, axis_x, y, tag, measure);
     prims
@@ -221,7 +240,10 @@ pub fn crosshair(
         second: None,
         fill: axes.color(Token::TagBg),
         ink: axes.color(Token::CrosshairInk),
+        inside: false,
+        edge: None,
     };
+    let tag = tag.beside(scale, axes, axes.color(Token::TextPrimary));
     price_tag_into(&mut prims, axis_x, y, tag, measure);
     prims
 }
@@ -258,7 +280,10 @@ pub fn level_tags(
             second: None,
             fill,
             ink,
+            inside: false,
+            edge: None,
         };
+        let tag = tag.beside(axis.scale, surface, surface.legible_drawing(level.color));
         price_tag_into(&mut prims, axis.axis_x, level.y, tag, measure);
     }
     prims
@@ -274,11 +299,35 @@ pub struct Tag {
     /// Transparent draws no chip, only the text.
     pub fill: PremultipliedRgba,
     pub ink: PremultipliedRgba,
+    /// Written inside the plot, ending at the axis, instead of in the gutter.
+    pub inside: bool,
+    /// A hairline round the chip.
+    pub edge: Option<PremultipliedRgba>,
+}
+
+impl Tag {
+    /// This tag as the gutter of `scale` takes it: as it is, or beside a closed
+    /// one inside the plot, outlined in `ink` on `theme`'s ground, since the
+    /// last price is the one filled tag there.
+    #[must_use]
+    pub fn beside(self, scale: &PriceScale, theme: &ResolvedTheme, ink: PremultipliedRgba) -> Self {
+        if scale.inside_tags().is_none() {
+            return self;
+        }
+        Self {
+            fill: theme.color(Token::Canvas),
+            ink,
+            inside: true,
+            edge: Some(ink),
+            ..self
+        }
+    }
 }
 
 /// Write one value onto the price axis at height `y`: a chip carrying the
 /// tag's text, the price centred on `y` and the chip growing down for a
-/// second line. A second line too wide for the gutter is set smaller.
+/// second line. A second line too wide for the gutter is set smaller. Beside a
+/// closed gutter the chip ends at the axis instead of starting there.
 ///
 /// The one owner of where a price sits on this axis: the last-price chip,
 /// the crosshair's tag, a drawing's and the pointer's all come through here.
@@ -306,10 +355,15 @@ fn price_tag_into(
             size => (line, size, full),
         }
     });
-    let at = [axis_x + AXIS_LABEL_GAP_PX, y - height / 2.0];
     let [under_w, under_h] = under.as_ref().map_or([0.0, 0.0], |(_, _, size)| *size);
     let size = [width.max(under_w), height + under_h];
     let pad = [price_tag::TAG_PAD_X_PX, TAG_PAD_Y_PX];
+    let left = if tag.inside {
+        axis_x - pad[0] - size[0]
+    } else {
+        axis_x + AXIS_LABEL_GAP_PX
+    };
+    let at = [left, y - height / 2.0];
     let min = [at[0] - pad[0], at[1] - pad[1]];
     let chip = [
         min[0],
@@ -318,7 +372,19 @@ fn price_tag_into(
         min[1] + (size[1] + pad[1] * 2.0),
     ];
     if tag.fill.a() > 0 {
-        prims.push(ScenePrim::Rect(chip, TAG_ROUNDING, Ink::Rgba(tag.fill)));
+        let fill = Ink::Rgba(tag.fill);
+        prims.push(match tag.edge {
+            Some(edge) => {
+                let ink = Ink::Rgba(edge);
+                ScenePrim::Plate(
+                    chip,
+                    [TAG_ROUNDING; 4],
+                    fill,
+                    Some(Stroke { width: 1.0, ink }),
+                )
+            }
+            None => ScenePrim::Rect(chip, TAG_ROUNDING, fill),
+        });
     }
     let ink = Ink::Rgba(tag.ink);
     let under_at = [at[0], at[1] + height];

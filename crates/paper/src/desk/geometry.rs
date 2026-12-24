@@ -141,8 +141,12 @@ pub fn clamp_tag_center(y: f32, top: f32, bottom: f32) -> f32 {
 /// The band the paper tags, their ✕ and the bracket handles anchor in: the
 /// candles' band while it can hold a ✕, else the whole plot (tape leaves the
 /// candles no width). Paint and press both ask this with the same two rects.
+/// The band never passes `plot`'s right edge: a host whose price axis is closed
+/// ends `plot` short of the price tags standing inside it.
 #[must_use]
 pub fn tag_band(candles: Bounds, plot: Bounds) -> Bounds {
+    let right = candles.right().min(plot.right());
+    let candles = Bounds::from_min_max(candles.min, Point::new(right, candles.bottom()));
     if candles.width() < TAG_GAP_PX + TAG_BUTTON_PX {
         plot
     } else {

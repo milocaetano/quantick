@@ -22,7 +22,6 @@
 
 use crate::toolrail::ToolRailExt as _;
 use eframe::egui;
-use rust_decimal::prelude::ToPrimitive as _;
 
 #[cfg(test)]
 #[path = "draw_chart/tests/lane_boundary.rs"]
@@ -36,6 +35,7 @@ use crate::plot_area::{PlotAreas, split_time_strip};
 use crate::scene_painter::{EguiRect, FontMeasure, flow_rect, pixel_rect};
 use crate::theme;
 use crate::toolrail::Tool;
+use quantick_chart::axis_scene::last_price_row;
 use quantick_chart::day_turn::DayTurn;
 use quantick_chart::pane_split::{self, PaneSplit};
 use quantick_chart::pointer_compass;
@@ -128,6 +128,7 @@ impl ChartPane {
         let chart_rect = frame.chart_rect;
         let edge = self.core.live_frame(centre, chart_rect.height());
         let view = &mut self.core.price_view;
+        view.measure_inside_tags(&self.frame.axis_metrics);
         if view.follow(newest, auto_range, edge) {
             frame.scale = view.scale(auto_range, chart_rect.top(), chart_rect.bottom());
         }
@@ -719,29 +720,27 @@ impl ChartPane {
             return hud_anchor;
         }
         let chart_rect = frame.chart_rect;
-        // The last-price chip's row, computed up front so the paper chips can
-        // dodge it: at the instant a market order fills the entry *is* the
-        // last price, and two chips on one pixel mangle the only persistent
-        // position statement.
-        let reserved_chip_y = if self.layer_visible(ChartLayer::LastPrice, chrome.style) {
-            frame
-                .partial
-                .or_else(|| frame.closed.last())
-                .and_then(|bar| bar.close.to_f64())
-                .map(|price| frame.scale.y(price))
-                .filter(|y| *y >= chart_rect.top() && *y <= chart_rect.bottom())
-        } else {
-            None
-        };
+        // The last-price chip's row, which the paper chips dodge: at the instant
+        // a market order fills the entry *is* the last price, and two chips on
+        // one pixel mangle the only persistent position statement.
+        let last = (frame.partial.or_else(|| frame.closed.last()))
+            .filter(|_| self.layer_visible(ChartLayer::LastPrice, chrome.style));
+        let reserved_chip_y = last
+            .and_then(|bar| last_price_row(flow_rect(chart_rect), &frame.scale, bar))
+            .map(|(_, y)| y);
         // Tags anchor in the band the input pass tests their ✕ against, so a
         // painted ✕ and its press agree about where it is.
         let candles = crate::bands::drawing_area(chart_rect, self.frame.candles_right);
-        let tag_right = crate::paper_trading::paint_ctx::tag_band(candles, chart_rect).right();
         // Hover affordances paint only on the pane whose pointer feeds the paper input, and
         // not under an armed drawing tool (its press draws); others keep display-only tags.
         let drawing = chrome.toolrail.tool().drawing_tool().is_some();
         // This pane's own aim stands on the axis it was priced on, the rest on the gutter's.
         let lines = scales[self.axis_side() as usize];
+        let plot = chart_rect.with_max_x(lines.clear_right(flow_rect(chart_rect)));
+        let tag_right = crate::paper_trading::paint_ctx::tag_band(candles, plot).right();
+        // The column the axis's tags stand in: the gutter, or the plot beside a closed one.
+        let (left, right) = lines.tag_column(flow_rect(gutter));
+        let gutter = gutter.with_min_x(left).with_max_x(right);
         let aim = (chrome.paper.desk.gesture.cmd_preview).filter(|_| chrome.paper_takes_input);
         let aim_scale = aim.map_or(lines, |aim| scales[usize::from(aim.tape)]);
         self.layer_renderers.paper(&mut PaperPass {
@@ -870,24 +869,20 @@ impl ChartPane {
                     .map(|(chip, _)| chip);
             }
         }
-        // The armed crosshair writes its own price tag on this axis, on the
-        // same geometry and with no compass involved. It is a chip like any
-        // other and the axis stands aside for it too.
+        // The armed crosshair writes its own price tag on this axis, with no
+        // compass involved: a chip like any other, and the axis stands aside.
         if chrome.toolrail.tool() == Tool::Crosshair
             && self.layer_visible(ChartLayer::Crosshair, chrome.style)
             && let Some(pointer) = self.hover_pos.filter(|at| chart_rect.contains(pos(*at)))
         {
             price_claims.extend(on_axis(pointer.y));
         }
-        // The market's own chip. `draw_last_price` refuses to draw one off the
-        // pane, and `PriceScale::y` extrapolates rather than clamping, so the
-        // claim has to be bounded the same way or panning the last price out
-        // of view would leave a hole at the top of the axis. A chip carrying
-        // the forming bar's progress grows down a row, and claims it.
+        // The market's own chip, on the row it is drawn at and on none while it
+        // is panned out of view. A chip carrying the forming bar's progress
+        // grows down a row, and claims it.
         if self.layer_visible(ChartLayer::LastPrice, chrome.style)
             && let Some(bar) = partial.or_else(|| closed.last())
-            && let Some(price) = bar.close.to_f64()
-            && let Some(y) = on_axis(scale.y(price))
+            && let Some((_, y)) = last_price_row(flow_rect(chart_rect), &scale, bar)
         {
             let progress = chrome
                 .price_tag

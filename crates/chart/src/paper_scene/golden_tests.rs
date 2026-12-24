@@ -54,6 +54,7 @@ fn scene(
         chart: CHART,
         tag_right: 400.0,
         axis_x: 400.0,
+        inside: false,
         reserved_chip_y: None,
         pointer,
     };
@@ -327,6 +328,7 @@ fn the_armed_hint_sits_bottom_left_and_a_dodged_chip_keeps_its_notch() {
         chart: CHART,
         tag_right: 400.0,
         axis_x: 400.0,
+        inside: false,
         reserved_chip_y: Some(100.0),
         pointer: None,
     };
@@ -341,6 +343,30 @@ fn the_armed_hint_sits_bottom_left_and_a_dodged_chip_keeps_its_notch() {
             "rect 403,109.5 420,122.5 r2 #8ab4f8ff",
             "text \"90\" 406,116 Left Monospace@11 #0e121aff",
             "polygon 394,100 400,95.5 400,104.5 #8ab4f8ff",
+        ],
+    );
+}
+
+/// Beside a closed price axis an order's chip stands inside the plot, ending at
+/// the strip, outlined: the last price stays the one filled tag.
+#[test]
+fn a_chip_beside_a_closed_axis_ends_at_the_strip() {
+    let frame = PaperFrame {
+        chart: CHART,
+        tag_right: 340.0,
+        axis_x: 400.0,
+        inside: true,
+        reserved_chip_y: None,
+        pointer: None,
+    };
+    let theme = dark();
+    let mut scene = PaperScene::new(&theme, &FixedMeasure, DESK, frame);
+    scene.gutter_chip(100.0, theme.color(Token::Accent), "90");
+    assert_golden(
+        &scene.finish(),
+        &[
+            "plate 383,93.5 400,106.5 r[2.0, 2.0, 2.0, 2.0] #131722ff w1.5 #8ab4f8ff",
+            "text \"90\" 386,100 Left Monospace@11 #8ab4f8ff",
         ],
     );
 }

@@ -19,9 +19,11 @@ use crate::drawings::{Drawings, egui_rect, pos, px};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::paper_trading::ChartInput;
 use crate::plot_area::PlotAreas;
+use crate::scene_painter::flow_rect;
 use crate::toolrail::Tool;
 
 use super::{PaneChrome, SharedPointer};
+use quantick_chart::price_tag::in_closed_grab;
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
 use quantick_session::trade_scene;
@@ -73,8 +75,11 @@ impl PaperArbitration<'_> {
         } = pointer;
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
         // The aim, armed click and line grab live on the whole plot, tape lane
-        // included; tags anchor in `tag_band`.
+        // included; tags anchor in `tag_band`, clear of a closed axis's tags.
         let aim_area = areas.chart;
+        let right = (self.scale.as_ref()).map(|scale| scale.clear_right(flow_rect(aim_area)));
+        let plot = aim_area.with_max_x(right.unwrap_or(aim_area.right()));
+        let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area, plot);
         // Order lines take the pointer before the drawings: they sit higher in
         // the draw stack, and a grabbed stop is operational, not annotational.
         // The flag keeps the chart from panning under a held line; the chrome
@@ -130,7 +135,7 @@ impl PaperArbitration<'_> {
             chrome.paper.handle_chart_input(&ChartInput {
                 pane: chrome.side.index(),
                 tape: self.tape,
-                chart: drawing_area,
+                chart: tags,
                 aim_area,
                 scale: self.scale.as_ref(),
                 pointer: pointer_position,
@@ -159,13 +164,9 @@ impl PaperArbitration<'_> {
         if off && !on_chrome && !tool_armed && ui.input(|input| input.pointer.primary_clicked()) {
             chrome.paper.account_mut().report.clear_selected_trade();
         }
-        // The paper lines announce their grabbability (audit paper M3/M4):
-        // drawings get hover cursors in `handle_pointer_tool`, and a draggable stop must not
-        // feel deader than an annotation — nor may the entry line's blocked
-        // band refuse a pan with no explanation at all.
-        // The layer and chrome gates live inside `hover_cursor` itself, next
-        // to the frame's other decisions, so a caller cannot forget them.
-        let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area, aim_area);
+        // The paper lines announce their grabbability, as drawings do in
+        // `handle_pointer_tool`, and the entry line's blocked band says why it
+        // refuses a pan. `hover_cursor` holds the layer and chrome gates itself.
         if chrome.paper_takes_input
             && !tool_armed
             && let Some(position) = pointer_position.filter(|position| aim_area.contains(*position))
@@ -185,8 +186,8 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 }
 
 /// Pixels inside a band that belong to the pane's own chrome rather than
-/// to its canvas: the collapse chevron, the divider grab band and the layer
-/// capsules.
+/// to its canvas: the collapse chevron, the divider grab band, the layer
+/// capsules and the part of the plot a closed price axis is scaled from.
 ///
 /// A drawing gesture never takes them. egui hands an overlapping rect to
 /// whoever registers last, and both of those register after the canvas —
@@ -195,6 +196,7 @@ pub(super) fn capsule_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
 /// this, arming a tool silently kills the chevron and the pane resize.
 pub(super) fn pane_chrome_hit(areas: &PlotAreas, pos: egui::Pos2) -> bool {
     capsule_hit(areas, pos)
+        || (areas.chart.contains(pos) && in_closed_grab(flow_rect(areas.price_gutter), pos.x))
         || areas.indicator_panes.iter().any(|slot| {
             pane_disclosure_rect(slot.rect, slot.collapsed).contains(pos)
             // The header opens the pane's settings; like the chevron and
