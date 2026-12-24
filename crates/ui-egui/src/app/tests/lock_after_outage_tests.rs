@@ -111,7 +111,7 @@ fn a_close_due_on_one_login_waits_while_another_is_in() {
         }
         assert_eq!(day.closes(), 0, "{:?}", day.exchange.log);
         let other = day.at(WIN).take_lock_close().expect("said");
-        assert!(other.message.contains("was not sent"), "{other:?}");
+        assert!(other.message.contains("is not sent"), "{other:?}");
         day.exchange.bridge.disconnect();
         day.second(false);
         day.exchange.other_login = false;

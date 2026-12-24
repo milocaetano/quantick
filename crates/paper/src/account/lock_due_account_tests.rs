@@ -113,3 +113,33 @@ fn a_close_due_on_an_account_never_known_is_sent_nowhere_and_said() {
     assert_eq!(said, [unknown], "again once an account is there");
     assert_eq!(script.borrow().flattens, 0, "never by guess");
 }
+
+/// The terminal logs in again: its order is listed before its position is
+/// read, and the broker takes no close until then.
+#[test]
+fn a_close_due_waits_for_the_position_when_only_an_order_is_listed() {
+    let dir = ScratchDir::new("account-lock-due-order-first");
+    let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
+    assert!(rest_buy(&mut account, 8_000, Bracket::none()));
+    account.on_trade(&print(3, 10_000));
+    script.borrow_mut().link = Some(LinkState::Lost);
+    account.on_trade(&print(4, 8_900));
+    {
+        let mut script = script.borrow_mut();
+        (script.flat, script.unread) = (true, true);
+        script.link = None;
+    }
+    for at in 1..4 {
+        let _ = second(&mut account, at);
+        assert!(!account.is_flat(), "the order is there");
+    }
+    assert_eq!(script.borrow().flattens, 0, "the position is not read yet");
+    {
+        let mut script = script.borrow_mut();
+        (script.flat, script.unread) = (false, false);
+    }
+    for at in 4..20 {
+        let _ = second(&mut account, at);
+        assert_eq!(script.borrow().flattens, 1);
+    }
+}

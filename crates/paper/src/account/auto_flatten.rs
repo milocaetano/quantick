@@ -99,14 +99,14 @@ impl PaperAccount {
             let symbol = close.symbol;
             // Never sent: its wait for a result has not begun.
             let how = if !close.on_its_way && close.told_ms.is_none() {
-                "was not sent"
+                "not sent"
             } else {
-                "is no longer followed"
+                "no longer followed"
             };
             self.say_lock_close(
-                format!("{}: close of {symbol} no longer followed", route.word()),
+                format!("{}: close of {symbol} {how}", route.word()),
                 format!(
-                    "The lock's close of {symbol} {how}: the broker account changed. Check that account in the terminal."
+                    "The lock's close of {symbol} is {how}: the broker account changed. Check that account in the terminal."
                 ),
                 false,
             );
@@ -253,7 +253,11 @@ impl PaperAccount {
             asset: &asset,
         };
         let held = route.is_broker() && self.position_summary().is_some();
-        let waits = self.cannot_write() || (route.is_broker() && self.unread(false));
+        // Asked first: it is what notes that the link is down.
+        let unread = route.is_broker() && self.unread(false);
+        // Orders alone, before a new log-in is read, may hide a position.
+        let unseen = route.is_broker() && !held && !self.broker().is_some_and(BrokerVenue::is_read);
+        let waits = unread || unseen || self.cannot_write();
         if let Some(sentence) = lock.check_flatten(at) {
             tracing::warn!(
                 target: "quantick::trading_lock",
@@ -281,7 +285,7 @@ impl PaperAccount {
                 self.say_lock_close(
                     format!("{}: {symbol} is open, nothing was sent", route.word()),
                     format!(
-                        "The trading lock fired on {symbol}, but the broker link is down: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand."
+                        "The trading lock fired on {symbol}, but the broker link is down or only just back: nothing was sent. The lock tries once when the link is back, and that may not work. Check the position in the terminal and close it by hand."
                     ),
                     false,
                 );
@@ -314,7 +318,7 @@ impl PaperAccount {
                 self.say_lock_close(
                     format!("{}: the lock tried to close {symbol}", route.word()),
                     format!(
-                        "The broker link is back and the trading lock tried to close {symbol}. The position is open until that close fills: check it in the terminal."
+                        "The broker is back and the trading lock tried to close {symbol}. The position is open until that close fills: check it in the terminal."
                     ),
                     true,
                 );
@@ -362,7 +366,7 @@ impl PaperAccount {
         let message = match (&due.of, here) {
             (Some(of), Some(here)) if of.same_account(here) => return true,
             (Some(of), Some(_)) if !self.is_flat() => format!(
-                "The trading lock's close of {symbol} is for account {} at {}. Another account is logged in, so nothing was sent. It goes out once if that account is back today. Check both in the terminal and close by hand, or press Flatten, what has to be closed.",
+                "The trading lock fired on {symbol} on account {} at {}. Another account is logged in, so nothing was sent. A close still due there goes out once if that account is back today. Check both in the terminal and close by hand, or press Flatten, what has to be closed.",
                 of.login, of.server
             ),
             (Some(_), _) => return false,
