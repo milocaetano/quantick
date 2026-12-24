@@ -18,6 +18,7 @@
 
 mod apply;
 mod left;
+mod reread;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +34,9 @@ use rust_decimal::Decimal;
 
 use crate::account::AccountFacts;
 use crate::wire::{Request, Stamp};
+
+use reread::Reread;
+pub use reread::{EXIT_WAITS_MS, READING_AGAIN};
 
 /// The link is down: nothing can reach the terminal.
 pub const LINK_DOWN: &str = "the broker bridge is not connected - orders cannot reach the terminal; start the execution bridge, or trade on Simulado";
@@ -339,9 +343,6 @@ impl Tickets {
     }
 }
 
-/// A name no broker lists; the bridge refuses an empty one.
-const NO_SYMBOL: &str = "-";
-
 /// Which deals have been turned into events already.
 #[derive(Debug, Default)]
 struct DealCursor {
@@ -352,8 +353,8 @@ struct DealCursor {
     /// The bridge has pushed a state since it was last told what to watch: a
     /// deal it sent then is not sent again.
     pushed: bool,
-    /// The watch whose answer ends a re-read ([`BrokerCore::read_again`]).
-    reread: Option<u64>,
+    /// The bridge is to push its whole window again.
+    reread: Option<Reread>,
     /// A re-read ended and its first state has not come yet.
     relisted: bool,
 }
@@ -423,6 +424,7 @@ impl BrokerCore {
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
+            .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
     }
@@ -872,17 +874,6 @@ impl BrokerCore {
     /// Request lines waiting for the link, oldest first.
     pub fn take_outbox(&mut self) -> Vec<String> {
         std::mem::take(&mut self.outbox)
-    }
-
-    /// Have the bridge send its whole deal window again: it does for a symbol
-    /// it did not watch, so it is told to watch none and then this one. States
-    /// before the answer are not read: their deals may be another login's, or
-    /// lack one that was sent while nobody was logged in.
-    fn read_again(&mut self) {
-        for symbol in [NO_SYMBOL.to_owned(), self.config.symbol.clone()] {
-            self.deals.reread = Some(self.next_request);
-            self.queue(Pending::Watch, &Request::Watch { symbol });
-        }
     }
 
     // --- the market -------------------------------------------------------

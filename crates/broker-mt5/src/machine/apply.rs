@@ -165,7 +165,7 @@ impl BrokerCore {
         let Some(request) = self.requests.remove(&number) else {
             return Vec::new();
         };
-        if self.deals.reread == Some(number) {
+        if (self.deals.reread.as_ref()).is_some_and(|reread| reread.answer == number) {
             self.deals.reread = None;
             self.deals.relisted = true;
         }
@@ -288,10 +288,12 @@ impl BrokerCore {
             if pushed && (was_out || changed) {
                 self.read_again();
             }
-            if self.deals.reread.is_some() {
-                self.has_state = false;
+            if self.awaits_reread(state, &mut events) {
                 return events;
             }
+        } else {
+            // Out again: the next log-in asks anew.
+            self.deals.reread = None;
         }
         self.state_reads += 1;
         let relisted = self.account.is_some() && std::mem::take(&mut self.deals.relisted);

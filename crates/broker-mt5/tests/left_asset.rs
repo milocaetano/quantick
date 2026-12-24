@@ -6,11 +6,15 @@ mod support;
 
 use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
-use quantick_trading::{BrokerVenue, TradingVenue, VenueEvent, VenueNotice};
+use quantick_broker_mt5::machine::{EXIT_WAITS_MS, NO_STATE, READING_AGAIN};
+use quantick_engine::Side;
+use quantick_trading::{
+    BrokerVenue, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
+};
 use serde_json::{Value, json};
 use support::{
-    LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, log_in, order, position, reply,
-    venue,
+    LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, ids, log_in, only, order,
+    position, reply, venue,
 };
 
 const OTHER: &str = "WDOZ26";
@@ -172,6 +176,48 @@ fn a_deal_beside_no_account_is_not_taken_as_read() {
     assert!(closed(&mut venue, &bridge, &out).is_empty());
     let back = on(SYMBOL).deal(entry()).deal(stop());
     assert_eq!(trips(log_in(&mut venue, &bridge, &back)), ["-600"]);
+}
+
+/// The bridge pushes states and never answers: a close waits a second at
+/// most, an entry waits on, and an answer after all counts each deal once.
+#[test]
+fn an_exit_does_not_wait_for_an_answer_that_never_comes() {
+    let (mut venue, bridge) = long();
+    let out = on(SYMBOL).account(Value::Null);
+    assert!(closed(&mut venue, &bridge, &out).is_empty());
+    venue.tick(100);
+    bridge.take_sent();
+    let held = position(501, "buy", 2, 125_000, MAGIC);
+    bridge.push(&on(SYMBOL).position(held).line());
+    venue.poll();
+    let watches = bridge.take_sent();
+    venue.tick(100 + EXIT_WAITS_MS - 1);
+    assert_eq!(venue.entry_block(), Some(NO_STATE), "still waiting");
+    venue.tick(100 + EXIT_WAITS_MS);
+    assert_eq!(venue.entry_block(), Some(READING_AGAIN));
+    let entry_sent = venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+    let blocked = VenueEvent::Rejected(RejectReason::Blocked(READING_AGAIN));
+    assert_eq!(entry_sent, [blocked]);
+    assert!(bridge.take_sent().is_empty(), "no entry went out");
+    assert!(venue.flatten().is_empty());
+    let close = only(&bridge.take_sent(), "close");
+    assert_eq!(close["volume"], json!("2"), "all that is listed");
+
+    let id = close["id"].as_str().expect("an id");
+    bridge.push(&reply(id, 10009, "Request executed", 700));
+    let filled = deal(903, 700, 501, "sell", "out", "expert", 2, 124_900);
+    assert!(closed(&mut venue, &bridge, &on(SYMBOL).deal(filled.clone())).is_empty());
+    assert!(venue.position().is_none());
+    assert_eq!(venue.entry_block(), Some(READING_AGAIN), "not counted yet");
+
+    for id in ids(&watches) {
+        bridge.push(&json!({"type": "reply", "id": id, "retcode": null}));
+    }
+    let window = on(SYMBOL).deal(entry()).deal(filled);
+    assert_eq!(closed(&mut venue, &bridge, &window), ["-200"]);
+    assert!(closed(&mut venue, &bridge, &window).is_empty(), "once");
+    assert_eq!(venue.core().closes_in_flight(), 0);
+    assert_eq!(venue.entry_block(), None);
 }
 
 /// The bridge follows no order from before the re-read, so an order or a

@@ -62,7 +62,9 @@ impl Mt5Venue {
     /// [`crate::machine::STALE_AFTER_MS`] is declared lost.
     pub fn tick(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.link.clock(now_ms);
-        self.core.on_clock(now_ms)
+        let mut events = self.core.on_clock(now_ms);
+        events.extend(self.core.read_overdue());
+        events
     }
 
     fn flush(&mut self) {
