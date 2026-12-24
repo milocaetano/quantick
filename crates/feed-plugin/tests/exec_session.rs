@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use quantick_feed_plugin::exec_session::{EVENT_CAPACITY, OUTGOING_CAPACITY};
 use quantick_feed_plugin::{
-    ExecEvent, ExecSession, HostToPluginMsg, LaunchOptions, PluginManifest, PluginToHostMsg,
-    SendRefused, exec_session,
+    ExecEvent, ExecSession, HostToPluginMsg, LaunchOptions, MAX_LINE_BYTES, PluginManifest,
+    PluginToHostMsg, SendRefused, exec_session,
 };
 use serde_json::json;
 use sha2::{Digest as _, Sha256};
@@ -83,6 +83,10 @@ fn small_plugin() {
         "deaf" => {
             std::thread::sleep(Duration::from_secs(60));
             return;
+        }
+        "oversized" => {
+            say("x".repeat(MAX_LINE_BYTES + 100));
+            say(json!({"type": "order_after_the_hole"}).to_string());
         }
         "bad_lines" => {
             say(json!({"type": "exec_account", "login": LOGIN}).to_string());
@@ -554,6 +558,16 @@ async fn a_refused_line_is_reported_without_its_content_and_the_session_goes_on(
     );
     session.send(number, cancel(1)).unwrap();
     assert_eq!(next_result(&mut session).await, 1);
+}
+
+#[tokio::test]
+async fn a_line_too_long_ends_the_session_and_nothing_after_it_is_reported() {
+    let bench = Bench::new().await;
+    let (mut session, _work) = bench.start("oversized");
+    connected(&mut session).await;
+    let (events, reason) = until_end(&mut session).await;
+    assert!(reason.contains("byte limit"), "{reason}");
+    assert!(events.is_empty(), "{events:?}");
 }
 
 #[tokio::test]

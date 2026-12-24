@@ -76,7 +76,7 @@ pub enum ExecEvent {
     /// The session ended or never started. Its process is gone, unless the
     /// caller dropped the future, which kills without waiting. The last
     /// event, reported once. Every order [`ExecSession::send`] took and no
-    /// report settled is now unknown, never "not sent": it may be live.
+    /// report showed as final is now unknown, never "not sent": it may be live.
     Disconnected { session: u64, reason: String },
 }
 
@@ -94,10 +94,11 @@ pub enum SendRefused {
 /// flatten or cancel out, and a queued entry too: nobody is left to hear what
 /// became of it. A plugin sends nothing to the broker after `shutdown`, so a
 /// flatten may cancel and not yet close: the caller keeps this until
-/// `flatten_result` or 6 s, as the protocol asks. A caller may end a session to
-/// start afresh without a race: it drops this, waits for the future to finish and
-/// only then starts the next, which shares nothing with this one, and takes every
-/// order not yet answered as unknown, because it hears no more of this session.
+/// `flatten_result` or 6 s, as the protocol asks. Once connected, a
+/// caller may end a session to start afresh without a race: it drops this, waits
+/// for the future to finish and only then starts the next, which shares nothing
+/// with this one, and takes every order not reported final as unknown, because it
+/// hears no more of this session.
 #[derive(Debug)]
 pub struct ExecSession {
     session: u64,
@@ -112,7 +113,8 @@ pub struct ExecSession {
 impl ExecSession {
     /// Queue `msg` for the plugin of `session`, the number
     /// [`ExecEvent::Connected`] gave. After `Ok` the message is on its way until
-    /// it is answered or [`ExecEvent::Disconnected`] arrives, which makes it unknown.
+    /// its order is reported final or [`ExecEvent::Disconnected`] arrives, which makes
+    /// it unknown.
     ///
     /// # Errors
     ///
