@@ -96,6 +96,12 @@ fn one(by_account: bool, beside: Beside, flatten: Flatten, then: Then) -> Result
             }
             desk.exchange.other_login = false;
             desk.exchange.logged_out = false;
+            desk.pump(100);
+            desk.pump(100);
+            let (net, shown) = (desk.exchange.net, desk.shown());
+            if net != shown {
+                return Err(format!("back, holds {net}, shown {shown}: {}", desk.log()));
+            }
         }
     }
     for _ in 0..3 {
