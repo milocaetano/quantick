@@ -2,16 +2,20 @@
 //! the indicators button, the flow pane's marked band (backdrop, mark, side
 //! segments, bare keys), side headers (plates, window selector, bars control),
 //! and docked capsule glyphs and hover patches.
+use quantick_appearance::color::rgba_unmultiplied;
 use quantick_appearance::scene::{
     Align, Ink, ScenePrim, Span, Spans, Stroke, TextMeasure, TextRun,
 };
 use quantick_appearance::{BOLD_STRIKE_PX, FontRole, Token};
 use quantick_chart::flow_band::plate_word;
+use quantick_chart::flow_scene::style_sample::LAMP_LIT;
+use quantick_chart::pane_header::HeaderIntent;
 use quantick_chart::pane_header::{
     CapsuleSide, GLYPH_SLOT_PX, INDICATORS_GLYPH, INDICATORS_LABEL, KEY_DOT_PX,
     MARK_RULE_HEIGHT_PX, MARK_RULE_PX, SEGMENT_GLYPH_PX, SEGMENT_WORD_GAP_PX, SegmentInk,
     SideSegment, key_dot_inset, mark_px,
 };
+use quantick_workspace::orderflow_panel::{LIGHTS_NAME, PanelControl};
 
 /// The mark: 11.5 pt monospace with .12 em of letter spacing.
 pub const MARK_SIZE: f32 = 11.5;
@@ -314,23 +318,83 @@ pub fn bars_control(
     prims
 }
 
-/// A bare key on the flow band (the settings gear): optional pressed well and
-/// top shade lip, and centred glyph.
+/// The icon font's gear, and its bulb unlit and lit.
+const GEAR_GLYPH: &str = "\u{E270}";
+const LAMP_GLYPHS: [&str; 2] = ["\u{E2DC}", "\u{E63C}"];
+/// The gear's name, on its tooltip.
+pub const GEAR_NAME: &str = "Order flow settings";
+
+/// One bare key at the flow band's right end: what it shows and what a press
+/// asks the pane for.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct BandKey {
+    pub control: PanelControl,
+    pub name: &'static str,
+    pub glyph: &'static str,
+    /// Sunk into a well: the gear while its panel is open.
+    pub sunk: bool,
+    pub lit: bool,
+    pub press: HeaderIntent,
+}
+
+impl BandKey {
+    /// The key's prims in `rect`; `pressed` is `sunk` or a held pointer.
+    #[must_use]
+    pub fn prims(
+        &self,
+        rect: [f32; 4],
+        pressed: bool,
+        hovered: bool,
+        scale: f32,
+    ) -> Vec<ScenePrim> {
+        bare_key(rect, self.glyph, pressed, hovered, self.lit, scale)
+    }
+}
+
+/// The band's bare keys, left to right, ending at its right edge: the gear,
+/// then the ground's lamp where the theme has two grounds (`lamp` says
+/// whether it is lit).
+pub fn band_keys(settings_open: bool, lamp: Option<bool>) -> impl Iterator<Item = BandKey> {
+    let lamp = lamp.map(|on| BandKey {
+        control: PanelControl::Lights,
+        name: LIGHTS_NAME,
+        glyph: LAMP_GLYPHS[usize::from(on)],
+        sunk: false,
+        lit: on,
+        press: HeaderIntent::SetLights(!on),
+    });
+    let gear = BandKey {
+        control: PanelControl::Gear,
+        name: GEAR_NAME,
+        glyph: GEAR_GLYPH,
+        sunk: settings_open,
+        lit: false,
+        press: HeaderIntent::ToggleSettings,
+    };
+    [gear].into_iter().chain(lamp)
+}
+
+/// A bare key on the flow band (the settings gear or the ground's lamp):
+/// optional pressed well and top shade lip, and centred glyph, in the lamp's
+/// yellow when `lit`. No glow: at this size it would hide the bulb's shape.
 #[must_use]
 pub fn bare_key(
     rect: [f32; 4],
     glyph: &str,
     pressed: bool,
     hovered: bool,
+    lit: bool,
     font_scale: f32,
 ) -> Vec<ScenePrim> {
     let mut prims = Vec::with_capacity(3);
-    let ink: Ink = if pressed || hovered {
-        Token::FlowKeyUpInk
+    let [r, g, b] = LAMP_LIT;
+    let ink: Ink = if lit {
+        Ink::Rgba(rgba_unmultiplied(r, g, b, u8::MAX))
+    } else if pressed || hovered {
+        Token::FlowKeyUpInk.into()
     } else {
-        Token::FlowGearInk
-    }
-    .into();
+        Token::FlowGearInk.into()
+    };
     if pressed {
         prims.push(ScenePrim::Rect(
             rect,

@@ -10,9 +10,7 @@ use rust_decimal::Decimal;
 
 use crate::engine::{ProjectionRequest, VisibleOrderflow};
 use crate::pane_tape::PaneTape;
-use crate::projection::{
-    CellHitContext, FlowCellHit, current_book_preview, depth_caption, project_live, project_settled,
-};
+use crate::projection::{current_book_preview, project_live, project_settled};
 use crate::{BarTimeline, HeatmapConfig, LiquidityHistory, LiveEdge, PriceWindow};
 
 fn fixture(native: bool) -> (HeatmapConfig, LiquidityHistory, ProjectionRequest) {
@@ -115,93 +113,25 @@ fn publish(history: &LiquidityHistory, request: &ProjectionRequest) -> Arc<Visib
     })
 }
 
+/// No clock expires a book: a level nobody changed still stands. The pane
+/// draws a publication as the worker published it, however old its book.
 #[test]
-fn delayed_publication_expires_shared_preview_policy_at_market_clock_boundary() {
-    for pending in [false, true] {
-        let (config, history, mut request) = fixture(true);
-        let published = publish(&history, &request);
-        let mut pane = PaneTape::default();
-        if pending {
-            pane.record(
-                &quantick_engine::Trade {
-                    agg_id: 1,
-                    timestamp_ms: 1_000,
-                    price: 100.into(),
-                    quantity: Decimal::ONE,
-                    side: quantick_engine::Side::Buy,
-                },
-                &config,
-            );
-        }
-        for (now_ms, fresh) in [(1_400, true), (1_401, false), (2_000, false), (1_400, true)] {
-            request.lane_now_ms = Some(now_ms);
-            let frame = pane
-                .complete_frame(&config, &request, Some(&published))
-                .unwrap();
-            if pending {
-                assert!(
-                    frame.tape_overlay.is_some(),
-                    "exercise the cached overlay fast path"
-                );
-            }
-            assert_eq!(previews(&frame), fresh);
-            assert_eq!(
-                depth_caption(&frame.projection.cells, frame.current_book_live)
-                    .is_some_and(|caption| caption.contains("current book preview")
-                        || caption.contains("Current book preview")),
-                fresh
-            );
-            assert_eq!(
-                frame.projection.current_book, published.projection.current_book,
-                "the source survives expiry"
-            );
-            for original in published
-                .projection
-                .cells
-                .iter()
-                .filter(|cell| cell.current_book)
-            {
-                let cell = frame
-                    .projection
-                    .cells
-                    .iter()
-                    .find(|cell| cell.current_book && cell.price_bucket == original.price_bucket)
-                    .unwrap();
-                assert_eq!(cell, original, "expiry never touches a cell");
-                let hit = FlowCellHit::from_cell(
-                    cell,
-                    Decimal::ONE,
-                    CellHitContext {
-                        first_bar_index: 0,
-                        slot_count: frame.slot_count,
-                        has_lane: true,
-                        held_tape_end_ms: None,
-                        held: false,
-                        current_book_preview: current_book_preview(cell, frame.current_book_live),
-                        current_book_source: frame.projection.current_book,
-                    },
-                )
-                .unwrap();
-                assert_eq!(hit.current_book_preview, fresh);
-                assert_eq!(hit.current_book_source, published.projection.current_book);
-            }
-            for cell in published
-                .projection
-                .cells
-                .iter()
-                .filter(|cell| !cell.current_book)
-            {
-                assert!(
-                    frame.projection.cells.contains(cell),
-                    "observed history survives expiry"
-                );
-            }
-        }
+fn a_publication_is_drawn_as_published_however_old_its_book() {
+    let (config, history, mut request) = fixture(true);
+    let published = publish(&history, &request);
+    assert!(previews(&published));
+    let mut pane = PaneTape::default();
+    for now_ms in [895, 1_400, 1_401, 2_000, 3_600_000] {
+        request.lane_now_ms = Some(now_ms);
+        let frame = pane
+            .complete_frame(&config, &request, Some(&published))
+            .unwrap();
+        assert!(Arc::ptr_eq(&frame, &published), "pane clock {now_ms}");
     }
 }
 
 #[test]
-fn gap_publication_replaces_cached_preview_without_relabelling_its_source() {
+fn a_gap_publication_previews_no_book() {
     let (config, mut history, mut request) = fixture(true);
     let published = publish(&history, &request);
     let mut pane = PaneTape::default();
@@ -221,117 +151,6 @@ fn gap_publication_replaces_cached_preview_without_relabelling_its_source() {
     assert!(!frame.projection.gaps.is_empty());
 }
 
-#[test]
-fn supplied_monotonic_clock_expires_and_reuses_the_cached_read_model() {
-    let (config, history, mut request) = fixture(true);
-    let published = publish(&history, &request);
-    let mut pane = PaneTape::default();
-    request.lane_now_ms = None;
-    pane.follow_live(true, Some(900), 10_000);
-    pane.follow_live(true, Some(900), 10_501);
-    let expired = pane
-        .complete_frame(&config, &request, Some(&published))
-        .unwrap();
-    assert!(!expired.current_book_live);
-    assert!(!previews(&expired));
-    let again = pane
-        .complete_frame(&config, &request, Some(&published))
-        .unwrap();
-    assert!(
-        Arc::ptr_eq(&expired, &again),
-        "a publication is relabelled once"
-    );
-    assert!(
-        published.current_book_live && previews(&published),
-        "the worker publication stays immutable"
-    );
-}
-
-#[test]
-fn ordinary_preview_expires_on_market_and_elapsed_time_without_moving_lane_geometry() {
-    for pending in [false, true] {
-        let (config, history, mut request) = fixture(false);
-        request.lane_now_ms = None;
-        request.dot_zoom.as_mut().unwrap().native_tape = false;
-        let published = publish(&history, &request);
-        let mut pane = PaneTape::default();
-        if pending {
-            pane.record(
-                &quantick_engine::Trade {
-                    agg_id: 1,
-                    timestamp_ms: 1_000,
-                    price: 100.into(),
-                    quantity: Decimal::ONE,
-                    side: quantick_engine::Side::Buy,
-                },
-                &config,
-            );
-        }
-        for (applied, monotonic, fresh) in [
-            (1_000, 10_000, true),
-            (1_000, 10_400, true),
-            (1_000, 10_401, false),
-            (2_000, 10_401, false),
-        ] {
-            request.closed[0].close_time = applied;
-            pane.follow_live(false, Some(applied), monotonic);
-            assert_eq!(pane.lane_now_ms(false), None);
-            let frame = pane
-                .complete_frame(&config, &request, Some(&published))
-                .unwrap();
-            assert_eq!(previews(&frame), fresh);
-            assert!(
-                Arc::ptr_eq(&frame.projection, &published.projection),
-                "only current eligibility changes"
-            );
-            let again = pane
-                .complete_frame(&config, &request, Some(&published))
-                .unwrap();
-            assert!(
-                Arc::ptr_eq(&frame, &again),
-                "ordinary cached frames are reused"
-            );
-        }
-    }
-}
-
-#[test]
-fn ordinary_preview_replay_clamps_rewinds_and_resets_source_clock() {
-    let (config, history, mut request) = fixture(false);
-    request.lane_now_ms = None;
-    let published = publish(&history, &request);
-    let mut pane = PaneTape::default();
-    for (position, applied, next, fresh) in [
-        (2_000, 1_000, Some(1_400), true),
-        (2_000, 1_000, Some(1_401), false),
-        (1_400, 1_000, None, true),
-        (1_000, 2_000, None, false),
-    ] {
-        pane.follow_replay(false, position, Some(applied), next);
-        assert_eq!(pane.lane_now_ms(false), None);
-        let frame = pane
-            .complete_frame(&config, &request, Some(&published))
-            .unwrap();
-        assert_eq!(previews(&frame), fresh);
-    }
-    pane.reset_clock();
-    pane.follow_live(false, Some(1_000), 50_000);
-    assert!(Arc::ptr_eq(
-        &published,
-        &pane
-            .complete_frame(&config, &request, Some(&published))
-            .unwrap()
-    ));
-    pane.follow_live(false, None, 60_000);
-    pane.follow_live(false, Some(1_000), 70_000);
-    assert!(Arc::ptr_eq(
-        &published,
-        &pane
-            .complete_frame(&config, &request, Some(&published))
-            .unwrap()
-    ));
-}
-
 /// Whether `frame` previews the book in the strip between the last candle
 /// and the tape.
 fn previews(frame: &VisibleOrderflow) -> bool {
@@ -339,47 +158,7 @@ fn previews(frame: &VisibleOrderflow) -> bool {
         .projection
         .cells
         .iter()
-        .any(|cell| current_book_preview(cell, frame.current_book_live))
-}
-
-/// A book stamped ahead of the pane's trade-anchored clock is the newest
-/// book there is: current, never expired, however far the clock trails it.
-#[test]
-fn a_book_stamped_ahead_of_the_clock_is_current() {
-    let (config, history, mut request) = fixture(true);
-    let published = publish(&history, &request);
-    let mut pane = PaneTape::default();
-    for (now_ms, current) in [
-        (895, true),
-        (0, true),
-        (900, true),
-        (1_400, true),
-        (1_401, false),
-    ] {
-        request.lane_now_ms = Some(now_ms);
-        let frame = pane
-            .complete_frame(&config, &request, Some(&published))
-            .unwrap();
-        assert_eq!(previews(&frame), current, "pane clock {now_ms}");
-    }
-}
-
-/// Expiring the preview is a verdict on the frame, never a copy of it: the
-/// pane's frame shares the publication's projection, cells and all.
-#[test]
-fn an_expired_preview_shares_the_published_projection() {
-    let (config, history, mut request) = fixture(true);
-    let published = publish(&history, &request);
-    let mut pane = PaneTape::default();
-    request.lane_now_ms = Some(2_000);
-    let frame = pane
-        .complete_frame(&config, &request, Some(&published))
-        .unwrap();
-    assert!(!previews(&frame), "the book stopped confirming");
-    assert!(
-        Arc::ptr_eq(&frame.projection, &published.projection),
-        "nothing of the publication is copied"
-    );
+        .any(|cell| current_book_preview(cell, true))
 }
 
 fn trade(agg_id: u64, timestamp_ms: i64, price: i64) -> quantick_engine::Trade {

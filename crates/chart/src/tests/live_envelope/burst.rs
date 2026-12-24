@@ -165,7 +165,7 @@ impl Rig {
             if self.state.bars().len() > before {
                 let closed = self.state.bars().last().cloned().expect("a bar closed");
                 self.indicators
-                    .send(IndicatorCommand::BarClosed(closed.into(), 0));
+                    .send(IndicatorCommand::BarClosed(closed.into()));
             }
         }
         for _ in 0..depth {

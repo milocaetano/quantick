@@ -101,42 +101,13 @@ pub enum ScriptFault {
 pub const NOT_JAVASCRIPT: &str =
     "Pine is no longer supported; convert the script to JavaScript (.js)";
 
-/// The languages a library script is written in, told apart by file
-/// extension.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ScriptLanguage {
-    /// Runs on the [`ScriptRuntime`] the shell lends.
-    JavaScript,
-}
+/// The file extension of a library script, without its dot.
+pub const SCRIPT_EXTENSION: &str = "js";
 
-impl ScriptLanguage {
-    /// Every language, in the order a library lists them.
-    pub const ALL: [Self; 1] = [Self::JavaScript];
-
-    /// The file extension, without its dot.
-    #[must_use]
-    pub const fn extension(self) -> &'static str {
-        match self {
-            Self::JavaScript => "js",
-        }
-    }
-
-    /// The language of file `name` by its extension, any case; `None` for
-    /// any other file.
-    #[must_use]
-    pub fn of(name: &str) -> Option<Self> {
-        let ext = std::path::Path::new(name).extension()?.to_str()?;
-        Self::ALL
-            .into_iter()
-            .find(|language| ext.eq_ignore_ascii_case(language.extension()))
-    }
-
-    /// `name` without its language's extension; `None` for any other file.
-    #[must_use]
-    pub fn stem(name: &str) -> Option<&str> {
-        let cut = Self::of(name)?.extension().len() + 1;
-        name.get(..name.len() - cut)
-    }
+/// `name` without its `.js` extension, any case; `None` for any other file.
+#[must_use]
+pub fn script_stem(name: &str) -> Option<&str> {
+    is_javascript(name).then(|| &name[..name.len() - SCRIPT_EXTENSION.len() - 1])
 }
 
 /// What a call that ran out of time spent against its limit: its thread's
@@ -161,7 +132,8 @@ impl fmt::Display for TimeSpent {
 /// Whether `name` is a JavaScript file: its extension is `js`, any case.
 #[must_use]
 pub fn is_javascript(name: &str) -> bool {
-    ScriptLanguage::of(name) == Some(ScriptLanguage::JavaScript)
+    let extension = std::path::Path::new(name).extension();
+    extension.is_some_and(|found| found.eq_ignore_ascii_case(SCRIPT_EXTENSION))
 }
 
 impl ScriptFault {

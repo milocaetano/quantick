@@ -78,9 +78,8 @@ impl<'s> Applying<'s> {
                 self.rebuilt = true;
                 self.partial = None;
             }
-            IndicatorCommand::BarClosed(bar, tag) => {
+            IndicatorCommand::BarClosed(bar) => {
                 self.session.host.push_closed_bar(&bar);
-                self.session.fire_alerts(tag, bar.bar.close_time, effects);
                 self.partial = None;
             }
             IndicatorCommand::PartialUpdated { partial } => {

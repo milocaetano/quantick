@@ -1059,11 +1059,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "quantick-plugin-protocol"
+version = "0.1.0"
+dependencies = [
+ "rust_decimal",
+ "serde",
+]
+
+[[package]]
 name = "quantick-sources"
 version = "0.1.0"
 dependencies = [
  "quantick-engine",
  "quantick-operability",
+ "quantick-plugin-protocol",
  "rust_decimal",
  "serde",
  "thiserror 2.0.21",

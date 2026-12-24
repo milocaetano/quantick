@@ -50,6 +50,6 @@ pub use objects::{
     ObjectSnapshot, ObjectStore,
 };
 pub use output::{
-    CandlePlotSpec, CandleSample, FillSpec, MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer,
-    PlotId, PlotSpec, PlotStyle, PreviewFrame, Rgba8, resolve_bar_paint,
+    FillSpec, MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle,
+    PreviewFrame, Rgba8, resolve_bar_paint,
 };

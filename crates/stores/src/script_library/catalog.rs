@@ -1,6 +1,6 @@
 //! The embedded JavaScript library and its stable file identities.
 
-use quantick_indicators::script_runtime::ScriptLanguage;
+use quantick_indicators::script_runtime::script_stem;
 
 /// Embedded starter scripts: (menu name, source), all JavaScript.
 pub const EMBEDDED_SCRIPTS: &[(&str, &str)] = &[
@@ -132,7 +132,7 @@ pub fn script_title(id: &str) -> String {
                 {
                     return title.to_owned();
                 }
-                match ScriptLanguage::stem(id) {
+                match script_stem(id) {
                     Some(stem) => stem.replace(['_', '-'], " "),
                     None => id.to_owned(),
                 }

@@ -79,7 +79,7 @@ fn public_session_preserves_immediate_errors_and_incremental_cvd_trace() {
     recorder.0.clear();
     run(
         &mut session,
-        vec![Command::BarClosed(partial.into(), 0)],
+        vec![Command::BarClosed(partial.into())],
         &mut recorder,
     );
     assert_eq!(recorder.0.len(), 2);
@@ -161,7 +161,7 @@ fn adding_a_live_slot_again_replaces_its_instance_instead_of_orphaning_it() {
 fn a_queued_forming_bar_leaves_no_preview_once_it_closes_or_is_replaced() {
     let bar = Bar::opened_by(&trade(1, 2, Side::Buy));
     for (name, after) in [
-        ("closed", Command::BarClosed(bar.clone().into(), 0)),
+        ("closed", Command::BarClosed(bar.clone().into())),
         ("rebuilt", Command::Rebuild(vec![bar.clone().into()], None)),
         ("backfilled", Command::Backfilled(vec![bar.clone().into()])),
     ] {

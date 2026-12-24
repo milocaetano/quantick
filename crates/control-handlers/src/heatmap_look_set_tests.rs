@@ -136,6 +136,18 @@ fn the_colours_and_the_model_are_set_kept_and_dropped() {
     assert!(format!("{refused:?}").contains("bluish"), "{refused:?}");
 }
 
+/// A colour picked and the one before picked again leave the config as it was.
+#[test]
+fn a_colour_picked_and_picked_back_keeps_every_other_value() {
+    let mut pane = FlowPane::with(FakeDoor::default());
+    call(&mut pane, json!({"colours": "bluish", "opacity": "0.5"})).unwrap();
+    let before = pane.door_mut().config.clone();
+    call(&mut pane, json!({"colours": "black_and_white"})).unwrap();
+    assert_ne!(pane.door_mut().config, before);
+    call(&mut pane, json!({"colours": "bluish"})).unwrap();
+    assert_eq!(pane.door_mut().config, before);
+}
+
 #[test]
 fn the_readback_scope_is_the_heatmap_scope() {
     assert_eq!(

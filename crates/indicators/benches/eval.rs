@@ -66,20 +66,6 @@ fn bench_kernels(n: usize) {
         black_box(sma.push(black_box(x)));
     }
     report("ta::Sma(50)::push", n, start.elapsed());
-
-    let mut highest = ta::Highest::new(50);
-    let start = Instant::now();
-    for &x in &xs {
-        black_box(highest.push(black_box(x)));
-    }
-    report("ta::Highest(50)::push", n, start.elapsed());
-
-    let mut rsi = ta::Rsi::new(14);
-    let start = Instant::now();
-    for &x in &xs {
-        black_box(rsi.push(black_box(x)));
-    }
-    report("ta::Rsi(14)::push", n, start.elapsed());
 }
 
 fn bench_host(bars: &[Bar]) {
