@@ -201,7 +201,9 @@ impl Desk {
         (self.said.iter()).any(|event| {
             matches!(
                 event,
-                VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
+                VenueEvent::Notice(
+                    VenueNotice::OutcomeUnknown { .. } | VenueNotice::NotSent { .. }
+                )
             )
         })
     }

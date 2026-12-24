@@ -745,13 +745,19 @@ fn enters(two: &mut Two, key: u64) -> bool {
 #[test]
 fn closing_a_tab_never_forgets_an_order_in_doubt() {
     let mut wrong = Vec::new();
-    for (symbols, closes, other) in [([W, W], WIN, WDO), ([W, D], WDO, WIN)] {
+    for (symbols, closes, other) in [([W, W], WIN, WDO), ([W, D], WIN, WDO), ([W, D], WDO, WIN)] {
         let case = format!("{symbols:?}, tab {closes} closes");
         let mut two = Two::on(&symbols, 0, 0);
         two.broker.unclear_entries = 1;
         assert!(!enters(&mut two, WIN));
         assert!(two.at(WIN).entry_block().is_some(), "{case}: in doubt");
         two.show(closes);
+        for _ in 0..100 {
+            two.step();
+            if two.held_by() == closes {
+                break;
+            }
+        }
         two.steps(5);
         let mut free_at = None;
         for tenth in 0..150 {
@@ -781,6 +787,8 @@ fn closing_a_tab_never_forgets_an_order_in_doubt() {
             two.charts.desk.install(Box::new(venue));
             two.broker.replace_bridge(bridge);
         }
+        // The question is about WIN: the chart left shows it.
+        let _ = two.at(other).set_symbol(W);
         two.steps(20);
         let armed = two.charts.arm_real();
         two.steps(20);

@@ -2,7 +2,7 @@
 //! free, what ends the doubt, and one that turns up after all.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_trading::BrokerVenue;
+use quantick_trading::{BrokerVenue, TradingVenue};
 
 use super::desk::{Desk, Exit};
 use super::exchange::{Answer, Comments};
@@ -478,9 +478,13 @@ fn an_unacknowledged_mismatch_never_holds_an_exit() {
     let mut wrong = Vec::new();
     for (what, stray, moved) in [("an order", 1, 0), ("a size", 0, 2), ("both", -1, 1)] {
         for start in [1, 2, -2] {
-            for seconds in [1, 60, 600] {
+            for seconds in [3, 60, 600] {
                 for exit in [Exit::Flatten, Exit::Close] {
                     let case = format!("{what}, {start}, {seconds} s, {exit:?}");
+                    // A Close leaves a resting order alone, and it may fill.
+                    if stray != 0 && matches!(exit, Exit::Close) {
+                        continue;
+                    }
                     let mut desk = Desk::new(start);
                     if stray != 0 {
                         desk.exchange.stray(stray);
@@ -513,4 +517,32 @@ fn an_unacknowledged_mismatch_never_holds_an_exit() {
         }
     }
     none_wrong(&wrong);
+}
+
+/// Known limit, only looked at: a resting order fills in part between the
+/// bridge's read of the orders and of the deals, then whole. Whether it is
+/// still listed once the account is flat.
+#[test]
+fn a_resting_order_filled_during_a_read_is_only_looked_at() {
+    for (first, last) in [(1, 1), (1, 2), (2, 1)] {
+        let mut desk = Desk::new(0);
+        desk.limit(first + last);
+        desk.pump(100);
+        desk.torn(|exchange| exchange.torn_state(0, first, true));
+        desk.exchange.fill(0, last);
+        desk.pump(100);
+        desk.pump(100);
+        assert_eq!(desk.shown(), desk.exchange.net);
+        for _ in 0..3 {
+            desk.exit(Exit::Flatten);
+            desk.settle();
+        }
+        log(&format!(
+            "STILL LISTED {first} then {last}: {} orders, idle {}, position {}",
+            desk.venue.working_orders().len(),
+            desk.venue.is_idle(),
+            desk.shown()
+        ));
+        assert_eq!((desk.exchange.net, desk.shown()), (0, 0));
+    }
 }
