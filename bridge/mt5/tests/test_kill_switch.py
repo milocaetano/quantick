@@ -839,7 +839,7 @@ def test_a_close_whose_cancel_keeps_failing_is_never_doubled():
 
 
 def test_closes_that_are_not_listed_wait_longer_each_time_until_one_is_refused():
-    for name, answer in (("taken", FakeBroker().result), ("no answer", None), ("timed out", unticketed(10012)), ("no ticket", unticketed())):
+    for name, answer in (("taken with a ticket", FakeBroker().result), ("no answer", None), ("timed out", unticketed(10012)), ("no ticket", unticketed())):
         broker = FakeBroker()
         broker.result = answer
         broker.positions = [held(77, volume=2.0)]
