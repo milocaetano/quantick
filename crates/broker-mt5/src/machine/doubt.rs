@@ -140,6 +140,10 @@ impl BrokerCore {
             .collect();
         for number in lost {
             if let Some(request) = self.requests.remove(&number) {
+                if self.exit_waits() {
+                    // It may still fill: the exit waits for it as for any.
+                    self.doubt_answer(&request.pending);
+                }
                 self.abandon(request.pending, &mut Vec::new());
             }
         }

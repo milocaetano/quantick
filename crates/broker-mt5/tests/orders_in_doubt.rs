@@ -662,7 +662,7 @@ fn a_flatten_that_could_not_cancel_a_limit_in_doubt_says_so() {
 }
 
 /// The bridge died before it answered and may never be back: the trader can
-/// still acknowledge the order, and a later answer or deal raises it no more.
+/// still acknowledge the order, and a later answer raises it no more.
 #[test]
 fn an_order_the_link_lost_before_its_answer_can_be_acknowledged() {
     for (back, acknowledged) in [("bridge-1", true), ("bridge-2", true), ("bridge-1", false)] {
