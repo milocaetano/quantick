@@ -399,15 +399,19 @@ fn the_axis_divider_dragged_to_the_wall_closes_the_axis_and_places_no_order() {
     // A frame so late that it holds the press and the move onto the plot.
     go(&mut app, [press_at(grip, true), to(inside)].concat());
     go(&mut app, press_at(inside, false));
-    // One that holds the release too, off the divider, the strip and the strip's edge in the plot.
-    let edge = wall - egui::vec2(6.0, 0.0);
-    for (from, open) in [(grip, true), (wall, false), (edge, false)] {
+    // One that holds the release too, off the divider and off the closed strip.
+    for (from, open) in [(grip, true), (wall, false)] {
         let view = &mut app.active_tab_mut().flow_pane.price_view;
         view.set_axis_open(open);
         go(&mut app, Vec::new());
         let whole = [press_at(from, true), press_at(inside, false)].concat();
         go(&mut app, whole);
         go(&mut app, Vec::new());
+    }
+    // The plot's last pixels are the closed axis's: a still click there is no order's either.
+    let edge = wall - egui::vec2(6.0, 0.0);
+    for down in [true, false] {
+        go(&mut app, press_at(edge, down));
     }
 }
 
