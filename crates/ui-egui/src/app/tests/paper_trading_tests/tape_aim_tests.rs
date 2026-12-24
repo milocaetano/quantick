@@ -240,12 +240,8 @@ fn a_flick_onto_a_close_within_the_press_frame_cancels_and_closes_nothing() {
             let cross = close_button_rect(chart.right(), center).center();
             egui::pos2(cross.x, cross.y)
         };
-        for (price, on_axis) in [
-            (placed.1, false),
-            (placed.1, true),
-            (mark, false),
-            (mark, true),
-        ] {
+        let rows = [placed.1, mark].into_iter();
+        for (price, on_axis) in rows.flat_map(|price| [(price, false), (price, true)]) {
             let onto = close(h.state(), price);
             let axis = egui::pos2(plot(h.state()).right() + 8.0, onto.y);
             let from = if on_axis {
@@ -256,13 +252,8 @@ fn a_flick_onto_a_close_within_the_press_frame_cancels_and_closes_nothing() {
             let press = [press_at(from, true), vec![egui::Event::PointerMoved(onto)]].concat();
             let flick = [press, press_at(onto, false)];
             let frames = flick.chunks(1 + usize::from(at_once)).map(<[_]>::concat);
-            step_with_modifiers(
-                &mut h,
-                [vec![egui::Event::PointerMoved(from)]]
-                    .into_iter()
-                    .chain(frames),
-                keys,
-            );
+            let hover = [vec![egui::Event::PointerMoved(from)]].into_iter();
+            step_with_modifiers(&mut h, hover.chain(frames), keys);
             let row =
                 format!("{keys:?} {armed:?}, at once {at_once}, {price} from the axis {on_axis}");
             assert_eq!(resting(h.state()), [placed], "{row}");
