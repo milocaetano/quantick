@@ -17,7 +17,8 @@ pub mod book;
 
 pub use book::Book;
 
-/// The broker, serving until dropped.
+/// The broker, serving until dropped. The drop waits for the plugin to close its end,
+/// so drop the [`Session`](crate::Session) first.
 #[derive(Debug)]
 pub struct FakeBroker {
     port: u16,

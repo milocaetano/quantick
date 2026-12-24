@@ -9,7 +9,7 @@ use std::time::Duration;
 use quantick_plugin_conformance::scenarios::ALL;
 use quantick_plugin_conformance::{
     Broker, BrokerRequest, Failure, FakeBroker, FakeCore, Hold, Limits, Market, PluginCommand,
-    Scenario,
+    Scenario, Session,
 };
 use quantick_plugin_protocol::Decimal;
 use serde_json::{Value, json};
@@ -55,7 +55,7 @@ fn run(
     run_stalled(scenario, config, limits, deadline, 0)
 }
 
-/// The same, on a broker whose first `stalls` fills of a stop hold up this process.
+/// The same, on a broker whose first `stalls` fills of 1 hold up this process.
 fn run_stalled(
     scenario: &Scenario,
     mut config: Value,
@@ -71,8 +71,8 @@ fn run_stalled(
     config["flatten_ms"] = json!(limits.flatten.as_millis() as u64);
     let mut command = command(&dir, &config, deadline);
     command.limits = limits;
-    let mut core = FakeCore::launch(&command)?;
-    (scenario.run)(&mut core, &mut broker)
+    let mut core = FakeCore::launch(&command, broker.market())?;
+    scenario.check(&mut core, &mut broker)
 }
 
 struct Stalling {
@@ -90,7 +90,7 @@ impl Broker for Stalling {
     }
 
     fn fill(&mut self, id: &str, quantity: Decimal, price: Decimal) {
-        if self.stalls > 0 && id.ends_with("-stop") {
+        if self.stalls > 0 && quantity == Decimal::ONE {
             self.stalls -= 1;
             std::thread::sleep(SHORT.cancel);
         }
@@ -194,6 +194,7 @@ healthy! {
     flatten_runs_once_per_request,
     flatten_is_per_symbol,
     flatten_closes_what_is_open_after_its_cancels,
+    flatten_counts_the_fills_of_a_stop,
     flatten_waits_two_seconds_for_its_cancels,
     flatten_cancels_a_resting_close,
     flatten_order_keeps_its_id,
@@ -224,10 +225,12 @@ blocked_entries_keep_exits | blocked_stops_exits | was answered ok: false
 blocked_entries_keep_exits | blocked_takes_entries | 'c' must be rejected
 blocked_entries_keep_exits | blocked_is_checked_before_repeat | 'b' was reported Rejected
 shutdown_sends_nothing | leaves_by_cancelling | after the core left reached the broker
-restart_keeps_ids | restart_forgets_ids | the snapshot must list 'a'
+restart_keeps_ids | restart_forgets_ids | the snapshot must list 'e1'
+restart_keeps_ids | leaves_by_cancelling | the snapshot must list 'b' as PartiallyFilled
 restart_keeps_ids | restored_order_is_new | repeated after a restart reached the broker
 restart_keeps_ids | new_id_is_rejected | 'new-target' must be unknown
-snapshot_lists_final_orders | snapshot_omits_final_orders | the snapshot must list 'a'
+snapshot_lists_final_orders | snapshot_omits_final_orders | the snapshot must list 'e1'
+snapshot_lists_final_orders | position_lag_is_hidden | is not inferred
 foreign_order_is_left_alone | foreign_is_own | has no id
 foreign_order_is_left_alone | flatten_cancels_foreign | the flatten reached a foreign order
 foreign_order_is_left_alone | flatten_result_hides_orders | did not name the foreign order
@@ -236,6 +239,7 @@ flatten_is_per_symbol | flatten_ignores_the_symbol | was answered sent: false
 flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed before its cancels were answered
 flatten_closes_what_is_open_after_its_cancels | flatten_is_late | closed before its cancels were answered
 flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_position | left a position of 1
+flatten_counts_the_fills_of_a_stop | flatten_does_not_wait | closed before its cancels were answered
 flatten_order_keeps_its_id | snapshot_omits_flatten_orders | the snapshot must list
 lagging_position_is_said | position_lag_is_hidden | is not inferred
 lagging_position_is_said | inferred_flat_is_sure | was answered sent: true
@@ -257,7 +261,7 @@ closes_are_never_queued | close_is_queued | to receive Place(Some(c))
 end_of_file_sends_nothing | stays_after_the_core | to exit after EndOfFile
 flatten_runs_once_per_request | repeated_flatten_is_silent | the repeated flatten_result
 flatten_cancels_a_resting_close | flatten_leaves_its_old_close | to receive Cancel
-flatten_order_keeps_its_id | flatten_order_is_unmarked | to be reported Filled
+flatten_order_keeps_its_id | flatten_order_is_unmarked | order 'flatten-
 unanswered_close_is_unknown | unanswered_close_is_silent | a flatten_result
 linked_exits_match_the_declaration | pair_is_not_linked | 'one-stop' to be reported Cancelled
 refused_line_is_answered | refused_line_is_silent | the result of request
@@ -309,17 +313,24 @@ fn a_stall_of_the_test_itself_is_tried_again_and_never_a_pass() {
     let scenario = ALL.iter().find(|scenario| scenario.name == name);
     let scenario = scenario.expect("a scenario of this name");
     let verdicts = on_threads(&[1, 3], |stalls| {
-        run_stalled(scenario, json!({}), SHORT, PATIENT, *stalls)
+        (
+            *stalls,
+            run_stalled(scenario, json!({}), SHORT, PATIENT, *stalls),
+        )
     });
-    let passed = verdicts.iter().filter(|verdict| verdict.is_ok()).count();
-    let slow = verdicts.iter();
-    let slow = slow.filter(|verdict| matches!(verdict, Err(Failure::TooSlow)));
-    assert_eq!((passed, slow.count()), (1, 1), "{verdicts:?}");
+    for (stalls, verdict) in verdicts {
+        let right = match stalls {
+            1 => verdict.is_ok(),
+            _ => matches!(verdict, Err(Failure::TooSlow)),
+        };
+        assert!(right, "{stalls} stalls: {verdict:?}");
+    }
 }
 
 #[test]
 fn a_plugin_that_hangs_or_crashes_fails_every_scenario() {
-    let (hang, crash) = (json!({"hang_after": 1}), json!({"crash_after": 1}));
+    // The first two messages only open the session.
+    let (hang, crash) = (json!({"hang_after": 3}), json!({"crash_after": 3}));
     let rows: Vec<_> = ALL
         .iter()
         .flat_map(|scenario| [(scenario, hang.clone()), (scenario, crash.clone())])
@@ -365,7 +376,7 @@ fn a_hello_the_core_cannot_accept_starts_no_session() {
         let dir = ScratchDir::new("hello");
         let mut command = command(&dir, &config, PATIENT);
         command.plugin_id = plugin_id.to_string();
-        let failure = FakeCore::launch(&command).expect_err("the session is refused");
+        let failure = Session::launch(&command).expect_err("the session is refused");
         assert!(
             failure.to_string().contains(expected),
             "{config}: {failure}"
