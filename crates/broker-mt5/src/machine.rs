@@ -331,6 +331,8 @@ struct KillSwitch {
     halted_from: u64,
     /// The bridge's answer to the last halt: whether it wrote its halt file.
     durable: Option<bool>,
+    /// The account the bridge sweeps with something still open, and since when.
+    open_since: Option<(quantick_trading::broker::HaltedAccount, i64)>,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
@@ -870,6 +872,7 @@ impl BrokerCore {
     /// expired (see [`Self::expiry`]).
     pub fn on_clock(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.silence.clock = Some(now_ms);
+        self.note_unclosed(now_ms);
         if self.link != LinkState::Up {
             self.silence.alive_at = None;
             return Vec::new();
