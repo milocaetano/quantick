@@ -199,7 +199,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "chart.price_axis.open.set",
         title: "Close a pane's price axis to a ruler strip, or open it again",
-        reach: "the price axis menu's Price axis row, per pane; double-click the strip to open it",
         keys: &[(
             Source::Authored,
             "a checkbox in the price axis context menu and a gesture on the strip, not an entry in an action enum",
