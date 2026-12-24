@@ -263,10 +263,10 @@ its `hello`, and again when the link changes.
     Once the cancels are answered, or after 2 s, it closes what is then open, never
     more than the position the broker shows, or the last one it stated since the
     plugin started, in both cases corrected by the fills the plugin has seen that
-    this does not include. One venue call for all of this is fine. A flatten that arrives before an earlier one of the
-    symbol has sent its closing orders replaces it: the earlier one sends none and
-    answers `sent: false`. The 2 s still count from the arrival of the first flatten
-    replaced this way.
+    this does not include. One venue call for all of this is fine. A flatten that
+    arrives before an earlier one of the symbol has sent its closing orders replaces
+    it: the earlier one sends none and answers `sent: false`. The 2 s still count
+    from the arrival of the first flatten replaced this way.
 12. The closing orders of a flatten have the ids `flatten-<request>`,
     `flatten-<request>-2` and so on, by rule 2; no `id` of the core starts that way.
     Within 6 s of the flatten's arrival an unanswered one, or an unanswered venue
@@ -279,10 +279,11 @@ its `hello`, and again when the link changes.
 ### Position Without `net`
 
 - A plugin leaves `net` out when it cannot work it out from a position it knew plus
-  the fills it does not include: the broker has not stated one since the plugin started; the sign
-  is not known; an order was changed outside the plugin after a fill and the broker
-  does not show the position; or a known fill may or may not be included. This holds
-  on a simulator too, and a plugin never adds up the day's orders instead.
+  the fills it does not include: the broker has not stated one since the plugin
+  started; the sign is not known; an order was changed outside the plugin after a
+  fill and the broker does not show the position; or a known fill may or may not be
+  included. This holds on a simulator too, and a plugin never adds up the day's
+  orders instead.
 - `net` is sent as soon as it is known. Only a report with `net` ends this, never
   fills alone. A position that only lacks known fills is corrected and sent with
   `inferred: true`, as in rule 11.
@@ -320,9 +321,9 @@ its `hello`, and again when the link changes.
 - Every exit and every protective set is sized when it is sent, never larger than the
   position corrected by the reported fills it does not include. If that position is
   `inferred`, the trader reads that it may already be closed; without `net`, that it
-  may be open. When `net` becomes unknown, a waiting exit that is not a flatten
-  is dropped, and the trader is told. An exit that would not reduce the open position is not sent, except
-  a flatten, which still cancels.
+  may be open. When `net` becomes unknown, a waiting exit that is not a flatten is
+  dropped, and the trader is told. An exit that would not reduce the open position is
+  not sent, except a flatten, which still cancels.
 - Whenever an order of a protective set, sent or held back, could fill more than the
   open position or is on the wrong side for it, whatever changed the position, the
   core cancels the set and, once that is final, sends one for what is open; at a
