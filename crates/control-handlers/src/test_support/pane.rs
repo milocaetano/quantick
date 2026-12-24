@@ -42,6 +42,8 @@ pub struct FakePane {
     pub shows_live: bool,
     /// Whether the price axis's drag flips the chart.
     pub flip_on_drag: bool,
+    /// Whether the price axis is open.
+    pub axis_open: bool,
     /// The pane's native tape, when it draws one.
     pub tape: Option<FakeTape>,
     pub drawings: Drawings<DrawingTool>,
@@ -95,6 +97,7 @@ impl FakePane {
             time_acts: Vec::new(),
             shows_live: true,
             flip_on_drag: true,
+            axis_open: true,
             tape: None,
             drawings: Drawings::default(),
             bars: BUILTIN_BARS
@@ -239,6 +242,7 @@ pub(super) fn fake_viewport(pane: &FakePane) -> ViewportSnapshot {
         price_auto_fit: true,
         price_axis_inverted: false,
         price_axis_flip_on_drag: Some(pane.flip_on_drag),
+        price_axis_open: Some(pane.axis_open),
         price_follows_live: None,
         trades: None,
         price_range: None,

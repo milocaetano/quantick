@@ -543,6 +543,25 @@ fn a_closed_gutter_rules_its_strip_and_takes_its_tags_inside_the_plot() {
     });
     assert_eq!(ticks.count(), 11, "one for every grid price: {prims:?}");
 
+    // The numbers come back on their own, where the open grid writes them,
+    // ending where a tag's text ends; an open gutter holds its own.
+    let claims = || [scale.y(106.0)].into_iter();
+    let numbers = strip_numbers(&axis, &theme, claims(), &FixedMeasure);
+    let open = PriceScale::from_range(100.0, 110.0, 0.0, 300.0).with_decimals(2);
+    let open = PriceAxis {
+        scale: &open,
+        ..axis
+    };
+    assert_eq!(
+        grid_rows(&numbers, CHART).1,
+        grid_rows(&grid(&open, &look, &theme, claims(), &FixedMeasure), CHART).1
+    );
+    assert_golden(
+        &numbers[..1],
+        &["text \"101.00\" 497,270 Right ChartAxis@11 TextMuted*1"],
+    );
+    assert!(strip_numbers(&open, &theme, claims(), &FixedMeasure).is_empty());
+
     let candles = CandlePreset::OrderFlow.style();
     assert_golden(
         &last_price(&axis, &bar(104, 105), None, &candles, &theme, &FixedMeasure),
