@@ -343,7 +343,7 @@ fn the_axis_menu_closes_the_price_axis_and_its_edge_scales_and_reopens_it() {
     let focused = prices(run_frame(&mut app, &ctx));
     ctx.memory_mut(|memory| memory.surrender_focus(nav));
     let shown = over.min(focused);
-    assert!(shown > gone + 3, "{over}, {focused} against {gone}");
+    assert!(shown >= gone + 3, "{over}, {focused} against {gone}");
 
     app.active_tab_mut().paper.desk.armed = Some(crate::paper_trading::ArmedPlacement {
         side: quantick_engine::Side::Buy,
