@@ -355,6 +355,50 @@ fn every_look_is_offered_on_each_ground_and_the_pair_worn_is_the_one_marked() {
     assert_eq!((style.lit(false), style.lit(true)), (false, true));
 }
 
+/// The lamp beside the colours; no other block has a picture beside it.
+fn lamp_of(page: &Page) -> Option<Picture> {
+    let mut beside = page.blocks.iter().filter_map(|block| {
+        let aside = block.aside.clone()?;
+        assert_eq!(block.title, COLOURS);
+        Some(aside)
+    });
+    beside.next()
+}
+
+/// The lamp shows the ground worn and a press flips the ground alone: twice
+/// is back at the start, and the colours framed stay the colours.
+#[test]
+fn the_lamp_flips_the_ground_and_keeps_the_colours() {
+    let mut facts = facts(true, LaneView::Beside);
+    for colours in HeatColours::ALL {
+        facts.heat.colours = Some(*colours);
+        let start = facts.heat.lights;
+        for _ in 0..2 {
+            let on = facts.heat.lights == Some(true);
+            let page = page(&facts);
+            let lamp = lamp_of(&page).expect("a lamp");
+            assert_eq!((&lamp.what, lamp.worn), (&Pictured::Lamp(on), on));
+            assert_eq!(lamp.label, if on { "Light on" } else { "Light off" });
+            let framed: Vec<_> = [false, true]
+                .into_iter()
+                .flat_map(|white| colour_pictures(&page, white))
+                .filter(|it| it.worn)
+                .map(|it| it.what)
+                .collect();
+            assert_eq!(framed, [Pictured::Colours(*colours, on)]);
+            let calls = lamp.act.clone().calls(AT, LaneView::Beside);
+            assert_eq!(calls.len(), 1, "the ground alone");
+            assert_eq!(calls[0].id, "orderflow.settings.lights.set");
+            assert_eq!(calls[0].input["on"], !on);
+            facts.heat.lights = Some(!on);
+        }
+        assert_eq!(facts.heat.lights, start, "two presses are none");
+    }
+    // One ground, no lamp: the On white row says why.
+    facts.heat.lights = None;
+    assert_eq!(lamp_of(&page(&facts)), None);
+}
+
 /// A press sends the colours and its picture's ground, and nothing else; in
 /// a theme with one ground, the colours alone.
 #[test]
