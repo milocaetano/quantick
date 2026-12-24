@@ -1128,7 +1128,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Give a workspace a colour, swapping with its holder only when asked",
         keys: &[(
             Source::Authored,
-            "the header swatch's popover is marks the workspace menu paints: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key>",
+            "the popover is painted marks: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key>",
         )],
         mapping: Mapping::Capabilities(&["workspace.colour.set"]),
     },
@@ -1150,9 +1150,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Recolour any workspace from its Manage row, swapping with the holder when asked",
         keys: &[(
             Source::Authored,
-            "the chip and the palette under the row are marks the dialog paints: listed in the \
-             scene as toolbar.manage_workspaces.<workspace>.chip and \
-             toolbar.manage_workspaces.<workspace>.colour.<key>",
+            "the chip and the palette are marks the dialog paints: listed in the scene as toolbar.manage_workspaces.<workspace>.chip and toolbar.manage_workspaces.<workspace>.colour.<key>",
         )],
         mapping: Mapping::Capabilities(&["workspace.colour.set", "workspace.colour.palette"]),
     },
@@ -1199,7 +1197,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Open the colour popover, pick a swatch, type a Custom colour and answer the swap question",
         keys: &[(
             Source::Authored,
-            "a press on the header swatch, a swatch, Custom\u{2026}, Apply, Swap or Cancel; arrows, Enter and Esc in the popover",
+            "presses on painted marks, and arrows, Enter and Esc read by the popover",
         )],
         mapping: Mapping::Capabilities(&["workspace.colour.popover"]),
     },

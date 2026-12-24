@@ -606,7 +606,7 @@ pub fn hook_acts(value: &str) -> Vec<CanvasCommand> {
 }
 
 /// What a drag on a floating chart's grip is keyed by.
-const GRIP: &str = "the grip of a floating chart or the ⋯ of a docked one, a drag whose drop the canvas model's `drop_target` decides";
+const GRIP: &str = "a drag whose drop the canvas model's `drop_target` decides";
 
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
@@ -619,37 +619,25 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.minimize",
         title: "Fold a chart to a strip at its edge",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.minimize"]),
     },
     UiBehaviour {
         id: "canvas.pane.maximize",
         title: "Fill the canvas with one chart",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.maximize"]),
     },
     UiBehaviour {
         id: "canvas.pane.restore",
         title: "Bring a folded or maximized chart back to its place",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.restore"]),
     },
     UiBehaviour {
         id: "canvas.pane.remove",
         title: "Remove a chart from the canvas, asking first when the save holds it",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.remove"]),
     },
     UiBehaviour {
@@ -679,19 +667,13 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.pop_out",
         title: "Open a chart in its own OS window",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.pop_out"]),
     },
     UiBehaviour {
         id: "canvas.pane.return",
         title: "Bring a chart from its own window back over the canvas",
-        keys: &[(
-            Source::Authored,
-            "a row of the chart's ⋯ menu, whose rows are `PaneMenuItem`, not an action enum",
-        )],
+        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
         mapping: Mapping::Capabilities(&["canvas.pane.return"]),
     },
     UiBehaviour {

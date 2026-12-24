@@ -1037,14 +1037,14 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Send an entry with its stop and target attached",
         keys: &[(
             Source::Authored,
-            "the ticket bracket fields and the aim on the chart",
+            "input fields and a pointer aim, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["trade.order.bracket"]),
     },
     UiBehaviour {
         id: "trade.instrument.money.set",
         title: "Declare what one point of an instrument is worth",
-        keys: &[(Source::Authored, "the Trading panel instrument section")],
+        keys: &[(Source::Authored, "input fields, not registry entries")],
         mapping: Mapping::Capabilities(&["trade.instrument.set_money"]),
     },
     UiBehaviour {
@@ -1070,7 +1070,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Rest an order at the price under the pointer",
         keys: &[(
             Source::Authored,
-            "the canvas right-click menu trade section, resolved per click",
+            "menu rows resolved per click, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["trade.order.place"]),
     },
@@ -1092,19 +1092,22 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.ticket.risk.set",
         title: "Say what one trade may lose",
-        keys: &[(Source::Authored, "the Trading panel risk field")],
+        keys: &[(Source::Authored, "an input field, not a registry entry")],
         mapping: Mapping::Capabilities(&["trade.risk.set"]),
     },
     UiBehaviour {
         id: "trade.ticket.ruler.set",
         title: "Walk the projected stop and target out from the aim",
-        keys: &[(Source::Authored, "the ruler wheel on the chart aim")],
+        keys: &[(
+            Source::Authored,
+            "a wheel gesture handled directly, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&["trade.ruler.set"]),
     },
     UiBehaviour {
         id: "trade.ticket.strategy.select",
         title: "Choose the ticket's exit ladder",
-        keys: &[(Source::Authored, "the Trading panel strategy selector")],
+        keys: &[(Source::Authored, "a selector widget, not a registry entry")],
         mapping: Mapping::Capabilities(&["trade.strategy.select"]),
     },
 ];

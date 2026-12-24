@@ -229,7 +229,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Rename a drawing",
         keys: &[(
             Source::Authored,
-            "the rename box inside the canvas right-click menu",
+            "the rename box is a widget, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
@@ -238,8 +238,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Hide or show one drawing without deleting it",
         keys: &[(
             Source::Authored,
-            "Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show \
-             buttons on the menu and manager rows are widgets, not hotkey registry entries",
+            "Alt+H is read per frame by `app/drawing_controller/input.rs`; the Hide and Show buttons are widgets, not hotkey registry entries",
         )],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
@@ -248,9 +247,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Lock or unlock one drawing so a drag cannot move it",
         keys: &[(
             Source::Authored,
-            "Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; \
-             the Lock buttons on the bar, menu and manager rows are widgets, not hotkey registry \
-             entries",
+            "Alt+L (`KeyAct::ToggleLock`) is read per frame by `app/drawing_controller/input.rs`; the Lock buttons are widgets, not hotkey registry entries",
         )],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
@@ -259,7 +256,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Bring one drawing in front of the others",
         keys: &[(
             Source::Authored,
-            "the Front entry and the manager's row button are widgets, not registry entries",
+            "the Front buttons are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&[DRAWING_OBJECT_CAPABILITY_ID]),
     },
@@ -268,7 +265,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Show every drawing on a chart again after hiding them all",
         keys: &[(
             Source::Authored,
-            "a manager button and a rail button that lift the same hide-all",
+            "two buttons that lift the same hide-all, not registry entries",
         )],
         mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
     },
@@ -277,7 +274,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Unlock every drawing a chart owns",
         keys: &[(
             Source::Authored,
-            "a manager button and a rail button that clear the same locks",
+            "two buttons that clear the same locks, not registry entries",
         )],
         mapping: Mapping::Capabilities(&[PANE_DRAWINGS_CAPABILITY_ID]),
     },

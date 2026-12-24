@@ -7,15 +7,16 @@
 
 use std::fmt;
 
-use rust_decimal::Decimal;
+/// The number type of the wire, so a plugin needs no second dependency for it.
+pub use rust_decimal::Decimal;
 use serde::{Deserialize, Serialize};
 
 pub mod execution;
 
 pub use execution::{
-    EntryGate, FlattenCancels, MarginMode, OrderKind, OrderPlace, OrderReport, OrderRole,
-    OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1, PluginExecution, PositionReport,
-    ProtectPlace, StopStyle, TradeMode,
+    EntryGate, ExecutionQuote, FLATTEN_ID_PREFIX, FlattenCancels, MarginMode, OrderKind,
+    OrderPlace, OrderReport, OrderRole, OrderSide, OrderStatus, PLUGIN_EXECUTION_VERSION_V1,
+    PluginExecution, PositionReport, ProtectPlace, StopStyle, TradeMode,
 };
 
 /// A manifest, plugin id or order that breaks a rule of the protocol. Display is
@@ -383,6 +384,50 @@ pub enum HostToPluginMsg {
     },
 }
 
+impl HostToPluginMsg {
+    /// Check an execution message against its rules at a plugin that declared
+    /// `execution`. Every other message passes.
+    ///
+    /// # Errors
+    ///
+    /// Returns the first rule the message breaks.
+    pub fn validate(&self, execution: &PluginExecution) -> Result<(), ProtocolError> {
+        match self {
+            Self::OrderPlace(order) => order.validate(execution),
+            Self::ProtectPlace(set) => set.validate(execution),
+            Self::OrderAmend {
+                id,
+                price: None,
+                stop_price: None,
+                stop_limit: None,
+                ..
+            } => Err(ProtocolError::new(format!(
+                "order_amend '{id}' carries no price"
+            ))),
+            Self::OrderAmend {
+                id,
+                price,
+                stop_price,
+                stop_limit,
+                ..
+            } => {
+                execution::validate_id(id)?;
+                if stop_limit.is_some() && execution.stops == StopStyle::Market {
+                    return Err(ProtocolError::new(format!(
+                        "order_amend '{id}' carries a stop_limit the plugin's stops do not have"
+                    )));
+                }
+                execution::validate_prices(id, &[*price, *stop_price, *stop_limit])
+            }
+            Self::OrderCancel { id, .. } => execution::validate_id(id),
+            Self::ExecWatch { symbol }
+            | Self::Flatten { symbol, .. }
+            | Self::ExecSnapshotRequest { symbol, .. } => execution::validate_symbol(symbol),
+            _ => Ok(()),
+        }
+    }
+}
+
 /// Messages sent from the provider plugin to the Quantick host (NDJSON).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -528,6 +573,16 @@ pub enum PluginToHostMsg {
     RequestResult {
         request: u64,
         ok: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// Answers `flatten`. It never says that the position is flat.
+    FlattenResult {
+        request: u64,
+        /// `false` when part of the position may have got no close.
+        sent: bool,
+        /// Every order of the symbol still working or unknown.
+        orders: Vec<OrderReport>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },

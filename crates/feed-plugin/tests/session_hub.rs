@@ -599,6 +599,7 @@ async fn execution_messages_leave_a_market_data_session_as_it_was() {
         r#"{"type":"order_report","id":"a","own":true,"symbol":"WINZ26","side":"buy","kind":"market","status":"filled","quantity":"2","filled":"2","avg_price":"9"}"#,
         r#"{"type":"position_report","symbol":"WINZ26","net":"2","avg_price":"9","inferred":false}"#,
         r#"{"type":"request_result","request":1,"ok":false}"#,
+        r#"{"type":"flatten_result","request":3,"sent":true,"orders":[]}"#,
         r#"{"type":"exec_snapshot","request":2,"symbol":"WINZ26","orders":[],"position":{"symbol":"WINZ26","net":"2","inferred":false},"complete":true}"#,
     ]) {
         let message = parse_plugin_line(line).unwrap_or_else(|e| panic!("{line}: {e}"));

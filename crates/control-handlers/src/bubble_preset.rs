@@ -242,7 +242,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Reset the bubble look to the asset's factory preset",
         keys: &[(
             Source::Authored,
-            "the reset button at the foot of the Bubbles settings",
+            "the reset button is a widget, not a registry entry",
         )],
         mapping: Mapping::Capabilities(&["orderflow.bubbles.reset"]),
     },

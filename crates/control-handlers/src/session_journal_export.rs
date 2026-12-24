@@ -134,7 +134,10 @@ pub const READBACKS: &[Readback] = &[journal(
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "trade.journal.export",
     title: "Export the trade journal to a CSV file",
-    keys: &[(Source::Authored, "the Trades ledger Export button")],
+    keys: &[(
+        Source::Authored,
+        "the Export button is a widget, not a registry entry",
+    )],
     mapping: Mapping::Capabilities(&[EXPORT_CAPABILITY_ID]),
 }];
 
