@@ -19,7 +19,8 @@
 //! makes is a named method here. It lends the account to the tab's paper
 //! (`quantick_session::paper::TabPaper`), which holds it. A print (`PaperTrading::on_trade`) and a chart command re-read
 //! the report at once; a close any other core call journals waits for
-//! `settle`, run before the report window paints. So the painted report never lags the journal it reads.
+//! `settle`, run before the report window paints. The journal is read beside
+//! the frame: what is shown stays, marked as updating, until the read lands.
 
 use std::ops::Deref;
 use std::path::PathBuf;
@@ -28,10 +29,12 @@ use quantick_control_handlers::trade::{DeskReport, ReportingAccount};
 use quantick_engine::civil::TzOffset;
 use quantick_paper::PaperAccount as Core;
 use quantick_paper::order_strategies::OrderStrategy;
+use quantick_paper::report::chart_trades::{FoundTrades, MarketRead};
 use quantick_paper::report::ledger_state::{LedgerView, LedgerViewChange};
 use quantick_paper::report::scope::PreparedReport;
 use quantick_paper::report::snapshot::{ReportChange, ReportEnv, ReportReadout};
 
+use crate::latest_read::{LatestRead, Read};
 use crate::paper_report::ReportState;
 
 mod export;
@@ -53,10 +56,18 @@ pub struct PaperAccount {
     /// The journaled trades the chart marks beside this session's, re-read
     /// as the report's journal generation moves.
     pub journaled: quantick_paper::report::chart_trades::JournaledTrades,
+    market_read: LatestRead<MarketRead>,
     /// The in-flight history-folder import, if any; resolved by
     /// [`Self::settle`]'s poll. Imports copy — the picked folder keeps its
     /// files.
     import_rx: quantick_platform::dialog::DialogSlot,
+}
+
+impl Read for MarketRead {
+    type Found = FoundTrades;
+    fn run(&self) -> FoundTrades {
+        Self::run(self)
+    }
 }
 
 impl Deref for PaperAccount {
@@ -92,6 +103,7 @@ impl PaperAccount {
             report: ReportState::default(),
             journaled: Default::default(),
             import_rx: Default::default(),
+            market_read: LatestRead::default(),
         }
     }
 
@@ -156,7 +168,15 @@ impl PaperAccount {
     pub fn settle(&mut self) {
         self.poll_import();
         self.follow_journal();
-        (self.journaled).follow_account(&self.core, self.report.journal_generation());
+        let generation = self.report.journal_generation();
+        let broker = self.core.session_broker_journal_paths();
+        let env = self.core.report_env();
+        if let Some(read) = self.journaled.wanted(&env, broker, generation) {
+            self.market_read.ask(read);
+        }
+        if let Some(found) = self.market_read.poll() {
+            self.journaled.install(found);
+        }
     }
 
     pub fn follow_journal(&mut self) {

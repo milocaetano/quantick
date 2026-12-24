@@ -102,6 +102,6 @@ Earlier merges left these owners: `orderflow::config::lane_fold_tests::the_last_
 ## `flow_lights_tests`
 
 The lights' seven app tests stay in `ui-egui/src/app/tests/flow_lights_tests.rs`, on the
-same kittest fixture: the plate paint order, lit candles on plates, the band without a
-lights key, Dark's refusal, the call's readback and retry, a layout hiding the flow pane, and a
+same kittest fixture: the plate paint order, lit candles on plates, the lamp's place and
+click, Dark's refusal, the call's readback and retry, a layout hiding the flow pane, and a
 save and restart.

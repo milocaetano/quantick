@@ -424,19 +424,14 @@ impl ChartPane {
             chrome,
         );
         self.handle_context_menu(&chart, &areas, &bands, chrome);
-        let (primary_pressed, primary_down, primary_released, pointer_position, modifiers) = ui
-            .input(|input| {
-                (
-                    input.pointer.primary_pressed(),
-                    input.pointer.primary_down(),
-                    input.pointer.primary_released(),
-                    input.pointer.latest_pos(),
-                    input.modifiers,
-                )
-            });
-        // Floating chrome (inspector, manager, toast, flyouts) is opaque to the pointer: while it
-        // sits under the cursor the chart neither sets a cursor nor selects nor starts a drag.
-        // Gated at press time only, so a drag begun on the canvas keeps running across a panel.
+        let pointer_position = gesture_input::hand(ui, None).at.map(egui::Pos2::from);
+        let modifiers = ui.input(|input| input.modifiers);
+        let button = |read: fn(&egui::PointerState) -> bool| ui.input(|input| read(&input.pointer));
+        let primary_pressed = button(egui::PointerState::primary_pressed);
+        let primary_down = button(egui::PointerState::primary_down);
+        let primary_released = button(egui::PointerState::primary_released);
+        // Floating chrome is opaque to the pointer: over it the chart sets no cursor, selects
+        // nothing and starts no drag. A drag begun on the canvas keeps running across it.
         let over_chrome =
             pointer_position.is_some_and(|position| gesture_input::over_chrome(ui, position));
         let pointer = SharedPointer {

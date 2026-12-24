@@ -217,7 +217,6 @@ jobs:
             -p quantick-orderflow \
             -p quantick-appearance \
             -p quantick-indicators \
-            -p quantick-pine \
             -p quantick-trading \
             -p quantick-sim \
             -p quantick-chart \
