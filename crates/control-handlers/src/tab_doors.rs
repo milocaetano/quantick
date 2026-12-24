@@ -376,6 +376,7 @@ impl<S: TabShell> WorkspaceScopeTab for Tab<S> {
             focused_index: focused.index(),
             split_fraction: self.canvas.split_fraction,
             folds: self.canvas.folds(),
+            context_toggle: self.canvas.context_toggle(),
             canvas: crate::canvas::view(&self.canvas.state, self.canvas.drawn()),
         }
     }

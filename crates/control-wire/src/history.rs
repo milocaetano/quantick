@@ -76,7 +76,7 @@ crate::define_capability! {
     spec: OLDER_CANDLES = {
         module: RECOVERY_MODULE_ID,
         title: "Fetch another span of older venue candles",
-        description: "The History menu's older candles row: asks the venue for one more span of candles before the oldest one held. Answers at once; the candles land later. When nothing older can be asked for it sends nothing and names why.",
+        description: "The History menu's older candles row: asks the venue for one more span of candles before the oldest one held. Answers at once; the candles land later: feed.status tabs[].older_candles leaves `fetching`. When nothing older can be asked for it sends nothing and names why.",
         permissions: COCKPIT_PERMISSIONS,
         stale_input_safety: Some(
             "A stale caller can only load one more span of candles, which removes nothing; while one is out a repeat sends nothing.",
