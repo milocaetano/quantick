@@ -256,6 +256,9 @@ impl BrokerCore {
                 }
             }
             Pending::Close { volume, of } if ok && reply.order != 0 => {
+                // After a new link its deals may come before this answer.
+                let filled = self.recon.filled.get(&reply.order).copied();
+                let volume = volume - filled.unwrap_or_default();
                 let here = of == self.view_key();
                 let left = of.filter(|_| !here).and_then(|of| self.left.get_mut(&of));
                 // An asset left with no view kept has nothing to size.
@@ -264,7 +267,9 @@ impl BrokerCore {
                     None if here => (&mut self.closing, &mut self.close_tickets),
                     None => return events,
                 };
-                closing.insert(reply.order, volume);
+                if volume > Decimal::ZERO {
+                    closing.insert(reply.order, volume);
+                }
                 tickets.insert(reply.order);
             }
             Pending::Close { .. } if ok => {}
@@ -701,6 +706,7 @@ impl BrokerCore {
             return;
         };
         let is_close = self.close_tickets.contains(&deal.order);
+        *self.recon.filled.entry(deal.order).or_default() += quantity;
         if let Some(left) = self.closing.get_mut(&deal.order) {
             // Only what this deal filled stops closing: the rest of a
             // partly filled close still works at the exchange.

@@ -270,6 +270,9 @@ struct Reconciling {
     /// Own positions held this session, with their last open price: a close
     /// deal arriving after its position left the snapshot is still ours.
     held: BTreeMap<u64, Decimal>,
+    /// What the deals read filled, by order ticket: broker-wide numbers, so
+    /// kept across assets and logins.
+    filled: BTreeMap<u64, Decimal>,
     /// The last state was not compared.
     paused: bool,
     revision: u64,

@@ -19,7 +19,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::route::{AccountKey, Route, UNREAD_ENTRY_BLOCK};
+use crate::route::{AccountKey, READING_BLOCK, Route, UNREAD_ENTRY_BLOCK};
 use quantick_engine::civil::sanitize_symbol;
 
 /// The folder broker round trips are journaled under, beside the paper one:
@@ -35,6 +35,10 @@ pub(crate) struct Venues {
     /// The broker venue left this asset before the result of a close here was
     /// read.
     unread: bool,
+    /// The venue this chart waits for reads another's result; an exit pressed
+    /// here meanwhile is refused aloud and calls it back at once.
+    reading: bool,
+    exit_asked: bool,
 }
 
 /// An attached broker venue and whether orders are routed to it. Parked, it
@@ -148,6 +152,8 @@ impl Venues {
             broker: None,
             standby: None,
             unread: false,
+            reading: false,
+            exit_asked: false,
         }
     }
 
@@ -165,7 +171,25 @@ impl Venues {
         (**self).submit(intent)
     }
 
-    /// Carry out `command`; an entry is held as [`Self::submit`] holds it.
+    /// Why an exit goes nowhere now: the venue is away for a moment.
+    fn exit_waits(&mut self) -> Option<Vec<VenueEvent>> {
+        let away = self.reading && self.standing_by().is_some();
+        self.exit_asked |= away;
+        away.then(|| standby_refusal(READING_BLOCK))
+    }
+
+    /// Close on the venue on the chart, once it is there.
+    pub(crate) fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
+        (self.exit_waits()).unwrap_or_else(|| (**self).close(amount))
+    }
+
+    /// Flatten the venue on the chart, once it is there.
+    pub(crate) fn flatten(&mut self) -> Vec<VenueEvent> {
+        (self.exit_waits()).unwrap_or_else(|| (**self).flatten())
+    }
+
+    /// Carry out `command`; an entry is held as [`Self::submit`] holds it, the
+    /// rest as [`Self::close`] does.
     pub(crate) fn dispatch(&mut self, command: Command) -> Vec<VenueEvent> {
         let entry = matches!(
             command,
@@ -173,6 +197,9 @@ impl Venues {
         );
         if let Some(why) = self.standing_by().filter(|_| entry) {
             return standby_refusal(why);
+        }
+        if let Some(refused) = self.exit_waits() {
+            return refused;
         }
         command.dispatch(self.active_mut())
     }
@@ -409,6 +436,16 @@ impl PaperAccount {
     /// another chart.
     pub fn stand_by(&mut self, standby: Option<&'static str>) {
         self.venue.standby = standby;
+    }
+
+    /// Whether the venue this chart waits for reads another's result.
+    pub(crate) fn wait_for_read(&mut self, reading: bool) {
+        self.venue.reading = reading;
+    }
+
+    /// Whether an exit was pressed here while the venue was away, once.
+    pub(crate) fn take_exit_asked(&mut self) -> bool {
+        std::mem::take(&mut self.venue.exit_asked)
     }
 
     /// The logins the attached broker may have something open on, for the

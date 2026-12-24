@@ -319,3 +319,37 @@ fn pressing_simulated_frees_a_tab_left_with_an_unread_result() {
     desk.frame(&mut tabs, LIVE, 4_000);
     assert_eq!(tabs.accounts[&1].leave_block(), None, "and stays free");
 }
+
+/// An exit pressed while the venue is away is never lost in silence: it is
+/// refused, and the next frame can send it.
+#[test]
+fn an_exit_pressed_meanwhile_is_refused_aloud_and_calls_the_venue_back() {
+    type Exit = fn(&mut PaperAccount) -> Vec<VenueEvent>;
+    let half = |account: &mut PaperAccount| {
+        let quantity = Decimal::ONE;
+        account.dispatch(quantick_trading::Command::ClosePartial { quantity })
+    };
+    let exits: [Exit; 3] = [PaperAccount::flatten, PaperAccount::close_position, half];
+    for exit in exits {
+        for visit in [false, true] {
+            let (mut desk, mut tabs, script) = unread_on_win();
+            let pressed_ms = if visit { 5_000 } else { 2_000 };
+            show(&mut desk, &mut tabs, 2, 2_000);
+            if visit {
+                show(&mut desk, &mut tabs, 2, 3_000);
+                script.borrow_mut().filled_on = vec!["WINZ26".to_owned()];
+                desk.frame(&mut tabs, LIVE, 5_000);
+            }
+            assert!(tabs.accounts[&1].broker_routed(), "away, visit {visit}");
+            let refused = VenueEvent::Rejected(RejectReason::Blocked(READING_BLOCK));
+            assert_eq!(exit(tabs.active()), [refused]);
+            assert_eq!(script.borrow().flattens, 0, "nor on WIN");
+            desk.frame(&mut tabs, LIVE, pressed_ms + 10);
+            assert!(tabs.accounts[&2].broker_routed(), "at once, visit {visit}");
+            desk.frame(&mut tabs, LIVE, pressed_ms + 20);
+            assert!(tabs.accounts[&2].broker_routed(), "and it stays");
+            let _ = tabs.active().flatten();
+            assert_eq!(script.borrow().flattens, 1, "the next press goes out");
+        }
+    }
+}

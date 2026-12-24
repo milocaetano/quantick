@@ -375,3 +375,24 @@ fn a_fill_on_an_asset_left_is_noticed_once() {
     assert!(venue.exit_unread_on(SYMBOL), "still not read");
     assert!(!venue.unread_fill_on(SYMBOL), "but asked for");
 }
+
+/// The link breaks before a close is answered, and the new one brings its deal
+/// before the answer: nothing is on its way any more, so the next exit is not
+/// held back.
+#[test]
+fn a_close_answered_after_its_deal_is_not_on_its_way() {
+    let (mut venue, bridge) = long();
+    bridge.take_sent();
+    assert!(venue.flatten().is_empty());
+    let id = ids(&bridge.take_sent()).remove(0);
+    bridge.disconnect();
+    venue.poll();
+    bridge.connect("bridge-1");
+    let filled = deal(903, 700, 501, "sell", "out", "expert", 2, 124_900);
+    let back = on(SYMBOL).deal(entry()).deal(filled);
+    assert_eq!(closed(&mut venue, &bridge, &back), ["-200"]);
+    bridge.push(&reply(&id, 10009, "Request executed", 700));
+    venue.poll();
+    assert_eq!(venue.core().closes_in_flight(), 0);
+    assert!(!venue.exit_unread_on(SYMBOL));
+}

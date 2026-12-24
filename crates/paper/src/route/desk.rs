@@ -7,7 +7,8 @@
 //! for a chart of another ([`PaperAccount::keeps_broker_from`]): that chart's
 //! entries stand by. A chart with something of its own to close gets it, after
 //! [`EXIT_READ_MS`] at most if a close is still unread where it is; the venue
-//! then goes back for that result, as long at most, once it filled.
+//! then goes back for that result, as long at most, once it filled. An exit
+//! pressed meanwhile is refused aloud and ends the wait at once.
 //!
 //! A chart that cannot route never takes it: the route stays armed in its
 //! home account and that chart's entries stand by. The home chart itself
@@ -25,6 +26,10 @@ use crate::PaperAccount;
 /// How long at most a chart with something of its own to close waits while the
 /// venue reads the result of a close on another.
 pub const EXIT_READ_MS: i64 = 1_000;
+
+/// How long the venue stays at least before it goes back for another result:
+/// a close filled in parts must not take it away for each.
+const BETWEEN_READS_MS: i64 = 5_000;
 
 /// The host's tabs, as the desk reaches them: which one is active, and each
 /// one's account by a key the host keeps stable for the tab's life.
@@ -95,6 +100,9 @@ pub struct BrokerDesk {
     /// whether that chart still waits for it.
     reading: Option<i64>,
     reads_on: bool,
+    /// When the venue last went back for a result, and whether it is there.
+    visited: Option<i64>,
+    visiting: bool,
     /// The account list is open in the Trading panel.
     pub sheet_open: bool,
     /// A disarm or refusal the trader has not been told about yet.
@@ -127,6 +135,8 @@ impl BrokerDesk {
             standby: None,
             reading: None,
             reads_on: false,
+            visited: None,
+            visiting: false,
             sheet_open: false,
             toast: None,
             hold_seen: false,
@@ -197,9 +207,10 @@ impl BrokerDesk {
     fn stays_home(&self, port: &dyn AccountsPort) -> bool {
         let active = port.active_tab();
         self.home != Some(active)
-            && (self.reads_on
-                || (self.home_account(port).zip(port.account(active)))
-                    .is_some_and(|(home, active)| home.keeps_broker_from(active.symbol())))
+            && (self.home_account(port).zip(port.account(active))).is_some_and(|(home, active)| {
+                (self.reads_on && home.symbol() != active.symbol())
+                    || home.keeps_broker_from(active.symbol())
+            })
     }
 
     /// `refusal` in the venue's own words, where it has its own for this chart.
@@ -481,8 +492,14 @@ impl BrokerDesk {
         };
         self.mark_unread(port);
         let active = port.active_tab();
+        let asked = (port.account_mut(active)).is_some_and(PaperAccount::take_exit_asked);
         if home == active {
             self.reading = None;
+            self.visiting = false;
+            let rested = |at: i64| now_ms.saturating_sub(at) >= BETWEEN_READS_MS;
+            if !self.visited.is_none_or(rested) {
+                return;
+            }
             let filled = port.tabs().into_iter().find(|&tab| {
                 (port.account(tab).filter(|account| account.left_unread()))
                     .zip(self.venue(port))
@@ -492,10 +509,20 @@ impl BrokerDesk {
                 self.move_to(port, tab);
                 self.reading = Some(now_ms);
                 self.reads_on = true;
+                self.visited = Some(now_ms);
+                self.visiting = true;
             }
         } else if (self.home_account(port)).is_some_and(PaperAccount::exit_unread) {
             let since = *self.reading.get_or_insert(now_ms);
-            self.reads_on = now_ms.saturating_sub(since) < EXIT_READ_MS;
+            // What is left of a close filled in part comes another time.
+            let partly = self.visiting
+                && (self.venue(port))
+                    .is_some_and(|venue| venue.is_read() && venue.closes_in_flight() > 0);
+            if asked || partly {
+                self.reading = Some(now_ms.saturating_sub(EXIT_READ_MS));
+            } else {
+                self.reads_on = now_ms.saturating_sub(since) < EXIT_READ_MS;
+            }
         } else {
             self.reading = None;
         }
@@ -552,6 +579,7 @@ impl BrokerDesk {
         }
         if let Some(account) = standby.and_then(|tab| port.account_mut(tab)) {
             account.stand_by(Some(why));
+            account.wait_for_read(self.reads_on);
         }
         self.standby = standby;
     }

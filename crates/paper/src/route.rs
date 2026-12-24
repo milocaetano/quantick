@@ -40,7 +40,11 @@ pub const STANDBY_ENTRY_BLOCK: &str = "a broker account is armed on another char
 pub const HELD_ENTRY_BLOCK: &str = "another chart's asset has an open position or order at the broker: close it first or go back to Simulated";
 
 /// Why an entry waits while a close on another chart has a result not read.
-pub const UNREAD_ENTRY_BLOCK: &str = "a close on another chart has a result not read yet, and the day limit must count it first: show that chart, or wait - closing here works";
+pub const UNREAD_ENTRY_BLOCK: &str = "a close on another chart has a result not read yet, and the day limit must count it first: show that chart to read it - closing here works";
+
+/// Why nothing goes out of a chart for a moment, an exit included.
+pub const READING_BLOCK: &str =
+    "nothing sent: the result of a close on another chart was being read - press again now";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Route {
