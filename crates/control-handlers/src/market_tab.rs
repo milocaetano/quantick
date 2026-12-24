@@ -55,11 +55,8 @@ pub trait MarketTab {
     /// The History button's press or cancel on the tab.
     fn history(&mut self, config: &AppConfig, act: HistoryAct) -> HistoryOutcome;
     /// One more span of older venue candles on this tab, id `tab_id`: whether
-    /// a request went out, and what can be asked for after it. A tab that
-    /// keeps no venue candles sends nothing.
-    fn load_older_candles(&mut self, _config: &AppConfig, _tab_id: u64) -> (bool, OlderCandles) {
-        (false, OlderCandles::FeedServesNone)
-    }
+    /// a request went out, and what can be asked for after it.
+    fn load_older_candles(&mut self, config: &AppConfig, tab_id: u64) -> (bool, OlderCandles);
     /// The tab's session as it stands.
     fn session(&self) -> SessionSnapshot;
     /// The tab's script strategies and charts, lent for one

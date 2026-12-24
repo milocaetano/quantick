@@ -85,7 +85,7 @@ impl<H: MarketTabHost + ?Sized> Call<H> for Load {
             return Err(refused(
                 "this tab's feed cannot page older trades".to_owned(),
                 &input.reach,
-                "read feed.status capabilities.history_paging and history_boundary (venue_retention: the venue keeps nothing older); venue candles load with the History menu's + older candles",
+                "read feed.status capabilities.history_paging and history_boundary (venue_retention: the venue keeps nothing older); older venue candles load with feed.candles.load_older",
             ));
         }
         let (outcome, session) =

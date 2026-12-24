@@ -66,7 +66,7 @@ crate::define_capability! {
     struct OlderCandlesResult {
         pub tab_id: WireU64,
         /// Whether a request went out. `false` with `available` says the
-        /// feed's queue was full: ask again.
+        /// feed did not take it: its queue was full, or the feed is gone.
         pub sent: bool,
         /// Right after the call: `fetching`, `available`, or why nothing
         /// older can be asked for: `feed_serves_none`, `no_chart_cut_by_time`,
