@@ -769,3 +769,31 @@ fn a_deal_that_names_an_entry_is_not_the_other_ones() {
     let left = venue.in_flight_entry(entries[0]).unwrap();
     assert_eq!(left.quantity, dec(1));
 }
+
+/// Flatten waits for a buy the bridge died before answering. Acknowledged, the
+/// buy may still fill for a while: the exit does not end before it does.
+#[test]
+fn a_waiting_exit_outlives_the_acknowledgement() {
+    let (mut venue, bridge) = connected();
+    venue.submit(OrderIntent::market(Side::Buy, dec(1)));
+    venue.flatten();
+    assert!(venue.exit_waits());
+    bridge.take_sent();
+    bridge.disconnect();
+    venue.poll();
+    venue.tick(1_000);
+    let revision = venue.core().reconcile_report().revision;
+    BrokerVenue::ack_doubts(&mut venue, revision).unwrap();
+    bridge.connect("bridge-2");
+    venue.poll();
+    let watch = only(&bridge.take_sent(), "watch")["id"].clone();
+    let answer = json!({"type": "reply", "id": watch, "retcode": null});
+    push(&mut venue, &bridge, &answer);
+    wait(&mut venue, &bridge, &Snapshot::new(), [2, 5]);
+    assert!(venue.exit_waits(), "the buy may still fill");
+    let long = Snapshot::new().position(position(501, "buy", 1, 125_000, MAGIC));
+    wait(&mut venue, &bridge, &long, [5, 12]);
+    let sent = bridge.take_sent();
+    let closes = sent.iter().filter(|line| line["type"] == "close").count();
+    assert_eq!(closes, 1, "{sent:?}");
+}
