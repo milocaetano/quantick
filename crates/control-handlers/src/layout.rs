@@ -1131,7 +1131,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.strip.open",
         title: "Open the layout strip over a chart",
-        reach: "the layout label at the chart's foot, Alt+0",
         keys: &[(Source::Hotkey, "LAYOUT_STRIP_SHORTCUT")],
         mapping: Mapping::Capabilities(&[OPEN_STRIP_CAPABILITY_ID]),
     },
