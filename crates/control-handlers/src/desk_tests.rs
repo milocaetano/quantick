@@ -281,6 +281,45 @@ fn an_offset_the_row_does_not_list_is_refused_before_anything_settles() {
     assert!(refusal.message.contains("the desk is unavailable"));
 }
 
+/// `settings.set` has no name for the Agent access switch, so an agent that
+/// asks for it is refused, whichever way it turns it.
+#[test]
+fn an_agent_that_switches_agent_access_is_refused() {
+    let (mut host, mut access, actor) = parts();
+    assert_eq!(actor.actor_kind, ActorKind::Agent);
+    for value in [
+        json!({ "agent_access": true }),
+        json!({ "agent_access": false }),
+        json!({ "agent_switch": true, "perf_readings": true }),
+    ] {
+        let refusal =
+            run_call::<SettingsSetInput, _>(&mut host, &mut access, &actor, &value).unwrap_err();
+        assert_eq!(refusal.code.as_str(), codes::INVALID_REQUEST, "{value}");
+    }
+    assert!(host.settled.is_empty(), "a refused call changes nothing");
+}
+
+/// No click in Settings joins a replay's trace.
+#[test]
+fn the_settings_calls_stay_off_a_replays_trace() {
+    use crate::appearance::{Appearance, AppearancePort};
+    use quantick_control_host::actions::ReplayTrace::Excluded;
+    use quantick_control_wire::appearance::ApplyInput;
+    impl Lend<Appearance> for NoDesk {
+        fn lend(&mut self) -> Box<dyn AppearancePort + '_> {
+            unreachable!("only the published spec is read")
+        }
+    }
+    for spec in [
+        <SettingsOpenInput as Call<FakeHost>>::SPEC,
+        <SettingsSetInput as Call<FakeHost>>::SPEC,
+        <AppearanceOpen as Call<FakeHost>>::SPEC,
+        <ApplyInput as Call<NoDesk>>::SPEC,
+    ] {
+        assert_eq!(spec.replay, Excluded, "{}", spec.spec.id);
+    }
+}
+
 /// The trader's own click opens the section no connection may, and only while
 /// the hand making the call is the trader's.
 #[test]

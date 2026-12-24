@@ -62,11 +62,6 @@ impl Family for Desk {
     type Lent<'a> = Option<Box<dyn DeskOwner + 'a>>;
 }
 
-/// The window's desk, lent for one call; `None` when it has none.
-pub fn desk_of<H: Lend<Desk> + ?Sized>(host: &mut H) -> Option<Box<dyn DeskOwner + '_>> {
-    host.lend()
-}
-
 /// A call that takes nothing.
 fn plain(id: &'static str) -> Invoke {
     Invoke::new(CommandId::<DeskInput>::new(id), &DeskInput {})

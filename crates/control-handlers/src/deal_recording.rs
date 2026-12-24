@@ -211,7 +211,11 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     // same recut `layout.pane.set_bar_spec` drives; `OpenFolder` reveals
     // the recording directory in the OS file browser, a hand-only
     // convenience whose path `feed.status` reports as `file`.
-    mapping: Mapping::Capabilities(&["feed.deal_recording.set", "layout.pane.set_bar_spec", "settings.set"]),
+    mapping: Mapping::Capabilities(&[
+        "feed.deal_recording.set",
+        "layout.pane.set_bar_spec",
+        "settings.set",
+    ]),
 }];
 
 #[cfg(test)]

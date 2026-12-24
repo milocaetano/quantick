@@ -20,6 +20,7 @@ use quantick_control_handlers::window_act::Surfaces;
 use quantick_control_handlers::window_surface;
 use quantick_control_handlers::workspace::WorkspaceScopeTab;
 use quantick_control_handlers::workspace_book::Workspaces;
+use quantick_control_wire::appearance::APPEARANCE_CAPABILITY_ID;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
 use quantick_control_wire::settings_sections::DeskAct;
@@ -146,6 +147,19 @@ pub fn layer_calls(
 /// The call's own refusal.
 pub fn desk_act<H: Hand + ?Sized>(host: &mut H, act: DeskAct) -> Result<(), ControlError> {
     host.invoke(desk::by_hand(act)).map(drop)
+}
+
+/// One call a Settings row asked for, a refusal toasted. Answers the refusal's
+/// words when the theme was refused: its menu stays open on them.
+#[must_use]
+pub fn settings_call<H: Hand + Lend<Notify> + ?Sized>(
+    host: &mut H,
+    call: Invoke,
+) -> Option<String> {
+    let theme = call.id == APPEARANCE_CAPABILITY_ID;
+    let refused = host.invoke(call).err()?.message;
+    notify::toast(host, refused.clone());
+    theme.then_some(refused)
 }
 
 /// A host the Strategies tab and window run against: they read it, and send

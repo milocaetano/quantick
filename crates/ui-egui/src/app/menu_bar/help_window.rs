@@ -3,7 +3,7 @@
 use eframe::egui;
 use quantick_control_wire::window_menu as menu;
 use quantick_control_wire::windows::{ABOUT_WORKSPACES, KEYBOARD_SHORTCUTS};
-use quantick_shell_runtime::hand_calls::Hand as _;
+use quantick_shell_runtime::hand_calls::settings_call;
 
 use super::super::{GatewayPort as _, QuantickApp, chrome};
 use super::{
@@ -36,10 +36,9 @@ pub(super) fn show(app: &mut QuantickApp, ctx: &egui::Context) {
     if menu.windows_viewport == Some(ctx.viewport_id()) {
         if app.surfaces.settings_window.model_state.shown().is_some() {
             for call in chrome::settings::draw(&mut app.workspace_calls().bound(), ctx) {
-                if let Err(error) = app.as_window().invoke(call) {
-                    (app.surfaces.settings_window).update(
-                        quantick_ui_model::settings_window::Intent::ThemeFailed(error.message),
-                    );
+                if let Some(words) = settings_call(app.as_window(), call) {
+                    let failed = quantick_ui_model::settings_window::Intent::ThemeFailed(words);
+                    app.surfaces.settings_window.update(failed);
                 }
             }
         }

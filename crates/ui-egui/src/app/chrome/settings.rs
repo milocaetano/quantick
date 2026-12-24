@@ -1,14 +1,14 @@
 //! Feed the Settings model its owners' values and carry out what its rows ask.
 use eframe::egui;
-use quantick_control_handlers::{appearance, desk as rows, settings::SettingsOwner as _};
+use quantick_control_handlers::settings::SettingsOwner as _;
 use quantick_control_wire::command::Invoke;
 use quantick_control_wire::settings_sections::SettingsSection;
 use quantick_ui_model::settings_window::{Action, AgentNote, Effects, Facts, Intent, Model};
 use quantick_ui_model::{HostEffect, Slot};
 
-use crate::app::workspace_calls::WorkspaceCalls;
+use crate::app::{control_host::NOT_INSTALLED, instant_now, workspace_calls::WorkspaceCalls};
 use crate::surfaces::access_panel::AccessPanel;
-use crate::surfaces::{Adapter, ViewContext, settings_window::View};
+use crate::surfaces::{Adapter, ViewContext, settings_window::View, toast};
 
 /// Bring Settings up on `section`, on this window.
 pub(in crate::app) fn open(
@@ -37,10 +37,9 @@ pub(in crate::app) fn draw(desk: &mut WorkspaceCalls, ctx: &egui::Context) -> Ve
     let mut calls = Vec::new();
     for effect in response.model_effects {
         if let HostEffect::SettingsWindow(Effects { action: Some(act) }) = effect {
-            match act {
-                Action::Row(row) => calls.push(rows::row_by_hand(row)),
-                Action::Theme(choice) => calls.push(appearance::by_hand(choice)),
-                other => settle(desk, ctx, other),
+            match act.invoke() {
+                Some(call) => calls.push(call),
+                None => settle(desk, ctx, act),
             }
         }
     }
@@ -55,6 +54,7 @@ pub(in crate::app) fn settle(desk: &mut WorkspaceCalls, ctx: &egui::Context, act
             (desk.surfaces.access_panel).update(quantick_ui_model::access_panel::Intent::Open);
         }
         (Action::AgentSwitch(on), Some(access)) => access.set_switch(ctx, on),
-        (Action::Row(_) | Action::Theme(_), _) | (_, None) => {}
+        (Action::Row(_) | Action::Theme(_), _) => {}
+        (_, None) => toast::note(&mut desk.surfaces.toast, NOT_INSTALLED, instant_now()),
     }
 }

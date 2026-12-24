@@ -1,8 +1,10 @@
 //! Settings: whether it is up, the section on screen, the facts its rows show and
 //! what a row asked for. The host owns every value; a row only asks.
 use quantick_appearance::Builtin;
-use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
+use quantick_control_handlers::{appearance, desk};
+use quantick_control_wire::command::Invoke;
 use quantick_control_wire::settings_sections::{SettingRow, SettingsSection};
+use quantick_control_wire::settings_sections::{SettingsAct, SettingsReadings};
 use quantick_engine::civil::TzOffset;
 
 /// The values the rows show, read from their owners while Settings is up.
@@ -118,6 +120,18 @@ pub enum Action {
     /// The Agent access rows: only the window carries these out.
     OpenAgentAccess,
     AgentSwitch(bool),
+}
+
+impl Action {
+    /// The call that carries this out, `None` for the Agent access rows.
+    #[must_use]
+    pub fn invoke(self) -> Option<Invoke> {
+        match self {
+            Self::Row(act) => Some(desk::row_by_hand(act)),
+            Self::Theme(choice) => Some(appearance::by_hand(choice)),
+            Self::OpenAgentAccess | Self::AgentSwitch(_) => None,
+        }
+    }
 }
 
 #[derive(Debug, Default, PartialEq)]

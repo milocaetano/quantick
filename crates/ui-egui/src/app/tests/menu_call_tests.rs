@@ -124,9 +124,7 @@ fn the_context_charts_fold_by_hand_with_agent_access_off() {
     let (mut app, _, _, _) = test_app();
     pick(app.active_tab_mut(), &LAYOUT_PRESETS[3]);
     run_frame(&mut app, &ctx);
-    use quantick_ui_model::access_panel::Phase::Disabled;
-    let access = app.gateway_slot().as_ref().unwrap().panel_facts();
-    assert_eq!(access.phase, Disabled);
+    assert_agent_access_off(&app);
     apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleContextCharts);
     assert!(app.active_tab().canvas.folds().0, "the charts are away");
 }
@@ -178,7 +176,9 @@ fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
     use MenuCommand::{SwitchLayoutIndex, ToggleContextCharts, ToggleLayer};
     use ToolbarAction::{AddNative, DealRecording, LoadOlderCandles, LockNow};
+    use quantick_control_wire::settings_sections::SettingsAct::RecordDeals;
     use quantick_replay::recorder::DealRecordingAction::Start;
+    use quantick_ui_model::settings_window::Action::{OpenAgentAccess, Row};
     let words = Some("control access is not installed");
     let ctx = egui::Context::default();
     let preset = LAYOUT_PRESETS[2].id;
@@ -198,6 +198,10 @@ fn acts_that_toast_a_refusal_say_its_words() {
     ] {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
+    }
+    for row in [Row(RecordDeals(true)), OpenAgentAccess] {
+        let toast = refused(|a| press_settings(a, row));
+        assert_eq!(toast.as_deref(), words, "{row:?}");
     }
     let bell = PaperPanelEffects {
         open_alerts: true,
