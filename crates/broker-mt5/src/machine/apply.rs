@@ -400,10 +400,12 @@ impl BrokerCore {
         if self.account.is_some() {
             self.apply_closed_orders(&state.closed_orders, &mut events);
         }
+        // After the closed ones: what was cancelled is said to be.
+        let used_up = self.drop_filled(&state.orders);
         if relisted || back {
             // The bridge follows no order from before the re-read or the return.
             let gone = self.unlisted(&state.orders);
-            if !gone.is_empty() {
+            if used_up || !gone.is_empty() {
                 // One may have filled in the middle of this read.
                 self.doubt_exit();
             }
@@ -634,9 +636,7 @@ impl BrokerCore {
                 line.tp.as_deref().and_then(wire::decimal),
             );
             let id = match self.ids.order(line.ticket) {
-                Some(id) if self.changing.contains(&id) || self.ids.retired.contains(&id) => {
-                    continue;
-                }
+                Some(id) if self.ids.retired.contains(&id) => continue,
                 Some(id) => id,
                 None => self.adopt(line.ticket),
             };
@@ -648,21 +648,50 @@ impl BrokerCore {
                 self.working.push(broker_order(
                     id, side, kind, price, quantity, bracket, placed_ms,
                 ));
+                self.cancel_late(id);
                 continue;
             };
+            // Either may be behind by a fill: the line is read before the
+            // deals, and a deal can be written after the line shows it.
+            let left = self.ids.left.entry(id).or_insert(quantity);
+            order.quantity = if !self.ids.sent.contains(&id) {
+                // Its first size is not known: the list has the last word.
+                if deals.iter().all(|deal| deal.order != line.ticket) {
+                    *left = quantity;
+                }
+                quantity
+            } else {
+                quantity.min(*left)
+            };
+            if self.changing.contains(&id) {
+                continue;
+            }
             order.side = side;
             order.kind = kind;
             order.price = Some(price);
-            // The bridge lists the orders first: beside a deal of this one, the
-            // line may be from before that fill.
-            let filling = deals.iter().any(|deal| deal.order == line.ticket);
-            order.quantity = if filling {
-                order.quantity.min(quantity)
-            } else {
-                quantity
-            };
             order.bracket = bracket;
         }
+    }
+
+    /// An order of an earlier session that the deals used up ends when the
+    /// broker stops listing it. A terminal logged out lists nothing, which
+    /// says nothing. Answers whether one ended.
+    fn drop_filled(&mut self, listed: &[OrderLine]) -> bool {
+        if self.account.is_none() {
+            return false;
+        }
+        let gone = |id: &OrderId| {
+            let left = self.ids.left.get(id);
+            left.is_some_and(|left| *left <= Decimal::ZERO)
+                && (listed.iter()).all(|line| self.ids.order(line.ticket) != Some(*id))
+        };
+        let over: Vec<OrderId> = (self.working.iter().map(|order| order.id))
+            .filter(gone)
+            .collect();
+        for id in &over {
+            self.remove_own(*id);
+        }
+        !over.is_empty()
     }
 
     /// The oldest in-flight entry on `side` the broker answered without a
@@ -939,18 +968,17 @@ impl BrokerCore {
     }
 
     /// Take a fill off the entry it answers; a fully filled entry stops
-    /// working and stops being in flight.
+    /// working and stops being in flight. For one of an earlier session only
+    /// the broker's list says that ([`Self::drop_filled`]).
     fn consume_entry(&mut self, id: OrderId, quantity: Decimal) {
-        let remaining = self
-            .working
-            .iter_mut()
-            .chain(self.entries.iter_mut())
-            .find(|order| order.id == id)
-            .map(|order| {
-                order.quantity = order.quantity.saturating_sub(quantity);
-                order.quantity
-            });
-        if remaining.is_some_and(|left| left <= Decimal::ZERO) {
+        let mut sent = self.working.iter_mut().chain(self.entries.iter_mut());
+        let Some(order) = sent.find(|order| order.id == id) else {
+            return;
+        };
+        let left = self.ids.left.entry(id).or_insert(order.quantity);
+        *left = left.saturating_sub(quantity);
+        order.quantity = order.quantity.min(*left);
+        if *left <= Decimal::ZERO && self.ids.sent.contains(&id) {
             self.remove_own(id);
         }
     }

@@ -139,7 +139,7 @@ fn an_exit_sent_in_part_says_how_much_and_that_the_rest_was_not() {
     bridge.push(&reply(id, 10009, "done", 701));
     let [gone, back] = log_out(&mut venue, &bridge, 10, &long(1));
     let cut = VenueNotice::ExitCut { sent: dec(2) };
-    assert_eq!(notices(&gone), [cut.clone()]);
+    assert_eq!(notices(&gone), std::slice::from_ref(&cut));
     assert!(later(&mut venue, &bridge, &long(1)).is_empty());
     let said = cut.to_string();
     assert_eq!(back.last(), Some(&VenueEvent::Notice(cut)));

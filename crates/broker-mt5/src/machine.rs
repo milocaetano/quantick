@@ -355,6 +355,11 @@ struct Tickets {
     retired: BTreeSet<OrderId>,
     /// Tickets adopted after the first state: the book never expects them.
     adopted: BTreeSet<u64>,
+    /// Orders this session sent, so their first size is known.
+    sent: BTreeSet<OrderId>,
+    /// What the deals read so far leave of an order: of the size sent, or of
+    /// the size last listed.
+    left: BTreeMap<OrderId, Decimal>,
 }
 
 impl Tickets {
@@ -538,6 +543,8 @@ impl BrokerCore {
                 tp: intent.bracket.take_profit(),
             },
         );
+        self.ids.sent.insert(id);
+        self.ids.left.insert(id, intent.quantity);
         if intent.rests() {
             self.working.push(order.clone());
         } else {
@@ -725,7 +732,9 @@ impl BrokerCore {
         }
         self.cancel_resting();
         if self.exit_must_wait() {
-            return self.exit_in_parts();
+            let events = self.exit_in_parts();
+            self.exit_takes_orders();
+            return events;
         }
         if self.book.position().is_some() {
             return self.close(CloseAmount::All);

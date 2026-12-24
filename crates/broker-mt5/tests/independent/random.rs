@@ -495,10 +495,10 @@ fn whatever_the_kill_switch_does_the_last_flatten_ends_flat() {
 /// makes up for them. No position is shown, or only a part.
 #[test]
 fn late_deals_beside_a_fill_that_makes_up_for_them_end_flat() {
-    use Step::{Fill, Order, Press, Pump, Swift, Torn, Withhold};
+    use Step::{Fill, Limit, Order, Press, Pump, Swift, Torn, Withhold};
     let close = Press(Exit::Close);
     let torn = |most| Torn(0, most, false);
-    let cases: [(i64, Vec<Step>); 3] = [
+    let cases: [(i64, Vec<Step>); 4] = [
         (
             2,
             vec![Order(2), close, Withhold(true), Swift(1), Swift(1), torn(2)],
@@ -516,6 +516,21 @@ fn late_deals_beside_a_fill_that_makes_up_for_them_end_flat() {
                 Pump,
                 Fill(1, 3),
                 torn(1),
+            ],
+        ),
+        // Two half-read fills in a row: the late deals come with the first,
+        // and the second leaves the gap they left.
+        (
+            2,
+            vec![
+                Limit(1),
+                Limit(2),
+                Withhold(true),
+                close,
+                Swift(2),
+                Pump,
+                torn(1),
+                torn(2),
             ],
         ),
     ];
