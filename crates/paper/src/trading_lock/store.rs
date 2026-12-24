@@ -14,15 +14,19 @@
 //! (`trading-lock.unreadable-<ms>.toml`). An agent's loosening
 //! waiting for the next session date is marked beside them ([`WAIT_FILE`]),
 //! for its date only, so a restart that day adopts nothing; a file of its
-//! own, so a build that predates it still reads the day.
+//! own, so a build that predates it still reads the day. So are the contract
+//! ledgers folded into their family's ([`FOLDED_FILE`]), written after the
+//! day: stopped between the two, the next launch counts them again, never
+//! not at all.
 
 use crate::error::PaperError;
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
 
-use super::{LockDay, LockHandle, LockMode, LockRules, TradingLock};
+use super::{LockDay, LockHandle, LockMode, LockRules, RouteDay, TradingLock};
 
 /// The trader's rules, beside the other stores in the cockpit home.
 pub const RULES_FILE: &str = "trading-lock.toml";
@@ -33,6 +37,8 @@ pub const LAST_GOOD_FILE: &str = "trading-lock.last-good.toml";
 pub const DAY_FILE: &str = "trading-lock-day.toml";
 /// Present while an agent's loosening waits, naming the date it waits out.
 pub const WAIT_FILE: &str = "trading-lock-wait.toml";
+/// What `super::family` folded today, so a restart folds it once.
+pub const FOLDED_FILE: &str = "trading-lock-folded.toml";
 /// The MetaTrader execution bridge's kill-switch latch, beside the rules
 /// unless `[broker.metatrader] halt_file` names another. The bridge writes
 /// and removes it; nothing here reads it.
@@ -52,6 +58,14 @@ struct DayFile {
 #[serde(deny_unknown_fields)]
 struct WaitFile {
     session_date: String,
+}
+
+/// The contract ledgers folded into a family's on a session date.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FoldedFile {
+    session_date: String,
+    ledgers: BTreeMap<String, BTreeMap<String, RouteDay>>,
 }
 
 /// The rules the trader wrote; all off when there is no file or it does
@@ -105,13 +119,13 @@ pub fn load_day(path: &Path) -> Option<LockDay> {
     }
 }
 
-/// Write `day` over the saved one.
-pub fn save_day(path: &Path, day: &LockDay) {
+/// Write `day` over the saved one: whether it was.
+pub fn save_day(path: &Path, day: &LockDay) -> bool {
     let file = DayFile {
         version: DAY_VERSION,
         day: day.clone(),
     };
-    write(path, &file);
+    write(path, &file).is_some()
 }
 
 /// Write the trader's `rules` over the saved ones, and their copy beside
@@ -132,6 +146,7 @@ pub struct HostedLock {
     rules: PathBuf,
     day: PathBuf,
     wait: PathBuf,
+    folded: PathBuf,
     /// Why the rules file did not read, while it is still there: kept
     /// aside before a save replaces it.
     unreadable: RefCell<Option<String>>,
@@ -151,6 +166,16 @@ impl HostedLock {
                     .as_ref()
                     .is_some_and(|day| day.session_date == file.session_date)
             });
+        let folded = day.with_file_name(FOLDED_FILE);
+        let ledgers = std::fs::read_to_string(&folded)
+            .ok()
+            .and_then(|text| toml::from_str::<FoldedFile>(&text).ok())
+            .filter(|file| {
+                saved
+                    .as_ref()
+                    .is_some_and(|day| day.session_date == file.session_date)
+            })
+            .map(|file| file.ledgers);
         let last_good = beside(&rules, "last-good");
         let mut unreadable = None;
         let mut lock = match read_rules(&rules) {
@@ -176,12 +201,14 @@ impl HostedLock {
             }
         };
         lock.wait = waits;
+        lock.folded = ledgers.unwrap_or_default();
         let unreadable = RefCell::new(unreadable);
         Self {
             handle: LockHandle::new(lock),
             rules,
             day,
             wait,
+            folded,
             unreadable,
         }
     }
@@ -189,7 +216,9 @@ impl HostedLock {
     /// Save what changed since the last save: the day, the rules.
     pub fn save(&self) {
         if let Some(day) = self.handle.take_changed() {
-            save_day(&self.day, &day);
+            if save_day(&self.day, &day) {
+                self.save_folded(&day.session_date);
+            }
             if self.handle.0.borrow().wait {
                 let session_date = day.session_date;
                 write(&self.wait, &WaitFile { session_date });
@@ -221,6 +250,21 @@ impl HostedLock {
             *self.unreadable.borrow_mut() = None;
         } else {
             save_rules(&self.rules, &rules);
+        }
+    }
+
+    /// Save what was folded today, or drop an earlier date's file.
+    fn save_folded(&self, session_date: &str) {
+        let ledgers = self.handle.0.borrow().folded.clone();
+        if !ledgers.is_empty() {
+            let session_date = session_date.to_owned();
+            let file = FoldedFile {
+                session_date,
+                ledgers,
+            };
+            write(&self.folded, &file);
+        } else if self.folded.exists() {
+            let _ = std::fs::remove_file(&self.folded);
         }
     }
 

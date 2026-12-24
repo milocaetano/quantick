@@ -121,6 +121,14 @@ impl RuleField {
         read.map_err(|kind| PaperError::invalid(format!("the {label} {kind}: '{typed}'")))
     }
 
+    fn copy(&self, from: &LockRules, to: &mut LockRules) {
+        match self.access {
+            Access::Decimal(get, set) => set(to, get(from)),
+            Access::Count(get, set) => set(to, get(from)),
+            Access::Clock(get, set) => set(to, get(from)),
+        }
+    }
+
     fn check_floor(&self, rules: &LockRules) -> Result<(), PaperError> {
         let (label, unit, value) = (self.label, self.unit, self.value(rules));
         let broken = match self.floor {
@@ -175,6 +183,17 @@ impl LockRules {
         RULE_FIELDS.iter().any(|field| {
             today.is_on(field.rule) && field.value(self).cmp(&field.value(today)) == field.looser
         })
+    }
+
+    /// Take each number of a rule on `other` that lets less through than here,
+    /// or whose rule is off here.
+    pub(super) fn tighten_numbers(&mut self, other: &Self) {
+        for field in RULE_FIELDS.iter().filter(|field| other.is_on(field.rule)) {
+            if !self.is_on(field.rule) || field.value(self).cmp(&field.value(other)) == field.looser
+            {
+                field.copy(other, self);
+            }
+        }
     }
 
     /// Why these rules cannot be kept, in the trader's words: each number

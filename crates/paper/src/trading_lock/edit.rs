@@ -158,7 +158,7 @@ impl LockRules {
             || named().any(|asset| (self.for_asset(asset)).loosens_alone(today.for_asset(asset)))
     }
 
-    fn loosens_alone(&self, today: &Self) -> bool {
+    pub(super) fn loosens_alone(&self, today: &Self) -> bool {
         let flatten = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
         // Gross counts at least what peak does, and both what net does.
         let counts_less = match (today.daily_loss.basis, self.daily_loss.basis) {
@@ -185,5 +185,45 @@ impl LockRules {
             || (today.daily_loss.enabled && counts_less)
             || (flatten(today) && !flatten(self))
             || self.loosens_a_number(today)
+    }
+
+    /// These rules, assets aside, with every rule `other` holds at least as
+    /// strict as it holds it: nothing on `other` is loosened by the result.
+    pub(super) fn tighten(&mut self, other: &Self) {
+        let flattens = |rules: &Self| rules.daily_loss.enabled && rules.auto_flatten.enabled;
+        let flatten = flattens(self) || flattens(other);
+        // The bases by how much they count, the least first.
+        let weight = |basis| match basis {
+            LossBasis::Net => 0,
+            LossBasis::Peak => 1,
+            LossBasis::Gross => 2,
+        };
+        let (own, theirs) = (&self.daily_loss, &other.daily_loss);
+        if theirs.enabled && (!own.enabled || weight(theirs.basis) > weight(own.basis)) {
+            self.daily_loss.basis = theirs.basis;
+        }
+        let (was, cut) = (self.cutoff.enabled, &other.cutoff);
+        if cut.enabled {
+            let own = &mut self.cutoff;
+            own.when_day_negative = cut.when_day_negative || (was && own.when_day_negative);
+            own.when_last_trade_lost =
+                cut.when_last_trade_lost || (was && own.when_last_trade_lost);
+        }
+        self.tighten_numbers(other);
+        for rule in [
+            LockRule::MaxSize,
+            LockRule::DailyLoss,
+            LockRule::Pause,
+            LockRule::Stop,
+            LockRule::Cutoff,
+        ] {
+            *self.switch_mut(rule) |= other.is_on(rule);
+        }
+        if self.daily_loss.enabled {
+            self.auto_flatten.enabled = flatten;
+        }
+        if other.mode == LockMode::Refuse {
+            self.mode = LockMode::Refuse;
+        }
     }
 }

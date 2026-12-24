@@ -4,6 +4,7 @@ use super::{AppConfig, FeedConfig, ProviderKind, key_matches};
 use crate::StoreError;
 use crate::symbols_file::AddedSymbols;
 use quantick_workspace::market_list::{CatalogMarket, Venue, VenueKind};
+use std::collections::BTreeSet;
 
 impl FeedConfig {
     fn asset_family(&self, symbol: &str) -> Option<&String> {
@@ -62,6 +63,34 @@ impl AppConfig {
             .max_by_key(|family| family.len())
             .cloned()
             .unwrap_or_else(|| self.plain_bubble_asset(venue, symbol).key)
+    }
+
+    /// The families the trading lock's state kept under `held` now trades as;
+    /// none while the key stands. That key names no venue, so the feeds
+    /// offering a symbol that `held` was the asset of, families aside, answer
+    /// for it: another venue's look-alike stays itself. A contract no feed
+    /// offers any more goes to every family declared for it.
+    #[must_use]
+    pub fn lock_families_of(&self, held: &str) -> BTreeSet<String> {
+        let mut families = BTreeSet::new();
+        let mut offered = false;
+        for feed in &self.feeds {
+            for symbol in &feed.symbols {
+                if feed.plain_asset(symbol).key == held {
+                    offered = true;
+                    families.extend(feed.asset_family(symbol).cloned());
+                }
+            }
+        }
+        if !offered {
+            families.extend(
+                self.feeds
+                    .iter()
+                    .filter_map(|feed| feed.asset_family(held).cloned()),
+            );
+        }
+        families.remove(held);
+        families
     }
 
     /// The letter a venue's markets wear (B, H, 5, or a plugin's manifest chip / P).

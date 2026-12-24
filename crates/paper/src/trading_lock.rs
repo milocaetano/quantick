@@ -35,6 +35,8 @@
 //!   and cancels never wait. A protective-leg edit on such an order asks
 //!   only when it loosens the stop, and only the stop rules; a position's
 //!   never asks (the account's doors, `account/lock.rs`).
+//! - A contract whose asset becomes a family brings its day and its rules
+//!   along, never a fresh allowance (`family.rs`).
 //! - Told the time, the session date and the local time of day
 //!   ([`TradingLock::tell`]); reads no clock. Only [`store`] touches a file.
 //! - The open result is told, never read: each account holds a [`LockSeat`]
@@ -65,6 +67,7 @@ use crate::route::{Actor, Route};
 mod budget;
 mod day;
 mod edit;
+mod family;
 mod mark;
 mod report;
 mod rule_fields;
@@ -564,6 +567,9 @@ pub struct TradingLock {
     /// Per broker route, the lock's close until the broker shows it done. The
     /// route's, as the venue may be at another tab when the answer comes.
     followed: BTreeMap<&'static str, FollowedClose>,
+    /// By family ledger, each contract ledger folded into it today, as it
+    /// was then (`family.rs`).
+    folded: BTreeMap<String, BTreeMap<String, RouteDay>>,
     /// Whether the rules file read (`rules_file.rs`).
     rules_file: LockRulesState,
     /// The last rules that read, kept to restore while the file does not.
@@ -592,6 +598,7 @@ impl TradingLock {
             followed: BTreeMap::new(),
             live: BTreeSet::new(),
             told: BTreeMap::new(),
+            folded: BTreeMap::new(),
             rules_file: LockRulesState::Read,
             last_good: None,
         }
@@ -651,6 +658,7 @@ impl TradingLock {
         self.due.clear();
         self.sent.clear();
         self.followed.clear();
+        self.folded.clear();
         self.wait = false;
         self.changed = true;
     }

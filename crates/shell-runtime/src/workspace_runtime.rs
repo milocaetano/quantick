@@ -152,6 +152,9 @@ impl<S: TabShell> WorkspaceRuntime<S> {
             let asset = config.market_asset(venue, symbol);
             let account = BorrowMut::<PaperAccount>::borrow_mut(tab.paper.account_mut());
             account.set_trading_lock(lock.clone());
+            if account.lock_at().asset != asset {
+                lock.carry_families(&|held| config.lock_families_of(held));
+            }
             account.set_lock_asset(&asset);
             let before = tab.link.live_trades;
             let policy = self.history.policy(self.tz, tab_id == active);

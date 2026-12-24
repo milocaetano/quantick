@@ -131,6 +131,11 @@ impl RouteDay {
     pub(super) fn record(&mut self, rules: &LockRules, trade: &ClosedTrade, now_ms: i64) {
         self.count_points(rules, trade.pnl_points);
         self.count_streak(trade);
+        self.pause_on_run(rules, now_ms);
+    }
+
+    /// Start the pause once the losing run reached its length.
+    fn pause_on_run(&mut self, rules: &LockRules, now_ms: i64) {
         let pause = &rules.pause;
         if pause.enabled && pause.after_losses > 0 && self.losing_streak >= pause.after_losses {
             self.pause_until_ms = Some(now_ms + i64::from(pause.minutes) * MINUTE_MS);
@@ -148,12 +153,73 @@ impl RouteDay {
             self.gross_loss_points -= pnl;
         }
         self.best_points = self.best_points.max(self.net_points);
+        self.lock_at_limit(rules);
+    }
+
+    /// Lock the day once its loss reached the limit.
+    fn lock_at_limit(&mut self, rules: &LockRules) {
         let loss = &rules.daily_loss;
         if loss.enabled && self.locked.is_none() {
             let counted = self.loss_points(loss.basis);
             if counted >= loss.limit_points {
                 self.locked = Some(loss_sentence(loss.basis, counted, loss.limit_points));
             }
+        }
+    }
+
+    /// Fold in `old`, the day of a contract that now trades under this one's
+    /// asset, so nothing already used is handed back. Results and gross loss
+    /// add up, and any lock either has stands. The two sequences cannot be
+    /// interleaved, so the rest takes the stricter reading: bests add up (the
+    /// fall from the best is the sum of both), the runs count as one, the
+    /// later pause stands and a losing last position goes before a winning
+    /// one. `seen` is `old` as it was folded before: only what it lost since
+    /// counts again. What the sums reach locks or pauses now.
+    pub(super) fn fold_in(
+        &mut self,
+        old: &Self,
+        seen: Option<&Self>,
+        rules: &LockRules,
+        now_ms: i64,
+    ) {
+        let first = Self::default();
+        let before = seen.unwrap_or(&first);
+        let net = old.net_points - before.net_points;
+        self.net_points += if seen.is_some() {
+            net.min(Decimal::ZERO)
+        } else {
+            net
+        };
+        self.gross_loss_points +=
+            (old.gross_loss_points - before.gross_loss_points).max(Decimal::ZERO);
+        self.best_points += (old.best_points - before.best_points).max(Decimal::ZERO);
+
+        let run = self.losing_streak;
+        let more = old.losing_streak.saturating_sub(before.losing_streak);
+        self.losing_streak = run.saturating_add(more);
+        let rank = |mark: &PositionMark| (mark.pnl_points < Decimal::ZERO, mark.opened_ms);
+        match (&mut self.last, &old.last) {
+            (Some(own), Some(theirs)) if rank(theirs) <= rank(own) => {
+                own.streak_before = own.streak_before.saturating_add(more);
+            }
+            (own, Some(theirs)) => {
+                let streak_before = theirs.streak_before.saturating_add(run);
+                *own = Some(PositionMark {
+                    streak_before,
+                    ..theirs.clone()
+                });
+            }
+            (_, None) => {}
+        }
+
+        self.pause_until_ms = self.pause_until_ms.max(old.pause_until_ms);
+        self.locked = self.locked.take().or_else(|| old.locked.clone());
+        self.flattened = self.flattened.take().or_else(|| old.flattened.clone());
+        self.cutoff = self.cutoff.take().or_else(|| old.cutoff.clone());
+        self.manual |= old.manual;
+        self.lock_at_limit(rules);
+        if more > 0 {
+            self.pause_on_run(rules, now_ms);
         }
     }
 
