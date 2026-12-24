@@ -113,6 +113,8 @@ pub enum Intent {
 pub enum Action {
     /// A row a connection may settle too, through the same owner.
     Row(SettingsAct),
+    /// The theme menu's pick, applied and kept.
+    Theme(Builtin),
     /// The Agent access rows: only the window carries these out.
     OpenAgentAccess,
     AgentSwitch(bool),
@@ -158,7 +160,7 @@ impl crate::Model for Model {
             Intent::PickTheme(choice) => {
                 state.theme_error = None;
                 state.theme_picked = Some(choice);
-                Some(Action::Row(SettingsAct::Theme(choice)))
+                Some(Action::Theme(choice))
             }
             Intent::ThemeFailed(error) => {
                 state.theme_error = Some(error);

@@ -126,7 +126,7 @@ fn buttons_timezone_and_theme_ask_their_owners() {
     assert_eq!(state.theme_error(), Some("disk full"));
     assert_eq!(
         action(&mut state, Intent::PickTheme(choice)),
-        Some(Action::Row(SettingsAct::Theme(choice)))
+        Some(Action::Theme(choice))
     );
     assert_eq!(
         state.theme_error(),

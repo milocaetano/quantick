@@ -16,11 +16,12 @@ use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::deal_recorder::DealRecordingPort;
 use crate::lend::{Family, Lend};
 use crate::settings::{
-    SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID, SettingsOpenInput, SettingsOpenResult,
-    SettingsOwner, SettingsResult, SettingsSetInput, offered_zone,
+    APPEARANCE_OPEN_CAPABILITY_ID, SETTINGS_OPEN_CAPABILITY_ID, SETTINGS_SET_CAPABILITY_ID,
+    SettingsOpenInput, SettingsOpenResult, SettingsOwner, SettingsResult, SettingsSetInput,
+    offered_zone,
 };
 use quantick_control::{
-    envelope::ActorContext,
+    envelope::{ActorContext, ActorKind},
     error::{ControlError, codes},
     registry::{EffectPersistence, IdempotencyPolicy, RegistryError},
 };
@@ -47,9 +48,10 @@ pub fn unavailable() -> ControlError {
 /// The window's Settings rows, its tabs' deal recorders and its desk acts.
 pub trait DeskOwner: SettingsOwner + DealRecordingPort {
     /// Carry out one desk act. The answer is the act's one fact: a write
-    /// reached the disk, a dialog came up (not one already up), or the choice
-    /// read.
+    /// reached the disk, or a dialog came up (not one already up).
     fn act(&mut self, act: DeskAct) -> bool;
+    /// Whether the next launch reopens the last tabs.
+    fn reopens_on_launch(&self) -> bool;
 }
 
 /// The desk family: every call borrows the window's [`DeskOwner`], when it
@@ -65,14 +67,15 @@ pub fn desk_of<H: Lend<Desk> + ?Sized>(host: &mut H) -> Option<Box<dyn DeskOwner
     host.lend()
 }
 
-/// The call that runs `act` as the trader's hand, or the act back when no
-/// call carries it (reading the choice, or the section only the trader opens).
-///
-/// # Errors
-/// The act itself, for the caller to hand to the owner.
-pub fn by_hand(act: DeskAct) -> Result<Invoke, DeskAct> {
-    let plain = |id| Invoke::new(CommandId::<DeskInput>::new(id), &DeskInput {});
-    Ok(match act {
+/// A call that takes nothing.
+fn plain(id: &'static str) -> Invoke {
+    Invoke::new(CommandId::<DeskInput>::new(id), &DeskInput {})
+}
+
+/// The call that runs `act` as the trader's hand.
+#[must_use]
+pub fn by_hand(act: DeskAct) -> Invoke {
+    match act {
         DeskAct::Save(_) => plain(DESK_SAVE_CAPABILITY_ID),
         DeskAct::Forget => plain(DESK_FORGET_CAPABILITY_ID),
         DeskAct::PickExport => plain(DESK_EXPORT_CAPABILITY_ID),
@@ -81,49 +84,31 @@ pub fn by_hand(act: DeskAct) -> Result<Invoke, DeskAct> {
             let input = DeskReopenInput { reopen };
             Invoke::new(CommandId::new(DESK_REOPEN_CAPABILITY_ID), &input)
         }
-        DeskAct::OpenSettings(section) if section != SettingsSection::AgentAccess => {
+        DeskAct::OpenSettings(section) => {
             let input = SettingsOpenInput {
                 section: Some(section),
             };
             Invoke::new(CommandId::new(SETTINGS_OPEN_CAPABILITY_ID), &input)
         }
-        other => return Err(other),
-    })
+    }
 }
 
-/// The call that runs one Settings row as the trader's hand, or the row back
-/// when no call carries it (the theme, the Appearance door, the record row).
-///
-/// # Errors
-/// The row itself, for the caller to hand to the owner.
-pub fn row_by_hand(act: SettingsAct) -> Result<Invoke, SettingsAct> {
+/// The call that runs one Settings row as the trader's hand.
+#[must_use]
+pub fn row_by_hand(act: SettingsAct) -> Invoke {
     let mut input = SettingsSetInput::default();
     match act {
+        SettingsAct::OpenAppearance => return plain(APPEARANCE_OPEN_CAPABILITY_ID),
         SettingsAct::Timezone(zone) => input.timezone_offset_minutes = Some(zone.minutes()),
         SettingsAct::PerfReadings(on) => input.perf_readings = Some(on),
         SettingsAct::ProgressiveHistory(on) => input.progressive_history = Some(on),
         SettingsAct::VenueLeadIn(on) => input.venue_lead_in = Some(on),
-        other => return Err(other),
+        SettingsAct::RecordDeals(on) => input.record_deals = Some(on),
     }
-    Ok(Invoke::new(
-        CommandId::new(SETTINGS_SET_CAPABILITY_ID),
-        &input,
-    ))
+    Invoke::new(CommandId::new(SETTINGS_SET_CAPABILITY_ID), &input)
 }
 
-/// One Settings window row, settled as its click does.
-///
-/// # Errors
-/// There is no desk, or the owner refuses the row.
-pub fn settle_row<H: Lend<Desk> + ?Sized>(
-    app: &mut H,
-    act: SettingsAct,
-) -> Result<bool, ControlError> {
-    app.lend().ok_or_else(unavailable)?.settle(act)?;
-    Ok(true)
-}
-
-pub fn desk_act<H: Lend<Desk> + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {
+fn desk_act<H: Lend<Desk> + ?Sized>(app: &mut H, act: DeskAct) -> Result<bool, ControlError> {
     Ok(app.lend().ok_or_else(unavailable)?.act(act))
 }
 
@@ -150,6 +135,12 @@ const RESULT_MAX_BYTES: usize = 512;
 #[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct DeskInput {}
+
+/// The chart settings window came up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
+pub struct AppearanceOpenResult {
+    pub opened: bool,
+}
 
 /// Whether the file changed on disk; `false` says the log has the reason.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, Serialize, JsonSchema)]
@@ -203,6 +194,7 @@ where
 {
     dock_call::<SettingsOpenInput, _, _>(registry)?;
     dock_call::<SettingsSetInput, _, _>(registry)?;
+    dock_call::<AppearanceOpen, _, _>(registry)?;
     dock_call::<Wrote<false>, _, _>(registry)?;
     dock_call::<Picked<false>, _, _>(registry)?;
     dock_call::<Picked<true>, _, _>(registry)?;
@@ -253,7 +245,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsOpenInput {
         id: SETTINGS_OPEN_CAPABILITY_ID,
         module: SETTINGS_MODULE_ID,
         title: "Open the Settings window",
-        description: "Opens Settings on a section, as Ctrl+Comma and the status-bar clock do. Changes no setting. The Agent access section is refused: a connection cannot bring up the switch that widens its own authority.",
+        description: "Opens Settings on a section, as Ctrl+Comma and the status-bar clock do. Changes no setting. The Agent access section is refused to a connection, which cannot bring up the switch that widens its own authority; only the trader's own click opens it.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "Opening a section twice is the same state, so a stale or repeated call can only show that section.",
@@ -265,10 +257,12 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsOpenInput {
     fn run<A: JournalAccess>(
         input: Self,
         app: &mut H,
-        _: &mut CallCx<'_, A>,
+        cx: &mut CallCx<'_, A>,
     ) -> Result<SettingsOpenResult, ControlError> {
         let section = input.section.unwrap_or_default();
-        if section == SettingsSection::AgentAccess {
+        // Who makes this call now, never whose hand a rerun replays.
+        let trader = cx.actor.actor_kind == ActorKind::HumanUi;
+        if section == SettingsSection::AgentAccess && !trader {
             return Err(agent_access_refused());
         }
         desk_act(app, DeskAct::OpenSettings(section))?;
@@ -285,7 +279,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
         id: SETTINGS_SET_CAPABILITY_ID,
         module: SETTINGS_MODULE_ID,
         title: "Change Settings rows",
-        description: "Sets the timezone, perf readings, progressive venue history and venue candles on charts cut by trades, as their Settings rows do, and answers what every row shows. An offset the Timezone row does not list is refused before anything changes.",
+        description: "Sets the timezone, perf readings, progressive venue history, venue candles on charts cut by trades and record deals by default, as their Settings rows do, and answers what every row shows. An offset the Timezone row does not list is refused before anything changes.",
         permissions: LAYOUT_PERMISSIONS,
         stale_input_safety: Some(
             "The call names the values it wants, so a repeat leaves the same settings.",
@@ -310,12 +304,42 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for SettingsSetInput {
                 .progressive_history
                 .map(SettingsAct::ProgressiveHistory),
             asked.venue_lead_in.map(SettingsAct::VenueLeadIn),
+            asked.record_deals.map(SettingsAct::RecordDeals),
         ];
         let mut desk = app.lend().ok_or_else(unavailable)?;
         for act in acts.into_iter().flatten() {
-            desk.settle(act)?;
+            desk.settle(act);
         }
         Ok(SettingsResult::from(desk.readings()))
+    }
+}
+
+/// The Appearance row on [`DeskInput`].
+pub struct AppearanceOpen;
+
+impl<H: Lend<Desk> + ?Sized> Call<H> for AppearanceOpen {
+    type Input = DeskInput;
+    type Answer = AppearanceOpenResult;
+    const SPEC: CallSpec = CallSpec::untraced(Spec {
+        id: APPEARANCE_OPEN_CAPABILITY_ID,
+        module: SETTINGS_MODULE_ID,
+        title: "Open the chart settings on Candles",
+        description: "Opens the chart settings window on Candles for the focused chart, as the Appearance row in Settings does. Changes no setting. Read scene.controls: chart_settings.tab.candles is listed and selected. chart.settings.set opens another tab or another chart.",
+        permissions: LAYOUT_PERMISSIONS,
+        stale_input_safety: Some(
+            "A repeat shows the same window, on the chart focused then; it changes no setting.",
+        ),
+        posture: BOUNDED,
+        pagination: None,
+    });
+
+    fn run<A: JournalAccess>(
+        _: DeskInput,
+        app: &mut H,
+        _: &mut CallCx<'_, A>,
+    ) -> Result<AppearanceOpenResult, ControlError> {
+        (app.lend().ok_or_else(unavailable)?).settle(SettingsAct::OpenAppearance);
+        Ok(AppearanceOpenResult { opened: true })
     }
 }
 
@@ -423,7 +447,7 @@ impl<H: Lend<Desk> + ?Sized> Call<H> for DeskReopenInput {
         cx: &mut CallCx<'_, A>,
     ) -> Result<DeskReopenResult, ControlError> {
         let DeskReopenInput { reopen } = input;
-        if desk_act(app, DeskAct::ReadReopen)? == reopen {
+        if app.lend().ok_or_else(unavailable)?.reopens_on_launch() == reopen {
             return Ok(DeskReopenResult {
                 reopen,
                 changed: false,
@@ -460,9 +484,17 @@ pub const READBACKS: &[Readback] = &[
         IdempotencyPolicy::Optional,
         quantick_control_wire::workspace::SCOPE_ID,
         "timezone_offset_minutes, performance_readings_visible, progressive_venue_history, venue_lead_in",
-        "each asked value is the one read",
+        "each asked value is the one read; record_deals is read from the answer of a settings.set that names nothing",
         &[EVERY_OPTIONAL_TEST],
     ).replays_stateful(),
+    snapshot(
+        APPEARANCE_OPEN_CAPABILITY_ID,
+        IdempotencyPolicy::Optional,
+        quantick_control_wire::scene::CONTROLS_SCOPE_ID,
+        "controls[].selected",
+        "chart_settings.tab.candles is listed and selected",
+        &[EVERY_OPTIONAL_TEST],
+    ).replays(1, Expect::Moves, "{}"),
     journal(
         DESK_SAVE_CAPABILITY_ID,
         IdempotencyPolicy::Optional,

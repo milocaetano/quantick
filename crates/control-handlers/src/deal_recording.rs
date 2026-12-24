@@ -93,7 +93,7 @@ fn set<H: Lend<Desk> + TabDirectory + ?Sized>(
         (tab.act_on_recorder(action, requested_at_unix_ms)).map_err(recording_error)?;
     }
     if let Some(on) = input.record_by_default {
-        desk.settle(SettingsAct::RecordDeals(on))?;
+        desk.settle(SettingsAct::RecordDeals(on));
     }
     let tab = desk.deal_recorder(index).ok_or_else(tab_closed)?;
     Ok(DealRecordingResult {

@@ -291,32 +291,36 @@ fn settings_set_moves_the_rows_owners_and_the_summary_agrees() {
     disable_test_gateway(&mut app, &ctx);
 }
 
-/// The record row reaches its owner through the desk door; the Agent access
-/// rows only through the window's own settle.
+/// With agent access off, the record and theme rows and the door to Agent
+/// access run calls that write no row; only the window settles the agent rows.
 #[test]
-fn the_desk_door_settles_the_record_row_and_the_window_the_agent_rows() {
-    use crate::app::chrome::settings::settle;
-    use quantick_control_handlers::desk::desk_of;
-    use quantick_control_wire::settings_sections::SettingsAct;
-    use quantick_ui_model::settings_window::Action;
+fn the_settings_clicks_run_their_calls_and_the_window_settles_the_agent_rows() {
+    use crate::app::{chrome::settings::settle, menu_bar::MenuCommand::Desk};
+    use quantick_control_handlers::{appearance, desk::row_by_hand};
+    use quantick_control_wire::settings_sections::{DeskAct::OpenSettings, SettingsAct::*};
+    use quantick_shell_runtime::hand_calls::run_all;
     let (mut app, _evt, _cmd, _book) = test_app();
-    let ctx = egui::Context::default();
-    run_frame(&mut app, &ctx);
-    let record = !desk_of(app.as_window()).unwrap().readings().record_deals;
-    let act = SettingsAct::RecordDeals(record);
-    desk_of(app.as_window()).unwrap().settle(act).unwrap();
-    assert_eq!(app.chrome.record_deals, Some(record));
+    let (ctx, light) = (
+        egui::Context::default(),
+        quantick_appearance::Builtin::Light,
+    );
+    let (journal, record) = (journal_kinds(&app), app.chrome.record_deals != Some(true));
+    let agent = SettingsSection::AgentAccess;
+    crate::app::menu_bar::apply_menu_command_on(&mut app, &ctx, Desk(OpenSettings(agent)));
+    let calls = [row_by_hand(RecordDeals(record)), appearance::by_hand(light)];
+    run_all(app.as_window(), calls);
     assert_eq!(
-        desk_of(app.as_window()).unwrap().readings().record_deals,
-        record
+        app.surfaces.settings_window.model_state.shown(),
+        Some(agent)
     );
-    app.control.control_access = None;
-    settle(&mut app.workspace_calls(), &ctx, Action::OpenAgentAccess);
-    assert!(
-        !app.surfaces.access_panel.model_state.open,
-        "no gateway, no panel"
-    );
-    app.control.control_access = Some(crate::control::new_access());
-    settle(&mut app.workspace_calls(), &ctx, Action::OpenAgentAccess);
-    assert!(app.surfaces.access_panel.model_state.open);
+    assert_eq!(app.chrome.record_deals, Some(record));
+    assert_eq!(app.runtime.appearance.builtin(), Some(light));
+    assert_eq!(journal_kinds(&app), journal);
+    let agents = quantick_ui_model::settings_window::Action::OpenAgentAccess;
+    for access in [None, Some(crate::control::new_access())] {
+        let present = access.is_some();
+        app.control.control_access = access;
+        settle(&mut app.workspace_calls(), &ctx, agents);
+        assert_eq!(app.surfaces.access_panel.model_state.open, present);
+    }
 }

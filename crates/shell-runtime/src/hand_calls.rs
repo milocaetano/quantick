@@ -9,7 +9,7 @@
 
 use quantick_control::error::ControlError;
 use quantick_control::wire::WireU64;
-use quantick_control_handlers::desk::{self, Desk};
+use quantick_control_handlers::desk;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
 use quantick_control_handlers::market_tab::MarketTabHost;
@@ -20,7 +20,7 @@ use quantick_control_handlers::window_surface;
 use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
-use quantick_control_wire::settings_sections::{DeskAct, SettingsAct};
+use quantick_control_wire::settings_sections::DeskAct;
 use quantick_layers::ChartLayer;
 use quantick_session::window_act::WindowAct;
 use quantick_ui_model::error::ModelError;
@@ -125,32 +125,12 @@ pub fn layer_calls(
         .map(move |(layer, on)| layer_call(at, layer, on))
 }
 
-/// One desk act: its call when one is made, else the desk's owner.
+/// One desk act, through its call.
 ///
 /// # Errors
-/// The call's or the owner's own refusal.
-pub fn desk_act<H: Hand + Lend<Desk> + ?Sized>(
-    host: &mut H,
-    act: DeskAct,
-) -> Result<(), ControlError> {
-    match desk::by_hand(act) {
-        Ok(call) => host.invoke(call).map(drop),
-        Err(act) => desk::desk_act(host, act).map(drop),
-    }
-}
-
-/// One Settings window row: its call when one is made, else the desk's owner.
-///
-/// # Errors
-/// The call's or the owner's own refusal.
-pub fn settings_row<H: Hand + Lend<Desk> + ?Sized>(
-    host: &mut H,
-    act: SettingsAct,
-) -> Result<(), ControlError> {
-    match desk::row_by_hand(act) {
-        Ok(call) => host.invoke(call).map(drop),
-        Err(act) => desk::settle_row(host, act).map(drop),
-    }
+/// The call's own refusal.
+pub fn desk_act<H: Hand + ?Sized>(host: &mut H, act: DeskAct) -> Result<(), ControlError> {
+    host.invoke(desk::by_hand(act)).map(drop)
 }
 
 /// A host the Strategies tab and window run against: they read it, and send

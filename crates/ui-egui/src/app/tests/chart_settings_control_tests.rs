@@ -124,14 +124,10 @@ fn the_footprint_entry_points_open_the_footprint_tab() {
     );
     // Settings → Appearance… flips the same window to the Candles tab.
     let appearance = quantick_control_wire::settings_sections::SettingsAct::OpenAppearance;
-    let desk = quantick_control_handlers::desk::desk_of(app.as_window());
-    desk.unwrap().settle(appearance).unwrap();
-    assert!(
-        app.surfaces
-            .chart_settings
-            .model_state
-            .is_open_on(ChartSettingsTab::Candles)
-    );
+    let call = quantick_control_handlers::desk::row_by_hand(appearance);
+    quantick_shell_runtime::hand_calls::run_all(app.as_window(), [call]);
+    let shown = app.surfaces.chart_settings.model_state.shown();
+    assert_eq!(shown, Some(ChartSettingsTab::Candles));
 }
 
 /// A named call that changes the look leaves the same appearance line a
