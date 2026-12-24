@@ -188,6 +188,10 @@ impl Desk {
         })
     }
 
+    pub fn said_changing(&self) -> bool {
+        (self.said).contains(&VenueEvent::Notice(VenueNotice::CloseWhileChanging))
+    }
+
     pub fn close_refused(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(

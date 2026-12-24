@@ -8,5 +8,7 @@ mod desk;
 mod exchange;
 #[path = "independent/exits.rs"]
 mod exits;
+#[path = "independent/half_read.rs"]
+mod half_read;
 #[path = "independent/random.rs"]
 mod random;
