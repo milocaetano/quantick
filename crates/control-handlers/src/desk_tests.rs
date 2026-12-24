@@ -6,6 +6,7 @@ use quantick_engine::civil::TzOffset;
 use serde_json::json;
 
 use super::*;
+use crate::appearance::{Appearance, AppearancePort};
 use crate::deal_recorder::DealRecorder;
 use crate::test_support::run_call;
 use crate::test_support::{FakeAccess, FakeWindow};
@@ -39,6 +40,11 @@ struct NoDesk;
 impl Lend<Desk> for NoDesk {
     fn lend(&mut self) -> Option<Box<dyn DeskOwner + '_>> {
         None
+    }
+}
+impl Lend<Appearance> for NoDesk {
+    fn lend(&mut self) -> Box<dyn AppearancePort + '_> {
+        panic!("only the published spec is read")
     }
 }
 
@@ -302,14 +308,8 @@ fn an_agent_that_switches_agent_access_is_refused() {
 /// No click in Settings joins a replay's trace.
 #[test]
 fn the_settings_calls_stay_off_a_replays_trace() {
-    use crate::appearance::{Appearance, AppearancePort};
     use quantick_control_host::actions::ReplayTrace::Excluded;
     use quantick_control_wire::appearance::ApplyInput;
-    impl Lend<Appearance> for NoDesk {
-        fn lend(&mut self) -> Box<dyn AppearancePort + '_> {
-            unreachable!("only the published spec is read")
-        }
-    }
     for spec in [
         <SettingsOpenInput as Call<FakeHost>>::SPEC,
         <SettingsSetInput as Call<FakeHost>>::SPEC,
