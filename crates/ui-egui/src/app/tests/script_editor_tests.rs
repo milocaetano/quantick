@@ -83,11 +83,6 @@ fn counting(inputs: &str, value: &str) -> String {
          {inputs}\nplot({value}, \"value\");\n"
     )
 }
-/// [`counting`] with one input, `length`, from 1 to 30, defaulting to `default`.
-fn ramp(default: i64, value: &str) -> String {
-    let input = format!("const length = input.int(\"Length\", {default}, {{ min: 1, max: 30 }});");
-    counting(&input, value)
-}
 /// What `source` declares, as the editor's validation reads it.
 fn declared(source: &str) -> Declared {
     let engine = quantick_shell_runtime::scripts::script_runtime();
@@ -327,60 +322,6 @@ fn script_library_end_to_end() {
 }
 
 #[test]
-fn script_editor_defaults_and_explicit_numeric_settings_match_restart() {
-    use quantick_control_wire::script_editor::NumericValue;
-    for explicit in [false, true] {
-        let (mut app, directory, _commands) = copy_fixture();
-        compile_edit(&mut app, &ramp(9, "bar * length"), 0);
-        assert_eq!(
-            app.indicator_owners()
-                .script_library_state(0, 64)
-                .numeric_inputs[0]
-                .value,
-            NumericValue::Int(9)
-        );
-        if explicit {
-            app.indicator_owners()
-                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-                .unwrap();
-            // Immediate retry before worker publication reads the durable setting.
-            app.indicator_owners()
-                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-                .unwrap();
-            assert_eq!(
-                app.indicator_owners()
-                    .script_library_state(0, 64)
-                    .numeric_inputs[0]
-                    .value,
-                NumericValue::Int(4)
-            );
-        }
-        compile_edit(&mut app, &ramp(17, "bar * length + 1"), 1000);
-        let expected = if explicit { 4 } else { 17 };
-        assert_eq!(
-            app.indicator_owners()
-                .script_library_state(0, 64)
-                .numeric_inputs[0]
-                .value,
-            NumericValue::Int(expected)
-        );
-        assert_eq!(values(&app)[0][39], (39 * expected + 1) as f64);
-        let saved = saved_flow_indicators(&app);
-        assert_eq!(
-            saved[0].inputs.is_empty(),
-            !explicit,
-            "only committed settings are durable overrides"
-        );
-        let reopened = reopen_serialized_indicators(&directory, &saved);
-        assert_eq!(values(&reopened), values(&app));
-        assert_eq!(
-            reopened.active_tab().flow_pane.indicators.all()[0].input_values[0],
-            quantick_indicators::InputValue::Int(expected)
-        );
-    }
-}
-
-#[test]
 fn script_editor_numeric_edits_wait_for_saved_validation_and_published_specs() {
     use quantick_control_wire::script_editor::NumericValue;
     let two = |length: &str, factor: i64| {
@@ -514,39 +455,6 @@ fn script_editor_initial_and_reopened_source_require_current_validation() {
             .name,
         "Factor"
     );
-}
-
-#[test]
-fn script_editor_external_default_changes_match_live_and_restart() {
-    use quantick_control_wire::script_editor::NumericValue;
-    for explicit in [false, true] {
-        let (mut app, directory, _commands) = copy_fixture();
-        compile_edit(&mut app, &ramp(9, "bar * length"), 0);
-        if explicit {
-            app.indicator_owners()
-                .set_script_numeric_input("my-ema.js", "Length", NumericValue::Int(4))
-                .unwrap();
-            settle_indicators(&mut app);
-        }
-        let mut external = editor(&app).document.clone().unwrap();
-        external.source = ramp(17, "bar * length + 1");
-        app.runtime
-            .indicators
-            .script_library
-            .save(&external)
-            .unwrap();
-        poll_external_reload(&mut app);
-        let expected = if explicit { 4 } else { 17 };
-        assert_eq!(
-            app.active_tab().flow_pane.indicators.all()[0].input_values[0],
-            quantick_indicators::InputValue::Int(expected)
-        );
-        assert_eq!(values(&app)[0][39], (39 * expected + 1) as f64);
-        let saved = saved_flow_indicators(&app);
-        assert_eq!(saved[0].inputs.is_empty(), !explicit);
-        let reopened = reopen_serialized_indicators(&directory, &saved);
-        assert_eq!(values(&reopened), values(&app));
-    }
 }
 
 /// C9: the merged window stages still route editor keys and reloads before
@@ -708,6 +616,89 @@ fn script_editor_routes_its_editing_keys_and_never_saves_typing() {
     assert_eq!(on_file, written);
 }
 
+fn ask_to_switch(app: &mut QuantickApp) {
+    let (symbol, workspace, target) = ("S".into(), "A".into(), "B".into());
+    let question = quantick_session::switch_prompt::SwitchQuestion {
+        tab: app.runtime.tabs.active_id(),
+        symbol,
+        workspace,
+        target,
+        changes: vec![],
+        followers: vec![],
+    };
+    app.chrome.window_menu.tab_workspace.switch.ask(question);
+}
+
+fn ask_to_close(app: &mut QuantickApp) {
+    let close = &mut app.chrome.window_menu.tab_workspace.close;
+    let question = |tab| quantick_session::close_queue::CloseQuestion {
+        tab,
+        symbol: "S".into(),
+        workspace: "A".into(),
+        changes: vec![],
+        followers: vec![],
+    };
+    close.request(
+        quantick_session::close_queue::CloseScope::App,
+        [app.runtime.tabs.active_id()],
+    );
+    close.next(|tab| Some(question(tab)));
+}
+
+/// Each trading key is one command, the same with no prompt up, under the switch
+/// prompt and under a close that asks about a tab. None fires from a focused
+/// source, and none from the prompt's own Enter and Esc.
+#[test]
+fn the_trading_keys_fire_the_same_under_a_close_or_switch_prompt() {
+    let shift = egui::Modifiers::SHIFT;
+    let keys = [
+        (egui::Key::B, shift, "trade.order.placed buy"),
+        (egui::Key::F, shift, "trade.position.flattened "),
+        (egui::Key::S, shift, "trade.order.placed sell"),
+        (
+            egui::Key::K,
+            shift | egui::Modifiers::CTRL | egui::Modifiers::COMMAND,
+            "trade.kill.tripped ",
+        ),
+    ];
+    let fired = |app: &QuantickApp| {
+        let journal = app.control.control_access.as_ref().unwrap().journal();
+        let events = journal.read(1, 256, 1 << 20).events.into_iter();
+        let trades = events.filter(|event| event.kind.as_str().starts_with("trade."));
+        let named = trades.map(|event| {
+            let side = event.payload["asked"]["side"].as_str().unwrap_or_default();
+            format!("{} {side}", event.kind.as_str())
+        });
+        named.collect::<Vec<_>>()
+    };
+    for (prompt, focused) in (0..3).flat_map(|prompt| [(prompt, false), (prompt, true)]) {
+        let (mut app, _directory, _commands) = copy_fixture();
+        compile_edit(&mut app, CLOSE_LINE, 0);
+        let ctx = egui::Context::default();
+        run_frame(&mut app, &ctx);
+        if focused {
+            focus_source(&mut app, &ctx, CLOSE_LINE);
+        }
+        match prompt {
+            1 => ask_to_switch(&mut app),
+            2 => ask_to_close(&mut app),
+            _ => {}
+        }
+        let mut expected = Vec::new();
+        for (key, held, command) in keys {
+            assert_eq!(app.chrome.window_menu.tab_workspace.asking(), prompt > 0);
+            run_frame_with_events(&mut app, &ctx, vec![key_press_with(key, held)]);
+            run_frame(&mut app, &ctx);
+            expected.extend((!focused).then(|| command.to_owned()));
+            assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
+        }
+        for key in [egui::Key::Escape, egui::Key::Enter] {
+            run_frame_with_events(&mut app, &ctx, vec![key_press(key)]);
+        }
+        assert_eq!(fired(&app), expected, "prompt {prompt}, focused {focused}");
+    }
+}
+
 /// The close and the switch prompt own the keyboard, though the source keeps
 /// the focus: no key edits it or starts Run, and only Enter and Esc answer.
 #[test]
@@ -727,16 +718,7 @@ fn no_key_reaches_the_source_behind_a_close_or_switch_prompt() {
         ctx.memory_mut(|memory| memory.request_focus(source));
         run_frame(&mut app, &ctx);
         if switch {
-            let (symbol, workspace, target) = ("S".into(), "A".into(), "B".into());
-            let question = quantick_session::switch_prompt::SwitchQuestion {
-                tab: app.runtime.tabs.active_id(),
-                symbol,
-                workspace,
-                target,
-                changes: vec![],
-                followers: vec![],
-            };
-            app.chrome.window_menu.tab_workspace.switch.ask(question);
+            ask_to_switch(&mut app);
         } else {
             close_requested_frame(&mut app, &ctx);
         }

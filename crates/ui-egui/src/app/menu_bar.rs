@@ -259,17 +259,15 @@ impl QuantickApp {
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
         let chart_shown = !self.chrome.title_bar.surface.is_home();
-        if !self.chrome.window_menu.tab_workspace.asking() {
-            commands::read_shortcuts(ctx, context_column, chart_shown, &mut commands);
-        }
+        let asking = self.chrome.window_menu.tab_workspace.asking();
+        let prompt = asking.then_some(&mut self.surfaces);
+        commands::read_shortcuts(ctx, prompt, context_column, chart_shown, &mut commands);
         for command in commands.drain(..) {
             apply_menu_command_on(self, ctx, command);
         }
 
-        self.chrome.title_bar.menu_open = self
-            .chrome
-            .window_menu
-            .opened_from(ctx.viewport_id(), MenuDoor::Kebab);
+        let menu = &self.chrome.window_menu;
+        self.chrome.title_bar.menu_open = menu.opened_from(ctx.viewport_id(), MenuDoor::Kebab);
         let access = self.control.control_access.as_ref();
         self.chrome.title_bar.agent_on =
             access.is_some_and(super::control_host::ControlAccess::is_enabled);
@@ -283,9 +281,8 @@ impl QuantickApp {
         if std::mem::take(&mut self.chrome.title_bar.kebab_clicked) {
             self.chrome.window_menu.toggle(ctx.viewport_id(), false);
         }
-        if std::mem::take(&mut self.chrome.title_bar.agent_clicked) {
-            commands.push(MenuCommand::settings(SettingsSection::AgentAccess));
-        }
+        let agent = std::mem::take(&mut self.chrome.title_bar.agent_clicked);
+        commands.extend(agent.then(|| MenuCommand::settings(SettingsSection::AgentAccess)));
         super::chrome::menu_bar::draw(self, ctx, &mut commands);
         help_window::show(self, ctx);
         self.chrome.window_menu.dialog_rows = workspace_dialogs::dialogs(self, ctx, &mut commands);

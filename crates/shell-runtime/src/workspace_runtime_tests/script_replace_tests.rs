@@ -498,6 +498,82 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
     }
 }
 
+/// Another program writes `source` at `path`, a minute from now.
+fn write_outside(path: &std::path::Path, source: &str) {
+    std::fs::write(path, source).unwrap();
+    let outside = std::fs::File::options().write(true).open(path).unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    outside.set_modified(later).unwrap();
+}
+
+/// The file watcher's next look, which reloads what changed.
+fn watch(desk: &mut Desk) {
+    let runtime = &mut desk.runtime;
+    quantick_ui_model::script_reload::reload_changed(
+        &mut runtime.indicators,
+        &mut quantick_ui_model::tab_layout::Tabs(&mut runtime.tabs),
+        runtime.workspace.files.layouts(),
+        Instant::now() + Duration::from_secs(5),
+    );
+}
+
+/// A default changed in the file, outside or in the editor, reaches an input
+/// the trader never set; one they set keeps its value, which the editor reads
+/// at once. A chart reopened reads the same.
+#[test]
+fn a_changed_default_reaches_only_the_inputs_never_set() {
+    for (set, by_editor) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut desk = desk_running();
+        let (mut state, mut compilation) = (EditorState::default(), None);
+        let source = FIRST.replace("\"Length\", 5", "\"Length\", 17");
+        assert_ne!(source, FIRST);
+        let actions = [
+            ScriptEditorAction::Open {
+                id: "line.js".to_owned(),
+            },
+            ScriptEditorAction::ReplaceSource {
+                source: source.clone(),
+            },
+        ];
+        for side in [FLOW, CONTEXT] {
+            view(&mut desk, 0, side);
+        }
+        for (at, action) in actions
+            .into_iter()
+            .take(1 + usize::from(by_editor))
+            .enumerate()
+        {
+            let mut host = ScriptEditorHost {
+                state: &mut state,
+                compilation: &mut compilation,
+                indicators: &mut desk.runtime.indicators,
+                tabs: &mut desk.runtime.tabs,
+                store: desk.runtime.workspace.files.layouts_mut(),
+            };
+            editor_host::apply(&mut host, action).unwrap();
+            check(&mut host, Instant::now(), 0);
+            if at == 0 && set {
+                commit_on(&mut desk, FLOW, &[4, 2]);
+                let read = focused_editor_pane(&desk.runtime).inspect(state.editor(), &[], 0, 1);
+                assert_eq!(read.numeric_inputs[0].value, NumericValue::Int(4));
+            }
+        }
+        if !by_editor {
+            write_outside(&desk.dir.join("indicators").join("line.js"), &source);
+            watch(&mut desk);
+        }
+        let length = if set { 4 } else { 17 };
+        let expected = [length, 2].map(InputValue::Int);
+        for side in [FLOW, CONTEXT] {
+            assert_eq!(view(&mut desk, 0, side).input_values, expected);
+        }
+        let drawn = drawn(&mut desk, FLOW);
+        assert_eq!(drawn, [20, 40, 60].map(|twice| (twice + length) as f64));
+        assert_eq!(saved_set(&desk)[0].inputs.is_empty(), !set);
+        assert_eq!(reopened(&mut desk), expected);
+    }
+}
+
 /// The editor holds text read before the file changed: neither a Save of it,
 /// unedited, nor the end of its check puts it back over the newer version, and
 /// the input edits it knows are refused until the script is opened again.
@@ -517,20 +593,11 @@ fn an_older_text_in_the_editor_never_replaces_the_newer_file() {
         store: desk.runtime.workspace.files.layouts_mut(),
     };
     editor_host::apply(&mut host, open()).unwrap();
-    std::fs::write(&path, REORDERED).unwrap();
-    let outside = std::fs::File::options().write(true).open(&path).unwrap();
-    let later = std::time::SystemTime::now() + Duration::from_secs(60);
-    outside.set_modified(later).unwrap();
+    write_outside(&path, REORDERED);
     editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
     assert_eq!(std::fs::read_to_string(&path).unwrap(), REORDERED);
 
-    let runtime = &mut desk.runtime;
-    quantick_ui_model::script_reload::reload_changed(
-        &mut runtime.indicators,
-        &mut quantick_ui_model::tab_layout::Tabs(&mut runtime.tabs),
-        runtime.workspace.files.layouts(),
-        Instant::now() + Duration::from_secs(5),
-    );
+    watch(&mut desk);
     let newer = [1025.0, 1045.0, 1065.0];
     assert_eq!(
         drawn(&mut desk, FLOW),
