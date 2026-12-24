@@ -12,7 +12,21 @@ fn fail(message: &str) -> ! {
     panic!("{message}")
 }
 
+/// A test whose book worker panicked fails, whoever else survived it.
+impl Drop for BookWorker {
+    fn drop(&mut self) {
+        if self.fell() && !self.fall_expected && !std::thread::panicking() {
+            fail("the book worker panicked during this test; its message is above");
+        }
+    }
+}
+
 impl BookWorker {
+    /// This test makes the worker panic itself.
+    pub fn expect_fall(&mut self) {
+        self.fall_expected = true;
+    }
+
     pub fn published(&self) -> BookPublished {
         self.publication().book
     }

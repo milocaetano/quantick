@@ -9,7 +9,7 @@
 
 use quantick_backpressure::envelope::BOOK_COMMAND_QUEUE;
 use quantick_backpressure::progress::{
-    Coalescing, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
+    Coalescing, ObservedSender, Phase, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
 use quantick_backpressure::worker::WorkerThreads;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, sync_channel};
@@ -107,6 +107,8 @@ impl BookPublication {
 pub struct BookWorker {
     commands: ObservedSender<BookCommand>,
     published: Arc<Mutex<BookPublication>>,
+    #[cfg(any(test, feature = "test-support"))]
+    fall_expected: bool,
 }
 
 impl BookWorker {
@@ -115,6 +117,14 @@ impl BookWorker {
     #[must_use]
     pub fn start_live<T: WorkerThreads + 'static>(symbol: &str) -> Self {
         Self::start::<T>(symbol, WorkerProgress::on::<T>())
+    }
+
+    /// Read `rows` as the capture bucket until the thread publishes its own.
+    /// For a worker no command was sent to yet.
+    #[must_use]
+    pub fn opening_on(self, rows: Decimal) -> Self {
+        recovered(&self.published).book.base_price_grouping = rows;
+        self
     }
 
     /// Start the book thread for `symbol` on `T`.
@@ -138,6 +148,8 @@ impl BookWorker {
         let worker = Self {
             commands: progress.bind_merging(tx, fold_parked),
             published,
+            #[cfg(any(test, feature = "test-support"))]
+            fall_expected: false,
         };
         let body = move || {
             run(
@@ -153,9 +165,10 @@ impl BookWorker {
 
     /// Queue one command, or park it when the bounded queue is full; either
     /// way it reaches the worker and the caller never waits. A send failure
-    /// means the worker died (a bug worth a log line).
+    /// means the worker died (a bug worth a log line); its owner logs a panic
+    /// once, not every command after it.
     pub fn send(&self, command: BookCommand) {
-        if self.commands.send(command).is_err() {
+        if self.commands.send(command).is_err() && !self.fell() {
             tracing::error!(
                 target: "quantick::app",
                 schema_version = 1_u8,
@@ -168,6 +181,13 @@ impl BookWorker {
 
     pub fn progress(&self) -> ProgressSnapshot {
         self.commands.snapshot()
+    }
+
+    /// Whether the worker's thread panicked: nothing sent reaches it, and its
+    /// last publication is all there will be.
+    #[must_use]
+    pub fn fell(&self) -> bool {
+        self.progress().phase == Phase::Unwound
     }
 
     /// Latest snapshot published by the worker.
