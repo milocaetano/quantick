@@ -544,8 +544,12 @@ fn sweep(
     grouping: EffectiveGrouping,
     window: GroupingWindow,
 ) -> Vec<VisualLiquidityRun> {
+    // A level nobody changed still stands in a stretch the book has not
+    // reached, which the history's query ends at the book's last stamp.
+    let ahead = (history.latest_book_ms()).is_some_and(|book_ms| book_ms <= window.start_ms);
+    let standing = ahead.then(|| history.open_runs()).into_iter().flatten();
     sweep_grouped_runs(
-        history.runs_intersecting(window.start_ms, window.end_ms),
+        (history.runs_intersecting(window.start_ms, window.end_ms)).chain(standing),
         std::iter::empty::<&CoverageSegment>(),
         grouping,
         window,
