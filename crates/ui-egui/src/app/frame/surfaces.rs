@@ -13,7 +13,7 @@ use crate::app::chart_settings_wiring as settings;
 use crate::canvas_layout::MAX_CANVAS_PANES;
 use crate::pane::PaneSide;
 use crate::style::ChartStyle;
-use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces, indicator_picker};
+use crate::surfaces::{StrategyPopupSurface, SurfaceEnv, Surfaces};
 use quantick_chart::bar_progress::BarProgressReading;
 use quantick_stores::footprint_config::FootprintConfig;
 use quantick_strategy::presets::StoredPreset;
@@ -104,12 +104,15 @@ pub(super) fn draw_surfaces(
     // collapsed pane is focus on nothing.
     let focused_side = focused_tab.focused_side();
     let focused_pane = focused_tab.pane(focused_side);
-    indicator_picker::refresh(
-        registry,
+    let refresh = registry.indicator_picker.model_state.refresh(
         (tabs.active_id(), focused_pane.id),
         focused_pane.indicators.all(),
         indicators.script_library.entries(),
+        registry.hooks_pending(),
     );
+    registry.update(crate::surfaces::HostIntent::IndicatorPicker(Box::new(
+        refresh,
+    )));
     let (editor_pane, pinned) =
         settings::prepare(ctx, registry, tabs, focused_side, style, footprint_config);
     let alert_context = (staging || registry.alerts.is_open()).then(|| {

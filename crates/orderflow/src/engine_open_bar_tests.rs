@@ -2,7 +2,7 @@
 //! (`projection::heat_blocks::growing`): what it draws equals one read of
 //! the whole bar, whatever happened between builds, and a build costs what
 //! arrived, not what the bar holds.
-use super::settled_blocks_tests::settled_against;
+use super::settled_blocks_tests::{settled_against, settled_against_cold};
 use super::settled_tiles_tests::rounded;
 use super::*;
 use crate::projection::{HISTORY_EVICTED, HeatBlockStats, HeatBlocks, LiveMarks, project_live};
@@ -532,6 +532,57 @@ fn live_half(book: &Book, ask: &ProjectionRequest, settled: &SettledProjection) 
     let rows = engine.settled_cache.rows.expect("price rows");
     let prices = rows.window().expect("price rows");
     project_live(&engine.history, &timeline, prices, settled, dots.as_ref())
+}
+
+/// New price rows read the open bar once: its reductions are not swept apart.
+#[test]
+fn a_price_move_without_a_tape_reads_the_open_bar_once() {
+    let mut book = Book::new(HOUR_MS, 53, config(false, 15_000));
+    book.advance(120_000, 100);
+    let ask = |book: &Book, centre| ProjectionRequest {
+        lane: false,
+        ..book.ask((0, 1), centre, 100)
+    };
+    let near = ask(&book, MID);
+    let opened = book.work(&near).runs_swept;
+    let far = ask(&book, MID + 150);
+    let moved = book.work(&far).runs_swept;
+    let (open_ms, now_ms) = (book.session.bars[0].open_time, book.session.latest_ms);
+    let history = &book.session.engine.history;
+    let once = history.runs_intersecting(open_ms, now_ms).count() as u64;
+    for read in [opened, moved] {
+        assert!(
+            (once / 2..once * 5 / 4).contains(&read),
+            "{read} for {once}"
+        );
+    }
+    let (settled, whole) = settled_against_cold(&mut book.session, &far);
+    assert_eq!(settled.live_events, whole.live_events);
+    assert!(settled.live_events.iter().count() > 100);
+}
+
+/// A heat profile left and taken again measures the past anew, and nothing
+/// kept on the old scales is drawn.
+#[test]
+fn a_heat_profile_taken_again_colours_the_past_anew() {
+    let visual = config(false, 15_000);
+    let mut book = Book::new(20_000, 59, visual.clone());
+    book.advance(90_000, 100);
+    // Far larger orders move the scale.
+    let grown = (0..LEVELS).map(|at| level(MID + (at + 1) * TICK, 5_000 + at));
+    book.update(100, Vec::new(), grown.collect());
+    book.print();
+    book.advance(30_000, 100);
+    let mut ask = book.newest();
+    ask.lane = false;
+    book.build(&ask);
+    let mut other = visual.clone();
+    other.heat_profile.rank_rows = !other.heat_profile.rank_rows;
+    book.session.engine.apply_visual_config(other);
+    book.session.engine.apply_visual_config(visual);
+    let (settled, cold) = settled_against_cold(&mut book.session, &ask);
+    assert_eq!(rounded(&settled), rounded(&cold));
+    assert_eq!(settled.live_unmatched, cold.live_unmatched);
 }
 
 /// Without a print to match, the live half reads only the reductions drawn

@@ -150,8 +150,7 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     use ToolbarAction::{SetLayout, SwitchMarket, ToggleDock};
     use quantick_sources::history_reach::HistoryReach::Hours;
     let preset = SetLayout(&LAYOUT_PRESETS[2]);
-    let load = LoadHistory(Hours(2));
-    let calls = [preset, load, CancelHistory, SwitchMarket];
+    let calls = [preset, LoadHistory(Hours(2)), CancelHistory, SwitchMarket];
     let windows = [ToggleDock, OpenIndicatorSettings(7), OpenDiscipline];
     for action in calls.into_iter().chain(windows) {
         let toast = refused(|a| a.apply_toolbar_action(action));
@@ -169,8 +168,8 @@ fn acts_that_never_toast_a_refusal_stay_silent() {
     assert_eq!(refused(|a| a.take_mark(None)), None);
 }
 
-/// The menu's acts, the dock's bell, the recording, older candles and an
-/// indicator add do tell the trader, in the refusal's own words.
+/// The menu's acts, the dock's bell, the recording, older candles, an indicator
+/// add and a canvas act do tell the trader, in the refusal's own words.
 #[test]
 fn acts_that_toast_a_refusal_say_its_words() {
     use crate::surfaces::{HostEffect::PaperPanel, PaperPanelEffects, SurfaceResponse};
@@ -190,12 +189,8 @@ fn acts_that_toast_a_refusal_say_its_words() {
         let toast = refused(|a| apply_menu_command_on(a, &ctx, ask));
         assert_eq!(toast.as_deref(), words, "menu ask {row}");
     }
-    for action in [
-        DealRecording(Start),
-        AddNative("native.ema"),
-        LockNow,
-        LoadOlderCandles,
-    ] {
+    let presses = [DealRecording(Start), AddNative("native.ema")];
+    for action in presses.into_iter().chain([LockNow, LoadOlderCandles]) {
         let toast = refused(|a| a.apply_toolbar_action(action));
         assert_eq!(toast.as_deref(), words, "{action:?}");
     }
@@ -203,6 +198,11 @@ fn acts_that_toast_a_refusal_say_its_words() {
         let toast = refused(|a| press_settings(a, row));
         assert_eq!(toast.as_deref(), words, "{row:?}");
     }
+    let toast = refused(|a| {
+        a.active_tab_mut().ui.menus.opens.push(0);
+        crate::app::canvas_wiring::settle_canvas(a, &ctx);
+    });
+    assert_eq!(toast.as_deref(), words, "a strip's restore");
     let bell = PaperPanelEffects {
         open_alerts: true,
         ..Default::default()

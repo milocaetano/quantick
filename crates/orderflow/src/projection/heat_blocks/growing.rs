@@ -24,6 +24,7 @@
 
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
+use std::ops::Range;
 
 use rust_decimal::Decimal;
 
@@ -67,11 +68,16 @@ impl Growing {
     /// The reductions before `before_ms` on the rows `ask` draws.
     pub(super) fn events_before(&self, ask: &HeatAsk<'_>, before_ms: i64) -> Vec<LiquidityEvent> {
         let to = (self.events).partition_point(|event| event.timestamp_ms < before_ms);
+        self.on_rows(ask, 0..to)
+    }
+
+    /// The reductions among `events` on the rows `ask` draws.
+    fn on_rows(&self, ask: &HeatAsk<'_>, events: Range<usize>) -> Vec<LiquidityEvent> {
         let drawn = |event: &&LiquidityEvent| {
             event.price_bucket + ask.grouping.bucket_width > ask.prices.low
                 && event.price_bucket < ask.prices.high
         };
-        self.events[..to].iter().filter(drawn).cloned().collect()
+        self.events[events].iter().filter(drawn).cloned().collect()
     }
 
     /// The stretch its runs were read over.
@@ -136,6 +142,22 @@ impl GrowingBars {
         let mut held = self.clone();
         held.bars.retain(|open_ms, _| *open_ms <= floor);
         held
+    }
+
+    /// The reductions the newest bar adding up holds after `after_ms`, and
+    /// the instant it holds them through; `None` when it holds none from there.
+    pub(super) fn reductions_after(
+        &self,
+        ask: &HeatAsk<'_>,
+        after_ms: i64,
+    ) -> Option<(Vec<LiquidityEvent>, i64)> {
+        let (_, bar) = self.bars.last_key_value()?;
+        let through_ms = bar.cut_ms.saturating_sub(1);
+        if bar.from_ms.saturating_sub(1) > after_ms || through_ms <= after_ms {
+            return None;
+        }
+        let from = (bar.events).partition_point(|event| event.timestamp_ms <= after_ms);
+        Some((bar.on_rows(ask, from..bar.events.len()), through_ms))
     }
 
     /// The bars of `slots` adding up, in slot order.

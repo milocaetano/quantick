@@ -29,6 +29,9 @@ use crate::{LiquidityHistory, VisualLiquidityRun};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(in crate::projection) struct ColourKey {
     measured: bool,
+    /// A heat profile left and taken again leaves equal settings on new
+    /// scales.
+    restarts: u64,
     epoch: CacheEpoch,
 }
 
@@ -36,6 +39,7 @@ impl ColourKey {
     pub(in crate::projection) fn of(history: &LiquidityHistory, epoch: CacheEpoch) -> Self {
         Self {
             measured: history.heat_scale_at(i64::MIN).is_some(),
+            restarts: history.heat_scale_restarts(),
             epoch,
         }
     }

@@ -10,8 +10,8 @@ use eframe::egui;
 use quantick_chart::pane_header::{PaneHeader, PaneIdentity};
 use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_workspace::canvas::{
-    CanvasRect, FloatHost, PaneKind, PaneSlot, SeamAddress, SeamDrag, SplitAxis, slot_seat,
-    strip_label, tree_bands, tree_rails, tree_seams,
+    CanvasRect, FloatHost, PaneKind, PaneSlot, SeamAddress, SeamDrag, SeenWindow, SplitAxis,
+    slot_seat, strip_label, tree_bands, tree_rails, tree_seams,
 };
 use smallvec::SmallVec;
 
@@ -279,7 +279,7 @@ pub(super) fn draw_floating(
             FloatHost::OsWindow { rect, .. } => rect,
         };
         let placed = tab.ui.floats.placed.entry(slot);
-        let mut at = *placed.or_insert((window, window));
+        let mut at = *placed.or_insert((window, SeenWindow::new(window)));
         let events = floating_panes::os_window(&ctx, (tab_id, slot), (window, &mut at), |ui| {
             let content = ui.max_rect();
             draw_solo(tab, tab_id, ui, chrome, (side, content, true));

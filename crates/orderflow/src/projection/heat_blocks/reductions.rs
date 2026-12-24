@@ -6,7 +6,8 @@
 //! book it has not read: after its newest instant, so a build costs what
 //! arrived since the last one however long the tape is, and before its
 //! oldest when a view asks from earlier, so a drag away and back reads
-//! nothing twice. A new key sweeps it again. It holds the reductions of
+//! nothing twice. A new key starts it from what the newest bar adding up
+//! has read, and sweeps the rest. It holds the reductions of
 //! the book still stored, on the price rows, since the earliest instant a
 //! view asked from, and nothing at or before the eviction floor: a sweep
 //! now no longer finds that. Beside them it keeps the few that are drawn
@@ -106,6 +107,10 @@ impl HeatBlocks {
                 through_ms: after_ms,
                 held: Handed::default(),
             };
+            if let Some((read, through_ms)) = self.growing.reductions_after(ask, after_ms) {
+                log.held.extend(ask, read);
+                log.through_ms = through_ms;
+            }
         }
         if floor > log.low_ms {
             log.held.drop_through(floor);
