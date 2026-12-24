@@ -116,7 +116,7 @@ type Spans = &'static [(i64, i64)];
 
 #[test]
 fn a_bar_out_of_order_fits_between_its_neighbours() {
-    let cases: [(&str, Spans, Spans); 7] = [
+    let cases: [(&str, Spans, Spans); 8] = [
         (
             "late",
             &[(100, 190), (200, 290), (150, 390), (400, 490)],
@@ -141,6 +141,11 @@ fn a_bar_out_of_order_fits_between_its_neighbours() {
             "a late bar second: the first keeps its open",
             &[(200, 290), (150, 390), (400, 490)],
             &[(200, 290), (290, 400), (400, 490)],
+        ),
+        (
+            "only a late bar behind the first: the first is taken for ahead",
+            &[(200, 290), (150, 190)],
+            &[(150, 151), (150, 190)],
         ),
         (
             "a clock that steps back and stays: thin slots until it catches up",

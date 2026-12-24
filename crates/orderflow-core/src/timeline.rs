@@ -124,6 +124,10 @@ impl LiveEdge {
 /// tells it from a good bar with a late one behind it. Either starts once the
 /// bar before it closed, but by the next bar's open: the bars after it keep
 /// their slots.
+///
+/// Stamps alone cannot tell a first bar ahead of good ones from a good one
+/// with only late bars behind it. It is taken for ahead, so in the second case
+/// its own prints and book may be in no slot.
 fn slot_starts(bars: &[&Bar]) -> Vec<i64> {
     let mut starts: Vec<i64> = Vec::with_capacity(bars.len());
     // When the bar before closed, on its slot's clock.
