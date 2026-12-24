@@ -220,14 +220,15 @@ impl BrokerCore {
         // The bridge's latch refused it: this side is latched too.
         self.kill.latched |= reply.code.as_deref() == Some(wire::KILL_HALTED);
         let refusal = refusal(reply, request.pending.request());
-        let over_account = self.refused_over_account(reply, &request);
+        // First, so that the lock knows its close was not sent before it hears
+        // of a refusal.
+        let mut events: Vec<_> = (self.refused_over_account(reply, &request).into_iter()).collect();
         let ok = accepted(reply.retcode);
         let unticketed = ok && reply.order == 0;
         let unsure = unsure(reply);
         if unsure || (unticketed && matches!(request.pending, Pending::Close { .. })) {
             self.doubt_answer(&request.pending);
         }
-        let mut events = Vec::new();
         match request.pending {
             Pending::Watch => {}
             Pending::Halt => {
@@ -337,8 +338,6 @@ impl BrokerCore {
                 events.push(VenueEvent::Rejected(refusal));
             }
         }
-        // Last: it says more than the refusal.
-        events.extend(over_account);
         events
     }
 

@@ -861,7 +861,9 @@ impl PaperAccount {
             for event in events {
                 super::broker_log::log_broker_event(&event, "parked", &self.symbol);
                 self.note_broker(&event);
-                self.note_unsent_exit(&event);
+                if let VenueEvent::Notice(notice) = &event {
+                    self.note_unsent_exit(notice, route);
+                }
                 if let VenueEvent::Closed {
                     trade,
                     broker_account: Some(mode),

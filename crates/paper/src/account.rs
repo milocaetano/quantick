@@ -815,7 +815,6 @@ impl PaperAccount {
             }
             self.note_broker(&event);
             self.note_lock_close(&event, route);
-            self.note_unsent_exit(&event);
             match event {
                 VenueEvent::Rejected(reason) => {
                     let leaves = self.refusal_leaves(&reason);

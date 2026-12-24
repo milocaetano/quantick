@@ -251,6 +251,7 @@ fn a_request_refused_over_the_account_leaves_no_doubt_and_is_not_sent_again() {
             assert_eq!(notices(&events), [said], "press {at}, {code}");
             let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));
             assert_eq!(events.iter().filter(|event| refused(event)).count(), 1);
+            assert!(matches!(events[0], VenueEvent::Notice(_)), "before it");
 
             assert_eq!(venue.in_flight(), 0, "press {at}: nothing is left open");
             assert_eq!(venue.entry_block(), None, "press {at}");
