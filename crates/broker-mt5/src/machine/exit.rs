@@ -10,6 +10,10 @@
 //! No wait is without an end: an order at the exchange fills or ends, and
 //! everything else is given up on after [`STALE_AFTER_MS`]. The last close is
 //! sent once; its refusal is said, never resent.
+//!
+//! While the account cannot be read, or the caller was away, nobody knows what
+//! the trader does by hand: an exit [`STALE_AFTER_MS`] old by then is dropped
+//! aloud, never sent.
 
 use quantick_engine::Side;
 use quantick_trading::{
@@ -17,8 +21,8 @@ use quantick_trading::{
 };
 use rust_decimal::Decimal;
 
-use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS};
-use crate::wire::{OrderLine, Reply, Request};
+use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted};
+use crate::wire::{KILL_HALTED, OrderLine, Reply, Request};
 
 /// What is left of an exit. See the module doc.
 #[derive(Debug, Default)]
@@ -29,6 +33,12 @@ pub(super) struct WaitingExit {
     quiet_at: Option<u64>,
     /// A Flatten: a resting order that turns up meanwhile is cancelled too.
     orders: bool,
+    /// The told time of the last press.
+    pressed: Option<i64>,
+    /// The last told time at which the account could be traded.
+    seen: Option<i64>,
+    /// What was sent of it so far.
+    sent: Decimal,
 }
 
 /// One order or close that may still change the position by `left`.
@@ -72,12 +82,14 @@ pub(super) struct Loose {
     unclaimed: Vec<Unsettled>,
     /// Answered without saying whether they went out, and until when they may.
     doubted: Vec<(Unsettled, i64)>,
-    /// Closes accepted without a ticket: what no deal accounts for yet, and
-    /// when that has to be said.
-    unticketed: Vec<(Side, Decimal, i64)>,
+    /// Closes accepted without a ticket, by request: what no deal accounts for
+    /// yet, and when that has to be said.
+    unticketed: Vec<(u64, Side, Decimal, i64)>,
     /// Accepted and resting tickets the last state did not list, and since
     /// when: one may have filled with its deal still to come.
     absent: std::collections::BTreeMap<u64, Option<i64>>,
+    /// An exit dropped while nothing could be pressed: said again on return.
+    dropped: Option<VenueNotice>,
 }
 
 impl BrokerCore {
@@ -106,9 +118,10 @@ impl BrokerCore {
             let most = left.unwrap_or_default().max(order.quantity);
             Unsettled::order(order.side, most)
         });
-        let sent = (self.requests.values()).filter_map(|request| match request.pending {
-            Pending::Close { side, volume } if !volume.is_zero() => {
-                Some(Unsettled::close(side, volume))
+        let here = self.view_key();
+        let sent = (self.requests.values()).filter_map(move |request| match &request.pending {
+            Pending::Close { side, volume, of } if *of == here => {
+                Some(Unsettled::close(*side, *volume))
             }
             _ => None,
         });
@@ -130,7 +143,7 @@ impl BrokerCore {
     /// torn read the smaller of the two positions is the sure one.
     pub(super) fn free_to_close(&self, open: &Position) -> Decimal {
         let held = if self.torn {
-            let booked = super::apply::signed(open.side, self.recon.booked);
+            let booked = super::signed(open.side, self.recon.booked);
             open.quantity.min(booked).max(Decimal::ZERO)
         } else {
             open.quantity
@@ -143,7 +156,7 @@ impl BrokerCore {
     /// The position as shown, bought positive.
     pub(super) fn shown_net(&self) -> Decimal {
         (self.book.position()).map_or(Decimal::ZERO, |open| {
-            super::apply::signed(open.side, open.quantity)
+            super::signed(open.side, open.quantity)
         })
     }
 
@@ -192,14 +205,52 @@ impl BrokerCore {
         if let Some((ticket, side, volume)) = part {
             self.send_close(ticket, side, volume);
         }
-        if self.exit.is_none() {
-            self.exit = Some(WaitingExit::default());
+        let sent = part.map_or(Decimal::ZERO, |(.., volume)| volume);
+        let now = self.silence.clock;
+        let Some(exit) = &mut self.exit else {
+            self.exit = Some(WaitingExit {
+                pressed: now,
+                seen: now,
+                sent,
+                ..WaitingExit::default()
+            });
             return vec![VenueEvent::Notice(VenueNotice::ExitWaits)];
-        }
+        };
+        exit.sent += sent;
+        (exit.pressed, exit.seen) = (now, now);
         if part.is_none() {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(EXIT_WAITS))];
         }
         Vec::new()
+    }
+
+    /// Drop a waiting exit too old to be sent after a gap: the account out of
+    /// reach with the press [`STALE_AFTER_MS`] old, or that long between two
+    /// told times. With every line, before it is read, and every tick. While
+    /// the account is in reach an exit has no age.
+    pub(crate) fn drop_old_exit(&mut self) -> Vec<VenueEvent> {
+        let away = self.write_block().is_some();
+        let Some(exit) = &self.exit else {
+            return Vec::new();
+        };
+        let mut events = Vec::new();
+        if self.is_overdue(if away { exit.pressed } else { exit.seen }) {
+            self.drop_exit(&mut events);
+            if let (true, [VenueEvent::Notice(said)]) = (away, events.as_slice()) {
+                self.loose.dropped = Some(said.clone());
+            }
+        } else if let (false, Some(exit)) = (away, &mut self.exit) {
+            exit.seen = self.silence.clock;
+        }
+        events
+    }
+
+    /// Say a drop again with the first position read after it: the trader can
+    /// press only now.
+    pub(super) fn say_dropped(&mut self) -> Option<VenueEvent> {
+        self.write_block().is_none().then_some(())?;
+        let said = self.loose.dropped.take()?;
+        (self.book.position().is_some()).then_some(VenueEvent::Notice(said))
     }
 
     /// Send the rest of a waiting exit, if it is time. After every line; only
@@ -210,11 +261,16 @@ impl BrokerCore {
         let watching = (self.requests.values()).any(|request| {
             matches!(request.pending, Pending::Watch) && !self.is_overdue(request.sent)
         });
-        let quiet = self.write_block().is_none() && !watching && self.unsettled().next().is_none();
+        let in_reach = self.write_block().is_none();
+        let quiet = in_reach && !watching && self.unsettled().next().is_none();
         let reads = self.state_reads;
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
+        if in_reach {
+            // Back in time: from here on it has no age.
+            exit.seen = self.silence.clock;
+        }
         if !quiet {
             exit.quiet_at = None;
             return Vec::new();
@@ -266,24 +322,25 @@ impl BrokerCore {
 
     /// Follow a close whose answer named no ticket: if the exchange drops it,
     /// nothing else says so.
-    pub(super) fn follow_unticketed(&mut self, side: Side, volume: Decimal) {
+    pub(super) fn follow_unticketed(&mut self, request: u64, side: Side, volume: Decimal) {
         if let Some(now) = self.silence.clock {
             let until = now.saturating_add(STALE_AFTER_MS);
-            self.loose.unticketed.push((side, volume, until));
+            self.loose.unticketed.push((request, side, volume, until));
         }
     }
 
-    /// An own deal no known order explains. With another order in doubt on
-    /// its side it may be that one's, so it settles nothing here.
-    pub(super) fn fill_unticketed(&mut self, side: Side, quantity: Decimal) {
+    /// An own deal no known order explains. One that names its `request` is
+    /// that one's alone. Without a name, and with another order in doubt on its
+    /// side, it may be that one's, so it settles nothing here.
+    pub(super) fn fill_unticketed(&mut self, request: Option<u64>, side: Side, quantity: Decimal) {
         let doubted = self.loose.doubted.iter().filter(|(of, _)| of.side == side);
-        let closes = self.loose.unticketed.iter().filter(|(of, ..)| *of == side);
-        if doubted.count() > closes.count() {
+        let closes = (self.loose.unticketed.iter()).filter(|(_, of, ..)| *of == side);
+        if request.is_none() && doubted.count() > closes.count() {
             return;
         }
         let mut filled = quantity;
-        self.loose.unticketed.retain_mut(|(of, left, _)| {
-            if *of == side {
+        self.loose.unticketed.retain_mut(|(close, of, left, _)| {
+            if *of == side && request.is_none_or(|request| request == *close) {
                 let part = filled.min(*left);
                 *left -= part;
                 filled -= part;
@@ -295,11 +352,12 @@ impl BrokerCore {
     fn give_up_unticketed(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         let mut events = Vec::new();
         let known_flat = self.account.is_some() && self.book.position().is_none();
-        for (side, volume, until) in std::mem::take(&mut self.loose.unticketed) {
+        for (request, side, volume, until) in std::mem::take(&mut self.loose.unticketed) {
             if now_ms < until {
-                self.loose.unticketed.push((side, volume, until));
+                (self.loose.unticketed).push((request, side, volume, until));
             } else if !known_flat {
-                self.abandon(Pending::Close { side, volume }, &mut events);
+                let of = self.view_key();
+                self.abandon(Pending::Close { side, volume, of }, &mut events);
             }
         }
         events
@@ -372,7 +430,7 @@ impl BrokerCore {
             Pending::Submit(id) => (self.entries.iter().chain(&self.working))
                 .find(|order| order.id == *id)
                 .map(|order: &Order| Unsettled::order(order.side, order.quantity)),
-            Pending::Close { side, volume } if !volume.is_zero() => {
+            Pending::Close { side, volume, of } if *of == self.view_key() => {
                 // Not a plain close: a flatten beside it waits.
                 Some(Unsettled::order(*side, *volume))
             }
@@ -403,7 +461,13 @@ impl BrokerCore {
         for ticket in gone {
             if let Some(Closing { side, left, .. }) = self.closing.remove(&ticket) {
                 self.close_tickets.remove(&ticket);
-                self.abandon(Pending::Close { side, volume: left }, &mut events);
+                let of = self.view_key();
+                let close = Pending::Close {
+                    side,
+                    volume: left,
+                    of,
+                };
+                self.abandon(close, &mut events);
             } else if let Some(id) = self.ids.order(ticket) {
                 self.ids.adopted.insert(ticket);
                 self.abandon(Pending::Submit(id), &mut events);
@@ -436,11 +500,15 @@ impl BrokerCore {
         self.torn_since = None;
     }
 
-    /// The view the exit was pressed on is gone: it is not finished, on this
-    /// symbol or any other, and that is said.
+    /// The view the exit was pressed on is gone, or the exit is too old: it is
+    /// not finished, on this symbol or any other, and that is said.
     pub(super) fn drop_exit(&mut self, events: &mut Vec<VenueEvent>) {
-        if self.exit.take().is_some() {
-            events.push(VenueEvent::Notice(VenueNotice::ExitDropped));
+        if let Some(WaitingExit { sent, .. }) = self.exit.take() {
+            events.push(VenueEvent::Notice(if sent.is_zero() {
+                VenueNotice::ExitDropped
+            } else {
+                VenueNotice::ExitCut { sent }
+            }));
         }
     }
 
@@ -450,11 +518,6 @@ impl BrokerCore {
         self.torn = false;
         self.torn_since = None;
         self.unbooked = Decimal::ZERO;
-        for request in self.requests.values_mut() {
-            if let Pending::Close { volume, .. } = &mut request.pending {
-                *volume = Decimal::ZERO;
-            }
-        }
     }
 
     /// A new list of the broker's orders is about to be read.
@@ -500,9 +563,53 @@ impl BrokerCore {
     }
 }
 
-/// Whether the terminal could not say if the request went out: it returned
-/// nothing, timed out (`10012`) or lost the trade server (`10031`).
+/// The return codes that say the request was not carried out, from
+/// <https://www.mql5.com/en/docs/constants/errorswarnings/enum_trade_return_codes>.
+/// Every other one leaves it open, among them an error while processing
+/// (`10011`), a timeout (`10012`), a changed order state (`10023`), a request
+/// locked for processing (`10028`) and a lost trade server (`10031`).
+const REFUSED_RETCODES: [i64; 32] = [
+    10004, 10006, 10007, 10013, 10014, 10015, 10016, 10017, 10018, 10019, 10020, 10021, 10022,
+    10024, 10026, 10027, 10029, 10030, 10032, 10033, 10034, 10035, 10036, 10038, 10039, 10040,
+    10041, 10042, 10043, 10044, 10045, 10046,
+];
+
+/// How the bridge words an `order_send` with no result, before the code of
+/// the package's `last_error`.
+const NO_RESULT: &str = "order_send returned nothing (";
+
+/// The `last_error` codes that name a call never made: invalid arguments and
+/// auto-trading disabled. The others are failures on the way, or say nothing.
+/// <https://www.mql5.com/en/docs/python_metatrader5/mt5lasterror_py>
+const NEVER_CALLED: [&str; 2] = ["-2)", "-8)"];
+
+/// What the bridge says of a request it refused before `order_send`. The
+/// texts are pinned on both sides by `bridge/mt5/tests/unsent_refusals.json`.
+const UNSENT: [&str; 11] = [
+    "not executed",
+    "is not open: nothing to close",
+    "the terminal has no tick to",
+    "the terminal has no symbol information for",
+    "unknown request type",
+    " is missing",
+    " must be one of ",
+    " is not a number",
+    " must be greater than zero",
+    " must be a whole number",
+    " must be whole milliseconds",
+];
+
+/// Whether the answer leaves open if the request went out: neither carried
+/// out nor one of the refusals listed above.
 pub(super) fn unsure(reply: &Reply) -> bool {
-    let no_result = |error: &str| error.starts_with("order_send returned nothing");
-    matches!(reply.retcode, Some(10012 | 10031)) || reply.error.as_deref().is_some_and(no_result)
+    let error = reply.error.as_deref().unwrap_or_default();
+    let refused = match (reply.retcode, error.strip_prefix(NO_RESULT)) {
+        (Some(code), _) => REFUSED_RETCODES.contains(&code),
+        (None, Some(cause)) => NEVER_CALLED.iter().any(|code| cause.starts_with(code)),
+        (None, None) => {
+            reply.code.as_deref() == Some(KILL_HALTED)
+                || UNSENT.iter().any(|said| error.contains(said))
+        }
+    };
+    !refused && !accepted(reply.retcode)
 }

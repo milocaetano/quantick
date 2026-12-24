@@ -3,7 +3,9 @@
 //! link misbehave.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use quantick_trading::{BrokerVenue, TradingVenue, VenueEvent, VenueNotice};
+use quantick_trading::{
+    BrokerVenue, RejectReason, TradingVenue, VenueEvent, VenueNotice, VenueRequest,
+};
 
 use super::desk::{Desk, Exit};
 use super::exchange::{Answer, Exchange, SYMBOL};
@@ -71,7 +73,17 @@ fn a_timed_out_last_close_pressed_again_ends_flat() {
         .push_back(Answer::Timeout(Some(1_500)));
     desk.pump(100);
     desk.pump(100);
-    assert!(desk.close_refused(), "it is said: {:?}", desk.said);
+    let unclear = |event: &VenueEvent| {
+        matches!(
+            event,
+            VenueEvent::Rejected(RejectReason::Unclear {
+                request: VenueRequest::Close,
+                ..
+            })
+        )
+    };
+    assert!(desk.said.iter().any(unclear), "it is said: {:?}", desk.said);
+    assert!(!desk.close_refused(), "nobody refused it: {:?}", desk.said);
     desk.exit(Exit::Flatten);
     desk.settle();
     all_flat(vec![("flatten again".to_owned(), desk.flat())]);
@@ -256,7 +268,7 @@ fn a_log_out_during_the_wait_ends_flat_and_calls_nothing_unknown() {
         desk.pump(100);
         desk.exit(Exit::Flatten);
         desk.exchange.logged_out = true;
-        for _ in 0..12 {
+        for _ in 0..3 {
             desk.pump(1_000);
         }
         if link_lost {
@@ -359,7 +371,7 @@ fn an_answer_that_says_nothing_never_leaves_a_position() {
                         desk.settle();
                         end = desk.flat();
                         // Said and still open: he presses again.
-                        if end.is_ok() || !(desk.close_refused() || desk.said_unknown()) {
+                        if end.is_ok() || !desk.exit_said() {
                             break;
                         }
                     }

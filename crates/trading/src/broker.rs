@@ -171,6 +171,30 @@ pub trait BrokerVenue: TradingVenue {
     /// number means that the position was read again.
     fn state_reads(&self) -> u64;
 
+    /// Whether what the venue shows was read from the account it names: not so
+    /// between a log-in, a new symbol or a new link and the first state read.
+    fn is_read(&self) -> bool {
+        self.account().is_some()
+    }
+
+    /// Whether the account has something of its own open on `symbol`, another
+    /// than the watched one, as last known. The default knows of nothing.
+    fn own_open_on(&self, _symbol: &str) -> bool {
+        false
+    }
+
+    /// Whether a close on `symbol`, watched or left, is on its way or has a
+    /// result not read yet. The default knows of none.
+    fn exit_unread_on(&self, _symbol: &str) -> bool {
+        false
+    }
+
+    /// Whether something filled on `symbol`, left earlier, whose deals wait to
+    /// be read, and the venue is free to go there. Asked once per fill.
+    fn unread_fill_on(&self, _symbol: &str) -> bool {
+        false
+    }
+
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;
 
@@ -191,8 +215,21 @@ pub trait BrokerVenue: TradingVenue {
         crate::reconcile::ReconcileReport::default()
     }
 
-    /// The trader's ack of what [`Self::reconcile`] reported at `revision`.
+    /// The trader's ack of the mismatches [`Self::reconcile`] reported at
+    /// `revision`; the orders in doubt are [`Self::ack_doubts`]'s.
     fn ack_reconcile(&mut self, _revision: u64) -> Result<(), &'static str> {
+        Ok(())
+    }
+
+    /// The symbol, watched or not, and any other login, of an order that may be live and is known
+    /// nowhere but here: this venue must not be dropped.
+    fn doubt_on(&self) -> Option<String> {
+        None
+    }
+
+    /// The trader checked the terminal for the orders in doubt reported at
+    /// `revision`: refused only when that list moved.
+    fn ack_doubts(&mut self, _revision: u64) -> Result<(), &'static str> {
         Ok(())
     }
 }

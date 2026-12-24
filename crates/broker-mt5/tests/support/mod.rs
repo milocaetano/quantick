@@ -165,6 +165,27 @@ impl Snapshot {
     }
 }
 
+/// Another login, or the same one after a log-out, whose state is `state`:
+/// read only once the bridge was asked for its whole window and answered.
+pub fn log_in(
+    venue: &mut Mt5Venue,
+    bridge: &FakeBridgeHandle,
+    state: &Snapshot,
+) -> Vec<VenueEvent> {
+    bridge.take_sent();
+    bridge.push(&state.line());
+    let mut events = venue.poll();
+    let watches = bridge.take_sent();
+    let symbols: Vec<_> = watches.iter().map(|line| line["symbol"].clone()).collect();
+    assert_eq!(symbols, [json!("-"), json!(state.symbol)], "{watches:?}");
+    for id in ids(&watches) {
+        bridge.push(&json!({"type": "reply", "id": id, "retcode": null}));
+    }
+    bridge.push(&state.line());
+    events.extend(venue.poll());
+    events
+}
+
 /// The ids of the requests in `lines`, in order.
 pub fn ids(lines: &[Value]) -> Vec<String> {
     lines

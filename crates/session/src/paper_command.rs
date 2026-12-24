@@ -196,6 +196,14 @@ impl<A: BorrowMut<PaperAccount>> TabPaper<A> {
                 ..TradeOutcome::default()
             };
         }
+        // Whatever is not named here waits for the broker venue.
+        let waits = !matches!(
+            command,
+            TradeCommand::Market { .. } | TradeCommand::Place { .. } | TradeCommand::Kill { .. }
+        );
+        if waits && let Some(refused) = self.core_mut().nothing_goes_out() {
+            return TradeOutcome::sent(refused);
+        }
         match command {
             TradeCommand::Market { side } => self.market_entry(side),
             TradeCommand::Place { intent } => self.place(*intent),

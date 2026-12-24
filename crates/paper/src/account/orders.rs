@@ -97,6 +97,9 @@ impl PaperAccount {
         &mut self,
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, super::EntryRefusal> {
+        if let Some(refused) = self.nothing_goes_out() {
+            return Ok(refused);
+        }
         let (Some(position), Some((side, _))) =
             (self.venue.position().cloned(), self.reverse_aim())
         else {
@@ -179,7 +182,8 @@ impl PaperAccount {
         bracket: Bracket,
     ) -> Result<Vec<VenueEvent>, LockRefusal> {
         let admit = self.lock_rebracket(id, &bracket)?;
-        let events = self.venue.amend_bracket(BracketTarget::Order(id), bracket);
+        let events =
+            (self.venue).act(|venue| venue.amend_bracket(BracketTarget::Order(id), bracket));
         self.handle_events(events.clone());
         self.say_lock_note(&admit);
         Ok(events)
@@ -218,7 +222,7 @@ impl PaperAccount {
         };
         match judged {
             Ok(admit) => {
-                let events = self.venue.amend_bracket(owner, bracket);
+                let events = (self.venue).act(|venue| venue.amend_bracket(owner, bracket));
                 self.handle_events(events);
                 self.say_lock_note(&admit);
             }
@@ -228,7 +232,7 @@ impl PaperAccount {
 
     /// Remove one working order without trading.
     pub fn cancel_order(&mut self, id: OrderId) -> Vec<VenueEvent> {
-        let events = self.venue.cancel(id);
+        let events = self.venue.act(|venue| venue.cancel(id));
         self.handle_events(events.clone());
         events
     }
@@ -244,7 +248,7 @@ impl PaperAccount {
                 return Vec::new();
             }
         };
-        let events = self.venue.amend_price(id, price);
+        let events = self.venue.act(|venue| venue.amend_price(id, price));
         self.handle_events(events.clone());
         self.say_lock_note(&admit);
         events
@@ -339,20 +343,14 @@ impl PaperAccount {
 
     /// Cancel every working order (resting and queued), trading nothing.
     pub fn cancel_all_orders(&mut self) -> Vec<VenueEvent> {
-        let mut ids: Vec<OrderId> = self
-            .venue
-            .working_orders()
-            .iter()
-            .map(|order| order.id)
-            .collect();
-        self.venue.in_flight_entries(&mut ids);
-        let mut all = Vec::new();
-        for id in ids {
-            let events = self.venue.cancel(id);
-            self.handle_events(events.clone());
-            all.extend(events);
-        }
-        all
+        let events = self.venue.act(|venue| {
+            let working = venue.working_orders().iter();
+            let mut ids: Vec<OrderId> = working.map(|order| order.id).collect();
+            venue.in_flight_entries(&mut ids);
+            ids.into_iter().flat_map(|id| venue.cancel(id)).collect()
+        });
+        self.handle_events(events.clone());
+        events
     }
 
     /// The strategies the trader keeps, in their own order.
