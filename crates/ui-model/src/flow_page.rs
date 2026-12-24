@@ -14,7 +14,9 @@ use quantick_appearance::scene::ScenePrim;
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::flow_scene::bubble::bubble_colors;
 use quantick_chart::flow_scene::heatmap::palette_of;
-use quantick_chart::flow_scene::style_sample::{colours_sample, tape_sample, trail_sample};
+use quantick_chart::flow_scene::style_sample::{
+    colours_sample, lamp_sample, tape_sample, trail_sample,
+};
 use quantick_chart::pane_header::{FlowHeaderState, LayerGlyph, LayerToggle};
 use quantick_control::wire::{WireU64, canonical_f32};
 use quantick_control_wire::bubble_preset::{ApplyInput, BUBBLE_PRESET_APPLY};
@@ -36,6 +38,18 @@ use quantick_stores::bubble_look::BubbleLook;
 pub const SIZE_STEP: f32 = 0.05;
 /// The width in points of the frame round the picture worn, drawn outside it.
 pub const CHOSEN_FRAME: f32 = 2.5;
+/// The room in points under a picture for its name, which wraps onto two lines.
+pub const NAME: f32 = 28.0;
+/// A picture's width and height in points, over its name.
+pub const PICTURE: [f32; 2] = [86.0, 44.0];
+/// The same for a block's large picture, the ground's lamp.
+pub const LAMP: [f32; 2] = [84.0, 112.0];
+/// The sizes a side's bubbles may be scaled to.
+pub const SIZES: std::ops::RangeInclusive<f32> =
+    quantick_orderflow::MIN_BUBBLE_DISPLAY_SCALE..=quantick_orderflow::MAX_BUBBLE_DISPLAY_SCALE;
+/// What a picture is drawn from: the looks, the settings worn and whether the
+/// pane is on the white ground.
+pub type Samples<'a> = (&'a BubbleLook, &'a HeatmapConfig, bool);
 
 const TICK_BARS_ONLY: &str = "tick bars only";
 const NOT_ON_THIS_FEED: &str = "not on this feed";
@@ -205,21 +219,23 @@ impl Facts {
     }
 }
 
-/// What a picture shows: a side's style, named as the row offers it, or
-/// the L2 in one of its colour looks on the dark ground or, `true`, the white.
+/// What a picture shows: a side's style, named as the row offers it, the L2
+/// in one of its colour looks on the dark ground or, `true`, the white, or
+/// the ground's lamp, lit on the white.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pictured {
     Style(LaneSide, Option<String>),
     Colours(HeatColours, bool),
+    Lamp(bool),
 }
 
 impl Pictured {
-    /// Whether the picture is drawn on the white ground: colours on their
-    /// own, a style on the pane's (`lights`).
+    /// Whether the picture is drawn on the white ground: colours and the
+    /// lamp on their own, a style on the pane's (`lights`).
     #[must_use]
     pub const fn lit(&self, lights: bool) -> bool {
         match self {
-            Self::Colours(_, white) => *white,
+            Self::Colours(_, white) | Self::Lamp(white) => *white,
             Self::Style(..) => lights,
         }
     }
@@ -257,6 +273,7 @@ impl Pictured {
                 (config.heat_colours, config.heat_profile) = (Some(*colours), colours.profile());
                 colours_sample(rect, &style_of(&config))
             }
+            Self::Lamp(on) => lamp_sample(rect, *on),
         })
     }
 }
@@ -291,6 +308,8 @@ pub enum Act {
     /// The L2 wears these colours on this ground, white or dark; `None`
     /// where the theme has one ground only.
     Colours(HeatColours, Option<bool>),
+    /// The ground alone, white or dark; the colours worn stay.
+    Ground(bool),
     /// The live Tape averages its L2 over time, or shows every level.
     Smooth(bool),
 }
@@ -341,6 +360,7 @@ impl Act {
                 calls.extend(ground.map(lights));
                 calls
             }
+            Self::Ground(white) => vec![lights(white)],
             Self::Smooth(on) => {
                 let model = if on {
                     HeatModelChoice::Smoothed
@@ -357,7 +377,7 @@ impl Act {
     fn call(self, (tab_id, pane_id): (u64, u64), view: LaneView) -> Option<Invoke> {
         let (tab_id, pane_id) = (WireU64::new(tab_id), WireU64::new(pane_id));
         Some(match self {
-            Self::Colours(..) | Self::Smooth(_) => return None,
+            Self::Colours(..) | Self::Ground(_) | Self::Smooth(_) => return None,
             Self::Layer(layer, visible) => Invoke::new(
                 CommandId::new(SET_VISIBILITY.id),
                 &SetVisibilityInput {
@@ -466,6 +486,8 @@ pub struct Row {
 pub struct Block {
     pub title: &'static str,
     pub rows: Vec<Row>,
+    /// A large picture beside the rows, [`LAMP`] in size.
+    pub aside: Option<Picture>,
 }
 
 /// The caption over the sections every other control stays in, folded until asked for.
@@ -586,6 +608,19 @@ fn colour_rows(heat: Heat) -> Vec<Row> {
     vec![row("On dark", false), row("On white", true)]
 }
 
+/// The ground's lamp beside the colours, where the theme has two grounds:
+/// a press flips the ground and keeps the colours, so the frame moves to the
+/// same look in the other row.
+fn lamp(heat: Heat) -> Option<Picture> {
+    let on = heat.lights?;
+    Some(Picture {
+        what: Pictured::Lamp(on),
+        label: if on { "Light on" } else { "Light off" }.to_owned(),
+        worn: on,
+        act: Act::Ground(!on),
+    })
+}
+
 /// The page for a pane showing `facts`.
 #[must_use]
 pub fn page(facts: &Facts) -> Page {
@@ -613,15 +648,20 @@ pub fn page(facts: &Facts) -> Page {
             "Saving is off for this asset: styles and sizes last until the chart closes.".to_owned()
         }
     };
-    let block = |title, rows| Block { title, rows };
+    let block = |title, rows| Block {
+        title,
+        rows,
+        aside: None,
+    };
+    let colours = "L2 COLOURS · Tape and Trail together";
     Page {
         blocks: vec![
             block("TAPE", side_rows(LaneSide::Tape, facts)),
             block("TRAIL", trail),
-            block(
-                "L2 COLOURS · Tape and Trail together",
-                colour_rows(facts.heat),
-            ),
+            Block {
+                aside: lamp(facts.heat),
+                ..block(colours, colour_rows(facts.heat))
+            },
         ],
         scope,
     }
