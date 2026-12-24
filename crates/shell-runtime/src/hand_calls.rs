@@ -14,6 +14,7 @@ use quantick_control_handlers::desk;
 use quantick_control_handlers::lend::Lend;
 use quantick_control_handlers::market_palette::{self, MarketPalette};
 use quantick_control_handlers::market_tab::MarketTabHost;
+use quantick_control_handlers::market_windows::NativeWindowHost;
 use quantick_control_handlers::notify::{self, Notify};
 use quantick_control_handlers::strategy_desk::{self, StrategyDeskHost};
 use quantick_control_handlers::window_act::Surfaces;
@@ -76,14 +77,14 @@ pub fn run_until_refused<H: Hand + Lend<Notify> + ?Sized>(
 }
 
 /// What the market palette asked: its calls as the trader's hand, or the
-/// owners for an act no call expresses. Answers the toast that closes it.
+/// owner for a roll, which no call expresses. Answers the toast that closes it.
 ///
 /// # Errors
 /// The refusal the palette shows under its field.
-pub fn market_palette<H: Hand + MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
-    host: &mut H,
-    intent: PaletteIntent,
-) -> Result<Option<String>, ModelError> {
+pub fn market_palette<H>(host: &mut H, intent: PaletteIntent) -> Result<Option<String>, ModelError>
+where
+    H: Hand + MarketTabHost + NativeWindowHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized,
+{
     let run = &mut |host: &mut H, call: Invoke| host.invoke(call);
     market_palette::settle(host, intent, run)
         .map_err(|refusal| ModelError::host(refusal.to_string()))

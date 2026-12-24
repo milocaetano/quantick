@@ -113,7 +113,6 @@ pub enum DealRecordingAction {
     Start,
     /// Stop writing. What was written stays; the day reopens as partial.
     Stop,
-    ShowAsTrades,
     OpenFolder,
     /// Load the readings of a recorded day into the tab's panes, by index
     /// into [`RecordingView::days`].

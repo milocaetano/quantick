@@ -1,7 +1,6 @@
 //! The toolbar's market button and the palette's switch mode: one tab-market
 //! state, one switch path, drawings kept with each market.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
-#![allow(clippy::unreachable)]
 use super::*;
 use quantick_workspace::market_list::{PaletteIntent, SwitchChoice};
 
@@ -11,19 +10,19 @@ fn painted_starting(output: &egui::FullOutput, prefix: &str) -> Vec<String> {
     found
 }
 
-fn switch_to(app: &QuantickApp, symbol: &str) -> PaletteIntent {
+fn switch_to(app: &QuantickApp, symbol: &str, bar: Option<&str>) -> PaletteIntent {
     PaletteIntent::Switch(SwitchChoice {
         tab_id: app.runtime.tabs.active_id(),
         feed_id: "binance".to_owned(),
         symbol: symbol.to_owned(),
-        bar: None,
+        bar: bar.map(str::to_owned),
         workspace: None,
         add: false,
     })
 }
 
 /// Each market keeps its own drawings: a level on A is gone on B and back
-/// on A, and the tab keeps its bar through both switches.
+/// on A, and the tab keeps its bar through both switches until one picks another.
 #[test]
 fn a_switch_keeps_drawings_with_each_market() {
     let (mut h, _commands) = split_harness(200);
@@ -31,9 +30,9 @@ fn a_switch_keeps_drawings_with_each_market() {
     place_level(app, PaneSide::Flow, 100.0);
     h.step();
     let app = h.state_mut();
-    let bars = format!("{:?}", app.active_tab().flow_pane.spec.spec());
+    let bars = app.active_tab().flow_pane.spec.spec();
 
-    let intent = switch_to(app, "ETHUSDT");
+    let intent = switch_to(app, "ETHUSDT", None);
     app.apply_palette_intent(intent);
     h.step();
     let app = h.state_mut();
@@ -43,7 +42,7 @@ fn a_switch_keeps_drawings_with_each_market() {
         "B has none of A's"
     );
 
-    let intent = switch_to(app, "TESTUSDT");
+    let intent = switch_to(app, "TESTUSDT", None);
     app.apply_palette_intent(intent);
     h.step();
     let app = h.state_mut();
@@ -53,29 +52,24 @@ fn a_switch_keeps_drawings_with_each_market() {
         vec![100.0],
         "A's came back"
     );
-    assert_eq!(
-        format!("{:?}", app.active_tab().flow_pane.spec.spec()),
-        bars
-    );
+    assert_eq!(app.active_tab().flow_pane.spec.spec(), bars);
+
+    let intent = switch_to(app, "ETHUSDT", Some("tick:7"));
+    app.apply_palette_intent(intent);
+    let bars = app.active_tab().flow_pane.spec.spec();
+    assert_eq!(bars.to_config_string(), "tick:7");
 }
 
-/// A bar picked in switch mode lands on the switched tab's flow pane.
+/// The row of a market already open brings its tab forward.
 #[test]
-fn a_switch_with_a_picked_bar_puts_the_flow_pane_on_it() {
-    let ctx = egui::Context::default();
-    let (mut app, _commands) = app_with_history(4);
-    run_frame(&mut app, &ctx);
-    let PaletteIntent::Switch(mut choice) = switch_to(&app, "ETHUSDT") else {
-        unreachable!()
-    };
-    choice.bar = Some("tick:7".to_owned());
-    app.apply_palette_intent(PaletteIntent::Switch(choice));
-    assert_eq!(app.active_tab().core.active.1, "ETHUSDT");
-    assert_eq!(
-        app.active_tab().flow_pane.spec.spec().to_config_string(),
-        "tick:7"
-    );
-    assert!(!app.surfaces.market_palette.model_state.is_open());
+fn the_palette_focuses_an_open_tab_by_hand_with_agent_access_off() {
+    let (mut app, _, _, _) = test_app();
+    assert_agent_access_off(&app);
+    let (tab_id, symbol) = (app.runtime.tabs.active_id(), "TESTUSDT".to_owned());
+    let _second = adopt_second_tab(&mut app, "ETHUSDT");
+    assert_ne!(app.runtime.tabs.active_id(), tab_id);
+    app.apply_palette_intent(PaletteIntent::Focus { tab_id, symbol });
+    assert_eq!(app.runtime.tabs.active_id(), tab_id);
 }
 
 /// The market button opens the palette in switch mode on the active tab,

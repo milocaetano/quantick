@@ -9,6 +9,9 @@ use crate::call::{Call, CallCx, CallSpec, dock_call, write_failed};
 use crate::contract_roll::MarketError;
 use crate::lend::{Family, Lend};
 use crate::market_tab::MarketTabHost;
+use crate::market_windows::{
+    NativeWindowHost, SELECT_CAPABILITY_ID, SelectInput, TabOperationResult,
+};
 use crate::owner_fault::OwnerFault;
 use crate::workspace_book::Workspaces;
 use quantick_control::error::ControlError;
@@ -163,22 +166,27 @@ fn named_bar(asked: &OpenChoice) -> Result<Option<BarConfiguration>, MarketError
     })
 }
 
-/// Bring tab `tab_id` forward, wherever it sits on the strip now.
-fn focus<H: Lend<MarketPalette> + ?Sized>(
+/// `layout.market_tab.select` on tab `tab_id`, in the window that holds it
+/// now; answers the toast.
+fn focus_by_hand<H: Lend<MarketPalette> + NativeWindowHost + ?Sized>(
     app: &mut H,
     tab_id: u64,
     symbol: &str,
+    run: RunByHand<'_, H>,
 ) -> Result<String, MarketError> {
-    let snapshot = listed_markets(app);
-    let tab = (snapshot.open.iter())
-        .find(|tab| tab.tab_id == tab_id)
-        .ok_or_else(|| MarketError::TabShowingClosed {
-            symbol: symbol.to_owned(),
-        })?;
-    if let Some(mut palette) = app.lend() {
-        palette.market_tabs().focus_tab(tab.position - 1);
-    }
-    Ok(focus_toast(symbol, tab.position))
+    let closed = || MarketError::TabShowingClosed {
+        symbol: symbol.to_owned(),
+    };
+    let listed = listed_markets(app);
+    let tab = listed.open.iter().find(|tab| tab.tab_id == tab_id);
+    let position = tab.ok_or_else(closed)?.position;
+    let tab_id = WireU64::new(tab_id);
+    let (window, ..) = app.market_windows().tab_location(tab_id);
+    let window_id = window.ok_or_else(closed)?;
+    let asked = SelectInput { tab_id, window_id };
+    let select = CommandId::new(SELECT_CAPABILITY_ID);
+    let _: TabOperationResult = by_hand(app, run, select, &asked)?;
+    Ok(focus_toast(symbol, position))
 }
 
 /// Take a symbol the trader added out of its feed's list, unless the catalog
@@ -250,13 +258,14 @@ pub(crate) fn by_hand<H: ?Sized, I: Serialize, R: DeserializeOwned>(
 }
 
 /// Do what the palette asked: `Some(toast)` when it opened something and
-/// closes, `None` when it stays open. An open, an add, a removal and a
-/// switch are their calls, sent through `run`; a focus by tab id and the
-/// roll have no call that says exactly that, and run on their owners.
+/// closes, `None` when it stays open. Every act is its calls, sent through
+/// `run`, but the roll: no call says exactly that, so it runs on its owner.
 ///
 /// # Errors
 /// The refusal the palette shows under its field.
-pub fn settle<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized>(
+pub fn settle<
+    H: MarketTabHost + NativeWindowHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized,
+>(
     app: &mut H,
     intent: PaletteIntent,
     run: RunByHand<'_, H>,
@@ -276,7 +285,9 @@ pub fn settle<H: MarketTabHost + Lend<MarketPalette> + Lend<Workspaces> + ?Sized
             let _: CatalogAddResult = by_hand(app, run, CATALOG_ADD_COMMAND, &added)?;
             choice
         }
-        PaletteIntent::Focus { tab_id, symbol } => return focus(app, tab_id, &symbol).map(Some),
+        PaletteIntent::Focus { tab_id, symbol } => {
+            return focus_by_hand(app, tab_id, &symbol, run).map(Some);
+        }
         PaletteIntent::Remove { feed_id, symbol } => {
             let feed = feed_id;
             let removed = CatalogRemoveInput { feed, symbol };
@@ -533,7 +544,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             Source::Authored,
             "palette rows are drawn from the headless market list, not an action enum",
         )],
-        mapping: Mapping::Capabilities(&["market.open"]),
+        mapping: Mapping::Capabilities(&["market.open", "layout.market_tab.select"]),
     },
     UiBehaviour {
         id: "market.palette.add",

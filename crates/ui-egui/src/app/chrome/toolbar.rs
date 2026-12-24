@@ -8,6 +8,7 @@
 
 use eframe::egui;
 use quantick_paper::route::RoutePress;
+use quantick_shell_runtime::deal_recording::show_as_trades;
 use quantick_shell_runtime::hand_calls::{self, Hand as _};
 use quantick_shell_runtime::indicator_ops::toolbar_act;
 
@@ -158,6 +159,10 @@ impl QuantickApp {
         }
         match action {
             ToolbarAction::DealRecording(action) => deal_recording(self, action),
+            ToolbarAction::ShowAsTrades => {
+                let call = show_as_trades(&self.runtime.tabs);
+                hand_calls::run_all(self.as_window(), [call]);
+            }
             ToolbarAction::OpenAccountList => {
                 self.surfaces.dock.open_tab(crate::dock::DockTab::Trading);
                 self.runtime.route(&self.config).press(RoutePress::OpenList);
@@ -193,6 +198,6 @@ impl QuantickApp {
 fn deal_recording(app: &mut QuantickApp, action: quantick_replay::recorder::DealRecordingAction) {
     match recording_by_hand(app.runtime.tabs.active_id(), action) {
         Ok(call) => hand_calls::run_all(app.as_window(), [call]),
-        Err(action) => app.workspace_calls().bound().apply_deal_recording(action),
+        Err(action) => app.runtime.active_tab_mut().apply_deal_recording(action),
     }
 }

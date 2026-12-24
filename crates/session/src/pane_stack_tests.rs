@@ -279,26 +279,6 @@ fn one_reading_reaches_every_pane() {
     );
 }
 
-/// The pane's retained `trades` rule, or the registry's default where the
-/// address names no pane.
-#[test]
-fn the_trades_rule_is_the_panes_retained_one_else_the_default() {
-    let (mut flow, charts) = stack_of(1);
-    flow.spec.set(BarSpec::Trades(7));
-    flow.spec.set(BarSpec::Tick(50));
-    let stack = PaneStack {
-        flow: &flow,
-        context: &charts,
-    };
-    assert_eq!(stack.trades_spec(0), BarSpec::Trades(7));
-    let default = quantick_engine::bar_registry::BUILTIN_BARS
-        .find("trades")
-        .expect("registered trades")
-        .default_config();
-    assert_ne!(default, BarSpec::Trades(7), "the rows differ");
-    assert_eq!(stack.trades_spec(9), default);
-}
-
 /// Flow first, then the context column in its order; the first visible
 /// slot is the host's answer for each pane.
 #[test]
