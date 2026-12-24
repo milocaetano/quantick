@@ -265,7 +265,7 @@ fn a_staged_route_stands_in_only_on_the_armed_chart() {
     );
     assert_eq!(
         host.0.tabs.account(2).and_then(PaperAccount::entry_block),
-        Some(crate::account::STANDBY_ENTRY_BLOCK),
+        Some(STANDBY_ENTRY_BLOCK),
         "the other tab keeps its own source and stands by"
     );
 }

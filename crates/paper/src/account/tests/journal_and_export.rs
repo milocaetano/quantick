@@ -916,7 +916,9 @@ fn a_brokers_partial_exits_are_one_position_after_a_simulator_close() {
     };
     ticket_market(&mut account, Side::Buy, &two);
     account.on_trade(&print(4, 100));
-    let events = account.venue.close(CloseAmount::Partial(Decimal::ONE));
+    let events = account
+        .venue_mut()
+        .close(CloseAmount::Partial(Decimal::ONE));
     account.handle_events(events);
     account.on_trade(&print(5, 101));
     let _ = account.close_position();

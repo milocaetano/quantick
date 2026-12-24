@@ -47,6 +47,16 @@ pub struct Script {
     pub logged_out: bool,
     /// An exit waits for an order on its way.
     pub exit_waits: bool,
+    /// The account named has nothing open: another login than the fills'.
+    pub flat: bool,
+    /// The account named was not read yet.
+    pub unread: bool,
+    /// The other symbols the account has something open on.
+    pub open_on: Vec<String>,
+    /// The symbols with a close whose result is not read, and those of them
+    /// that filled since.
+    pub unread_on: Vec<String>,
+    pub filled_on: Vec<String>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
@@ -125,7 +135,8 @@ impl TradingVenue for FakeBroker {
         self.sim.mark_timestamp_ms()
     }
     fn book(&self) -> &Book {
-        if self.script.borrow().logged_out {
+        let script = self.script.borrow();
+        if script.logged_out || script.flat {
             return &self.nothing;
         }
         self.sim.book()
@@ -200,6 +211,18 @@ impl BrokerVenue for FakeBroker {
     }
     fn state_reads(&self) -> u64 {
         self.script.borrow().state_reads
+    }
+    fn is_read(&self) -> bool {
+        self.account().is_some() && !self.script.borrow().unread
+    }
+    fn own_open_on(&self, symbol: &str) -> bool {
+        self.script.borrow().open_on.iter().any(|own| own == symbol)
+    }
+    fn exit_unread_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().unread_on.iter()).any(|left| left == symbol)
+    }
+    fn unread_fill_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().filled_on.iter()).any(|left| left == symbol)
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)

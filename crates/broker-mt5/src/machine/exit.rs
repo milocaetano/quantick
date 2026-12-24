@@ -100,9 +100,10 @@ impl BrokerCore {
         let orders = (self.entries.iter())
             .chain(resting)
             .map(|order| Unsettled::order(order.side, order.quantity));
-        let sent = (self.requests.values()).filter_map(|request| match request.pending {
-            Pending::Close { side, volume } if !volume.is_zero() => {
-                Some(Unsettled::close(side, volume))
+        let here = self.view_key();
+        let sent = (self.requests.values()).filter_map(move |request| match &request.pending {
+            Pending::Close { side, volume, of } if *of == here => {
+                Some(Unsettled::close(*side, *volume))
             }
             _ => None,
         });
@@ -124,7 +125,7 @@ impl BrokerCore {
     /// torn read the smaller of the two positions is the sure one.
     pub(super) fn free_to_close(&self, open: &Position) -> Decimal {
         let held = if self.torn {
-            let booked = super::apply::signed(open.side, self.recon.booked);
+            let booked = super::signed(open.side, self.recon.booked);
             open.quantity.min(booked).max(Decimal::ZERO)
         } else {
             open.quantity
@@ -137,7 +138,7 @@ impl BrokerCore {
     /// The position as shown, bought positive.
     pub(super) fn shown_net(&self) -> Decimal {
         (self.book.position()).map_or(Decimal::ZERO, |open| {
-            super::apply::signed(open.side, open.quantity)
+            super::signed(open.side, open.quantity)
         })
     }
 
@@ -273,7 +274,8 @@ impl BrokerCore {
             if now_ms < until {
                 self.loose.unticketed.push((side, volume, until));
             } else if !known_flat {
-                self.abandon(Pending::Close { side, volume }, &mut events);
+                let of = self.view_key();
+                self.abandon(Pending::Close { side, volume, of }, &mut events);
             }
         }
         events
@@ -335,7 +337,7 @@ impl BrokerCore {
             Pending::Submit(id) => (self.entries.iter().chain(&self.working))
                 .find(|order| order.id == *id)
                 .map(|order: &Order| Unsettled::order(order.side, order.quantity)),
-            Pending::Close { side, volume } if !volume.is_zero() => {
+            Pending::Close { side, volume, of } if *of == self.view_key() => {
                 // Not a plain close: a flatten beside it waits.
                 Some(Unsettled::order(*side, *volume))
             }
@@ -366,7 +368,13 @@ impl BrokerCore {
         for ticket in gone {
             if let Some(Closing { side, left, .. }) = self.closing.remove(&ticket) {
                 self.close_tickets.remove(&ticket);
-                self.abandon(Pending::Close { side, volume: left }, &mut events);
+                let of = self.view_key();
+                let close = Pending::Close {
+                    side,
+                    volume: left,
+                    of,
+                };
+                self.abandon(close, &mut events);
             } else if let Some(id) = self.ids.order(ticket) {
                 self.ids.adopted.insert(ticket);
                 self.abandon(Pending::Submit(id), &mut events);
@@ -413,11 +421,6 @@ impl BrokerCore {
         self.torn = false;
         self.torn_since = None;
         self.unbooked = Decimal::ZERO;
-        for request in self.requests.values_mut() {
-            if let Pending::Close { volume, .. } = &mut request.pending {
-                *volume = Decimal::ZERO;
-            }
-        }
     }
 
     /// A new list of the broker's orders is about to be read.

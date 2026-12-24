@@ -14,8 +14,8 @@ use quantick_trading::{
 };
 use serde_json::{Value, json};
 use support::{
-    LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, notices, only, order, position,
-    reply,
+    LOGIN, MAGIC, SYMBOL, Snapshot, account, connected, deal, dec, log_in, notices, only, order,
+    position, reply,
 };
 
 fn limit() -> OrderIntent {
@@ -404,17 +404,17 @@ fn a_doubt_holds_only_its_symbol_and_login() {
     let on = |symbol: &str, login: u64| {
         let mut state = Snapshot::new().account(account(login, "demo", "exchange"));
         state.symbol = symbol.to_owned();
-        state.line()
+        state
     };
     let _ = Mt5Venue::set_symbol(&mut venue, "WDOF27");
-    push(&mut venue, &bridge, &on("WDOF27", LOGIN));
+    push(&mut venue, &bridge, &on("WDOF27", LOGIN).line());
     assert_eq!(venue.entry_block(), None, "another symbol");
     let _ = Mt5Venue::set_symbol(&mut venue, SYMBOL);
-    push(&mut venue, &bridge, &on(SYMBOL, LOGIN));
+    push(&mut venue, &bridge, &on(SYMBOL, LOGIN).line());
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "back on it");
-    push(&mut venue, &bridge, &on(SYMBOL, LOGIN + 1));
+    log_in(&mut venue, &bridge, &on(SYMBOL, LOGIN + 1));
     assert_eq!(venue.entry_block(), None, "another login");
-    push(&mut venue, &bridge, &on(SYMBOL, LOGIN));
+    log_in(&mut venue, &bridge, &on(SYMBOL, LOGIN));
     assert_eq!(venue.entry_block(), Some(ORDER_IN_DOUBT), "logged in again");
 }
 
