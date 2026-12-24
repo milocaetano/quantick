@@ -37,6 +37,7 @@ use crate::{HeatmapConfig, LiquidityHistory};
 
 mod marks;
 mod reductions;
+mod standing;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
 pub(super) use tiles::ColourKey;
@@ -476,6 +477,7 @@ impl HeatBlocks {
                     .filter(|(index, _)| !tiled_slots.contains(index))
                     .map(|(_, draft)| draft.clone()),
             );
+            (heat.drafts).extend(standing::standing_bands(ask, &slots, &mut rows));
             for (slot, block) in &tiled {
                 let (tile, dropped) =
                     (self.tiles).summary_tile(slot, block, ask, restarted, &mut self.stats);
@@ -633,7 +635,8 @@ struct SlotHeat {
     weighted: (Decimal, Decimal),
     /// Each run's size, peak and the milliseconds of this bar it covered.
     stands: Vec<(Decimal, Decimal, i64)>,
-    /// The bar's own duration.
+    /// The bar's own duration, as far as the book has reached: a print ahead
+    /// of the next update is no time a level was gone.
     span_ms: i64,
     /// When the level last changed inside this bar: what dates its colour.
     since_ms: i64,
@@ -695,7 +698,7 @@ fn fresh_lane_heat(
                         generation: run.generation,
                         weighted: (Decimal::ZERO, Decimal::ZERO),
                         stands: Vec::new(),
-                        span_ms: (span.end_ms - span.start_ms).max(1),
+                        span_ms: (span.end_ms.min(ask.open_run_end_ms) - span.start_ms).max(1),
                         since_ms: run.since_ms,
                         y0,
                         y1,
