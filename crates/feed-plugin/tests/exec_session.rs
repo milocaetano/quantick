@@ -89,6 +89,11 @@ fn small_plugin() {
             say(json!({"type": "quote_reference", "symbol": "X", "last": 168050.5}).to_string());
             say(json!({"type": "quote_reference", "symbol": "X", "last": "0"}).to_string());
             say(hello.to_string());
+            say(json!({"type": "exec_later", "login": LOGIN}).to_string());
+            // No type to name: an account in its place, a long word, a cut line.
+            say(json!({"type": LOGIN}).to_string());
+            say(json!({"type": "a".repeat(33)}).to_string());
+            say(r#"{"type": "exec_account", "login": "#.to_owned());
             say(json!({"type": "quote_reference", "symbol": "X", "last": "168050"}).to_string());
         }
         _ => {}
@@ -521,15 +526,23 @@ async fn a_refused_line_is_reported_without_its_content_and_the_session_goes_on(
     let (mut session, _work) = bench.start("bad_lines");
     let number = connected(&mut session).await;
     let secret = std::fs::read_to_string(bench.dir.0.join(SECRET)).unwrap();
-    for line in ["account", "inexact price", "price of zero", "second hello"] {
-        let ExecEvent::Refused { why } = next(&mut session).await else {
-            panic!("{line}: not refused");
+    for kind in [
+        Some("exec_account"),
+        Some("quote_reference"),
+        Some("quote_reference"),
+        Some("hello"),
+        Some("exec_later"),
+        None,
+        None,
+        None,
+    ] {
+        let ExecEvent::Refused { kind: named, why } = next(&mut session).await else {
+            panic!("{kind:?}: not refused");
         };
-        assert!(
-            !why.contains(LOGIN) && !why.contains(&secret),
-            "{line}: {why}"
-        );
-        assert!(!why.contains("168050"), "{line}: {why}");
+        assert_eq!(named.as_deref(), kind, "{why}");
+        for content in [LOGIN, "168050", &secret] {
+            assert!(!why.contains(content), "{kind:?}: {why}");
+        }
     }
     let quote = next(&mut session).await;
     assert!(

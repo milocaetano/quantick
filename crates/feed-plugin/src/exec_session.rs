@@ -44,6 +44,9 @@ const SHUTDOWN_WRITE_TIMEOUT: Duration = Duration::from_millis(500);
 /// How long an ending plugin is still heard: longer than [`end`] lets it live.
 const LAST_WORDS_TIMEOUT: Duration = Duration::from_secs(4);
 
+/// Longer than any `type` of the protocol.
+const MAX_KIND_LEN: usize = 32;
+
 const CALLER_ENDED: &str = "the app ended the session";
 const OUTGOING_FULL: &str = "the plugin does not read its messages: the channel to it is full";
 const EVENTS_FULL: &str = "the app does not read the plugin's messages: their channel is full";
@@ -64,7 +67,12 @@ pub enum ExecEvent {
     /// fields are as sent: only the numbers were checked.
     Message(PluginToHostMsg),
     /// A line was refused and dropped, and a fill may have been in it.
-    Refused { why: String },
+    Refused {
+        /// The `type` the line named, known or not. `None` when none could be
+        /// read, so the line may have been of any type.
+        kind: Option<String>,
+        why: String,
+    },
     /// The session ended or never started. Its process is gone, unless the
     /// caller dropped the future, which kills without waiting. The last
     /// event, reported once. Every order [`ExecSession::send`] took and no
@@ -86,7 +94,10 @@ pub enum SendRefused {
 /// flatten or cancel out, and a queued entry too: nobody is left to hear what
 /// became of it. A plugin sends nothing to the broker after `shutdown`, so a
 /// flatten may cancel and not yet close: the caller keeps this until
-/// `flatten_result` or 6 s, as the protocol asks.
+/// `flatten_result` or 6 s, as the protocol asks. A caller may end a session to
+/// start afresh without a race: it drops this, waits for the future to finish and
+/// only then starts the next, which shares nothing with this one, and takes every
+/// order not yet answered as unknown, because it hears no more of this session.
 #[derive(Debug)]
 pub struct ExecSession {
     session: u64,
@@ -338,8 +349,8 @@ async fn read(
             continue;
         }
         let event = event_of(&line);
-        if let ExecEvent::Refused { why } = &event {
-            warn!(plugin_id, session, %why, "refused a line of the execution plugin");
+        if let ExecEvent::Refused { kind, why } = &event {
+            warn!(plugin_id, session, ?kind, %why, "refused a line of the execution plugin");
         }
         // Closed, the caller dropped the session: `write` ends it.
         if let Err(TrySendError::Full(_)) = events.try_send(event) {
@@ -363,7 +374,22 @@ fn event_of(line: &[u8]) -> ExecEvent {
         Ok(msg) => return ExecEvent::Message(msg),
         Err(error) => unreadable(&error),
     };
-    ExecEvent::Refused { why }
+    ExecEvent::Refused {
+        kind: kind_of(line),
+        why,
+    }
+}
+
+/// The `type` a refused line names. Only a word that could be one: a plugin may
+/// have put anything there, an account too.
+fn kind_of(line: &[u8]) -> Option<String> {
+    #[derive(serde::Deserialize)]
+    struct Named {
+        r#type: String,
+    }
+    let kind = serde_json::from_slice::<Named>(line).ok()?.r#type;
+    let is_word = kind.bytes().all(|b| b.is_ascii_lowercase() || b == b'_');
+    (is_word && (1..=MAX_KIND_LEN).contains(&kind.len())).then_some(kind)
 }
 
 /// Where a line could not be read. The parser's own text repeats values of the
