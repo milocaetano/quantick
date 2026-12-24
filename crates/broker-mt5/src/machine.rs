@@ -257,6 +257,7 @@ pub struct BrokerCore {
     /// The last state carried a deal and the position from before it: the
     /// bridge reads the position first. The next state is whole.
     torn: bool,
+    torn_since: Option<i64>,
     /// What the last whole state showed beyond the booked deals.
     unbooked: Decimal,
     deals: DealCursor,
@@ -394,6 +395,7 @@ impl BrokerCore {
             exit: None,
             loose: exit::Loose::default(),
             torn: false,
+            torn_since: None,
             unbooked: Decimal::ZERO,
             deals: DealCursor::default(),
             malformed_lines: 0,
@@ -918,10 +920,11 @@ impl BrokerCore {
         &self.working
     }
 
-    /// Everything unsettled ([`exit`]), and an exit still waiting.
+    /// Everything unsettled ([`exit`]), a fill only half read, and an exit
+    /// still waiting.
     #[must_use]
     pub fn in_flight(&self) -> usize {
-        self.unsettled().count() + usize::from(self.exit_waits())
+        self.unsettled().count() + usize::from(self.torn) + usize::from(self.exit_waits())
     }
 
     /// Closes the bridge has not answered, accepted ones not filled, and the

@@ -282,6 +282,8 @@ impl BrokerCore {
                     };
                     self.closing.insert(reply.order, close);
                     self.close_tickets.insert(reply.order);
+                } else if !volume.is_zero() {
+                    self.follow_unticketed(side, volume);
                 }
             }
             Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
@@ -305,7 +307,7 @@ impl BrokerCore {
         }
         self.state_reads += 1;
         self.closing.retain(|_, close| !close.filled);
-        let booked = self.recon.booked;
+        let seen = self.deals.seen.len();
         let mut events = Vec::new();
         self.apply_account(state, &mut events);
         let baseline = !self.deals.baselined;
@@ -325,14 +327,7 @@ impl BrokerCore {
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
-        let unbooked = self.shown_net() - self.recon.booked;
-        self.torn = !baseline
-            && self.recon.booked != booked
-            && !unbooked.is_zero()
-            && unbooked != self.unbooked;
-        if !self.torn {
-            self.unbooked = unbooked;
-        }
+        self.note_torn(!baseline && self.deals.seen.len() != seen);
         if baseline {
             self.ids.adopted.clear();
             let (net, orders) = (self.recon.booked, self.working.len());
@@ -583,8 +578,9 @@ impl BrokerCore {
     /// The oldest in-flight entry on `side` the broker answered without a
     /// ticket, or whose answer was lost with the link, now known by the
     /// deal's order ticket. One sent and not answered yet has no deal: the
-    /// bridge answers before it reads, so that deal is an older order's. A reply that carried no
-    /// ticket must not leave its entry in flight forever.
+    /// bridge answers before it reads, so that deal is an older order's.
+    /// A reply that carried no ticket must not leave its entry in flight
+    /// forever.
     fn claim_unticketed_entry(&mut self, side: Side, ticket: u64) -> Option<OrderId> {
         let loose = self.may_be_loose(side);
         let id = (self.entries.iter())
@@ -692,6 +688,9 @@ impl BrokerCore {
                 events.push(VenueEvent::Notice(close));
             }
             return;
+        }
+        if order.is_none() && !is_close && deal.reason == "expert" {
+            self.fill_unticketed(side, quantity);
         }
         let (role, exit) = match deal.reason.as_str() {
             "sl" => (FillRole::StopLoss, ExitReason::StopLoss),
