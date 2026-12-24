@@ -43,6 +43,7 @@ mod standing;
 mod strongest;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
+pub(super) use reductions::Handed;
 use standing::Standing;
 use strongest::Strongest;
 pub(super) use tiles::ColourKey;
@@ -554,9 +555,7 @@ impl HeatBlocks {
         }
 
         // The live half is handed the forming bar's reductions from the log.
-        let drawn_before_ms = (ask.timeline.live_boundary_ms())
-            .filter(|_| lane_form && config.native_tape())
-            .unwrap_or(i64::MAX);
+        let drawn_before_ms = (ask.timeline.live_boundary_ms()).unwrap_or(i64::MAX);
         let grown_events: Vec<(i64, Vec<LiquidityEvent>)> = (grown.iter())
             .map(|(slot, bar)| (slot.start_ms, bar.events_before(ask, drawn_before_ms)))
             .collect();

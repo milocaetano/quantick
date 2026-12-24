@@ -106,7 +106,7 @@ use tiers::{
 };
 
 pub use crate::history::HeatScale;
-use heat_blocks::{HeatAsk, MarkAsk, SettledHeat, SettledMarks};
+use heat_blocks::{Handed, HeatAsk, MarkAsk, SettledHeat, SettledMarks};
 use heat_cells::{HeatKey, PriceRows, book_gaps, finish_capped};
 
 /// Project retained order flow into `[0,1] × [0,1]` chart primitives.
@@ -294,19 +294,16 @@ pub fn project_settled_grouped(
     };
     let reductions = depth_enabled && config.liquidity_events_enabled();
     let handed_through_ms = open_run_end_ms.min(time_end.saturating_sub(1));
-    // In time order (`HeatBlocks::assemble`), so one cut splits them. Under
-    // a native tape the live half's come from the log, which sweeps only
-    // the book that arrived since the last build.
-    let live_events = match live_from_ms {
-        Some(from) if reductions && timeline.lane_start_ms().is_some() && config.native_tape() => {
+    // In time order (`HeatBlocks::assemble`), so one cut ends them. The live
+    // half's come from the log, which sweeps only the book that arrived
+    // since the last build.
+    let handed = match live_from_ms {
+        Some(from) if reductions => {
             events.truncate(events.partition_point(|event| event.timestamp_ms < from));
             let after_ms = from.saturating_sub(1).max(retained_start);
             blocks.hand_reductions(&heat_ask, after_ms, handed_through_ms)
         }
-        Some(from) => events
-            .split_off(events.partition_point(|event| event.timestamp_ms < from))
-            .into(),
-        None => HandedReductions::default(),
+        _ => Handed::default(),
     };
     // Bubbles and reductions read the history before the window too, so its
     // left edge settles as its middle does ([`HeatBlocks::assemble_marks`]).
@@ -389,7 +386,8 @@ pub fn project_settled_grouped(
         folded_aggressions: marks.folded,
         dropped_liquidity_events,
         live_from_ms,
-        live_events,
+        live_events: handed.all,
+        live_unmatched: handed.unmatched,
         live_events_through_ms: reductions.then_some(handed_through_ms),
     }
 }
@@ -551,11 +549,16 @@ pub fn project_live_folded(
     let (mut events, carry) = match &native {
         Some(native) => tape_reuse::match_native(&mut tier, native, continuation),
         None => {
+            // With no print to match, only what is drawn without one.
+            let handed = if tier.tape.is_empty() && tier.slot.is_empty() {
+                &settled.live_unmatched
+            } else {
+                &settled.live_events
+            };
             let mut events = tape_reuse::live_reductions(
-                history,
-                timeline,
+                (history, timeline),
                 prices,
-                settled,
+                (settled, handed),
                 &coverage,
                 live_from_ms,
             );
