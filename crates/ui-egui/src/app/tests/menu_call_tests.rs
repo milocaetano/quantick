@@ -124,11 +124,9 @@ fn the_context_charts_fold_by_hand_with_agent_access_off() {
     let (mut app, _, _, _) = test_app();
     pick(app.active_tab_mut(), &LAYOUT_PRESETS[3]);
     run_frame(&mut app, &ctx);
+    use quantick_ui_model::access_panel::Phase::Disabled;
     let access = app.gateway_slot().as_ref().unwrap().panel_facts();
-    assert_eq!(
-        access.phase,
-        quantick_ui_model::access_panel::Phase::Disabled
-    );
+    assert_eq!(access.phase, Disabled);
     apply_menu_command_on(&mut app, &ctx, MenuCommand::ToggleContextCharts);
     assert!(app.active_tab().canvas.folds().0, "the charts are away");
 }
