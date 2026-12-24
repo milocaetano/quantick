@@ -237,7 +237,11 @@ impl MarketTab for PaletteTab {
     fn history(&mut self, _config: &AppConfig, _act: HistoryAct) -> HistoryOutcome {
         unreachable!("the palette never presses History")
     }
-    fn load_older_candles(&mut self, _: &AppConfig, _: u64) -> (bool, quantick_sources::candles::OlderCandles) {
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
         unreachable!("the palette never asks for candles")
     }
     fn session(&self) -> SessionSnapshot {

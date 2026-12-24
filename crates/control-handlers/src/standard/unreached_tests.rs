@@ -336,7 +336,11 @@ impl MarketTab for Unreached {
     fn history(&mut self, _: &AppConfig, _: HistoryAct) -> HistoryOutcome {
         match *self {}
     }
-    fn load_older_candles(&mut self, _: &AppConfig, _: u64) -> (bool, quantick_sources::candles::OlderCandles) {
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
         match *self {}
     }
     fn session(&self) -> SessionSnapshot {

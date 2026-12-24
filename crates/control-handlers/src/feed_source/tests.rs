@@ -57,7 +57,11 @@ impl MarketTab for Market {
     fn history(&mut self, _config: &AppConfig, _act: HistoryAct) -> HistoryOutcome {
         unreachable!("a source switch never presses History")
     }
-    fn load_older_candles(&mut self, _: &AppConfig, _: u64) -> (bool, quantick_sources::candles::OlderCandles) {
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
         unreachable!("a source switch never asks for candles")
     }
     fn session(&self) -> SessionSnapshot {

@@ -148,7 +148,11 @@ impl MarketTab for Live {
             }
         }
     }
-    fn load_older_candles(&mut self, _: &AppConfig, _: u64) -> (bool, quantick_sources::candles::OlderCandles) {
+    fn load_older_candles(
+        &mut self,
+        _: &AppConfig,
+        _: u64,
+    ) -> (bool, quantick_sources::candles::OlderCandles) {
         unreachable!("this feed serves trades only")
     }
     fn session(&self) -> SessionSnapshot {
