@@ -5,8 +5,8 @@
 use super::settled_blocks_tests::settled_against;
 use super::settled_tiles_tests::rounded;
 use super::*;
-use crate::projection::{HISTORY_EVICTED, HeatBlockStats, HeatBlocks};
-use crate::{DisplayGrouping, SettledProjection};
+use crate::projection::{HISTORY_EVICTED, HeatBlockStats, HeatBlocks, LiveMarks, project_live};
+use crate::{DisplayGrouping, SettledProjection, VolumeDots};
 use quantick_orderbook::{DepthResyncReason, DepthStatus};
 use std::collections::BTreeMap;
 
@@ -484,6 +484,44 @@ fn capped_and_free(bar_ms: i64, seed: u64, max_history_runs: usize) -> (Book, Bo
 fn retained_from_ms(book: &Book) -> i64 {
     (book.session.engine.history.book_eviction())
         .map_or(i64::MIN, |eviction| eviction.retained_from_ms)
+}
+
+/// The live half `settled` gives `ask`.
+fn live_half(book: &Book, ask: &ProjectionRequest, settled: &SettledProjection) -> LiveMarks {
+    let engine = &book.session.engine;
+    let timeline = engine.timeline(ask, engine.live_edge(ask));
+    let dots = (ask.dot_zoom.as_ref())
+        .map(|zoom| VolumeDots::resolve(zoom, &ask.closed, ask.partial.as_ref()));
+    let rows = engine.settled_cache.rows.expect("price rows");
+    let prices = rows.window().expect("price rows");
+    project_live(&engine.history, &timeline, prices, settled, dots.as_ref())
+}
+
+/// Without a print to match, the live half reads only the reductions drawn
+/// without one, and draws what reading every one of them does.
+#[test]
+fn a_live_half_without_prints_reads_only_what_it_draws() {
+    for native_tape in [true, false] {
+        let mut visual = config(false, 15_000);
+        visual.live_lane.native_tape = native_tape;
+        let mut book = Book::new(10 * 60_000, 43, visual);
+        let mut hidden = 0;
+        for step in 0..60 {
+            book.advance(2_000, 100);
+            let mut ask = book.newest();
+            ask.lane = false;
+            let settled = book.build(&ask);
+            let mut whole = settled.clone();
+            whole.live_unmatched = whole.live_events.clone();
+            assert_eq!(
+                live_half(&book, &ask, &settled),
+                live_half(&book, &ask, &whole),
+                "native {native_tape}, step {step}"
+            );
+            hidden = settled.live_events.iter().count() - settled.live_unmatched.iter().count();
+        }
+        assert!(hidden > 100, "native {native_tape}: {hidden} left out");
+    }
 }
 
 /// A cap that evicts inside the open bar takes nothing off what it already

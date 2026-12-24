@@ -27,7 +27,9 @@ use crate::interaction::{AggressionCluster, LiquidityEvent, correlate_carried, l
 use crate::projection::dots::window_start;
 use crate::projection::tape_seal::window_run;
 use crate::projection::tiers::TierClusters;
-use crate::projection::{NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots};
+use crate::projection::{
+    HandedReductions, NativeCells, PriceWindow, SettledProjection, TapeFacts, VolumeDots,
+};
 use crate::rebuild_cause::TapeRefold;
 use crate::timeline::BarTimeline;
 
@@ -250,20 +252,19 @@ pub(in crate::projection) fn clipped(
 }
 
 /// The live half's reductions from `from_ms`: the ones the settled half
-/// handed over, and those the book showed after it was cut.
+/// `handed` over, and those the book showed after it was cut.
 ///
 /// A sweep yields the same reduction for every instant after its own start,
 /// so the two never disagree, and the live half never waits for the settled
 /// half's cadence to learn of a reduction.
 pub(in crate::projection) fn live_reductions(
-    history: &LiquidityHistory,
-    timeline: &BarTimeline,
+    (history, timeline): (&LiquidityHistory, &BarTimeline),
     prices: PriceWindow,
-    settled: &SettledProjection,
+    (settled, handed): (&SettledProjection, &HandedReductions),
     coverage: &[CoverageSegment],
     from_ms: i64,
 ) -> Vec<LiquidityEvent> {
-    let mut events = settled.live_events.since(from_ms);
+    let mut events = handed.since(from_ms);
     let (Some(through_ms), Some((_, end_ms)), true) = (
         settled.live_events_through_ms,
         timeline.timestamp_range(),
@@ -328,10 +329,9 @@ pub(in crate::projection) fn match_native(
         None => (&[][..], inputs.live_from_ms, &no_share),
     };
     let mut fresh = live_reductions(
-        inputs.history,
-        inputs.timeline,
+        (inputs.history, inputs.timeline),
         inputs.prices,
-        inputs.settled,
+        (inputs.settled, &inputs.settled.live_events),
         inputs.coverage,
         from_ms,
     );
