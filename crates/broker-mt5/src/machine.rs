@@ -31,7 +31,8 @@ use quantick_trading::reconcile::{
 };
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
-    OrderIntent, OrderRole, Position, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+    OrderIntent, OrderRole, POSITION_UNKNOWN, Position, RejectReason, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use rust_decimal::Decimal;
 
@@ -472,6 +473,7 @@ impl BrokerCore {
     #[must_use]
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
+            .or_else(|| self.position_unknown().then_some(POSITION_UNKNOWN))
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
             .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
@@ -638,6 +640,9 @@ impl BrokerCore {
     }
 
     fn change_position_stops(&mut self, bracket: Bracket) -> Vec<VenueEvent> {
+        if self.position_unknown() {
+            return Self::blocked(POSITION_UNKNOWN);
+        }
         let (Some(position), Some(ticket)) = (self.book.position_mut(), self.position_ticket)
         else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
@@ -697,6 +702,10 @@ impl BrokerCore {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
+        if self.position_unknown() {
+            // It has no size to close by; a flatten needs none.
+            return Self::blocked(POSITION_UNKNOWN);
+        }
         let (Some(open), Some(ticket)) = (self.book.position(), self.position_ticket) else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
@@ -743,10 +752,7 @@ impl BrokerCore {
             self.exit_takes_orders();
             return events;
         }
-        if self.book.position().is_some() {
-            return self.close(CloseAmount::All);
-        }
-        self.say_if_changing()
+        self.close_whatever_is_open()
     }
 
     /// Latch the kill switch here at once and ask the bridge to latch its own. The bridge
@@ -793,7 +799,7 @@ impl BrokerCore {
     fn left_open(&self) -> VenueEvent {
         VenueEvent::Notice(VenueNotice::ResetLeftOpen {
             working: self.working.len(),
-            position: self.book.position().is_some(),
+            position: self.may_be_open(),
         })
     }
 
@@ -968,6 +974,17 @@ impl BrokerCore {
     #[must_use]
     pub fn mark_timestamp_ms(&self) -> Option<i64> {
         self.mark.price.map(|_| self.mark.ms)
+    }
+
+    /// Whether the last state listed an own position that did not read: its
+    /// ticket is known and nothing else of it.
+    #[must_use]
+    pub fn position_unknown(&self) -> bool {
+        self.position_ticket.is_some() && self.book.position().is_none()
+    }
+
+    fn may_be_open(&self) -> bool {
+        self.book.position().is_some() || self.position_unknown()
     }
 
     /// The position and the round trips booked from the broker's deals.

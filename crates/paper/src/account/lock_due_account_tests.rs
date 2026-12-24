@@ -143,3 +143,31 @@ fn a_close_due_waits_for_the_position_when_only_an_order_is_listed() {
         assert_eq!(script.borrow().flattens, 1);
     }
 }
+
+/// Back with a position line that does not read: the close goes out, and is
+/// not taken as done until the broker says what is open.
+#[test]
+fn a_close_due_goes_out_and_is_not_done_while_the_position_does_not_read() {
+    let dir = ScratchDir::new("account-lock-due-position-unknown");
+    let (mut account, _lock, script) = fired_in_an_outage(&dir);
+    {
+        let mut script = script.borrow_mut();
+        script.position_unknown = true;
+        (script.link, script.silent) = (None, false);
+    }
+    let said: Vec<_> = (1..40).flat_map(|at| second(&mut account, at)).collect();
+    let titles: Vec<_> = said.iter().map(|said| said.title.as_str()).collect();
+    assert_eq!(
+        titles,
+        [
+            "REAL: the lock tried to close LOCKX",
+            "REAL: close of LOCKX not confirmed"
+        ]
+    );
+    assert_eq!(script.borrow().flattens, 1);
+    script.borrow_mut().position_unknown = false;
+    let said: Vec<_> = (40..50).flat_map(|at| second(&mut account, at)).collect();
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert_eq!(said[0].title, "REAL: LOCKX is closed");
+    assert_eq!(script.borrow().flattens, 1, "never a second");
+}

@@ -186,7 +186,8 @@ impl Venues {
         let venue = &broker.venue;
         let orders =
             !venue.working_orders().is_empty() || venue.in_flight() > venue.closes_in_flight();
-        if venue.is_read() || venue.position().is_some() || orders {
+        let open = venue.position().is_some() || venue.position_unknown();
+        if venue.is_read() || open || orders {
             return None;
         }
         if broker.held {
@@ -376,6 +377,10 @@ impl TradingVenue for Guarded {
 
     fn book(&self) -> &Book {
         self.venue.book()
+    }
+
+    fn position_unknown(&self) -> bool {
+        self.venue.position_unknown()
     }
 
     fn working_orders(&self) -> &[Order] {
@@ -582,7 +587,9 @@ impl PaperAccount {
         }
         let (open, wait) = if broker.venue.position().is_some() {
             ("has an open position", "close it first")
-        } else if broker.venue.is_idle() && !broker.exposed.is_empty() {
+        } else if broker.venue.position_unknown()
+            || (broker.venue.is_idle() && !broker.exposed.is_empty())
+        {
             ("may have an open position", "close it first")
         } else if broker.venue.is_idle() {
             ("has a result not read yet", "wait for it")
@@ -764,9 +771,12 @@ impl PaperAccount {
     }
 
     /// The chip every position surface leads with, in the route's word:
-    /// `SIM LONG 2`, `REAL SHORT 1`; `None` while flat.
+    /// `SIM LONG 2`, `REAL SHORT 1`, `REAL POSITION UNKNOWN`; `None` while flat.
     #[must_use]
     pub fn position_chip(&self) -> Option<String> {
+        if self.venue().position_unknown() {
+            return Some(format!("{} POSITION UNKNOWN", self.route_kind().word()));
+        }
         let position = self.venue().position()?;
         let side = crate::format::position_word(position.side);
         let quantity = crate::format::fmt_decimal(position.quantity);

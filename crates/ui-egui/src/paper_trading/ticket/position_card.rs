@@ -22,7 +22,8 @@ use quantick_paper::desk::ticket::offset_price;
 /// The snapshot the card paints from: the position, if any, and the few
 /// account and ticket readings its rows need.
 pub(super) struct PositionCard<'a> {
-    /// The chip the card leads with, the HUD's own: `SIM LONG 2`.
+    /// The chip the card leads with, the HUD's own: `SIM LONG 2`; empty while
+    /// flat, and with no `position` it says why that is not known.
     pub chip: String,
     pub position: Option<&'a Position>,
     pub mark: Option<Decimal>,
@@ -43,7 +44,8 @@ pub(super) struct PositionCard<'a> {
 
 impl PositionCard<'_> {
     /// A one-row FLAT card while flat (with the session's realized points),
-    /// the full card while a position is open — identity, brackets with
+    /// the same row with a Flatten while the position is not known, the full
+    /// card while a position is open — identity, brackets with
     /// their P&L, the R:R read, and the actions.
     ///
     /// A bracket edit is returned before the action rows are drawn, exactly
@@ -65,11 +67,16 @@ impl PositionCard<'_> {
 
     fn flat_row(&self, ui: &mut egui::Ui) -> Option<TradeCommand> {
         let palette = theme::get(ui.ctx());
-        ui.label(
-            egui::RichText::new("FLAT")
-                .monospace()
-                .color(palette.text_muted()),
-        );
+        let known = self.chip.is_empty();
+        let (word, ink) = if known {
+            ("FLAT", palette.text_muted())
+        } else {
+            (self.chip.as_str(), palette.warn())
+        };
+        ui.label(egui::RichText::new(word).monospace().color(ink));
+        if !known && ui.button("Flatten all").clicked() {
+            return Some(TradeCommand::Flatten);
+        }
         ui.label(financial_text(
             &palette,
             &self.realized_text,

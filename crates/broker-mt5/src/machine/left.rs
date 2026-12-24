@@ -62,7 +62,7 @@ impl BrokerCore {
             closing: self.closing.clone(),
             close_tickets: self.close_tickets.clone(),
             held: self.recon.held.clone(),
-            open: self.book.position().is_some()
+            open: self.may_be_open()
                 || !(self.working.is_empty() && self.entries.is_empty() && self.closing.is_empty()),
             net,
             asked: net,
@@ -106,6 +106,7 @@ impl BrokerCore {
             .any(|r| matches!(&r.pending, Pending::Close { of, .. } if of.as_ref() == Some(&key)));
         let settled = match self.left.get(&key) {
             Some(view) => all_filled(&view.closing) && view.net == view.booked,
+            None if symbol == self.config.symbol && self.position_unknown() => false,
             None if symbol != self.config.symbol || !self.deals.baselined => true,
             None => all_filled(&self.closing) && net_of(self.book.position()) == self.recon.booked,
         };

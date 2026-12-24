@@ -14,7 +14,7 @@ use quantick_trading::broker::HaltedAccount;
 use quantick_trading::reconcile::{Mismatch, ORDER_IN_DOUBT};
 use quantick_trading::{
     AccountFacts, Book, Bracket, BracketTarget, BrokerVenue, CloseAmount, LinkState, MarginMode,
-    Order, OrderId, OrderIntent, RejectReason, TradingVenue, VenueEvent,
+    Order, OrderId, OrderIntent, POSITION_UNKNOWN, RejectReason, TradingVenue, VenueEvent,
 };
 use rust_decimal::Decimal;
 
@@ -60,6 +60,8 @@ pub struct Script {
     pub exit_waits: bool,
     /// The account named has nothing open: another login than the fills'.
     pub flat: bool,
+    /// The position is listed, but its line does not read.
+    pub position_unknown: bool,
     /// The account named was not read yet.
     pub unread: bool,
     /// The other symbols the account has something open on.
@@ -109,6 +111,11 @@ impl TradingVenue for FakeBroker {
         self.sim.cancel(id)
     }
     fn close(&mut self, amount: CloseAmount) -> Vec<VenueEvent> {
+        if self.position_unknown() {
+            return vec![VenueEvent::Rejected(RejectReason::Blocked(
+                POSITION_UNKNOWN,
+            ))];
+        }
         self.sim.close(amount)
     }
     fn flatten(&mut self) -> Vec<VenueEvent> {
@@ -155,10 +162,13 @@ impl TradingVenue for FakeBroker {
     }
     fn book(&self) -> &Book {
         let script = self.script.borrow();
-        if script.logged_out || script.flat {
+        if script.logged_out || script.flat || script.position_unknown {
             return &self.nothing;
         }
         self.sim.book()
+    }
+    fn position_unknown(&self) -> bool {
+        self.script.borrow().position_unknown
     }
     fn working_orders(&self) -> &[Order] {
         self.sim.working_orders()
@@ -216,6 +226,9 @@ impl BrokerVenue for FakeBroker {
         self.script.borrow().link.unwrap_or(LinkState::Up)
     }
     fn entry_block(&self) -> Option<&'static str> {
+        if self.position_unknown() {
+            return Some(POSITION_UNKNOWN);
+        }
         let report = self.reconcile();
         let here = |m: &Mismatch| m.is_doubt() && m.symbol == self.symbol;
         let doubted = report.unacked().any(here);

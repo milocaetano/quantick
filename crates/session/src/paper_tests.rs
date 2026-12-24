@@ -12,7 +12,7 @@ use quantick_engine::{Side, Trade};
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
 use quantick_strategy::runner::StrategyPort;
-use quantick_trading::{Command, OrderId, RejectReason, TradeMode, VenueEvent};
+use quantick_trading::{Command, OrderId, POSITION_UNKNOWN, RejectReason, TradeMode, VenueEvent};
 use rust_decimal::Decimal;
 
 use crate::paper::{CaptureHooks, TabPaper, TradeCommand};
@@ -391,4 +391,28 @@ fn no_command_is_silent_before_the_broker_is_read() {
         );
         assert!(paper.take_toast().is_some(), "{command:?}");
     }
+}
+
+/// A listed position that does not read is not "flat": what needs its side or
+/// size is refused in those words, and a flatten goes out.
+#[test]
+fn a_position_that_does_not_read_is_refused_by_name_and_flattened() {
+    let (venue, script) = fake_broker::broker(TradeMode::Real);
+    script.borrow_mut().position_unknown = true;
+    let mut paper = flat();
+    paper.account.attach_broker(venue);
+    for command in [
+        TradeCommand::protect_leg(true, None),
+        TradeCommand::ClosePartial {
+            quantity: Decimal::ONE,
+        },
+        TradeCommand::Close,
+        TradeCommand::Reverse,
+    ] {
+        let _ = paper.execute(command.clone());
+        let toast = paper.take_toast().unwrap_or_default();
+        assert!(toast.contains(POSITION_UNKNOWN), "{command:?}: {toast}");
+    }
+    let _ = paper.execute(TradeCommand::Flatten);
+    assert_eq!(script.borrow().flattens, 1);
 }

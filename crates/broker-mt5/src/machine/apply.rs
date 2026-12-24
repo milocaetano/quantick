@@ -370,10 +370,11 @@ impl BrokerCore {
             news.retain(|deal| self.deals.seen.insert(deal.ticket));
             self.apply_deals(&news, &mut events);
         } else if baseline {
-            self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
             // History, but for an exit sent before this read.
             let mut news: Vec<_> = state.deals.iter().collect();
-            news.retain(|deal| self.close_tickets.contains(&deal.order));
+            news.retain(|deal| {
+                self.deals.seen.insert(deal.ticket) && self.close_tickets.contains(&deal.order)
+            });
             self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
@@ -392,7 +393,10 @@ impl BrokerCore {
                 }
             }
         }
-        if baseline {
+        if baseline && self.position_unknown() {
+            // Nothing to start from: the first state that reads is the baseline.
+            self.deals.baselined = false;
+        } else if baseline {
             self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
@@ -437,7 +441,8 @@ impl BrokerCore {
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
         let idle = !in_flight && self.entries.is_empty() && self.closing.values().all(|c| c.filled);
-        self.recon.paused = !(self.has_state && idle && !self.account_unread());
+        let read = !self.account_unread() && !self.position_unknown();
+        self.recon.paused = !(self.has_state && idle && read);
         if self.recon.paused {
             // Two transients either side of a skip are not one that persists.
             self.recon.persisting = Persisting::default();
@@ -544,13 +549,16 @@ impl BrokerCore {
     }
 
     pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
-        let mut own = None;
+        let (mut own, mut unread) = (None, None);
         for line in lines {
             let (Some(side), Some(quantity), Some(avg_price)) = (
                 wire::side(&line.side),
                 wire::decimal(&line.volume),
                 wire::decimal(&line.price_open),
             ) else {
+                // One rule for all three: without the price it has no result
+                // and no stop to judge either.
+                unread = unread.or((line.magic == self.config.magic).then_some(line.ticket));
                 continue;
             };
             if line.magic == self.config.magic {
@@ -565,13 +573,16 @@ impl BrokerCore {
                 });
             }
         }
-        let Some((line, side, quantity, avg_price)) = own else {
+        let was_unknown = self.position_unknown();
+        let Some((line, side, quantity, avg_price)) = own.filter(|_| unread.is_none()) else {
             self.book.set_position(None);
-            self.position_ticket = None;
+            self.position_ticket = unread;
             self.stops_pending = false;
             return;
         };
-        let previous = self.book.take_position().filter(|open| open.side == side);
+        // Read again, it opened when the deals say it did.
+        let made = self.recon.made.clone().filter(|_| was_unknown);
+        let previous = (self.book.take_position().or(made)).filter(|open| open.side == side);
         let mut position = Position {
             side,
             quantity,
@@ -764,13 +775,16 @@ impl BrokerCore {
                 // A close the broker accepted and then dropped, in whole or
                 // in part: that much of the position is still open, and the
                 // trader has to know.
+                let unfilled = if exit::is_whole(unfilled) {
+                    "some of it".to_owned()
+                } else {
+                    unfilled.normalize().to_string()
+                };
                 events.push(VenueEvent::Rejected(RejectReason::Venue {
                     code: None,
                     message: VenueText::new(&format!(
-                        "close order {} ended {} with {} unfilled",
-                        line.ticket,
-                        line.state,
-                        unfilled.normalize()
+                        "close order {} ended {} with {unfilled} unfilled",
+                        line.ticket, line.state,
                     )),
                     request: Some(VenueRequest::Close),
                 }));
@@ -795,10 +809,11 @@ impl BrokerCore {
         if news.is_empty() {
             return;
         }
+        let unknown = self.position_unknown();
         let (shown, made) = (self.book.take_position(), self.recon.made.take());
         let agree = matches!((&shown, &made), (Some(shown), Some(made)) if shown.side == made.side);
         let mut last = Shown {
-            dropped: shown.is_none(),
+            dropped: shown.is_none() && !unknown,
             position: shown,
         };
         self.book.set_position(match (&last.position, made) {

@@ -70,5 +70,5 @@ pub use order::{
 pub use origin::TradeOrigin;
 pub use position::{Book, ClosedTrade, Position, signed_points};
 pub use positions::{ClosedPosition, Positions, Tally};
-pub use venue::TradingVenue;
+pub use venue::{POSITION_UNKNOWN, TradingVenue};
 pub use wire::{ActionEntryKind, ActionSide};

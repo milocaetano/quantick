@@ -10,7 +10,8 @@ use quantick_paper::PaperAccount;
 use quantick_paper::desk::PositionActions;
 use quantick_paper::format::PositionSummary;
 use quantick_trading::{
-    ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, VenueEvent,
+    ActionEntryKind, ActionSide, Bracket, EntryKind, OrderId, OrderIntent, POSITION_UNKNOWN,
+    VenueEvent,
 };
 use rust_decimal::Decimal;
 use schemars::JsonSchema;
@@ -309,7 +310,11 @@ impl TryFrom<(ProtectInput, &PaperAccount)> for TradeCommand {
 
     fn try_from((input, account): (ProtectInput, &PaperAccount)) -> Result<Self, SessionError> {
         let Some(position) = account.venue().position() else {
-            return Err(SessionError::input(NOTHING_TO_PROTECT));
+            return Err(SessionError::input(if account.venue().position_unknown() {
+                POSITION_UNKNOWN
+            } else {
+                NOTHING_TO_PROTECT
+            }));
         };
         let names_stop = input.stop_loss.is_some() || input.breakeven;
         if !names_stop && input.take_profit.is_none() {

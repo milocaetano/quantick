@@ -7,7 +7,7 @@ use rust_decimal::Decimal;
 
 use quantick_engine::display::display_decimal;
 use quantick_trading::reconcile::{ACCOUNT_UNREAD, Mismatch, MismatchKind};
-use quantick_trading::{AccountFacts, BrokerVenue, LinkState};
+use quantick_trading::{AccountFacts, BrokerVenue, LinkState, POSITION_UNKNOWN};
 use quantick_workspace::dock::DockTab;
 
 use super::desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
@@ -340,6 +340,7 @@ impl BrokerDesk {
             ),
         };
         let exit_waits = venue.is_some_and(BrokerVenue::exit_waits);
+        let unknown = venue.is_some_and(|venue| venue.position_unknown());
         let halt = venue.and_then(|venue| venue.kill_bridge().note);
         let status = match reconnecting {
             Some(since) => Some(reconnecting_status(since, now_ms)),
@@ -391,7 +392,8 @@ impl BrokerDesk {
                 let exit = exit_waits.then(|| format!("{EXIT_LEAD} {EXIT_WAITS_FOR}"));
                 let first = open.or(unread);
                 let rest = first.or(exit).or(elsewhere);
-                let lines: Vec<_> = halt.into_iter().chain(rest).collect();
+                let unknown = unknown.then(|| POSITION_UNKNOWN.to_owned());
+                let lines: Vec<_> = halt.into_iter().chain(unknown).chain(rest).collect();
                 (!lines.is_empty()).then(|| (lines.join("; "), ack))
             }),
         }
@@ -534,8 +536,9 @@ fn real_facts(venue: Option<&dyn BrokerVenue>, ticket: &TicketFacts) -> Vec<Stri
     if let Some(quantity) = ticket.quantity {
         instrument.push_str(&format!(" · qty {}", display_decimal(quantity)));
     }
+    let unknown = venue.is_some_and(|venue| venue.position_unknown());
     let own = venue.and_then(|venue| venue.position()).map_or_else(
-        || "flat".to_owned(),
+        || if unknown { "unknown" } else { "flat" }.to_owned(),
         |position| {
             format!(
                 "{} {}",

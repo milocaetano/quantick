@@ -24,6 +24,15 @@ use rust_decimal::Decimal;
 use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS, accepted};
 use crate::wire::{KILL_HALTED, OrderLine, Reply, Request};
 
+/// The volume of a flatten of a position that could not be read: more than
+/// any position holds. The bridge closes what is open on the ticket, no more.
+const WHOLE: Decimal = Decimal::from_parts(0, 0, 1_000, false, 0);
+
+/// Whether `left` is of a [`WHOLE`] close, some of it filled or not.
+pub(super) fn is_whole(left: Decimal) -> bool {
+    left > Decimal::from(u64::MAX)
+}
+
 /// What is left of an exit. See the module doc.
 #[derive(Debug, Default)]
 pub(super) struct WaitingExit {
@@ -149,7 +158,7 @@ impl BrokerCore {
             open.quantity
         };
         (self.unsettled())
-            .filter(|sent| sent.side != open.side)
+            .filter(|sent| sent.side != open.side || is_whole(sent.left))
             .fold(held, |free, sent| free.saturating_sub(sent.left))
     }
 
@@ -250,7 +259,7 @@ impl BrokerCore {
     pub(super) fn say_dropped(&mut self) -> Option<VenueEvent> {
         self.write_block().is_none().then_some(())?;
         let said = self.loose.dropped.take()?;
-        (self.book.position().is_some()).then_some(VenueEvent::Notice(said))
+        self.may_be_open().then_some(VenueEvent::Notice(said))
     }
 
     /// Send the rest of a waiting exit, if it is time. After every line; only
@@ -264,6 +273,7 @@ impl BrokerCore {
         let in_reach = self.write_block().is_none();
         let quiet = in_reach && !watching && self.unsettled().next().is_none();
         let (reads, swept) = (self.state_reads, self.sweeps_here());
+        let (open, unknown) = (self.may_be_open(), self.position_unknown());
         let Some(exit) = &mut self.exit else {
             return Vec::new();
         };
@@ -283,7 +293,6 @@ impl BrokerCore {
         if !read || (exit.doubt && !read_again) {
             return Vec::new();
         }
-        let open = self.book.position().is_some();
         if open && swept {
             // The bridge's sweep closes it; if the latch is cleared first,
             // the exit is still here.
@@ -291,11 +300,30 @@ impl BrokerCore {
             exit.doubt = true;
             return Vec::new();
         }
+        if unknown && !exit.orders {
+            // A Close has no size now, as when it is pressed.
+            let mut events = Vec::new();
+            self.drop_exit(&mut events);
+            return events;
+        }
         self.exit = None;
-        if open {
-            self.close(CloseAmount::All)
-        } else {
-            self.say_if_changing()
+        self.close_whatever_is_open()
+    }
+
+    /// The close of a flatten once nothing is unsettled. A position that could
+    /// not be read is closed by its ticket alone.
+    pub(super) fn close_whatever_is_open(&mut self) -> Vec<VenueEvent> {
+        match self.position_ticket {
+            Some(ticket) if self.position_unknown() => {
+                // The side is for the record only: the bridge takes the
+                // position's own.
+                let short = self.recon.booked.is_sign_negative();
+                let side = if short { Side::Buy } else { Side::Sell };
+                self.send_close(ticket, side, WHOLE);
+                Vec::new()
+            }
+            _ if self.book.position().is_some() => self.close(CloseAmount::All),
+            _ => self.say_if_changing(),
         }
     }
 
@@ -351,7 +379,7 @@ impl BrokerCore {
 
     fn give_up_unticketed(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         let mut events = Vec::new();
-        let known_flat = self.account.is_some() && self.book.position().is_none();
+        let known_flat = self.account.is_some() && !self.may_be_open();
         for (request, side, volume, until) in std::mem::take(&mut self.loose.unticketed) {
             if now_ms < until {
                 (self.loose.unticketed).push((request, side, volume, until));
@@ -367,7 +395,7 @@ impl BrokerCore {
     /// and shows a position they do not explain. For [`STALE_AFTER_MS`] at
     /// most, however many such states follow each other.
     pub(super) fn note_torn(&mut self, new_deals: bool) {
-        if self.account.is_none() {
+        if self.account.is_none() || self.position_unknown() {
             self.torn = false;
             return;
         }

@@ -154,7 +154,8 @@ impl PaperAccount {
     /// read after that shows it done or failed; with no result for
     /// [`RESULT_WAIT_MS`] (twice that while only the state is missing),
     /// whatever symbol is watched, that is said. A terminal logged out reads
-    /// as holding nothing, so it decides nothing. It only
+    /// as holding nothing, so it decides nothing; nor does a position that did
+    /// not read. It only
     /// reads the venue and speaks; nothing here sends.
     pub(super) fn check_lock_close(&mut self, now_ms: i64) {
         let Some(broker) = self.broker() else {
@@ -168,6 +169,7 @@ impl PaperAccount {
         let quiet = close.symbol == self.symbol
             && broker.link_state() == LinkState::Up
             && broker.account().is_some()
+            && !broker.position_unknown()
             && broker.closes_in_flight() == 0;
         let wait_ms = RESULT_WAIT_MS * if quiet { 2 } else { 1 };
         let (reads, open) = (broker.state_reads(), broker.position().is_some());
@@ -248,11 +250,16 @@ impl PaperAccount {
                 ..
             }
         );
-        if close && self.position_summary().is_some() {
+        if close && self.may_be_open() {
             NOT_RESENT
         } else {
             ""
         }
+    }
+
+    /// Whether a position is open, or listed and not read.
+    fn may_be_open(&self) -> bool {
+        self.venue().position().is_some() || self.venue().position_unknown()
     }
 
     /// Tell the lock this account's open result, and flatten once when its
@@ -267,7 +274,7 @@ impl PaperAccount {
             route,
             asset: &asset,
         };
-        let held = route.is_broker() && self.position_summary().is_some();
+        let held = route.is_broker() && self.may_be_open();
         // Asked first: it is what notes that the link is down.
         let unread = route.is_broker() && self.unread(false);
         // Orders alone, before a new log-in is read, may hide a position.
