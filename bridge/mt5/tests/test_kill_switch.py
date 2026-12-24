@@ -606,6 +606,98 @@ def test_an_account_that_changes_while_the_lists_are_read_is_not_swept():
     check("the next look closes", closed(broker) == [77], broker.sent)
 
 
+def after_sends(broker, count, account):
+    """The terminal answers `account` once `count` more requests were sent."""
+    real, first, sent = broker.order_send, broker.account, len(broker.sent)
+
+    def counted(request):
+        result = real(request)
+        if len(broker.sent) == sent + count:
+            broker.account = account
+        return result
+
+    broker.order_send = counted
+    return first
+
+
+def a_halted_book(orders):
+    broker = FakeBroker()
+    broker.orders = [order(601 + n) for n in range(orders)]
+    broker.positions = [held(77), held(78, OTHER)]
+    s = latched_session(broker, None)
+    s.answer({"type": "halt", "id": "h-1", "accounts": [HERE]})
+    return broker, s
+
+
+def carried_out(broker):
+    """Everything sent so far has left the lists."""
+    broker.orders = [o for o in broker.orders if o.ticket not in what(broker)]
+    broker.positions = [p for p in broker.positions if p.ticket not in what(broker)]
+
+
+def what(broker):
+    return [t.get("position", t.get("order")) for t in broker.sent]
+
+
+def test_an_account_that_changes_between_two_sends_gets_none_of_the_rest():
+    for name, login, server in (("login", 7654321, "Broker-DEMO"), ("server", 1234567, "Broker-REAL")):
+        for orders, first_sent, rest in ((2, [601], [602, 78, 77]), (0, [77], [78])):
+            broker, s = a_halted_book(orders)
+            first = broker.account
+            another(broker, login, server)
+            there, broker.account = broker.account, first
+            after_sends(broker, 1, there)
+            s.pump()
+            again(s)
+            again(s)
+            check(f"nothing after the change: {name}", what(broker) == first_sent, broker.sent)
+            check("still halted", s.lines[-1]["halted"] is True, s.lines[-1])
+            broker.account = first
+            for _ in range(3):
+                carried_out(broker)
+                again(s)
+            check(f"back on its own it finishes: {name}", what(broker) == first_sent + rest, broker.sent)
+
+
+def test_an_account_not_read_between_two_sends_pauses_the_sweep():
+    for passes in (0, 1, 5):
+        for orders, first_sent, rest in ((2, [601], [602, 78, 77]), (0, [77], [78])):
+            broker, s = a_halted_book(orders)
+            first = after_sends(broker, 1, None)
+            s.pump()
+            for _ in range(passes):
+                again(s)
+            check("nothing on a guess", what(broker) == first_sent, broker.sent)
+            broker.account = first
+            for _ in range(3):
+                carried_out(broker)
+                again(s)
+            check(f"the rest goes by itself after {passes}", what(broker) == first_sent + rest, broker.sent)
+
+
+def test_a_close_sent_just_before_a_pause_is_not_sent_twice():
+    answers = {
+        "accepted and working": ns(retcode=10008, comment="placed", order=501, deal=0, volume=0.0, price=0.0),
+        "accepted without a ticket": ns(retcode=10009, comment="done", order=0, deal=0, volume=0.0, price=0.0),
+        "timed out": ns(retcode=10012, comment="timeout", order=0, deal=0, volume=0.0, price=0.0),
+        "no answer": None,
+    }
+    for name, answer in answers.items():
+        broker, s = a_halted_book(0)
+        broker.result = answer
+        first = after_sends(broker, 1, None)
+        s.pump()
+        broker.account = first
+        broker.orders = [order(501, kind=1)] if answer is not None and answer.order else []
+        again(s)
+        again(s)
+        check(f"77 once: {name}", what(broker) == [77, 78], broker.sent)
+        if name == "no answer":
+            s.kill.closing = {p: (t, at - kill_module.CLOSE_RESTING_S - 1) for p, (t, at) in s.kill.closing.items()}
+            again(s)
+            check("again once it is known to be open still", what(broker)[2:] == [77, 78], broker.sent)
+
+
 def test_a_file_that_cannot_be_replaced_keeps_the_halt_it_had():
     folder = a_folder()
     real = kill_module.os
