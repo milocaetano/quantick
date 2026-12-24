@@ -90,7 +90,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_rebuilds.get_mut().discard();
         self.tape_motion.get_mut().clear();
         self.published.frame = None;
+        self.published.trail_frame = None;
         self.published.past_tape = None;
+        self.tape_frame = None;
         self.worker.send(BookCommand::TapeEpoch(epoch));
     }
 

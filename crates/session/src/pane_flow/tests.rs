@@ -7,6 +7,7 @@ use quantick_orderflow::LaneView;
 mod asset_look_tests;
 mod controller_tests;
 mod pending_tests;
+mod side_memory_tests;
 mod sides_tests;
 
 #[test]

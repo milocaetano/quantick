@@ -26,6 +26,20 @@ impl BookWorker {
         Self::prepared::<quantick_backpressure::worker::test_threads::TestThreads>(symbol, progress)
     }
 
+    /// A worker that applies nothing, and the commands sent to it in order:
+    /// what a pane asks for, paint by paint.
+    pub fn recording_for_test() -> (Self, std::sync::mpsc::Receiver<BookCommand>) {
+        use super::{Arc, BOOK_COMMAND_QUEUE, BookPublication, Mutex, fold_parked, sync_channel};
+        use quantick_backpressure::worker::test_threads::TestThreads;
+        let (sender, sent) = sync_channel(BOOK_COMMAND_QUEUE);
+        let progress = WorkerProgress::on::<TestThreads>();
+        let worker = Self {
+            commands: progress.bind_merging(sender, fold_parked),
+            published: Arc::new(Mutex::new(BookPublication::initial())),
+        };
+        (worker, sent)
+    }
+
     /// Block until every command sent before this call has been applied and
     /// published. A flush the worker never acknowledged is this call's
     /// failure, named here.

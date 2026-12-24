@@ -37,6 +37,7 @@ mod doors;
 mod frame;
 mod outgoing;
 mod panel;
+mod sides;
 pub use panel::PanelEdit;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -163,8 +164,13 @@ macro_rules! orderflow_pane {
             /// The price axis the last depth pass painted the book on, so the
             /// pointer reads its rows where they were painted.
             pub(crate) painted_axis: std::cell::Cell<Option<(f64, f64)>>,
-            /// What the pane keeps on screen until its replacement is there.
+            /// What the candles' half keeps on screen until its replacement is there.
             pub(crate) kept: quantick_orderflow::kept_screen::KeptScreen,
+            /// The same for the tape's half, once it has a frame of its own.
+            pub(crate) kept_tape: quantick_orderflow::kept_screen::KeptTape,
+            /// The frame this paint draws the tape's half from, when the
+            /// candles' half is drawn from another.
+            pub(crate) tape_frame: Option<std::sync::Arc<VisibleOrderflow>>,
             /// Whether each side showed depth-only marks last frame.
             pub(crate) depth_only_zoom: quantick_chart::flow_scene::liquidity_events::DepthOnlyZoom,
             /// How far the best bid and ask lines have faded in.
@@ -226,6 +232,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             placed: Default::default(),
             painted_axis: Default::default(),
             kept: Default::default(),
+            kept_tape: Default::default(),
+            tape_frame: None,
             depth_only_zoom: Default::default(),
             bbo_fade: Default::default(),
             strip_glide: Default::default(),
@@ -251,7 +259,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         &self.look
     }
 
-    /// The frame the chart most recently painted ([`PaneTape::drawn`]).
+    /// The frame the chart most recently painted ([`PaneTape::drawn`]), the
+    /// candles' where the tape has one of its own.
     #[must_use]
     pub fn drawn_frame(&self) -> Option<&std::sync::Arc<VisibleOrderflow>> {
         let published = self.published.frame_of(LaneSide::Trail);
@@ -275,8 +284,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
 
     /// The rungs and scales of the last published volume-dots frame.
     pub fn dot_scale(&self) -> Option<&quantick_orderflow::DotScale> {
-        self.pane_tape
-            .frame()
+        (self.tape_frame.as_ref())
+            .or(self.pane_tape.frame())
             .or(self.published.frame.as_ref())?
             .volume_dots
             .as_ref()
@@ -622,6 +631,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.reset_flow_executions();
         self.kept
             .clear(quantick_orderflow::kept_screen::Cleared::AnotherMarket);
+        self.kept_tape = Default::default();
         self.tape_motion.get_mut().clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();

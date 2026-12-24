@@ -25,7 +25,7 @@ use quantick_orderflow::projection::{
 use quantick_orderflow::tape_view::TapeEnd;
 use quantick_orderflow::{LaneSide, LiveEdge};
 
-use super::{OrderflowPane, VisibleBarTimeline};
+use super::{OrderflowPane, VisibleBarTimeline, sides};
 
 impl<T: WorkerThreads> OrderflowPane<T> {
     /// Request projection of the visible bar slice for each side shown and
@@ -54,6 +54,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         if !self.config.any_layer_enabled() {
             self.kept.hide();
             self.outgoing = None;
+            self.tape_frame = None;
             return None;
         }
         self.sync_published();
@@ -95,18 +96,26 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         let shown = self.config.live_lane.shown_view();
         let tape = lane && shown.shows(LaneSide::Tape);
         let trail = !tape || shown.shows(LaneSide::Trail);
-        let side = if trail {
-            LaneSide::Trail
-        } else {
-            LaneSide::Tape
-        };
-        let painted = (self.kept).open_paint(ask, self.published.frame_of(side));
+        // The two sides ask for the same thing today.
+        let asked = [&request, &request];
+        let [candles, own] = self.open_sides(ask, [trail, tape], sides::alike(asked));
         marks.ended(FrameStage::Request, None);
-        let frame = self.complete_pending_frame(&request, painted.as_ref());
+        // The candles' last, whose overlay the pane's tape remembers as drawn.
+        let mut complete = |painted: Option<Arc<VisibleOrderflow>>| {
+            self.complete_pending_frame(&request, painted.as_ref())
+        };
+        // A tape off screen keeps its frame and paints none.
+        let own = own
+            .filter(|_| tape)
+            .and_then(|own| complete(Some(Arc::clone(&own))).or(Some(own)));
+        // The tape alone paints nothing of the candles'.
+        let alone = own.is_some() && !trail;
+        let frame = if alone { None } else { complete(candles) };
+        let on_tape = own.as_ref().or(frame.as_ref());
         let key = (
             self.tape_end.past_ms().unwrap_or(i64::MAX),
             self.tape_bounds().0,
-            frame.as_ref().map_or(0, |frame| frame.slot_count),
+            on_tape.map_or(0, |frame| frame.slot_count),
         );
         self.tape_motion.get_mut().open_frame(key);
         self.past_heat.get_mut().advance_frame();
@@ -117,10 +126,17 @@ impl<T: WorkerThreads> OrderflowPane<T> {
                 tape: tape.then_some(request),
             })));
         let live = self.tape_end.is_live();
-        frame.map(|frame| {
+        let on_clock = |frame: Arc<VisibleOrderflow>| {
             let edge = self.tape_edge(&frame).filter(|_| live);
             frame.on_clock(edge)
-        })
+        };
+        let (frame, own) = (frame.map(on_clock), own.map(on_clock));
+        self.tape_frame = own;
+        if alone {
+            self.tape_frame.clone()
+        } else {
+            frame
+        }
     }
 
     /// What the pane keeps beside the frame for the depth pass: the held

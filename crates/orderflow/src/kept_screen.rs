@@ -31,6 +31,9 @@ use crate::engine::VisibleOrderflow;
 use crate::projection::{HELD_CROSSFADE_FRAMES, HeatmapProjection, MarketTransform, PriceWindow};
 use crate::{AggressionPrimitive, DotScale, HeatmapCell};
 
+mod tape;
+pub use tape::KeptTape;
+
 /// The most frames kept. One stays only for bars no other holds, so a pan
 /// of overlapping frames keeps many screens.
 pub const KEPT_FRAMES: usize = 24;
@@ -209,6 +212,52 @@ struct Cut {
     tape: bool,
 }
 
+/// A frame, what a paint showed of it, and the frame cut to that.
+type CutFrame = (Arc<VisibleOrderflow>, Cut, Arc<VisibleOrderflow>);
+
+/// `frame` with its first bar on the slot `base` names, cut to what `cut` can
+/// show of it, or as `last` already cut it: with no such slot its bars are left
+/// out, and it stands past the last one, at `past`; without `tape` its prints go.
+fn cut_once(
+    last: &mut Option<CutFrame>,
+    frame: &Arc<VisibleOrderflow>,
+    (base, past): (Option<i64>, usize),
+    tape: bool,
+) -> Arc<VisibleOrderflow> {
+    let named = match base {
+        Some(base) => usize::try_from(base).ok(),
+        // A frame with no bar to name it is painted where it was built.
+        None => (lasting(&frame.opens).next().is_none()).then_some(frame.first_bar_index),
+    };
+    let cut = Cut {
+        first_slot: named.unwrap_or(past),
+        bars: named.is_some(),
+        tape,
+    };
+    if cut.bars && cut.tape && cut.first_slot == frame.first_bar_index {
+        return Arc::clone(frame);
+    }
+    if let Some((of, how, shown)) = last
+        && Arc::ptr_eq(of, frame)
+        && *how == cut
+    {
+        return Arc::clone(shown);
+    }
+    let mut shown = VisibleOrderflow {
+        first_bar_index: cut.first_slot,
+        ..VisibleOrderflow::clone(frame)
+    };
+    if !cut.bars {
+        shown = without_bars(&shown);
+    }
+    if !cut.tape {
+        shown = without_tape(&shown);
+    }
+    let shown = Arc::new(shown);
+    *last = Some((Arc::clone(frame), cut, Arc::clone(&shown)));
+    shown
+}
+
 /// See the module docs.
 #[derive(Default)]
 pub struct KeptScreen {
@@ -226,7 +275,7 @@ pub struct KeptScreen {
     /// The bars or the frames changed since the pictures were named.
     stale: bool,
     /// The newest frame, cut once to what this paint can show of it.
-    cut: Option<(Arc<VisibleOrderflow>, Cut, Arc<VisibleOrderflow>)>,
+    cut: Option<CutFrame>,
 }
 
 /// What names a bubble from one frame to the next: the prints it stands for
@@ -561,38 +610,14 @@ impl KeptScreen {
         }
         self.advance(ask.axis);
         let Kept { frame, base, .. } = self.frames.first()?;
-        let named = match *base {
-            Some(base) => usize::try_from(base).ok(),
-            // A frame with no bar to name it is painted where it was built.
-            None => (lasting(&frame.opens).next().is_none()).then_some(frame.first_bar_index),
-        };
-        let cut = Cut {
-            first_slot: named.unwrap_or(self.first_slot + self.opens.len()),
-            bars: named.is_some(),
-            tape: published.is_some(),
-        };
-        if cut.bars && cut.tape && cut.first_slot == frame.first_bar_index {
-            return Some(Arc::clone(frame));
-        }
-        if let Some((of, how, shown)) = &self.cut
-            && Arc::ptr_eq(of, frame)
-            && *how == cut
-        {
-            return Some(Arc::clone(shown));
-        }
-        let mut shown = VisibleOrderflow {
-            first_bar_index: cut.first_slot,
-            ..VisibleOrderflow::clone(frame)
-        };
-        if !cut.bars {
-            shown = without_bars(&shown);
-        }
-        if !cut.tape {
-            shown = without_tape(&shown);
-        }
-        let shown = Arc::new(shown);
-        self.cut = Some((Arc::clone(frame), cut, Arc::clone(&shown)));
-        Some(shown)
+        let at = (*base, self.first_slot + self.opens.len());
+        Some(cut_once(&mut self.cut, frame, at, published.is_some()))
+    }
+
+    /// The newest frame kept, whole.
+    #[must_use]
+    pub fn newest(&self) -> Option<&Arc<VisibleOrderflow>> {
+        self.frames.first().map(|kept| &kept.frame)
     }
 
     /// The pane paints no flow layer: nothing is fading on it.
