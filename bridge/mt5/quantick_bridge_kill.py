@@ -165,12 +165,12 @@ class KillSwitch:
         if not self.latched or kind not in ("submit", "modify", "sltp"):
             return None
         if kind == "submit":
-            return f"{HALTED}: the kill switch is latched; no new entries until it is resumed"
+            return f"{HALTED}: the kill switch is latched; no new entries until it is resumed - not executed"
         if kind == "modify":
             found = terminal.orders_get(ticket=trade["order"])
             current = found[0] if found else None
             if current is not None and float(trade["price"]) != float(current.price_open):
-                return f"{HALTED}: the kill switch is latched; an order's price may not move"
+                return f"{HALTED}: the kill switch is latched; an order's price may not move - not executed"
         else:
             found = terminal.positions_get(ticket=trade["position"])
             current = found[0] if found else None
@@ -179,7 +179,7 @@ class KillSwitch:
         if held > 0.0 and wanted != held and (
             wanted == 0.0 or long is None or (long and wanted < held) or (not long and wanted > held)
         ):
-            return f"{HALTED}: the kill switch is latched; a stop may only move toward the price"
+            return f"{HALTED}: the kill switch is latched; a stop may only move toward the price - not executed"
         return None
 
     def sweep(self, terminal) -> None:
