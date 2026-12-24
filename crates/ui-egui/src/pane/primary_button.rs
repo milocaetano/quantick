@@ -16,14 +16,14 @@ use crate::drawings::{Drawings, egui_rect, pos, px};
 use crate::indicators::{pane_disclosure_rect, pane_header_rect};
 use crate::paper_trading::{ChartInput, paint_ctx::point};
 use crate::plot_area::PlotAreas;
-use crate::scene_painter::flow_rect;
+use crate::scene_painter::{EguiRect as _, flow_rect};
 use crate::toolrail::Tool;
 
 use super::{PaneChrome, SharedPointer};
 use quantick_chart::price_tag::in_closed_grab;
 use quantick_chart_interaction::paper_press::{PanePointer, wheel_travel};
 use quantick_drawings::gesture::DrawingProjection;
-use quantick_session::trade_scene;
+use quantick_session::{paper::order_tag_band, trade_scene};
 use quantick_ui_model::pane::PANE_DIVIDER_HANDLE_PX;
 
 /// What the paper arbitration reads off the pane: the projection its handles
@@ -69,11 +69,10 @@ impl PaperArbitration<'_> {
         } = pointer;
         let (pointer_position, drawing_area) = (pointer_position.map(pos), egui_rect(drawing_area));
         // The aim, armed click and line grab live on the whole plot, tape lane
-        // included; tags anchor in `tag_band`, clear of a closed axis's tags.
+        // included; tags anchor in `order_tag_band`, clear of a closed axis's tags.
         let aim_area = areas.chart;
-        let right = (self.scale.as_ref()).map(|scale| scale.clear_right(flow_rect(aim_area)));
-        let plot = aim_area.with_max_x(right.unwrap_or(aim_area.right()));
-        let tags = crate::paper_trading::paint_ctx::tag_band(drawing_area.intersect(plot), plot);
+        let candles = flow_rect(drawing_area);
+        let tags = order_tag_band(candles, flow_rect(aim_area), self.scale.as_ref()).egui();
         // Order lines take the pointer before the drawings: they sit higher in
         // the draw stack. Not while a drawing tool is armed: a click meant to
         // drop an anchor must not also cancel the order under it.

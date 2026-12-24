@@ -45,7 +45,7 @@ use quantick_orderflow::frame_stages::{FrameStage, StageMarks as _};
 use quantick_orderflow::projection::TapeHorizontalGeometry;
 use quantick_orderflow::{LaneSide, LaneView, reserved_span_ms};
 use quantick_session::pane_stack::TabPane as _;
-use quantick_session::trade_scene;
+use quantick_session::{paper::order_tag_band, trade_scene};
 use quantick_stores::config::FeedCapabilities;
 
 use super::draw_frame::{AxisChips, DrawFrame};
@@ -735,16 +735,14 @@ impl ChartPane {
         let drawing = chrome.toolrail.tool().drawing_tool().is_some();
         // This pane's own aim stands on the axis it was priced on, the rest on the gutter's.
         let lines = scales[self.axis_side() as usize];
-        let plot = chart_rect.with_max_x(lines.clear_right(flow_rect(chart_rect)));
-        let tag_right =
-            crate::paper_trading::paint_ctx::tag_band(candles.intersect(plot), plot).right();
+        let band = order_tag_band(flow_rect(candles), flow_rect(chart_rect), Some(&lines));
         let aim = (chrome.paper.desk.gesture.cmd_preview).filter(|_| chrome.paper_takes_input);
         let aim_scale = aim.map_or(lines, |aim| scales[usize::from(aim.tape)]);
         self.layer_renderers.paper(&mut PaperPass {
             paper: chrome.paper,
             painter: frame.painter,
             rect: chart_rect,
-            tag_right,
+            tag_right: band.right,
             gutter,
             scale: lines,
             aim_scale,

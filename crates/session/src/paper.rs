@@ -21,9 +21,12 @@
 use std::borrow::{Borrow, BorrowMut};
 use std::collections::BTreeMap;
 
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::geometry::PriceScale;
 use quantick_engine::{Side, Trade};
 use quantick_paper::PaperAccount;
 use quantick_paper::account::{AccountEnv, TimelineReset};
+use quantick_paper::desk::geometry::{self, Bounds, Point};
 use quantick_paper::desk::{CmdTradingSettings, Desk, TradeBar};
 use quantick_paper::format::PositionSummary;
 use quantick_paper::risk_sizing::RiskState;
@@ -55,6 +58,26 @@ pub use wire::{
     PLACE_EVENT_KIND, PROTECT_EVENT_KIND, PlaceInput, PositionView, ProtectInput,
     REVERSE_EVENT_KIND, ReverseInput, TradeResult, WorkingOrderView,
 };
+
+/// The band the order tags, their ✕ and the bracket handles anchor in: the
+/// desk's own ([`geometry::tag_band`]), kept clear of the price tags that stand
+/// inside `plot` while the axis of `scale` is closed. Paint and press both ask
+/// this with the same `candles` and `plot`.
+#[must_use]
+pub fn order_tag_band(candles: FlowRect, plot: FlowRect, scale: Option<&PriceScale>) -> FlowRect {
+    let plot = plot.with_right(scale.map_or(plot.right, |scale| scale.clear_right(plot)));
+    let desk = |rect: FlowRect| {
+        let min = Point::new(rect.left, rect.top);
+        Bounds::from_min_max(min, Point::new(rect.right, rect.bottom))
+    };
+    let band = geometry::tag_band(desk(candles.intersect(plot)), desk(plot));
+    FlowRect {
+        left: band.left(),
+        top: band.top(),
+        right: band.right(),
+        bottom: band.bottom(),
+    }
+}
 
 /// What a rebuilt timeline says when it flattened a position.
 pub(crate) const RESET_POSITION_TOAST: &str =
