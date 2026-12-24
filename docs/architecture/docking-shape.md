@@ -75,6 +75,7 @@ The trader's own trades leave no row in a replay's trace (`ReplayTrace::AgentsOn
 - Hiding or locking every drawing, because `annotate.drawings.set_all` only shows or unlocks all.
 - Edits to one drawing from its bar, the manager or the rail, because the calls add journal rows a hand edit does not leave today.
 - A pane header's layer, view, window and bubble-size controls, which save the asset's settings by a different path from the calls.
+- A pane header's white or dark ground lamp, because its call would add a trace row to a hand press and flip the ground one frame later.
 - Reconnect and Reload in the feed notice. They run before the frame settles paper orders, and a call would run after.
 - Workspace rows, which open prompts and already journal as the hand through the same operations the calls use.
 - Adding a script from the indicator picker, opening a recorded file, undoing a drawing, and deleting a layout, which has no call because no policy admits a destructive one yet.
