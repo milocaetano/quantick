@@ -1,6 +1,6 @@
 //! Guard against module cycles inside a crate: a ban, like [`crate::size`].
 //!
-//! `CLAUDE.md` states the dependency rule one level up — `ui-egui` → `pine` →
+//! `CLAUDE.md` states the dependency rule one level up — `ui-egui` → `chart` →
 //! `indicators` → `engine`, never a reverse edge — and cargo enforces it,
 //! because a cycle between crates does not compile. Inside a crate nothing
 //! enforces anything: `paper_report` may import from `paper_trading` while

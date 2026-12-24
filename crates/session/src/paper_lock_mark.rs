@@ -24,8 +24,8 @@ use quantick_chart_interaction::pane_menu::{Entry, LockMarkFact, lock_mark_entri
 use quantick_drawings::{
     Align, Align2, FontSpec, MarkScene, MarkShape, Px, PxRect, Stroke, TextMetrics,
 };
+use quantick_engine::display::display_decimal;
 use quantick_paper::PaperAccount;
-use quantick_paper::format::fmt_decimal;
 use quantick_paper::trading_lock::{LockMarks, MarkDisplay};
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -181,15 +181,15 @@ fn heading(what: &str, marks: &LockMarks, kind: Kind) -> String {
         .iter()
         .filter_map(|side| price_of(side, kind))
         .collect();
-    let listed: Vec<String> = prices.iter().copied().map(fmt_decimal).collect();
+    let listed: Vec<String> = prices.iter().copied().map(display_decimal).collect();
     let away = prices
         .first()
         .map_or(Decimal::ZERO, |price| marks.distance(*price));
     format!(
         "{what} \u{b7} {} \u{b7} {} pts away with {}",
         listed.join(" / "),
-        fmt_decimal(away),
-        fmt_decimal(marks.quantity),
+        display_decimal(away),
+        display_decimal(marks.quantity),
     )
 }
 
@@ -249,12 +249,15 @@ fn paint(
 /// What the tag says: the mark, and while flat which entry it measures.
 fn tag_text(marks: &LockMarks, long: bool, kind: Kind) -> String {
     let mut text = match kind {
-        Kind::Lock => format!("day lock \u{b7} -{}", fmt_decimal(marks.limit_points)),
+        Kind::Lock => format!("day lock \u{b7} -{}", display_decimal(marks.limit_points)),
         Kind::BreakEven => "break-even \u{b7} day back to 0".to_owned(),
     };
     if !marks.position {
         let way = if long { "long" } else { "short" };
-        text.push_str(&format!(" \u{b7} if {way} {}", fmt_decimal(marks.quantity)));
+        text.push_str(&format!(
+            " \u{b7} if {way} {}",
+            display_decimal(marks.quantity)
+        ));
     }
     text
 }
@@ -360,7 +363,7 @@ impl Mark {
             }
         }
         if self.dashed || hovered {
-            let price = fmt_decimal(self.price);
+            let price = display_decimal(self.price);
             let font = FontSpec::monospace(LABEL_PX);
             if frame.scale.inside_tags().is_some() {
                 let left = axis_right - fonts.size(&price, font).x - 2.0 * PLATE_PAD_X_PX;

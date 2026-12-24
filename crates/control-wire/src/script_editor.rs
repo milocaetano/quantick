@@ -74,7 +74,7 @@ crate::define_capability! {
     spec: SCRIPT_EDITOR = {
         module: "indicator",
         title: "Read, copy and edit indicator source",
-        description: "List the script library (1..64 entries per page), open/read source by stable filename id, create a distinct persisted editable copy, replace the open copy's source, save, add a library identity to the focused chart, set a named numeric input on the open identity attached to the focused pane, inspect editor state or close. Numeric values use explicit int/float types (float values are canonical decimal strings) and must satisfy the current declaration bounds/options. Open/copy validates asynchronously without rewriting source. Close any settings dialog and wait for current source validation and chart declaration publication before a numeric edit; numeric_inputs is empty until ready. Built-in source is read-only. Source is limited to 256 KiB. Edits save and validate after 350 ms idle; valid edits reload existing attached instances, errors retain last-valid chart output. Inspect reports source, revision, dirty/compiling status, diagnostics and up to 64 committed numeric inputs for the open focused attachment. Saved explicit input overrides survive source edits; untouched defaults follow source live and after restart. Copy names use letters, digits, underscores or hyphens followed by .js or .pine. Existing names are refused, never overwritten.",
+        description: "List the script library (1..64 entries per page), open/read source by stable filename id, create a distinct persisted editable copy, replace the open copy's source, save, add a library identity to the focused chart, set a named numeric input on the open identity attached to the focused pane, inspect editor state or close. Numeric values use explicit int/float types (float values are canonical decimal strings) and must satisfy the current declaration bounds/options. Open/copy validates asynchronously without rewriting source. Close any settings dialog and wait for current source validation and chart declaration publication before a numeric edit; numeric_inputs is empty until ready. Built-in source is read-only. Source is limited to 256 KiB. Edits save and validate after 350 ms idle; valid edits reload existing attached instances, errors retain last-valid chart output. Inspect reports source, revision, dirty/compiling status, diagnostics and up to 64 committed numeric inputs for the open focused attachment. Saved explicit input overrides survive source edits; untouched defaults follow source live and after restart. Copy names use letters, digits, underscores or hyphens followed by .js. Existing names are refused, never overwritten.",
         permissions: &[
             COCKPIT_PERMISSION_ID,
             COCKPIT_LAYOUT_PERMISSION_ID,
@@ -96,7 +96,7 @@ crate::define_capability! {
     .replays(
         1,
         Expect::Moves,
-        r#"{"operation": {"action": "open", "id": "ema.pine"}}"#,
+        r#"{"operation": {"action": "open", "id": "ema.js"}}"#,
     )],
     documents: [
         ("indicator-library-editor-input-v1.schema.json", EditorInput),

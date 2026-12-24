@@ -23,15 +23,15 @@ struct FakeLibrary {
 impl FakeLibrary {
     fn new() -> Self {
         let doc = ScriptDocument {
-            id: "starter.pine".into(),
+            id: "starter.js".into(),
             title: "Starter".into(),
-            source: "plot(close)".into(),
+            source: "indicator('x');".into(),
             read_only: true,
         };
         Self {
             entries: vec![ScriptEntry {
                 name: doc.id.clone(),
-                origin: ScriptOrigin::Embedded("plot(close)"),
+                origin: ScriptOrigin::Embedded("indicator('x');"),
             }],
             documents: BTreeMap::from([(doc.id.clone(), doc)]),
         }
@@ -175,18 +175,18 @@ fn script_library_extension_contract() {
         library: FakeLibrary::new(),
         state: State::default(),
     };
-    assert_eq!(editor.library.list()[0].name, "starter.pine");
+    assert_eq!(editor.library.list()[0].name, "starter.js");
     let view = FakeView {
         actions: vec![
             ScriptEditorAction::Open {
-                id: "starter.pine".into(),
+                id: "starter.js".into(),
             },
             ScriptEditorAction::Copy {
-                id: "starter.pine".into(),
-                new_id: "copy.pine".into(),
+                id: "starter.js".into(),
+                new_id: "copy.js".into(),
             },
             ScriptEditorAction::ReplaceSource {
-                source: "plot(high)".into(),
+                source: "indicator('y');".into(),
             },
             ScriptEditorAction::Save,
         ],
@@ -207,14 +207,14 @@ fn script_library_extension_contract() {
         .unwrap();
     }
     assert_eq!(
-        editor.library.read("copy.pine").unwrap().source,
-        "plot(high)"
+        editor.library.read("copy.js").unwrap().source,
+        "indicator('y');"
     );
     assert_eq!(
-        editor.library.read("starter.pine").unwrap().source,
-        "plot(close)"
+        editor.library.read("starter.js").unwrap().source,
+        "indicator('x');"
     );
-    assert!(editor.library.read("starter.pine").unwrap().read_only);
+    assert!(editor.library.read("starter.js").unwrap().read_only);
     use quantick_ui_model::Model as _;
     let document = editor.state.editor().document.clone().unwrap();
     let revision = editor.state.editor().revision;
@@ -244,8 +244,8 @@ fn script_library_extension_contract_preserves_existing_behavior() {
     let original = ScriptLibraryPort::read(&library, &id).unwrap();
     assert_eq!(Some(Ok(original.source.clone())), library.read(0));
     assert!(original.read_only);
-    assert!(ScriptLibraryPort::read(&library, "missing.pine").is_err());
-    assert!(!library.copy(&id, "copy.pine").unwrap().read_only);
+    assert!(ScriptLibraryPort::read(&library, "missing.js").is_err());
+    assert!(!library.copy(&id, "copy.js").unwrap().read_only);
     assert!(library.save(&original).is_err());
     let mut surfaces = crate::surfaces::Surfaces::default();
     assert!(
@@ -281,5 +281,5 @@ fn script_library_extension_contract_preserves_existing_behavior() {
         surfaces.script_editor.model_state.editor().document,
         Some(original)
     );
-    assert!(dir.join("copy.pine").exists());
+    assert!(dir.join("copy.js").exists());
 }

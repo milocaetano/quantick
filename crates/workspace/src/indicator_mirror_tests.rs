@@ -172,7 +172,7 @@ fn saved_set_materialises_as_before() {
         },
         SavedIndicator {
             kind: SavedKind::Script {
-                name: "zigzag.pine".into(),
+                name: "zigzag.js".into(),
             },
             hidden: false,
             mouse_vertical_line: true,
@@ -242,12 +242,12 @@ fn a_reload_binds_a_whole_saved_set_or_the_declared_defaults() {
 #[test]
 fn a_script_entry_is_matched_by_its_library_name_alone() {
     let script = SavedKind::Script {
-        name: "zigzag.pine".into(),
+        name: "zigzag.js".into(),
     };
-    assert!(script.is_script("zigzag.pine"));
+    assert!(script.is_script("zigzag.js"));
     assert!(
         !script.is_script("zigzag"),
         "the stored name, extension included"
     );
-    assert!(!SavedKind::native("zigzag.pine").is_script("zigzag.pine"));
+    assert!(!SavedKind::native("zigzag.js").is_script("zigzag.js"));
 }

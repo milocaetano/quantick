@@ -103,9 +103,7 @@ fn bench_host(bars: &[Bar]) {
     }
     report("host preview (EMA+CVD)", previews, start.elapsed());
 
-    // Native full recompute: the host's own replay cost over the burst, not
-    // the scripted budget (10 scripts x 5000 bars <= 1.5 s), which
-    // `pine/benches/interp.rs` measures.
+    // Native full recompute: the host's own replay cost over the burst.
     let start = Instant::now();
     host.rebuild(bars, None);
     let elapsed = start.elapsed();

@@ -9,11 +9,11 @@
 //! since `SL -5` in a solid pill reads exactly like a live position's stop.
 
 use quantick_engine::Side;
+use quantick_engine::display::display_decimal;
 use quantick_trading::{BracketTarget, signed_points};
 use rust_decimal::Decimal;
 
 use crate::account::Leg;
-use crate::format::fmt_points;
 use crate::pnl::SymbolPnl;
 
 /// One protective leg, as its tag and line read it.
@@ -121,5 +121,5 @@ fn rr_ratio(paint: &LegPaint, dragged: Decimal) -> Option<String> {
     };
     let risk = entry.saturating_sub(stop).abs();
     let reward = target.saturating_sub(entry).abs();
-    (risk > Decimal::ZERO).then(|| fmt_points(reward / risk))
+    (risk > Decimal::ZERO).then(|| display_decimal(reward / risk))
 }

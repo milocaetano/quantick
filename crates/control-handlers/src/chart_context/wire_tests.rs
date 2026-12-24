@@ -34,12 +34,12 @@ fn a_native_names_every_input_and_fills_the_unsaved_with_defaults() {
 #[test]
 fn a_script_lists_its_values_in_order_without_names() {
     let script = SavedKind::Script {
-        name: "zigzag.pine".to_owned(),
+        name: "zigzag.js".to_owned(),
     };
     let inputs = vec![SavedInput::Int(5), SavedInput::Bool(true)];
     let read = indicators(vec![(9, saved(script, inputs), false)]);
     assert_eq!(read[0].kind, IndicatorKind::Script);
-    assert_eq!(read[0].id, "zigzag.pine");
+    assert_eq!(read[0].id, "zigzag.js");
     assert!(!read[0].loaded);
     assert!(read[0].inputs.iter().all(|input| input.name.is_none()));
     assert!(matches!(read[0].inputs[0].value, Value::Int(5)));

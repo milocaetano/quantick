@@ -330,9 +330,9 @@ fn three_twins(sets: [Vec<SavedIndicator>; 3]) -> (LayoutSession, [LayoutId; 3])
 /// The trader's WINZ26 tab, as his stored file holds it.
 fn winz26() -> [Vec<SavedIndicator>; 3] {
     [
-        vec![script("force_bar.pine"), native("native.cvd")],
-        vec![script("force_bar.pine")],
-        vec![script("force_bar.pine"), script("cvd.pine")],
+        vec![script("force_bar.js"), native("native.cvd")],
+        vec![script("force_bar.js")],
+        vec![script("force_bar.js"), script("cvd.js")],
     ]
 }
 
@@ -360,7 +360,7 @@ fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
         [flow; 3],
         "a tie"
     );
-    let force = vec![script("force_bar.pine"), native("native.cvd")];
+    let force = vec![script("force_bar.js"), native("native.cvd")];
     assert_eq!(session.book().get(flow).unwrap().indicators, force);
     assert!(session.book().get(twin).is_none() && session.book().get(other).is_none());
     // An edit reaches every pane on the copy it writes to.
@@ -397,8 +397,8 @@ fn panes_of_one_tab_on_one_strip_layout_always_share_a_set() {
 #[test]
 fn the_fullest_twin_survives_a_merge() {
     // The trader's Fluxo BTC tab: the context panes hold CVD, the flow pane not.
-    let fluxo = vec![script("force_bar.pine"), script("cvd.pine")];
-    let sets = [vec![script("force_bar.pine")], fluxo.clone(), fluxo.clone()];
+    let fluxo = vec![script("force_bar.js"), script("cvd.js")];
+    let sets = [vec![script("force_bar.js")], fluxo.clone(), fluxo.clone()];
     let (mut session, [_, survivor, _]) = three_twins(sets);
     let owned = session.own_copies([(10, 1), (10, 2), (10, 3)]);
     assert_eq!(owned.reshow, [1], "only the flow pane showed less");

@@ -53,6 +53,11 @@ pub(crate) fn venue_look(provider: Option<ProviderKind>) -> &'static str {
     }
 }
 
+/// Whether some venue's markets open on the shipped look `name`.
+pub(crate) fn is_venue_look(name: &str) -> bool {
+    [CRYPTO_LOOK, REGIONS_LOOK].contains(&name)
+}
+
 /// The settings `look` (one preset's table) asks for that nothing draws any
 /// more. Values that drew nothing before ask for nothing.
 fn removed_settings(look: &Value) -> Vec<&'static str> {
@@ -133,15 +138,16 @@ pub(crate) fn back_up(path: &Path, holds: impl Fn(&str) -> bool) -> Result<(), S
 }
 
 /// [`back_up`] once no copy was seen. Another program may have made it since
-/// and saved over `path`: a text that holds nothing removed is that save, not
-/// the original, and never takes the good copy's place.
+/// and saved over `path`. Each makes the copy before it saves, so a text read
+/// while there is still no copy is the original; any other may be a save and
+/// never takes the good copy's place.
 fn copy_aside(path: &Path, copy: &Path, holds: impl Fn(&str) -> bool) -> Result<(), StoreError> {
     let original = match std::fs::read(path) {
         Ok(original) => original,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
         Err(error) => return Err(StoreError::io(path.display().to_string(), error)),
     };
-    if !holds(&String::from_utf8_lossy(&original)) {
+    if copy.is_file() || !holds(&String::from_utf8_lossy(&original)) {
         return Ok(());
     }
     crate::atomic_write::atomic_write(copy, original).map_err(|error| {

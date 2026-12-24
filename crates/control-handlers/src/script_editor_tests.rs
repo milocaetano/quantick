@@ -11,7 +11,7 @@ fn call(window: &mut FakeWindow, input: &Value) -> Result<Value, ControlError> {
 #[test]
 fn a_page_out_of_range_never_reaches_the_owner() {
     let mut window = FakeWindow::new(Vec::new());
-    let input = json!({ "operation": { "action": "add_to_chart", "id": "a.pine" }, "limit": 0 });
+    let input = json!({ "operation": { "action": "add_to_chart", "id": "a.js" }, "limit": 0 });
     let error = call(&mut window, &input).unwrap_err();
     assert_eq!(error.message, "limit must be in 1..=64");
     assert!(window.indicators.added.is_empty());
@@ -20,9 +20,9 @@ fn a_page_out_of_range_never_reaches_the_owner() {
 #[test]
 fn add_to_chart_reaches_the_library_owner() {
     let mut window = FakeWindow::new(Vec::new());
-    let input = json!({ "operation": { "action": "add_to_chart", "id": "a.pine" } });
+    let input = json!({ "operation": { "action": "add_to_chart", "id": "a.js" } });
     call(&mut window, &input).unwrap();
-    assert_eq!(window.indicators.added, ["a.pine"]);
+    assert_eq!(window.indicators.added, ["a.js"]);
 }
 
 #[test]

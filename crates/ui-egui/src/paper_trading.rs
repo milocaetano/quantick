@@ -69,6 +69,7 @@ pub struct ChartInput<'a> {
     pub primary_pressed: bool,
     pub primary_down: bool,
     pub primary_released: bool,
+    pub click: quantick_paper::desk::ClickPass,
     pub modifiers: egui::Modifiers,
     pub canvas_claimed: bool,
     pub on_chrome: bool,

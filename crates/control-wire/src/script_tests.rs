@@ -1,28 +1,37 @@
 use super::*;
 
-/// A script whose last character is multi-byte and which does not end in a
-/// newline puts the lexer's end-of-line span *inside* that character:
-/// `end_logical_line` emits it at `pos - 1`, and `pos` is the length in
-/// bytes. Reporting that position must answer with a diagnostic, not take
-/// the application thread down with it.
+/// The span is the reported line's own bytes, multi-byte text included; a
+/// fault that names no line, or one past the end, still answers.
 #[test]
-fn a_span_inside_a_character_reports_a_position() {
-    let source = "x = // ré";
-    let offset = source.len() - 1;
-    assert!(!source.is_char_boundary(offset), "the case under test");
-    let error = quantick_pine::PineError::new(
-        quantick_pine::ErrorCode::PineSyntax,
-        quantick_pine::Span::at(offset),
-        "interior character span",
-    );
-    let reported = compile_error(&[error], source);
-    let details = reported.context.details.unwrap();
-    let diagnostic = &details["diagnostics"][0];
-    assert_eq!(
-        (
-            diagnostic["line"].as_u64().unwrap(),
-            diagnostic["column"].as_u64().unwrap()
-        ),
-        (1, 9),
-    );
+fn a_load_error_spans_the_line_the_engine_names() {
+    let source = "indicator(\"ré\");\r\nx = ;\n// é";
+    let rows = [
+        (Some(1), (0, 17, 1)),
+        (Some(2), (19, 24, 2)),
+        (Some(3), (25, 30, 3)),
+        (Some(9), (30, 30, 9)),
+        (None, (0, 30, 1)),
+    ];
+    for (line, expected) in rows {
+        let error = JsError {
+            code: "JS_SYNTAX",
+            line,
+            message: "unexpected token".to_owned(),
+        };
+        let reported = load_error(&error, source);
+        assert_eq!(reported.code.as_str(), codes::INVALID_REQUEST);
+        let details = reported.context.details.expect("the diagnostics are data");
+        let diagnostic: ScriptDiagnostic =
+            serde_json::from_value(details["diagnostics"][0].clone()).unwrap();
+        assert_eq!(
+            (diagnostic.start, diagnostic.end, diagnostic.line),
+            expected,
+            "{line:?}"
+        );
+        assert_eq!(
+            (diagnostic.column, diagnostic.code.as_str()),
+            (1, "JS_SYNTAX")
+        );
+        assert!(diagnostic.notes[0].starts_with("Fix: "));
+    }
 }

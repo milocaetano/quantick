@@ -127,9 +127,8 @@ fn bound_to(store: &SharedAssetBubbles, market: (&str, &str)) -> OrderflowPane<T
     view
 }
 
-/// A call naming a look that was removed is refused as any unknown name is:
-/// the pane keeps its picture and nothing is filed. "default" still wears the
-/// active look.
+/// A call naming a look that was removed is refused by that name:
+/// the pane keeps its picture and nothing is filed.
 #[test]
 fn a_removed_looks_name_is_refused_and_nothing_changes() {
     for market in [("binance", "BTCUSDT"), ("metatrader-b3", "WINV26")] {
@@ -137,8 +136,8 @@ fn a_removed_looks_name_is_refused_and_nothing_changes() {
         let mut view = bound_to(&store, market);
         let key = view.look.asset().unwrap().key().to_owned();
         let (config, look) = (view.config.clone(), view.look.look_name().to_owned());
-        let unknown = view.apply_named_preset("no such look").unwrap_err();
         for name in [
+            "default",
             "Binance BTC Spot spheres",
             "Binance BTC perpetual spheres",
             "mini index sweeps",
@@ -148,17 +147,14 @@ fn a_removed_looks_name_is_refused_and_nothing_changes() {
             "consumption focus",
             "live lane pie",
         ] {
-            let refused = view.apply_named_preset(name);
-            assert_eq!(refused.as_ref(), Err(&unknown), "{name} on {market:?}");
+            let refused = view.apply_named_preset(name).unwrap_err().to_string();
+            assert!(refused.contains(&format!("'{name}'")), "{refused}");
             assert!(!view.apply_preset(name), "{name} on {market:?}");
             view.sync_asset(false);
             assert_eq!(view.config, config, "{name} on {market:?}");
             assert_eq!(view.look.look_name(), look, "{name} on {market:?}");
             assert!(store.borrow().get(&key).is_none(), "{name} on {market:?}");
         }
-        view.apply_named_preset("default").unwrap();
-        let active = view.look.presets().active.clone();
-        assert_eq!(view.look.look_name(), active, "{market:?}");
     }
 }
 

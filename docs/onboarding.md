@@ -28,4 +28,4 @@ Why the gates exist: [what each one prevents, with the commit that shows it](age
 
 ## Read next
 
-[architecture.md](architecture.md) · [glossary.md](glossary.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [control plane](control-plane/README.md) · [pine-dialect.md](pine-dialect.md) · [ADRs](architecture/decisions/) · [all docs](README.md)
+[architecture.md](architecture.md) · [glossary.md](glossary.md) · [CONTRIBUTING.md](../CONTRIBUTING.md) · [control plane](control-plane/README.md) · [ADRs](architecture/decisions/) · [all docs](README.md)
