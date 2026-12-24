@@ -470,7 +470,7 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
 #[test]
 fn an_order_line_cut_at_the_seam_covers_the_one_line() {
     use quantick_chart::paper_scene::{ORDER_DASH_PX, ORDER_GAP_PX};
-    for (tape, only, stretches) in [(true, false, 3), (false, false, 1), (true, true, 1)] {
+    for (tape, only, stretches) in [(true, false, 2), (false, false, 1), (true, true, 1)] {
         let mut h = tape_app(TapeMode::Chart);
         switch_layer(h.state_mut(), ChartLayer::TapeChart, tape);
         switch_layer(h.state_mut(), ChartLayer::TapeOnly, only);

@@ -824,7 +824,7 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         if !days_on {
             return None;
         }
-        let series = self.series_read();
+        let series = self.series.read(&self.spec);
         let slots = slots.start.saturating_sub(1)..slots.end;
         let starts = day_starts(
             slots.filter_map(|slot| Some((slot, series.slot_open_time(slot)?))),
