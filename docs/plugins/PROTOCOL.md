@@ -76,6 +76,10 @@ asset_families = []
   `[[feeds]]` entry for the plugin that declares its own families wins; one
   with none, or an empty list, takes these. Entries follow the rule of
   `default_symbols`. A Quantick that predates the key ignores it.
+  **Warning:** when a plugin first declares a family for a symbol already in
+  use, the drawings and market settings saved under the dated contract stay in
+  the file but are no longer shown or applied. Alarms set on those drawings do
+  not ring.
 
 ## Message Framing
 
