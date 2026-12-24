@@ -242,3 +242,80 @@ fn arming_from_another_asset_is_refused_while_the_parked_one_is_open() {
     show(&mut desk, &mut tabs, 2, 4_000);
     assert_eq!(desk.hold_start(&tabs, LIVE, 4_000), Ok(()), "let go");
 }
+
+/// WIN flat with a close not read, WDO with a position of its own.
+fn unread_on_win() -> (BrokerDesk, Tabs, Rc<RefCell<Script>>) {
+    let (desk, tabs, script) = win_and_wdo();
+    script.borrow_mut().unread_on = vec!["WINZ26".to_owned()];
+    script.borrow_mut().open_on = vec!["WDOZ26".to_owned()];
+    (desk, tabs, script)
+}
+
+/// WIN's close never fills: WDO gets its exit after [`EXIT_READ_MS`] all the
+/// same, its entries wait, and WIN's tab stays until its result is read.
+#[test]
+fn an_exit_waits_for_another_chart_s_unread_close_for_a_second_at_most() {
+    let (mut desk, mut tabs, script) = unread_on_win();
+    show(&mut desk, &mut tabs, 2, 2_000);
+    show(&mut desk, &mut tabs, 2, 2_000 + EXIT_READ_MS - 1);
+    assert!(tabs.accounts[&1].broker_routed(), "still reading WIN");
+    let why = "WINZ26 has a result not read yet: wait for it or go back to Simulated";
+    assert_eq!(tabs.accounts[&1].leave_block().as_deref(), Some(why));
+    show(&mut desk, &mut tabs, 2, 2_000 + EXIT_READ_MS);
+    assert!(tabs.accounts[&2].broker_routed(), "WDO can close");
+    assert!(tabs.accounts[&1].leave_block().is_some());
+    let wdo = tabs.active();
+    assert_eq!(wdo.entry_block(), Some(UNREAD_ENTRY_BLOCK));
+    wdo.seed(&print(2, 5_000));
+    let sent = wdo.place_intent(OrderIntent::market(Side::Buy, Decimal::ONE));
+    let blocked = RejectReason::Blocked(UNREAD_ENTRY_BLOCK);
+    assert_eq!(sent, [VenueEvent::Rejected(blocked)]);
+    let _ = wdo.flatten();
+    assert_eq!(script.borrow().flattens, 1, "the exit goes out");
+
+    script.borrow_mut().unread_on.clear();
+    show(&mut desk, &mut tabs, 1, 4_000);
+    show(&mut desk, &mut tabs, 1, 4_500);
+    assert_eq!(tabs.accounts[&1].leave_block(), None, "read");
+    show(&mut desk, &mut tabs, 2, 5_000);
+    assert_eq!(tabs.accounts[&2].entry_block(), None);
+}
+
+/// The venue goes back by itself once WIN filled; read or not, WDO has it
+/// again within [`EXIT_READ_MS`].
+#[test]
+fn a_visit_for_a_result_ends_when_it_is_read_and_after_a_second_at_most() {
+    for read in [true, false] {
+        let (mut desk, mut tabs, script) = unread_on_win();
+        show(&mut desk, &mut tabs, 2, 2_000);
+        show(&mut desk, &mut tabs, 2, 3_000);
+        assert!(tabs.accounts[&2].broker_routed());
+        script.borrow_mut().filled_on = vec!["WINZ26".to_owned()];
+        desk.frame(&mut tabs, LIVE, 5_000);
+        assert!(tabs.accounts[&1].broker_routed(), "gone to read it");
+        script.borrow_mut().filled_on.clear();
+        if read {
+            script.borrow_mut().unread_on.clear();
+        }
+        desk.frame(&mut tabs, LIVE, 5_100);
+        assert_eq!(tabs.accounts[&2].broker_routed(), read);
+        desk.frame(&mut tabs, LIVE, 5_000 + EXIT_READ_MS);
+        assert!(tabs.accounts[&2].broker_routed(), "never longer");
+        assert_eq!(tabs.accounts[&1].leave_block().is_none(), read);
+    }
+}
+
+/// The trader's way out holds here too, for a tab the venue already left.
+#[test]
+fn pressing_simulated_frees_a_tab_left_with_an_unread_result() {
+    let (mut desk, mut tabs, _script) = unread_on_win();
+    show(&mut desk, &mut tabs, 2, 2_000);
+    show(&mut desk, &mut tabs, 2, 3_000);
+    assert!(tabs.accounts[&1].leave_block().is_some());
+    to_simulated(&mut desk, &mut tabs, Actor::Trader, None);
+    assert_eq!(tabs.accounts[&1].leave_block(), None);
+    let told = "Simulated: WINZ26 may still be open at the broker - check it in the terminal";
+    assert_eq!(desk.take_toast().as_deref(), Some(told));
+    desk.frame(&mut tabs, LIVE, 4_000);
+    assert_eq!(tabs.accounts[&1].leave_block(), None, "and stays free");
+}

@@ -16,7 +16,7 @@ mod sheet;
 #[cfg(test)]
 mod tests;
 
-pub use desk::{AccountsPort, BrokerDesk, RoutePress, SourceFacts};
+pub use desk::{AccountsPort, BrokerDesk, EXIT_READ_MS, RoutePress, SourceFacts};
 pub use scene::Scene;
 pub use session::{BrokerSession, KillReport, RouteCall, RouteHost, RouteRead, Staged};
 pub use sheet::{
@@ -38,6 +38,9 @@ pub const STANDBY_ENTRY_BLOCK: &str = "a broker account is armed on another char
 /// Why a chart of another asset takes no broker orders while the broker venue
 /// stays with what is open on its own.
 pub const HELD_ENTRY_BLOCK: &str = "another chart's asset has an open position or order at the broker: close it first or go back to Simulated";
+
+/// Why an entry waits while a close on another chart has a result not read.
+pub const UNREAD_ENTRY_BLOCK: &str = "a close on another chart has a result not read yet, and the day limit must count it first: show that chart, or wait - closing here works";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Route {

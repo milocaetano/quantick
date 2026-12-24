@@ -19,7 +19,7 @@ use quantick_trading::{
 use rust_decimal::Decimal;
 
 use super::PaperAccount;
-use crate::route::{AccountKey, Route};
+use crate::route::{AccountKey, Route, UNREAD_ENTRY_BLOCK};
 use quantick_engine::civil::sanitize_symbol;
 
 /// The folder broker round trips are journaled under, beside the paper one:
@@ -32,6 +32,9 @@ pub(crate) struct Venues {
     /// Why this chart stands by for a broker route armed on another: a new
     /// entry here is refused with it rather than filled by the simulator.
     standby: Option<&'static str>,
+    /// The broker venue left this asset before the result of a close here was
+    /// read.
+    unread: bool,
 }
 
 /// An attached broker venue and whether orders are routed to it. Parked, it
@@ -42,6 +45,8 @@ pub(crate) struct Guarded {
     routed: bool,
     /// The route is reconnecting: every write is refused in its words.
     held: bool,
+    /// Another chart has a result not read yet: entries wait for it.
+    entries_wait: bool,
     /// The logins something was open on when each was last read: only a new
     /// read of the same login finding nothing takes one off.
     exposed: BTreeSet<AccountKey>,
@@ -142,6 +147,7 @@ impl Venues {
             sim,
             broker: None,
             standby: None,
+            unread: false,
         }
     }
 
@@ -228,6 +234,9 @@ impl TradingVenue for Guarded {
             return vec![VenueEvent::Rejected(RejectReason::Blocked(
                 PARKED_ENTRY_BLOCK,
             ))];
+        }
+        if self.entries_wait {
+            return standby_refusal(UNREAD_ENTRY_BLOCK);
         }
         let events = self.venue.submit(intent);
         self.keep(events)
@@ -355,6 +364,7 @@ impl PaperAccount {
             venue,
             routed: true,
             held: false,
+            entries_wait: false,
             exposed: BTreeSet::new(),
             doubt: false,
             let_go: false,
@@ -417,40 +427,74 @@ impl PaperAccount {
     }
 
     /// Whether the attached broker has a position or an order open, or may
-    /// have as last read.
+    /// have as last read, or a close whose result is not read.
     #[must_use]
     pub fn broker_exposed(&self) -> bool {
-        self.venue.broker.as_ref().is_some_and(Guarded::exposed)
+        (self.venue.broker.as_ref())
+            .is_some_and(|broker| broker.exposed() || broker.venue.exit_unread_on(&self.symbol))
+    }
+
+    /// Whether the attached broker still has the result of a close here to
+    /// read, and the trader has not let it go.
+    pub(crate) fn exit_unread(&self) -> bool {
+        (self.venue.broker.as_ref())
+            .is_some_and(|broker| !broker.let_go && broker.venue.exit_unread_on(&self.symbol))
+    }
+
+    /// The venue, now on another asset, knows of a result here not read yet
+    /// (or has read it).
+    pub(crate) fn mark_unread(&mut self, unread: bool) {
+        self.venue.unread = unread;
+    }
+
+    /// Whether a result here waits for the venue to come back.
+    pub(crate) fn left_unread(&self) -> bool {
+        self.venue.unread
+    }
+
+    /// Hold entries on the attached venue while another chart's result waits.
+    pub(crate) fn hold_entries(&mut self, wait: bool) {
+        if let Some(broker) = self.venue.broker.as_mut() {
+            broker.entries_wait = wait;
+        }
     }
 
     /// Whether the broker venue must stay here rather than serve a chart on
     /// `symbol`: something is open on this asset and the trader has not let
-    /// it go. The same asset, or one with own exposure to close, may have it.
+    /// it go. The same asset, or one with own exposure to close or a result to
+    /// read, may have it.
     #[must_use]
     pub fn keeps_broker_from(&self, symbol: &str) -> bool {
         let Some(broker) = self.venue.broker.as_ref() else {
             return false;
         };
-        if broker.let_go || !broker.exposed() || symbol == self.symbol {
+        if broker.let_go || !self.broker_exposed() || symbol == self.symbol {
             return false;
         }
-        !broker.venue.own_open_on(symbol)
+        !(broker.venue.own_open_on(symbol) || broker.venue.exit_unread_on(symbol))
     }
 
     /// Why the tab may not close or leave its asset now, if it may not: the
     /// broker venue would lose sight of what is open there.
     #[must_use]
     pub fn leave_block(&self) -> Option<String> {
-        let broker = self.venue.broker.as_ref()?;
-        if broker.let_go || !broker.exposed() {
+        let symbol = &self.symbol;
+        let Some(broker) = self.venue.broker.as_ref() else {
+            return self.venue.unread.then(|| {
+                format!("{symbol} has a result not read yet: show its chart or press Simulated")
+            });
+        };
+        if broker.let_go || !self.broker_exposed() {
             return None;
         }
-        let open = if broker.venue.position().is_some() {
-            "has an open position"
+        let (open, wait) = if broker.venue.position().is_some() {
+            ("has an open position", "close it first")
+        } else if broker.venue.is_idle() && !broker.exposed.is_empty() {
+            ("may have an open position", "close it first")
         } else if broker.venue.is_idle() {
-            "may have an open position"
+            ("has a result not read yet", "wait for it")
         } else {
-            "has an open order"
+            ("has an open order", "close it first")
         };
         // Disarmed on its own, the route is on Simulated already.
         let way = if broker.routed {
@@ -458,16 +502,18 @@ impl PaperAccount {
         } else {
             "press Simulated again"
         };
-        let symbol = &self.symbol;
-        Some(format!("{symbol} {open}: close it first or {way}"))
+        Some(format!("{symbol} {open}: {wait} or {way}"))
     }
 
     /// The trader went back to the simulator by hand: the tab is free,
     /// whatever is open or cannot be read. Answers what to tell them, once.
     pub fn let_broker_go(&mut self) -> Option<String> {
         let exposed = self.broker_exposed();
-        let broker = self.venue.broker.as_mut().filter(|_| exposed)?;
-        let told = std::mem::replace(&mut broker.let_go, true);
+        let left = std::mem::take(&mut self.venue.unread);
+        let told = match self.venue.broker.as_mut().filter(|_| exposed) {
+            Some(broker) => std::mem::replace(&mut broker.let_go, true),
+            None => !left,
+        };
         let symbol = &self.symbol;
         (!told).then(|| {
             format!(
@@ -598,6 +644,9 @@ impl PaperAccount {
         }
         if !self.broker_routed() {
             return self.broker_shown().then_some(PARKED_ENTRY_BLOCK);
+        }
+        if (self.venue.broker.as_ref()).is_some_and(|broker| broker.entries_wait) {
+            return Some(UNREAD_ENTRY_BLOCK);
         }
         broker.entry_block()
     }

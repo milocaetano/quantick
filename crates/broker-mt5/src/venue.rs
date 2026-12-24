@@ -262,6 +262,14 @@ impl BrokerVenue for Mt5Venue {
         self.core.own_open_on(symbol)
     }
 
+    fn exit_unread_on(&self, symbol: &str) -> bool {
+        self.core.exit_unread_on(symbol)
+    }
+
+    fn unread_fill_on(&self, symbol: &str) -> bool {
+        self.core.unread_fill_on(symbol)
+    }
+
     fn position_ref(&self) -> Option<u64> {
         self.core.position_ticket()
     }

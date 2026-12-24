@@ -177,6 +177,18 @@ pub trait BrokerVenue: TradingVenue {
         false
     }
 
+    /// Whether a close on `symbol`, watched or left, is on its way or has a
+    /// result not read yet. The default knows of none.
+    fn exit_unread_on(&self, _symbol: &str) -> bool {
+        false
+    }
+
+    /// Whether something filled on `symbol`, left earlier, whose deals wait to
+    /// be read, and the venue is free to go there. Asked once per fill.
+    fn unread_fill_on(&self, _symbol: &str) -> bool {
+        false
+    }
+
     /// The broker's ticket for the open position.
     fn position_ref(&self) -> Option<u64>;
 

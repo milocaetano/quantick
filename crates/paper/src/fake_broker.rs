@@ -51,6 +51,10 @@ pub struct Script {
     pub unread: bool,
     /// The other symbols the account has something open on.
     pub open_on: Vec<String>,
+    /// The symbols with a close whose result is not read, and those of them
+    /// that filled since.
+    pub unread_on: Vec<String>,
+    pub filled_on: Vec<String>,
     pub reconcile: quantick_trading::reconcile::ReconcileReport,
 }
 
@@ -208,6 +212,12 @@ impl BrokerVenue for FakeBroker {
     }
     fn own_open_on(&self, symbol: &str) -> bool {
         self.script.borrow().open_on.iter().any(|own| own == symbol)
+    }
+    fn exit_unread_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().unread_on.iter()).any(|left| left == symbol)
+    }
+    fn unread_fill_on(&self, symbol: &str) -> bool {
+        (self.script.borrow().filled_on.iter()).any(|left| left == symbol)
     }
     fn position_ref(&self) -> Option<u64> {
         Some(88_412_094)

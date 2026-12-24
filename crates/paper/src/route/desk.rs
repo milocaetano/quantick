@@ -5,7 +5,9 @@
 //! [`BrokerDesk`] follows the active chart while armed and parks it while
 //! exposure stays open. It never leaves an asset with something open there
 //! for a chart of another ([`PaperAccount::keeps_broker_from`]): that chart's
-//! entries stand by.
+//! entries stand by. A chart with something of its own to close gets it, after
+//! [`EXIT_READ_MS`] at most if a close is still unread where it is; the venue
+//! then goes back for that result, as long at most, once it filled.
 //!
 //! A chart that cannot route never takes it: the route stays armed in its
 //! home account and that chart's entries stand by. The home chart itself
@@ -19,6 +21,10 @@ use super::{
     RouteFacts, RouteRequest, STANDBY_ENTRY_BLOCK,
 };
 use crate::PaperAccount;
+
+/// How long at most a chart with something of its own to close waits while the
+/// venue reads the result of a close on another.
+pub const EXIT_READ_MS: i64 = 1_000;
 
 /// The host's tabs, as the desk reaches them: which one is active, and each
 /// one's account by a key the host keeps stable for the tab's life.
@@ -85,6 +91,10 @@ pub struct BrokerDesk {
     home: Option<u64>,
     /// The tab whose entries stand by while the route waits away from it.
     standby: Option<u64>,
+    /// Since when the venue reads a result away from the active chart, and
+    /// whether that chart still waits for it.
+    reading: Option<i64>,
+    reads_on: bool,
     /// The account list is open in the Trading panel.
     pub sheet_open: bool,
     /// A disarm or refusal the trader has not been told about yet.
@@ -115,6 +125,8 @@ impl BrokerDesk {
             loose: None,
             home: None,
             standby: None,
+            reading: None,
+            reads_on: false,
             sheet_open: false,
             toast: None,
             hold_seen: false,
@@ -180,15 +192,14 @@ impl BrokerDesk {
         })
     }
 
-    /// Whether the venue stays with what is open on its home chart's asset,
-    /// the active chart showing another.
+    /// Whether the venue stays with what is open or still unread on its home
+    /// chart's asset, the active chart showing another.
     fn stays_home(&self, port: &dyn AccountsPort) -> bool {
         let active = port.active_tab();
         self.home != Some(active)
-            && self
-                .home_account(port)
-                .zip(port.account(active))
-                .is_some_and(|(home, active)| home.keeps_broker_from(active.symbol()))
+            && (self.reads_on
+                || (self.home_account(port).zip(port.account(active)))
+                    .is_some_and(|(home, active)| home.keeps_broker_from(active.symbol())))
     }
 
     /// `refusal` in the venue's own words, where it has its own for this chart.
@@ -243,6 +254,7 @@ impl BrokerDesk {
             let change = self.route.on_notice(&notice, now_ms);
             self.apply(port, change);
         }
+        self.read_results(port, now_ms);
         let facts = self.facts(port, source);
         let change = self.route.observe(&facts, now_ms);
         self.apply(port, change);
@@ -284,12 +296,11 @@ impl BrokerDesk {
             .map_err(|refusal| self.in_venue_words(port, source, refusal))?;
         self.apply(port, change);
         // A flatten on its way still holds the tab; a second press frees it.
-        if (route, actor) == (Route::Sim, Actor::Trader)
-            && leave != Some(Leave::FlattenFirst)
-            && let Some(home) = self.home.and_then(|home| port.account_mut(home))
-            && let Some(open) = home.let_broker_go()
-        {
-            self.toast = Some(open);
+        if (route, actor) == (Route::Sim, Actor::Trader) && leave != Some(Leave::FlattenFirst) {
+            let tabs = port.tabs().into_iter();
+            let mut open = tabs.filter_map(|tab| port.account_mut(tab)?.let_broker_go());
+            self.toast = open.next().or(self.toast.take());
+            open.for_each(drop);
         }
         self.place(port);
         Ok(())
@@ -460,6 +471,67 @@ impl BrokerDesk {
         account.park_broker();
     }
 
+    /// Keep the venue where a close's result is still unread, and send it back
+    /// for one that filled since it left: each [`EXIT_READ_MS`] at most.
+    fn read_results(&mut self, port: &mut dyn AccountsPort, now_ms: i64) {
+        self.reads_on = false;
+        let Some(home) = self.home.filter(|_| self.route.route().is_broker()) else {
+            self.reading = None;
+            return;
+        };
+        self.mark_unread(port);
+        let active = port.active_tab();
+        if home == active {
+            self.reading = None;
+            let filled = port.tabs().into_iter().find(|&tab| {
+                (port.account(tab).filter(|account| account.left_unread()))
+                    .zip(self.venue(port))
+                    .is_some_and(|(account, venue)| venue.unread_fill_on(account.symbol()))
+            });
+            if let Some(tab) = filled {
+                self.move_to(port, tab);
+                self.reading = Some(now_ms);
+                self.reads_on = true;
+            }
+        } else if (self.home_account(port)).is_some_and(PaperAccount::exit_unread) {
+            let since = *self.reading.get_or_insert(now_ms);
+            self.reads_on = now_ms.saturating_sub(since) < EXIT_READ_MS;
+        } else {
+            self.reading = None;
+        }
+    }
+
+    /// Mark the tabs of other assets with a result the venue has not read, and
+    /// hold entries where it is until it has.
+    fn mark_unread(&self, port: &mut dyn AccountsPort) {
+        let Some((at, venue)) =
+            (self.home_account(port).map(PaperAccount::symbol)).zip(self.venue(port))
+        else {
+            return;
+        };
+        let mut waits = false;
+        let mut marks = Vec::new();
+        for tab in port.tabs() {
+            let Some(account) = port.account(tab) else {
+                continue;
+            };
+            let (away, was) = (account.symbol() != at, account.left_unread());
+            let unread = if away {
+                was || venue.exit_unread_on(account.symbol())
+            } else {
+                was && !venue.is_read()
+            };
+            waits |= away && unread;
+            marks.push((tab, unread));
+        }
+        for (tab, unread) in marks {
+            if let Some(account) = port.account_mut(tab) {
+                account.mark_unread(unread);
+                account.hold_entries(waits);
+            }
+        }
+    }
+
     /// Keep the venue where the route wants it, held while it reconnects.
     fn place(&mut self, port: &mut dyn AccountsPort) {
         self.place_venue(port);
@@ -526,25 +598,7 @@ impl BrokerDesk {
                 }
                 return;
             }
-            let open = (self.home_account(port)).map(PaperAccount::broker_open_on);
-            let venue = match self.loose.take() {
-                Some(venue) => Some(venue),
-                None => self
-                    .home
-                    .and_then(|home| port.account_mut(home))
-                    .and_then(PaperAccount::detach_broker),
-            };
-            match (venue, port.account_mut(active)) {
-                (Some(venue), Some(account)) => {
-                    account.attach_broker(venue);
-                    account.expect_open(open.unwrap_or_default());
-                    self.home = Some(active);
-                }
-                (venue, _) => {
-                    self.loose = venue;
-                    self.home = None;
-                }
-            }
+            self.move_to(port, active);
             return;
         }
         let Some(home) = self.home else { return };
@@ -556,6 +610,30 @@ impl BrokerDesk {
         if !account.broker_exposed() {
             self.loose = account.detach_broker();
             self.home = None;
+        }
+    }
+
+    /// Attach the venue to `tab`'s account, taking it from where it is.
+    fn move_to(&mut self, port: &mut dyn AccountsPort, tab: u64) {
+        let open = (self.home_account(port)).map(PaperAccount::broker_open_on);
+        let venue = match self.loose.take() {
+            Some(venue) => Some(venue),
+            None => self
+                .home
+                .and_then(|home| port.account_mut(home))
+                .and_then(PaperAccount::detach_broker),
+        };
+        match (venue, port.account_mut(tab)) {
+            (Some(venue), Some(account)) => {
+                account.attach_broker(venue);
+                account.expect_open(open.unwrap_or_default());
+                self.home = Some(tab);
+                self.mark_unread(port);
+            }
+            (venue, _) => {
+                self.loose = venue;
+                self.home = None;
+            }
         }
     }
 }

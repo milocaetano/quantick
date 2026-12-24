@@ -28,7 +28,7 @@ use quantick_trading::reconcile::{
 };
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
-    OrderIntent, OrderRole, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+    OrderIntent, OrderRole, Position, RejectReason, VenueEvent, VenueNotice, VenueRequest,
 };
 use rust_decimal::Decimal;
 
@@ -173,9 +173,11 @@ enum Pending {
     PositionStops {
         previous: (Option<Decimal>, Option<Decimal>),
     },
-    /// A close of `volume`, sized against what was already closing.
+    /// A close of `volume` on the asset `of`, sized against what was already
+    /// closing there.
     Close {
         volume: Decimal,
+        of: Option<left::AssetKey>,
     },
     Halt,
     Resume,
@@ -258,6 +260,9 @@ pub struct BrokerCore {
 struct Reconciling {
     /// The own net position from the deals alone, set from the first state.
     booked: Decimal,
+    /// That position with the entry price the deals gave it: what a closing
+    /// deal is priced from, whatever the snapshot shows by then.
+    made: Option<Position>,
     persisting: Persisting,
     unreconciled: Vec<Mismatch>,
     /// Acknowledged mismatches, whole: a change in their numbers unacks them.
@@ -657,7 +662,10 @@ impl BrokerCore {
             CloseAmount::Partial(quantity) => quantity.min(available),
         };
         self.queue(
-            Pending::Close { volume },
+            Pending::Close {
+                volume,
+                of: self.view_key(),
+            },
             &Request::Close {
                 position: ticket,
                 volume,
@@ -668,16 +676,18 @@ impl BrokerCore {
 
     /// What closes already sent will take off the position.
     fn closing_quantity(&self) -> Decimal {
-        let unanswered = self
-            .requests
-            .values()
-            .filter_map(|request| match request.pending {
-                Pending::Close { volume } => Some(volume),
-                _ => None,
-            });
-        unanswered
+        self.unanswered_closes()
             .chain(self.closing.values().copied())
             .fold(Decimal::ZERO, Decimal::saturating_add)
+    }
+
+    /// The size of every close on this asset the bridge has not answered.
+    fn unanswered_closes(&self) -> impl Iterator<Item = Decimal> {
+        let here = self.view_key();
+        (self.requests.values()).filter_map(move |request| match &request.pending {
+            Pending::Close { volume, of } if *of == here => Some(*volume),
+            _ => None,
+        })
     }
 
     pub fn flatten(&mut self) -> Vec<VenueEvent> {
@@ -759,6 +769,7 @@ impl BrokerCore {
         let events = vec![self.left_open()];
         self.forget_symbol_view();
         self.config.symbol = symbol.to_owned();
+        self.ask_view();
         self.mark.price = None;
         if self.link == LinkState::Up {
             self.queue(
@@ -796,6 +807,7 @@ impl BrokerCore {
         self.recon.unreconciled.clear();
         self.recon.acked.clear();
         self.recon.held.clear();
+        self.recon.made = None;
     }
 
     /// The time, handed in by a caller that owns a clock, once a frame or so.
@@ -919,12 +931,7 @@ impl BrokerCore {
     /// Closes the bridge has not answered, and accepted ones not filled.
     #[must_use]
     pub fn closes_in_flight(&self) -> usize {
-        let closes = self
-            .requests
-            .values()
-            .filter(|request| matches!(request.pending, Pending::Close { .. }))
-            .count();
-        closes + self.closing.len()
+        self.unanswered_closes().count() + self.closing.len()
     }
 
     /// Whether the last state applied is of the account logged in now, on this
@@ -1046,7 +1053,11 @@ impl BrokerCore {
         let report = self.reconcile_report();
         report.ack_block(revision).map_or(Ok(()), Err)?;
         let fresh: Vec<_> = report.unacked().cloned().collect();
-        self.recon.booked += fresh.iter().filter_map(Mismatch::delta).sum::<Decimal>();
+        let mut deltas = fresh.iter().filter_map(Mismatch::delta).peekable();
+        if deltas.peek().is_some() {
+            self.recon.made = self.book.position().cloned();
+        }
+        self.recon.booked += deltas.sum::<Decimal>();
         self.recon.acked.extend(fresh);
         Ok(())
     }
@@ -1078,4 +1089,16 @@ impl BrokerCore {
     pub fn malformed_lines(&self) -> usize {
         self.malformed_lines
     }
+}
+
+/// Bought positive, sold negative.
+fn signed(side: Side, quantity: Decimal) -> Decimal {
+    match side {
+        Side::Buy => quantity,
+        Side::Sell => -quantity,
+    }
+}
+
+fn net_of(position: Option<&Position>) -> Decimal {
+    position.map_or(Decimal::ZERO, |open| signed(open.side, open.quantity))
 }

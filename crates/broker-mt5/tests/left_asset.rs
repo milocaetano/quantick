@@ -324,3 +324,54 @@ fn an_asset_left_open_is_known_until_the_account_is_listed_without_it() {
     closed(&mut venue, &bridge, &on(OTHER));
     assert!(!venue.own_open_on(SYMBOL), "listed without it");
 }
+
+/// A close answered after the asset was left belongs to that asset: it holds
+/// back no exit on the next one, and is not sent again on return.
+#[test]
+fn a_close_answered_after_leaving_sizes_only_its_own_asset() {
+    let (mut venue, bridge) = long();
+    bridge.take_sent();
+    assert!(venue.flatten().is_empty());
+    let id = ids(&bridge.take_sent()).remove(0);
+    assert!(venue.exit_unread_on(SYMBOL));
+    let _ = venue.set_symbol(OTHER);
+    let here = position(601, "buy", 1, 5_000, MAGIC);
+    let mut away = on(OTHER).position(here).line();
+    let still = json!([{"symbol": SYMBOL, "net_volume": "2", "positions": 1, "orders": 1}]);
+    away["own_elsewhere"] = still;
+    bridge.push(&away);
+    bridge.push(&reply(&id, 10009, "Request executed", 700));
+    venue.poll();
+    assert_eq!(venue.core().closes_in_flight(), 0);
+    assert!(venue.exit_unread_on(SYMBOL));
+    assert!(!venue.unread_fill_on(SYMBOL), "nothing filled there yet");
+    bridge.take_sent();
+    assert!(venue.flatten().is_empty());
+    let close = only(&bridge.take_sent(), "close");
+    assert_eq!(close["volume"], json!("1"), "whole");
+
+    let _ = venue.set_symbol(SYMBOL);
+    let working = order(700, "sell", "market", 2, 124_000, MAGIC);
+    let held = position(501, "buy", 2, 125_000, MAGIC);
+    let back = on(SYMBOL).deal(entry()).position(held).order(working);
+    assert!(closed(&mut venue, &bridge, &back).is_empty());
+    assert_eq!(venue.core().closes_in_flight(), 1, "still working there");
+    bridge.take_sent();
+    venue.flatten();
+    assert!(bridge.take_sent().is_empty(), "not sent twice");
+}
+
+/// Seen in the account's list while another asset is read, and asked for once.
+#[test]
+fn a_fill_on_an_asset_left_is_noticed_once() {
+    let (mut venue, bridge) = long();
+    let _ = venue.set_symbol(OTHER);
+    assert!(!venue.unread_fill_on(SYMBOL), "not listed yet");
+    closed(&mut venue, &bridge, &on(OTHER));
+    assert!(venue.exit_unread_on(SYMBOL) && venue.unread_fill_on(SYMBOL));
+    let _ = venue.set_symbol(SYMBOL);
+    let _ = venue.set_symbol(OTHER);
+    closed(&mut venue, &bridge, &on(OTHER));
+    assert!(venue.exit_unread_on(SYMBOL), "still not read");
+    assert!(!venue.unread_fill_on(SYMBOL), "but asked for");
+}

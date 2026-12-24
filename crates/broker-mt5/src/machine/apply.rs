@@ -11,7 +11,7 @@ use rust_decimal::Decimal;
 
 use super::{
     BrokerCore, ForeignExposure, ForeignOrder, ForeignPosition, LinkState, NOT_NETTING,
-    OwnElsewhere, Pending, accepted,
+    OwnElsewhere, Pending, accepted, signed,
 };
 use crate::account::facts_from_line;
 use crate::wire::{
@@ -255,12 +255,19 @@ impl BrokerCore {
                     });
                 }
             }
-            Pending::Close { volume } if ok => {
-                if reply.order != 0 {
-                    self.closing.insert(reply.order, volume);
-                    self.close_tickets.insert(reply.order);
-                }
+            Pending::Close { volume, of } if ok && reply.order != 0 => {
+                let here = of == self.view_key();
+                let left = of.filter(|_| !here).and_then(|of| self.left.get_mut(&of));
+                // An asset left with no view kept has nothing to size.
+                let (closing, tickets) = match left {
+                    Some(view) => (&mut view.closing, &mut view.close_tickets),
+                    None if here => (&mut self.closing, &mut self.close_tickets),
+                    None => return events,
+                };
+                closing.insert(reply.order, volume);
+                tickets.insert(reply.order);
             }
+            Pending::Close { .. } if ok => {}
             Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
                 events.push(VenueEvent::Rejected(refusal));
             }
@@ -301,19 +308,15 @@ impl BrokerCore {
         // Logged out, a state lists nothing: no baseline for the log-in.
         let baseline = !self.deals.baselined && self.account.is_some();
         if self.deals.baselined && self.account.is_some() {
-            for deal in &state.deals {
-                if self.deals.seen.insert(deal.ticket) {
-                    self.apply_deal(deal, &mut events);
-                }
-            }
+            let mut news: Vec<_> = state.deals.iter().collect();
+            news.retain(|deal| self.deals.seen.insert(deal.ticket));
+            self.apply_deals(&news, &mut events);
         } else if baseline {
-            for deal in &state.deals {
-                self.deals.seen.insert(deal.ticket);
-                // History, but for an exit sent before this read.
-                if self.close_tickets.contains(&deal.order) {
-                    self.apply_deal(deal, &mut events);
-                }
-            }
+            self.deals.seen.extend(state.deals.iter().map(|d| d.ticket));
+            // History, but for an exit sent before this read.
+            let mut news: Vec<_> = state.deals.iter().collect();
+            news.retain(|deal| self.close_tickets.contains(&deal.order));
+            self.apply_deals(&news, &mut events);
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
@@ -324,6 +327,7 @@ impl BrokerCore {
             self.ids.adopted.clear();
         }
         if baseline {
+            self.recon.made = self.book.position().cloned();
             let (net, orders) = (self.recon.booked, self.working.len());
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
             events.extend((!net.is_zero() || orders > 0).then_some(adopted));
@@ -331,8 +335,8 @@ impl BrokerCore {
         if self.account.is_some() {
             self.apply_closed_orders(&state.closed_orders, &mut events);
         }
-        if relisted {
-            // The bridge follows no order from before the re-read.
+        if relisted || back {
+            // The bridge follows no order from before the re-read or the return.
             let gone = self.unlisted(&state.orders);
             self.apply_closed_orders(&gone, &mut events);
         }
@@ -347,8 +351,7 @@ impl BrokerCore {
             })
             .collect();
         if self.account.is_some() && !self.recon.elsewhere_unknown {
-            let symbols = state.own_elsewhere.iter().map(|line| line.symbol.clone());
-            self.listed_open_on(symbols.collect());
+            self.listed_open_on();
         }
         let unread = self
             .recon
@@ -659,7 +662,37 @@ impl BrokerCore {
         }
     }
 
-    fn apply_deal(&mut self, deal: &DealLine, events: &mut Vec<VenueEvent>) {
+    /// Book new deals against the position the deals made. The snapshot may
+    /// show another one already, or not yet; it is applied after them.
+    fn apply_deals(&mut self, news: &[&DealLine], events: &mut Vec<VenueEvent>) {
+        if news.is_empty() {
+            return;
+        }
+        let (shown, made) = (self.book.take_position(), self.recon.made.take());
+        let agree = matches!((&shown, &made), (Some(shown), Some(made)) if shown.side == made.side);
+        let mut last = Shown {
+            dropped: shown.is_none(),
+            position: shown,
+        };
+        self.book.set_position(match (&last.position, made) {
+            // Its prices seen and its protection are the snapshot's.
+            (Some(shown), Some(made)) if agree => Some(Position {
+                quantity: made.quantity,
+                avg_price: made.avg_price,
+                ..shown.clone()
+            }),
+            (_, made) => made,
+        });
+        for deal in news {
+            self.apply_deal(deal, &mut last, events);
+        }
+        self.recon.made = self.book.position().cloned();
+        if !agree && last.position.is_some() {
+            self.book.set_position(last.position);
+        }
+    }
+
+    fn apply_deal(&mut self, deal: &DealLine, last: &mut Shown, events: &mut Vec<VenueEvent>) {
         let (Some(side), Some(quantity), Some(price)) = (
             wire::side(&deal.side),
             wire::decimal(&deal.volume),
@@ -684,20 +717,16 @@ impl BrokerCore {
             || order.is_some()
             || is_close
             || self.position_ticket == Some(deal.position_id);
-        if !ours {
-            // A close of an own position the snapshot already dropped (a
-            // terminal close, a stop or a target): the deals move, the book
-            // does not.
-            if let Some(&open) = self.recon.held.get(&deal.position_id) {
-                self.recon.booked += signed(side, quantity);
-                events.push(unattributed(deal, side, quantity, price, open));
-            }
+        // A close of an own position the snapshot already dropped may carry no
+        // magic: a terminal close, a stop or a target.
+        if !ours && !self.recon.held.contains_key(&deal.position_id) {
             return;
         }
         let (role, exit) = match deal.reason.as_str() {
             "sl" => (FillRole::StopLoss, ExitReason::StopLoss),
             "tp" => (FillRole::TakeProfit, ExitReason::TakeProfit),
             _ if is_close => (FillRole::Close, ExitReason::Manual),
+            _ if !ours => (FillRole::Close, ExitReason::Manual),
             _ => match order {
                 Some(id) => (FillRole::Entry(id), ExitReason::Reversal),
                 None if deal.entry == "in" => (
@@ -720,38 +749,82 @@ impl BrokerCore {
             quantity,
             role,
         };
-        events.push(VenueEvent::Filled(fill));
+        if ours {
+            events.push(VenueEvent::Filled(fill));
+        }
         self.recon.booked += signed(side, quantity);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
         }
-        if deal.entry == "in" {
+        if matches!(deal.entry.as_str(), "in" | "inout") {
             // Its exit may come before any snapshot lists the position.
             self.recon.held.entry(deal.position_id).or_insert(price);
+        }
+        if deal.entry == "in" {
             self.position_ticket.get_or_insert(deal.position_id);
         }
-        // A snapshot already dropped the position this deal closes: there is
-        // no round trip to book, but its points count.
-        if self.book.position().is_none()
-            && is_plain_close(deal)
+        // More than the deals made closes: a deal of it never came. The
+        // position shown is then the better witness.
+        let open_against = |open: Option<&Position>| {
+            open.filter(|open| open.side != side)
+                .map_or(Decimal::ZERO, |open| open.quantity)
+        };
+        let made = open_against(self.book.position());
+        let short = match deal.entry.as_str() {
+            "in" => false,
+            "inout" => made.is_zero(),
+            _ => made < quantity,
+        };
+        if short && open_against(last.position.as_ref()) > made {
+            self.book.set_position(last.position.take());
+        }
+        // What neither knows counts from the price it was last seen at.
+        let rest = if is_plain_close(deal) {
+            (quantity - open_against(self.book.position())).max(Decimal::ZERO)
+        } else {
+            Decimal::ZERO
+        };
+        if rest > Decimal::ZERO
             && let Some(&open) = self.recon.held.get(&deal.position_id)
         {
-            events.push(unattributed(deal, side, quantity, price, open));
+            let points = signed_points(side.opposite(), open, price, rest);
+            events.push(unattributed(deal, side, rest, price, Some(points)));
+        }
+        if rest >= quantity {
             return;
         }
-        // The snapshot that follows replaces the position; booking each deal
-        // keeps the round trips of several deals in one state honest.
-        if let Some(trade) = self.book.fill(&fill, exit, None) {
-            let mode = self
-                .account
-                .as_ref()
-                .map_or(quantick_trading::TradeMode::Unknown, |facts| {
-                    facts.trade_mode
+        let was_open = self.book.position().is_some();
+        let booked = Fill {
+            quantity: quantity - rest,
+            ..fill
+        };
+        let trade = self.book.fill(&booked, exit, None);
+        let opened = self.book.position().is_some_and(|open| open.side == side);
+        let turned = opened && (trade.is_some() || !was_open);
+        match trade {
+            // A snapshot already dropped the position this deal closes: no
+            // round trip was shown to end, but its points count.
+            Some(trade) if !ours || last.dropped => {
+                let points = Some(trade.pnl_points);
+                events.push(unattributed(deal, side, trade.quantity, price, points));
+            }
+            Some(trade) => {
+                let mode = self
+                    .account
+                    .as_ref()
+                    .map_or(quantick_trading::TradeMode::Unknown, |facts| {
+                        facts.trade_mode
+                    });
+                events.push(VenueEvent::Closed {
+                    trade,
+                    broker_account: Some(mode),
                 });
-            events.push(VenueEvent::Closed {
-                trade,
-                broker_account: Some(mode),
-            });
+            }
+            None if !ours => events.push(unattributed(deal, side, quantity, price, None)),
+            None => {}
+        }
+        if turned {
+            last.dropped = false;
         }
         if self.book.position().is_none() {
             self.position_ticket = None;
@@ -776,33 +849,33 @@ impl BrokerCore {
     }
 }
 
+/// The position the last snapshot showed, while the deals of the next are
+/// booked.
+struct Shown {
+    position: Option<Position>,
+    /// It no longer listed the position those deals close.
+    dropped: bool,
+}
+
 fn is_plain_close(deal: &DealLine) -> bool {
     matches!(deal.entry.as_str(), "out" | "out_by")
 }
 
-/// The close of an own position the book no longer holds, opened at `open`.
+/// The close of an own position no longer shown, and what it made if known.
 fn unattributed(
     deal: &DealLine,
     side: Side,
     volume: Decimal,
     price: Decimal,
-    open: Decimal,
+    pnl_points: Option<Decimal>,
 ) -> VenueEvent {
     VenueEvent::Notice(VenueNotice::UnattributedClose {
         side,
         volume,
         price,
         reason: deal.reason.replace(char::is_control, " "),
-        pnl_points: is_plain_close(deal)
-            .then(|| signed_points(side.opposite(), open, price, volume)),
+        pnl_points,
     })
-}
-
-fn signed(side: Side, quantity: Decimal) -> Decimal {
-    match side {
-        Side::Buy => quantity,
-        Side::Sell => -quantity,
-    }
 }
 
 fn broker_order(
