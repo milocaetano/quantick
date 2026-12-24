@@ -31,6 +31,14 @@ pub const HOLD_TO_ARM_MS: i64 = 1_000;
 /// milliseconds.
 pub const RECONNECT_GRACE_MS: i64 = 30_000;
 
+/// Why an entry is refused on a chart that cannot route while a broker route
+/// is armed on another.
+pub const STANDBY_ENTRY_BLOCK: &str = "a broker account is armed on another chart - this chart cannot route orders, so nothing was sent; switch back to that chart or choose the simulator";
+
+/// Why a chart of another asset takes no broker orders while the broker venue
+/// stays with what is open on its own.
+pub const HELD_ENTRY_BLOCK: &str = "another chart's asset has an open position or order at the broker: close it first or go back to Simulated";
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Route {
     /// The deterministic paper simulator, filling from the tape.
@@ -83,7 +91,7 @@ impl Route {
 
 /// Which account a terminal is logged into: its login and a fingerprint of
 /// its server. Two REAL accounts share a route word; they never share this.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
 pub struct AccountKey {
     pub login: u64,
     server: u64,

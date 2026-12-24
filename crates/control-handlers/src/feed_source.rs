@@ -7,6 +7,7 @@
 //! the pair it left: an assistant's switch never reads as the trader's own.
 
 use crate::call::{Call, CallCx, CallSpec, answer, dock_call};
+use crate::market_tab::MarketTab as _;
 use quantick_control::id::{ModuleId, SnapshotScopeId};
 use quantick_control::registry::ModuleDescriptor;
 use quantick_control_host::actions::ActionRegistry;
@@ -653,7 +654,10 @@ impl SourceSwitchRefusal {
     pub(crate) fn of(outcome: SourceOutcome) -> Option<Self> {
         Some(match outcome {
             SourceOutcome::Applied => return None,
-            SourceOutcome::SnappedBack => Self::SnappedBack,
+            // [`set_source`] and a contract roll refuse that one first.
+            SourceOutcome::SnappedBack | SourceOutcome::Refused(SourceRefusal::BrokerHolds) => {
+                Self::SnappedBack
+            }
             SourceOutcome::Refused(SourceRefusal::Unchanged) => Self::Unchanged,
             SourceOutcome::Refused(SourceRefusal::RecordingOwnsSource) => Self::RecordingOwnsSource,
             SourceOutcome::Refused(SourceRefusal::NoTransport) => Self::NoTransport,
@@ -736,7 +740,8 @@ pub fn documents() -> Vec<(&'static str, serde_json::Value)> {
 /// journaling nothing: the calls journal.
 ///
 /// # Errors
-/// An unknown tab, a recording, or a pair the config does not list.
+/// An unknown tab, a recording, a pair the config does not list, or another
+/// symbol while the broker holds something on the tab's.
 fn set_source<H: MarketTabHost + ?Sized>(
     host: &mut H,
     tab_id: WireU64,
@@ -744,6 +749,10 @@ fn set_source<H: MarketTabHost + ?Sized>(
     symbol: &str,
 ) -> Result<FeedSourceResult, ControlError> {
     let (index, current) = check_source(host, tab_id, feed_id, Some(symbol))?;
+    let held = (host.open_tab(index)).and_then(|tab| tab.leave_block());
+    if let Some(why) = held.filter(|_| current.symbol != symbol) {
+        return Err(ControlError::invalid_request(why));
+    }
     let asked = current.feed_id != feed_id || current.symbol != symbol;
     let (from_feed_id, from_symbol) = (current.feed_id.clone(), current.symbol.clone());
     let (changed, refusal, selected) = if asked {

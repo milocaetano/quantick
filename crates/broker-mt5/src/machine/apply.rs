@@ -35,6 +35,10 @@ impl BrokerCore {
             self.link = LinkState::Up;
             events.push(VenueEvent::Notice(VenueNotice::LinkRestored));
             self.ask_halt_again();
+            if self.deals.reread.is_some() {
+                // Its answer went with the requests given up on.
+                self.read_again();
+            }
         }
         events.extend(match inbound {
             Inbound::ExecHello { schema, instance } => self.on_hello(schema, instance),
@@ -69,6 +73,9 @@ impl BrokerCore {
             return Vec::new();
         }
         self.incompatible = false;
+        // A new connection sends the whole deal window by itself.
+        self.deals.pushed = false;
+        self.deals.reread = None;
         let mut events = Vec::new();
         let same_bridge = self.instance.as_deref() == Some(instance.as_str());
         if same_bridge {
@@ -165,6 +172,10 @@ impl BrokerCore {
         let Some(request) = self.requests.remove(&number) else {
             return Vec::new();
         };
+        if (self.deals.reread.as_ref()).is_some_and(|reread| reread.answer == number) {
+            self.deals.reread = None;
+            self.deals.relisted = true;
+        }
         if reply.unknown {
             let mut events = Vec::new();
             self.abandon(request.pending, &mut events);
@@ -280,33 +291,62 @@ impl BrokerCore {
         if state.symbol != self.config.symbol {
             return Vec::new();
         }
-        self.state_reads += 1;
         let mut events = Vec::new();
-        self.apply_account(state, &mut events);
-        let baseline = !self.deals.baselined;
-        if !baseline {
+        let (pushed, was_out) = (self.deals.pushed, self.account.is_none());
+        let changed = self.apply_account(state, &mut events);
+        self.deals.pushed = true;
+        if self.account.is_some() {
+            if pushed && (was_out || changed) {
+                self.read_again();
+            }
+            if self.awaits_reread(state, &mut events) {
+                return events;
+            }
+        } else {
+            // Out again: the next log-in asks anew.
+            self.deals.reread = None;
+        }
+        self.state_reads += 1;
+        let relisted = self.account.is_some() && std::mem::take(&mut self.deals.relisted);
+        let back = self.recall_view();
+        // Logged out, a state lists nothing: no baseline for the log-in.
+        let baseline = !self.deals.baselined && self.account.is_some();
+        if self.deals.baselined && self.account.is_some() {
             for deal in &state.deals {
                 if self.deals.seen.insert(deal.ticket) {
                     self.apply_deal(deal, &mut events);
                 }
             }
-        } else {
-            self.deals
-                .seen
-                .extend(state.deals.iter().map(|deal| deal.ticket));
+        } else if baseline {
+            for deal in &state.deals {
+                self.deals.seen.insert(deal.ticket);
+                // History, but for an exit sent before this read.
+                if self.close_tickets.contains(&deal.order) {
+                    self.apply_deal(deal, &mut events);
+                }
+            }
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
-        if baseline {
+        if baseline || back {
             self.ids.adopted.clear();
+        }
+        if baseline {
             let (net, orders) = (self.recon.booked, self.working.len());
             let adopted = VenueEvent::Notice(VenueNotice::AdoptedAtConnect { net, orders });
             events.extend((!net.is_zero() || orders > 0).then_some(adopted));
         }
-        self.apply_closed_orders(&state.closed_orders, &mut events);
+        if self.account.is_some() {
+            self.apply_closed_orders(&state.closed_orders, &mut events);
+        }
+        if relisted {
+            // The bridge follows no order from before the re-read.
+            let gone = self.unlisted(&state.orders);
+            self.apply_closed_orders(&gone, &mut events);
+        }
         self.note_absent(&state.orders);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
         let before = std::mem::take(&mut self.recon.elsewhere);
@@ -318,6 +358,10 @@ impl BrokerCore {
                 orders: line.orders,
             })
             .collect();
+        if self.account.is_some() && !self.recon.elsewhere_unknown {
+            let symbols = state.own_elsewhere.iter().map(|line| line.symbol.clone());
+            self.listed_open_on(symbols.collect());
+        }
         let unread = self
             .recon
             .elsewhere
@@ -400,12 +444,14 @@ impl BrokerCore {
         }
     }
 
-    fn apply_account(&mut self, state: &State, events: &mut Vec<VenueEvent>) {
+    /// Answers whether another account than the last known one is logged in.
+    fn apply_account(&mut self, state: &State, events: &mut Vec<VenueEvent>) -> bool {
         let Some(line) = &state.account else {
+            self.remember_view();
             // Logged out: nothing can be traded, but who it was is kept so a
             // log-in to someone else is still seen as a change.
             self.account = None;
-            return;
+            return false;
         };
         let facts = facts_from_line(line);
         let changed = self
@@ -416,6 +462,7 @@ impl BrokerCore {
             self.drop_exit(events);
             self.forget_symbol_view();
             self.deals.baselined = false;
+            self.recon.listed.clear();
             events.push(VenueEvent::Notice(VenueNotice::AccountChanged));
         }
         let was_refused = self
@@ -427,9 +474,10 @@ impl BrokerCore {
         }
         self.known_account = Some(facts.clone());
         self.account = Some(facts);
+        changed
     }
 
-    fn apply_positions(&mut self, lines: &[PositionLine]) {
+    pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
         let mut own = None;
         for line in lines {
             let (Some(side), Some(quantity), Some(avg_price)) = (
@@ -488,7 +536,7 @@ impl BrokerCore {
         self.recon.held.insert(line.ticket, avg_price);
     }
 
-    fn apply_orders(&mut self, lines: &[OrderLine]) {
+    pub(super) fn apply_orders(&mut self, lines: &[OrderLine]) {
         self.unclaimed.clear();
         for line in lines {
             let (Some(quantity), Some(price)) =
@@ -570,7 +618,24 @@ impl BrokerCore {
         id
     }
 
-    fn apply_closed_orders(&mut self, lines: &[ClosedOrderLine], events: &mut Vec<VenueEvent>) {
+    /// Own orders and closes the broker holds no more, how they ended unknown.
+    fn unlisted(&self, listed: &[OrderLine]) -> Vec<ClosedOrderLine> {
+        let own = self.working.iter().chain(&self.entries);
+        let own = own.filter_map(|order| self.ids.ticket(order.id));
+        let own = own.chain(self.closing.keys().copied());
+        let gone = own.filter(|&ticket| listed.iter().all(|line| line.ticket != ticket));
+        let ended = |ticket| ClosedOrderLine {
+            ticket,
+            state: "unknown".to_owned(),
+        };
+        gone.map(ended).collect()
+    }
+
+    pub(super) fn apply_closed_orders(
+        &mut self,
+        lines: &[ClosedOrderLine],
+        events: &mut Vec<VenueEvent>,
+    ) {
         for line in lines {
             match line.state.as_str() {
                 "started" | "placed" => continue,
@@ -642,16 +707,7 @@ impl BrokerCore {
             // does not.
             if let Some(&open) = self.recon.held.get(&deal.position_id) {
                 self.recon.booked += signed(side, quantity);
-                let plain_close = matches!(deal.entry.as_str(), "out" | "out_by");
-                let close = VenueNotice::UnattributedClose {
-                    side,
-                    volume: quantity,
-                    price,
-                    reason: deal.reason.replace(char::is_control, " "),
-                    pnl_points: plain_close
-                        .then(|| signed_points(side.opposite(), open, price, quantity)),
-                };
-                events.push(VenueEvent::Notice(close));
+                events.push(unattributed(deal, side, quantity, price, open));
             }
             return;
         }
@@ -685,6 +741,20 @@ impl BrokerCore {
         self.recon.booked += signed(side, quantity);
         if let FillRole::Entry(id) = role {
             self.consume_entry(id, quantity);
+        }
+        if deal.entry == "in" {
+            // Its exit may come before any snapshot lists the position.
+            self.recon.held.entry(deal.position_id).or_insert(price);
+            self.position_ticket.get_or_insert(deal.position_id);
+        }
+        // A snapshot already dropped the position this deal closes: there is
+        // no round trip to book, but its points count.
+        if self.book.position().is_none()
+            && is_plain_close(deal)
+            && let Some(&open) = self.recon.held.get(&deal.position_id)
+        {
+            events.push(unattributed(deal, side, quantity, price, open));
+            return;
         }
         // The snapshot that follows replaces the position; booking each deal
         // keeps the round trips of several deals in one state honest.
@@ -721,6 +791,28 @@ impl BrokerCore {
             self.remove_own(id);
         }
     }
+}
+
+fn is_plain_close(deal: &DealLine) -> bool {
+    matches!(deal.entry.as_str(), "out" | "out_by")
+}
+
+/// The close of an own position the book no longer holds, opened at `open`.
+fn unattributed(
+    deal: &DealLine,
+    side: Side,
+    volume: Decimal,
+    price: Decimal,
+    open: Decimal,
+) -> VenueEvent {
+    VenueEvent::Notice(VenueNotice::UnattributedClose {
+        side,
+        volume,
+        price,
+        reason: deal.reason.replace(char::is_control, " "),
+        pnl_points: is_plain_close(deal)
+            .then(|| signed_points(side.opposite(), open, price, volume)),
+    })
 }
 
 pub(super) fn signed(side: Side, quantity: Decimal) -> Decimal {

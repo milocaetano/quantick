@@ -286,6 +286,14 @@ impl BubblePresetFile {
         self.own(name).or_else(|| shipped().own(name))
     }
 
+    /// The Trail spheres of the look under `name`: its own, else the shipped
+    /// look's, which a copy saved before the look carried any still offers.
+    #[must_use]
+    pub fn tick_spheres(&self, name: &str) -> Option<quantick_orderflow::TickBubbleStyle> {
+        let own = self.own(name).and_then(|look| look.tick_bubbles);
+        own.or_else(|| shipped().own(name)?.tick_bubbles)
+    }
+
     /// Every look there is: the file's own, then the shipped ones it lacks.
     pub fn looks(&self) -> impl Iterator<Item = &BubblePreset> {
         let shipped = shipped().presets.iter();

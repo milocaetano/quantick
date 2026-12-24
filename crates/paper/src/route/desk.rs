@@ -3,7 +3,9 @@
 //! A terminal is logged into one account, so there is one broker venue per
 //! run, unattached or inside the account of the chart it routes for.
 //! [`BrokerDesk`] follows the active chart while armed and parks it while
-//! exposure stays open.
+//! exposure stays open. It never leaves an asset with something open there
+//! for a chart of another ([`PaperAccount::keeps_broker_from`]): that chart's
+//! entries stand by.
 //!
 //! A chart that cannot route never takes it: the route stays armed in its
 //! home account and that chart's entries stand by. The home chart itself
@@ -13,7 +15,8 @@ use quantick_trading::broker::{ChartRoute, FEED_CANNOT_ROUTE};
 use quantick_trading::{BrokerConnector, BrokerVenue, LinkState, VenueEvent, VenueNotice};
 
 use super::{
-    AccountKey, AccountRoute, Actor, Leave, Refusal, Route, RouteChange, RouteFacts, RouteRequest,
+    AccountKey, AccountRoute, Actor, HELD_ENTRY_BLOCK, Leave, Refusal, Route, RouteChange,
+    RouteFacts, RouteRequest, STANDBY_ENTRY_BLOCK,
 };
 use crate::PaperAccount;
 
@@ -166,12 +169,26 @@ impl BrokerDesk {
 
     /// Why the venue takes no orders from the active chart, if it takes none.
     fn route_block(&self, port: &dyn AccountsPort, source: SourceFacts) -> Option<&'static str> {
+        if self.stays_home(port) {
+            return Some(HELD_ENTRY_BLOCK);
+        }
         let chart = port.account(port.active_tab());
         self.connector.route_block(ChartRoute {
             symbol: chart.map_or("", PaperAccount::symbol),
             feed_routes: source.source_routes,
             replay: source.replay,
         })
+    }
+
+    /// Whether the venue stays with what is open on its home chart's asset,
+    /// the active chart showing another.
+    fn stays_home(&self, port: &dyn AccountsPort) -> bool {
+        let active = port.active_tab();
+        self.home != Some(active)
+            && self
+                .home_account(port)
+                .zip(port.account(active))
+                .is_some_and(|(home, active)| home.keeps_broker_from(active.symbol()))
     }
 
     /// `refusal` in the venue's own words, where it has its own for this chart.
@@ -266,6 +283,14 @@ impl BrokerDesk {
         let change = (self.route.request(route, actor, &facts, leave))
             .map_err(|refusal| self.in_venue_words(port, source, refusal))?;
         self.apply(port, change);
+        // A flatten on its way still holds the tab; a second press frees it.
+        if (route, actor) == (Route::Sim, Actor::Trader)
+            && leave != Some(Leave::FlattenFirst)
+            && let Some(home) = self.home.and_then(|home| port.account_mut(home))
+            && let Some(open) = home.let_broker_go()
+        {
+            self.toast = Some(open);
+        }
         self.place(port);
         Ok(())
     }
@@ -442,16 +467,26 @@ impl BrokerDesk {
         if let Some(account) = self.home.and_then(|home| port.account_mut(home)) {
             account.hold_broker(held);
         }
-        let standby = self.route.away().then(|| port.active_tab());
+        let why = if self.stays_home(port) {
+            HELD_ENTRY_BLOCK
+        } else {
+            STANDBY_ENTRY_BLOCK
+        };
+        let standby = self.waits(port).then(|| port.active_tab());
         if standby != self.standby
             && let Some(account) = self.standby.and_then(|tab| port.account_mut(tab))
         {
-            account.stand_by(false);
+            account.stand_by(None);
         }
         if let Some(account) = standby.and_then(|tab| port.account_mut(tab)) {
-            account.stand_by(true);
+            account.stand_by(Some(why));
         }
         self.standby = standby;
+    }
+
+    /// Whether the armed route waits away from the active chart.
+    fn waits(&self, port: &dyn AccountsPort) -> bool {
+        self.route.away() || (self.route.route().is_broker() && self.stays_home(port))
     }
 
     /// The trader's ack, on the account that holds the venue.
@@ -482,7 +517,7 @@ impl BrokerDesk {
     fn place_venue(&mut self, port: &mut dyn AccountsPort) {
         let active = port.active_tab();
         if self.route.route().is_broker() {
-            if self.route.away() {
+            if self.waits(port) {
                 return;
             }
             if self.home == Some(active) {
@@ -491,6 +526,7 @@ impl BrokerDesk {
                 }
                 return;
             }
+            let open = (self.home_account(port)).map(PaperAccount::broker_open_on);
             let venue = match self.loose.take() {
                 Some(venue) => Some(venue),
                 None => self
@@ -501,6 +537,7 @@ impl BrokerDesk {
             match (venue, port.account_mut(active)) {
                 (Some(venue), Some(account)) => {
                     account.attach_broker(venue);
+                    account.expect_open(open.unwrap_or_default());
                     self.home = Some(active);
                 }
                 (venue, _) => {
@@ -516,7 +553,7 @@ impl BrokerDesk {
             return;
         };
         account.park_broker();
-        if account.broker().is_none_or(|broker| broker.is_idle()) {
+        if !account.broker_exposed() {
             self.loose = account.detach_broker();
             self.home = None;
         }

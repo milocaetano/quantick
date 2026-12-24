@@ -18,6 +18,8 @@
 
 mod apply;
 mod exit;
+mod left;
+mod reread;
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -33,6 +35,9 @@ use rust_decimal::Decimal;
 
 use crate::account::AccountFacts;
 use crate::wire::{Request, Stamp};
+
+use reread::Reread;
+pub use reread::{EXIT_WAITS_MS, READING_AGAIN};
 
 /// The link is down: nothing can reach the terminal.
 pub const LINK_DOWN: &str = "the broker bridge is not connected - orders cannot reach the terminal; start the execution bridge, or trade on Simulado";
@@ -258,6 +263,8 @@ pub struct BrokerCore {
     /// Accepted tickets the last state did not list, and since when.
     absent: BTreeMap<u64, Option<i64>>,
     deals: DealCursor,
+    /// What stood on the assets this venue no longer reads.
+    left: left::LeftViews,
     malformed_lines: usize,
     silence: Silence,
     recon: Reconciling,
@@ -282,6 +289,8 @@ struct Reconciling {
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
     elsewhere_unknown: bool,
+    /// The symbols of the last list the bridge could make.
+    listed: BTreeSet<String>,
 }
 
 /// The kill switch as this side holds it.
@@ -355,9 +364,16 @@ impl Tickets {
 #[derive(Debug, Default)]
 struct DealCursor {
     seen: BTreeSet<u64>,
-    /// The first state's deals are history from before this session and
-    /// produce no events; after it, every unseen deal is news.
+    /// The first logged-in state's deals are history from before this session
+    /// and produce no events; after it, every unseen deal is news.
     baselined: bool,
+    /// The bridge has pushed a state since it was last told what to watch: a
+    /// deal it sent then is not sent again.
+    pushed: bool,
+    /// The bridge is to push its whole window again.
+    reread: Option<Reread>,
+    /// A re-read ended and its first state has not come yet.
+    relisted: bool,
 }
 
 impl BrokerCore {
@@ -393,6 +409,7 @@ impl BrokerCore {
             unclaimed: Vec::new(),
             absent: BTreeMap::new(),
             deals: DealCursor::default(),
+            left: BTreeMap::new(),
             malformed_lines: 0,
             silence: Silence::default(),
             recon: Reconciling::default(),
@@ -427,6 +444,7 @@ impl BrokerCore {
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
+            .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
             .or_else(|| self.exit_waits().then_some(EXIT_WAITS))
             .or_else(|| self.unreconciled_unacked().then_some(UNRECONCILED))
@@ -788,10 +806,12 @@ impl BrokerCore {
         events
     }
 
-    /// Drop everything known about orders and the position on this symbol.
+    /// Drop everything known about orders and the position on this symbol,
+    /// but what [`Self::recall_view`] takes back on return.
     /// Unanswered requests stay: their replies still arrive, and find
     /// nothing left to act on.
     fn forget_symbol_view(&mut self) {
+        self.remember_view();
         self.working.clear();
         self.entries.clear();
         self.book.set_position(None);
@@ -812,7 +832,8 @@ impl BrokerCore {
         }
         self.deals = DealCursor::default();
         self.has_state = false;
-        // `booked` restarts at the next first state; `elsewhere` is account-wide.
+        // `booked` restarts at the next first state, or comes back with a kept
+        // view; `elsewhere` is account-wide.
         self.recon.persisting = Persisting::default();
         self.recon.unreconciled.clear();
         self.recon.acked.clear();
@@ -954,6 +975,14 @@ impl BrokerCore {
             )
             .count();
         closes + self.closing.len()
+    }
+
+    /// Whether the last state applied is of the account logged in now, on this
+    /// symbol and link, its deals included.
+    #[must_use]
+    pub fn is_read(&self) -> bool {
+        let read = self.deals.reread.is_none() && !self.deals.relisted;
+        read && self.has_state && self.account.is_some()
     }
 
     /// States of the watched symbol read so far.
