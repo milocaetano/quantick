@@ -1,6 +1,6 @@
 //! The window-surface acts the `⋮` menu, its shortcuts, the toolbar and a
 //! pane's asks name: the panels dock, the toolbox, a window by its id, the
-//! context column, the indicator legend and the desk's files.
+//! indicator legend and the desk's files.
 //!
 //! The window carries each act out through one owner, so a click, a shortcut
 //! and a control call land on the same method.
@@ -26,8 +26,6 @@ pub enum WindowAct {
     CloseReplay,
     /// `indicator.settings.open`: open this slot's settings on the focused pane.
     OpenIndicatorSettings(u64),
-    /// Put the context charts away, or bring them back.
-    ToggleContextCharts,
     /// Fold the focused pane's indicator legend, or open it back up.
     ToggleLegend,
     /// Reset the startup desk: forget the saved one, standing choices included.
@@ -36,6 +34,4 @@ pub enum WindowAct {
     OpenRecentDesk(PathBuf),
     /// Show the trader where the cockpit is kept.
     RevealDesk,
-    /// Fetch one more span of older venue candles on the active tab.
-    LoadOlderCandles,
 }

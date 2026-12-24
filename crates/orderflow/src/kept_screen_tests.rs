@@ -251,10 +251,7 @@ fn a_colour_switch_fades_each_bar_in_its_own_colours() {
             ..(*frame).clone()
         })
     };
-    let (was, now) = (
-        dressed(HeatColours::Bluish),
-        dressed(HeatColours::Colourful),
-    );
+    let (was, now) = (dressed(HeatColours::Bluish), dressed(HeatColours::Classic));
     let bars = opens(0..4);
     let mut screen = KeptScreen::default();
     paint(&mut screen, (0, &bars), Some(&was));
@@ -271,7 +268,7 @@ fn a_colour_switch_fades_each_bar_in_its_own_colours() {
         };
         assert_eq!(
             new.painting(&style).heat_profile,
-            HeatColours::Colourful.profile()
+            HeatColours::Classic.profile()
         );
     }
 }

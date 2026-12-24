@@ -319,3 +319,15 @@ fn a_known_preset_is_picked_and_an_unknown_one_refused_by_name() {
     let error = call(&mut layout, APPLY_PRESET_CAPABILITY_ID, 1, unknown).unwrap_err();
     assert!(error.message.contains("no_such_preset"), "{error:?}");
 }
+
+/// The menu's row and Ctrl+0 fold by hand: only an agent's fold joins a replay's trace.
+#[test]
+fn a_context_fold_by_hand_stays_off_a_replays_trace() {
+    use quantick_control_host::actions::ReplayTrace;
+    for spec in [
+        <Fold<false, false> as Call<FakeLayout>>::SPEC,
+        <Fold<false, true> as Call<FakeLayout>>::SPEC,
+    ] {
+        assert_eq!(spec.replay, ReplayTrace::AgentsOnly, "{}", spec.spec.id);
+    }
+}

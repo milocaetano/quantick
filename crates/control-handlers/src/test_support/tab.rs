@@ -13,6 +13,7 @@ use quantick_control::wire::unavailable;
 use quantick_control_wire::interaction::CursorSnapshot;
 use quantick_replay::recorder::{DealRecordingAction, RecordingView};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot};
+use quantick_sources::candles::OlderCandles;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::history_run::{Cancelled, Press, RunStatus};
 use quantick_sources::recovery::Recovery;
@@ -54,6 +55,10 @@ pub struct FakeTab {
     pub auto_roll: AutoRoll,
     /// What the last History act on the tab did.
     pub last_history: Option<HistoryOutcome>,
+    /// What an ask for older venue candles answers: sent, and the state after.
+    pub older_candles: (bool, OlderCandles),
+    /// The tab id of every such ask.
+    pub older_candle_asks: Vec<u64>,
 }
 
 impl FakeTab {
@@ -79,6 +84,8 @@ impl FakeTab {
             recorder_acts: Vec::new(),
             auto_roll: AutoRoll::default(),
             last_history: None,
+            older_candles: (true, OlderCandles::Fetching),
+            older_candle_asks: Vec::new(),
         }
     }
 
@@ -182,6 +189,10 @@ impl MarketTab for FakeTab {
         };
         self.last_history = Some(outcome);
         outcome
+    }
+    fn load_older_candles(&mut self, _config: &AppConfig, tab_id: u64) -> (bool, OlderCandles) {
+        self.older_candle_asks.push(tab_id);
+        self.older_candles
     }
     fn session(&self) -> SessionSnapshot {
         self.snapshot(self.last_history)
