@@ -133,6 +133,7 @@ impl ReportHarness for ReportState {
     fn autostart_report(&mut self, env: &ReportEnv<'_>) {
         self.update(Intent::Symbols(Default::default()));
         self.open(env);
+        self.finish_reads(env);
     }
     fn autostart_calendar(&mut self, days: DaySet, env: &ReportEnv<'_>) {
         self.autostart_report(env);
@@ -144,6 +145,7 @@ impl ReportHarness for ReportState {
     }
     fn autostart_folded_days(&mut self, tz: TzOffset, env: &ReportEnv<'_>) {
         self.event(Intent::Ledger(LedgerIntent::EnsureLoaded), env);
+        self.finish_reads(env);
         self.update(Intent::Ledger(LedgerIntent::Timezone(tz)));
         let folds = self.project_day_folds(false, env.live_closes());
         self.update(Intent::Ledger(LedgerIntent::FoldDays(folds)));
@@ -166,18 +168,19 @@ pub(crate) trait ReportTestControls {
     fn show_toast(&mut self, message: String);
     fn saved_rows_loaded(&self) -> Option<&[HistoryRow]>;
     fn revealed_pages(&self) -> usize;
-    fn view_rows(&self) -> Option<&[HistoryRow]>;
 }
 #[cfg(test)]
 impl ReportTestControls for ReportState {
     fn reload_ledger(&mut self, env: &ReportEnv<'_>) {
         self.event(Intent::Ledger(LedgerIntent::Reload), env);
+        self.finish_reads(env);
     }
     fn is_open(&self) -> bool {
         self.report_open()
     }
     fn rescope_ledger(&mut self, env: &ReportEnv<'_>) {
         self.event(Intent::Ledger(LedgerIntent::Rescope), env);
+        self.finish_reads(env);
     }
     fn set_day_collapsed(&mut self, day: crate::paper_calendar::CivilDate, collapsed: bool) {
         self.update(Intent::Ledger(LedgerIntent::FoldDay(day, collapsed)));
@@ -192,9 +195,6 @@ impl ReportTestControls for ReportState {
     }
     fn revealed_pages(&self) -> usize {
         self.ledger_pages()
-    }
-    fn view_rows(&self) -> Option<&[HistoryRow]> {
-        self.report_view().as_ref().map(|view| view.rows.as_slice())
     }
 }
 #[cfg(test)]

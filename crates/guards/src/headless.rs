@@ -115,6 +115,7 @@ pub const HEADLESS_CRATES: &[&str] = &[
     "control-wire",
     "operability",
     "indicators",
+    "plugin-protocol",
     "replay",
     "session",
     "sim",

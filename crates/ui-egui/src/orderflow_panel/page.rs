@@ -3,16 +3,11 @@
 //! pane into its facts, draws each row by its kind and hands back the acts.
 
 use eframe::egui;
-use quantick_orderflow::{HeatmapConfig, MAX_BUBBLE_DISPLAY_SCALE, MIN_BUBBLE_DISPLAY_SCALE};
-use quantick_stores::bubble_look::BubbleLook;
-use quantick_ui_model::flow_page::{self, Act, Control, Facts, Picture, Reading, Row};
+use quantick_ui_model::flow_page::{self, Act, Control, Facts, Picture, Reading, Row, Samples};
 
 use crate::pane::ChartPane;
 use crate::scene_painter::{self, flow_rect};
 use crate::{panel_chrome, theme};
-
-/// A style picture, and the line of its name under it.
-const PICTURE: egui::Vec2 = egui::vec2(86.0, 44.0);
 
 /// What the page reads of `pane`; `None` without an order-flow view.
 pub(super) fn facts(
@@ -31,10 +26,6 @@ pub(super) fn facts(
         lights: lit_theme.then(|| view.settings_panel.lights_on()),
     }))
 }
-
-/// What a style's picture is drawn from: the looks, the settings worn and
-/// whether the pane's lights are on.
-pub(super) type Samples<'a> = (&'a BubbleLook, &'a HeatmapConfig, bool);
 
 /// `picture` drawn inside `rect` by the chart's own painters.
 fn paint(ui: &egui::Ui, samples: &Samples<'_>, picture: &Picture, rect: egui::Rect) {
@@ -58,12 +49,21 @@ pub(super) fn draw(ui: &mut egui::Ui, facts: &Facts, samples: &Samples<'_>, acts
     let page = flow_page::page(facts);
     for block in &page.blocks {
         panel_chrome::caption(ui, block.title);
-        for row in &block.rows {
-            ui.add_enabled_ui(row.off.is_none(), |ui| draw_row(ui, row, samples, acts));
-            if let Some(note) = row.note {
-                ui.small(note);
-            }
-        }
+        // The block's large picture at its right, the rows in the room left of it.
+        let room = egui::vec2(ui.available_width(), 0.0);
+        let beside = egui::Layout::right_to_left(egui::Align::Min);
+        ui.allocate_ui_with_layout(room, beside, |ui| {
+            let pressed = |it: &&Picture| picture(ui, it, samples, flow_page::LAMP);
+            acts.extend(block.aside.iter().filter(pressed).map(|it| it.act.clone()));
+            ui.vertical(|ui| {
+                for row in &block.rows {
+                    ui.add_enabled_ui(row.off.is_none(), |ui| draw_row(ui, row, samples, acts));
+                    if let Some(note) = row.note {
+                        ui.small(note);
+                    }
+                }
+            });
+        });
     }
     ui.separator();
     ui.small(page.scope);
@@ -94,8 +94,7 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
             ui.horizontal(|ui| {
                 label(ui, row);
                 let mut value = *scale;
-                let range = MIN_BUBBLE_DISPLAY_SCALE..=MAX_BUBBLE_DISPLAY_SCALE;
-                let slider = egui::Slider::new(&mut value, range).suffix("×");
+                let slider = egui::Slider::new(&mut value, flow_page::SIZES).suffix("×");
                 if ui.with_layout(right, |ui| ui.add(slider)).inner.changed() {
                     acts.extend(flow_page::sized(*side, *scale, value));
                 }
@@ -107,14 +106,14 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
             current,
         } => {
             ui.horizontal(|ui| label(ui, row));
-            let room = egui::vec2(ui.available_width(), PICTURE.y);
+            let room = egui::vec2(ui.available_width(), flow_page::PICTURE[1]);
             let gap = ui.spacing().item_spacing.x;
             let width = ((room.x + gap) / f32::from(*per_row) - gap)
-                .min(PICTURE.x)
+                .min(flow_page::PICTURE[0])
                 .floor();
             ui.allocate_ui_with_layout(room, wrap, |ui| {
                 for it in pictures {
-                    if picture(ui, it, samples, width) {
+                    if picture(ui, it, samples, [width, flow_page::PICTURE[1]]) {
                         acts.push(it.act.clone());
                     }
                 }
@@ -126,23 +125,24 @@ fn draw_row(ui: &mut egui::Ui, row: &Row, samples: &Samples<'_>, acts: &mut Vec<
     }
 }
 
-/// One picture over its name, framed when worn; answers whether it was clicked.
-fn picture(ui: &mut egui::Ui, it: &Picture, samples: &Samples<'_>, width: f32) -> bool {
-    let size = egui::vec2(width, PICTURE.y + 16.0);
+/// One picture over its name, both in the accent colour when worn; answers whether it was clicked.
+/// The name is a child of its own, wrapped and centred under the frame, so it never moves the row.
+fn picture(ui: &mut egui::Ui, it: &Picture, from: &Samples<'_>, [w, h]: [f32; 2]) -> bool {
+    let size = egui::vec2(w, h + flow_page::NAME + flow_page::CHOSEN_FRAME);
     let (rect, response) = ui.allocate_exact_size(size, egui::Sense::click());
-    let frame = egui::Rect::from_min_size(rect.min, egui::vec2(width, PICTURE.y));
-    paint(ui, samples, it, frame);
-    let visuals = ui.visuals();
-    let stroke = if it.worn {
-        visuals.selection.stroke
-    } else {
-        visuals.widgets.noninteractive.bg_stroke
-    };
-    (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Inside);
-    let words = egui::Label::new(egui::RichText::new(&it.label).small());
-    // A child of its own: the name must not move the row the pictures wrap in.
-    let below = egui::UiBuilder::new().max_rect(rect.with_min_y(frame.bottom()));
-    ui.new_child(below).add(words.truncate().selectable(false));
+    let frame = egui::Rect::from_min_size(rect.min, egui::vec2(w, h));
+    paint(ui, from, it, frame);
+    let quiet = ui.visuals().widgets.noninteractive;
+    let accent = ui.visuals().selection.stroke.color;
+    let chosen = egui::Stroke::new(flow_page::CHOSEN_FRAME, accent);
+    let stroke = if it.worn { chosen } else { quiet.bg_stroke };
+    let ink = [quiet.fg_stroke.color, accent][usize::from(it.worn)];
+    (ui.painter()).rect_stroke(frame, 3.0, stroke, egui::StrokeKind::Outside);
+    let name = egui::RichText::new(&it.label).small().color(ink);
+    let words = egui::Label::new(name).wrap().selectable(false);
+    let centred = egui::Layout::top_down(egui::Align::Center);
+    let below = egui::UiBuilder::new().max_rect(rect.with_min_y(rect.bottom() - flow_page::NAME));
+    ui.new_child(below.layout(centred)).add(words);
     response.on_hover_text(&it.label).clicked()
 }
 

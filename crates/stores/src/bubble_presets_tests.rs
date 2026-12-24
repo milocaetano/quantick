@@ -28,8 +28,8 @@ fn an_undeclared_asset_opens_on_a_look_sized_by_the_market_on_screen() {
     assert!(look.volume_dot_auto_full);
 }
 
-/// A presets file that still ships the removed look loses it alone, and every
-/// name that asks for it reads the active look.
+/// A presets file that still holds the removed look loses it alone when read,
+/// and keeps the name it opened on.
 #[test]
 fn a_file_with_the_retired_look_loses_it_and_keeps_the_rest() {
     let mut old = embedded();
@@ -43,12 +43,11 @@ fn a_file_with_the_retired_look_loses_it_and_keeps_the_rest() {
     assert!(read.presets.iter().all(|look| look.name != RETIRED_LOOK));
     assert_eq!(read.presets.len(), old.presets.len() - 1);
     assert_eq!(read.get("mine"), old.get("mine"));
-    assert_eq!(read.active, "mini index regions");
+    assert_eq!(read.active, RETIRED_LOOK);
     assert_eq!(read.get(RETIRED_LOOK), None);
-    assert_eq!(read.pick(RETIRED_LOOK), read.get("mini index regions"));
 
     let alone = parse("active = 'default'\n[[presets]]\nname = 'default'\n").unwrap();
-    assert!(alone.presets.is_empty() && alone.active.is_empty());
+    assert!(alone.presets.is_empty() && alone.active == RETIRED_LOOK);
 }
 
 #[test]

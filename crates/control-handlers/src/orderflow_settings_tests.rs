@@ -106,6 +106,11 @@ fn the_lights_name_their_tab_and_a_value_and_nothing_else() {
     // Saved on under a theme without a lit surface: kept, not painted.
     let dark = TabSettingsSnapshot::read(WireU64::new(1), "BTCUSDT", (&panel, false), &folds);
     assert!(!dark.lights_on && dark.lights_saved);
+    let scene = scene_row(PanelControl::Lights, &panel, &folds, "BTCUSDT");
+    assert_eq!(scene.0, LIGHTS_NAME);
+    assert!(scene.2);
+    assert_eq!(scene.4, LIGHTS_CAPABILITY_ID);
+    assert_eq!(scene.5, Some(LIGHTS_DESCRIPTION));
 }
 
 #[test]
