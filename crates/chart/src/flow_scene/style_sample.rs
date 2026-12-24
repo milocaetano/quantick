@@ -6,7 +6,7 @@ use super::bubble::{BubbleColors, SPHERE_LIGHT_OFFSET, SphereShading, add_sector
 use super::heatmap::palette_of;
 use super::preview::{PreviewBubble, preview_bubble};
 use crate::flow_geometry::FlowRect;
-use quantick_appearance::scene::{Mesh, Quads, ScenePrim};
+use quantick_appearance::scene::{Ink, Mesh, Quads, ScenePrim, Stroke};
 use quantick_appearance::{PremultipliedRgba, ResolvedTheme, Token};
 use quantick_engine::Side;
 use quantick_orderflow::config::dressing::flow::ordinary_colors_with;
@@ -79,6 +79,30 @@ pub fn colours_sample(rect: FlowRect, style: &OrderflowRenderStyle) -> Vec<Scene
         quads.gradient_rect(strip, ink(step), ink(step + 1));
     }
     vec![ScenePrim::Quads(quads)]
+}
+
+/// The ground's lamp inside `rect`: a filled amber bulb in its glow when
+/// `on`, the white ground, and an outline when off, the dark one.
+#[must_use]
+pub fn lamp_sample(rect: FlowRect, on: bool) -> Vec<ScenePrim> {
+    let radius = (rect.bottom - rect.top) * 0.26;
+    let centre = at(rect, 0.5, 0.42);
+    let (half, top) = (radius * 0.45, centre[1] + radius * 0.9);
+    let socket = [centre[0] - half, top, centre[0] + half, top + radius * 0.6];
+    let width = 1.5;
+    let line = |ink| Stroke { width, ink };
+    if on {
+        vec![
+            ScenePrim::Circle(centre, radius * 1.5, Ink::Token(Token::Amber, 0.25)),
+            ScenePrim::Circle(centre, radius, Token::Amber.into()),
+            ScenePrim::Rect(socket, 1.0, Token::TextMuted.into()),
+        ]
+    } else {
+        vec![
+            ScenePrim::Ring(centre, radius, line(Token::TextMuted.into())),
+            ScenePrim::RectStroke(socket, 1.0, line(Token::TextMuted.into())),
+        ]
+    }
 }
 
 /// A Trail bubble style's picture inside `rect`: `tick`'s spheres, or the

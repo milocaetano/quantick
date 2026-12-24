@@ -1,7 +1,7 @@
 //! A style's picture stays inside its frame and tells the styles apart.
 
 use super::super::bubble_support::{bookmap_colors, rect};
-use super::{tape_sample, trail_sample};
+use super::{lamp_sample, tape_sample, trail_sample};
 use crate::flow_geometry::FlowRect;
 use quantick_appearance::ResolvedTheme;
 use quantick_appearance::scene::ScenePrim;
@@ -56,4 +56,13 @@ fn a_trail_picture_fits_its_frame_and_spheres_differ_from_regions() {
         assert!(inside(frame, picture));
     }
     assert_ne!(pictures[0], pictures[1], "the two styles read apart");
+}
+
+#[test]
+fn the_lamp_fits_its_frame_and_reads_lit_or_not() {
+    let frame = rect(86.0, 44.0);
+    let (on, off) = (lamp_sample(frame, true), lamp_sample(frame, false));
+    assert!(inside(frame, &on) && inside(frame, &off));
+    assert!(matches!(on[1], ScenePrim::Circle(..)), "a filled bulb");
+    assert!(matches!(off[0], ScenePrim::Ring(..)), "an outline");
 }

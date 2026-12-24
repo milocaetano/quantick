@@ -14,7 +14,9 @@ use quantick_appearance::scene::ScenePrim;
 use quantick_chart::flow_geometry::FlowRect;
 use quantick_chart::flow_scene::bubble::bubble_colors;
 use quantick_chart::flow_scene::heatmap::palette_of;
-use quantick_chart::flow_scene::style_sample::{colours_sample, tape_sample, trail_sample};
+use quantick_chart::flow_scene::style_sample::{
+    colours_sample, lamp_sample, tape_sample, trail_sample,
+};
 use quantick_chart::pane_header::{FlowHeaderState, LayerGlyph, LayerToggle};
 use quantick_control::wire::{WireU64, canonical_f32};
 use quantick_control_wire::bubble_preset::{ApplyInput, BUBBLE_PRESET_APPLY};
@@ -205,21 +207,23 @@ impl Facts {
     }
 }
 
-/// What a picture shows: a side's style, named as the row offers it, or
-/// the L2 in one of its colour looks on the dark ground or, `true`, the white.
+/// What a picture shows: a side's style, named as the row offers it, the L2
+/// in one of its colour looks on the dark ground or, `true`, the white, or
+/// the ground's lamp, lit on the white.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pictured {
     Style(LaneSide, Option<String>),
     Colours(HeatColours, bool),
+    Lamp(bool),
 }
 
 impl Pictured {
-    /// Whether the picture is drawn on the white ground: colours on their
-    /// own, a style on the pane's (`lights`).
+    /// Whether the picture is drawn on the white ground: colours and the
+    /// lamp on their own, a style on the pane's (`lights`).
     #[must_use]
     pub const fn lit(&self, lights: bool) -> bool {
         match self {
-            Self::Colours(_, white) => *white,
+            Self::Colours(_, white) | Self::Lamp(white) => *white,
             Self::Style(..) => lights,
         }
     }
@@ -257,6 +261,7 @@ impl Pictured {
                 (config.heat_colours, config.heat_profile) = (Some(*colours), colours.profile());
                 colours_sample(rect, &style_of(&config))
             }
+            Self::Lamp(on) => lamp_sample(rect, *on),
         })
     }
 }
@@ -291,6 +296,8 @@ pub enum Act {
     /// The L2 wears these colours on this ground, white or dark; `None`
     /// where the theme has one ground only.
     Colours(HeatColours, Option<bool>),
+    /// The ground alone, white or dark; the colours worn stay.
+    Ground(bool),
     /// The live Tape averages its L2 over time, or shows every level.
     Smooth(bool),
 }
@@ -341,6 +348,7 @@ impl Act {
                 calls.extend(ground.map(lights));
                 calls
             }
+            Self::Ground(white) => vec![lights(white)],
             Self::Smooth(on) => {
                 let model = if on {
                     HeatModelChoice::Smoothed
@@ -357,7 +365,7 @@ impl Act {
     fn call(self, (tab_id, pane_id): (u64, u64), view: LaneView) -> Option<Invoke> {
         let (tab_id, pane_id) = (WireU64::new(tab_id), WireU64::new(pane_id));
         Some(match self {
-            Self::Colours(..) | Self::Smooth(_) => return None,
+            Self::Colours(..) | Self::Ground(_) | Self::Smooth(_) => return None,
             Self::Layer(layer, visible) => Invoke::new(
                 CommandId::new(SET_VISIBILITY.id),
                 &SetVisibilityInput {
@@ -583,7 +591,25 @@ fn colour_rows(heat: Heat) -> Vec<Row> {
             note: None,
         }
     };
-    vec![row("On dark", false), row("On white", true)]
+    // The lamp flips the ground and keeps the colours: the frame below moves
+    // to the same look in the other row.
+    let lamp = Picture {
+        what: Pictured::Lamp(on_white),
+        label: if on_white { "Light on" } else { "Light off" }.to_owned(),
+        worn: on_white,
+        act: Act::Ground(!on_white),
+    };
+    let light = Row {
+        label: "Light",
+        control: Control::Pictures {
+            pictures: vec![lamp],
+            per_row: 4,
+            current: None,
+        },
+        off: heat.lights.is_none().then_some(NO_WHITE_GROUND),
+        note: Some("Switches the ground between dark and white. The colours stay."),
+    };
+    vec![light, row("On dark", false), row("On white", true)]
 }
 
 /// The page for a pane showing `facts`.
