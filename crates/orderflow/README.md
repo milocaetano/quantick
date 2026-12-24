@@ -204,7 +204,9 @@ pane in `tabs[].panes[]` carries a `flow_diagnosis` block:
   Read it on a live feed to size the synthetic bench's deltas per second.
   It only measures: nothing coalesces or throttles because of it.
 - **Whether closed bars were swept again.** A settled rebuild sweeps only
-  what no heat block holds (`projection/heat_blocks.rs`): the open bar, a
+  what no heat block holds (`projection/heat_blocks.rs`): what arrived in
+  the open bar since the last one (`heat_blocks/growing.rs`; a whole read
+  counts in `open_bar_reads`, its reason in `open_bar_cause`), a
   bar the window clips, a bar not yet sealed. Its `HEATMAP_SETTLED_REBUILT`
   line counts `closed_bars_swept` and `blocks_built`; a `new_data` rebuild
   on a live book should show 0 and 0. `cells_placed` counts the bands a

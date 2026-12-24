@@ -50,6 +50,8 @@ pub const NO_STATE: &str =
 /// The terminal is not logged into any account.
 pub const NO_ACCOUNT: &str =
     "the terminal is not logged into an account - log in at the terminal first";
+/// The terminal is logged in, but its positions or orders could not be read.
+pub const LISTS_UNREAD: &str = "the terminal could not read the account's positions and orders - nothing is sent until it can; if this stays, check the terminal";
 /// The account does not net positions.
 pub const NOT_NETTING: &str = "this account hedges positions (or reports a mode Quantick does not know) - Quantick trades netting accounts only; log into a netting account";
 /// The bridge speaks another protocol version.
@@ -308,6 +310,8 @@ struct Reconciling {
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
     elsewhere_unknown: bool,
+    /// It names no account because its lists could not be read.
+    lists_unread: bool,
     /// The symbols of the last list the bridge could make.
     listed: BTreeSet<String>,
 }
@@ -469,6 +473,7 @@ impl BrokerCore {
             return Some(NO_STATE);
         }
         match &self.account {
+            None if self.recon.lists_unread => Some(LISTS_UNREAD),
             None => Some(NO_ACCOUNT),
             Some(account) if !account.margin_mode.nets() => Some(NOT_NETTING),
             Some(_) => self.silence.clock.is_none().then_some(NO_CLOCK),

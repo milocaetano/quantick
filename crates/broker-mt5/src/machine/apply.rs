@@ -437,6 +437,7 @@ impl BrokerCore {
         self.note_absent(&state.orders);
         self.note_torn(!baseline && self.deals.seen.len() != seen);
         self.recon.elsewhere_unknown = state.own_elsewhere_unknown;
+        self.recon.lists_unread = state.lists_unread;
         let before = std::mem::take(&mut self.recon.elsewhere);
         self.recon.elsewhere = (state.own_elsewhere.iter())
             .map(|line| OwnElsewhere {

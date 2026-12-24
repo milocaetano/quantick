@@ -606,6 +606,8 @@ class ExecSession(TransportMixin):
         if positions is None or orders is None:
             # A list that failed is not an empty one: named beside no account,
             # as when logged out, it is never read as nothing open.
+            # Why there is none is said beside it.
+            state["lists_unread"] = state["account"] is not None
             state.update(account=None, positions=[], orders=[], deals=[], closed_orders=[])
             return state
         state["positions"] = [self.position_line(p) for p in positions]

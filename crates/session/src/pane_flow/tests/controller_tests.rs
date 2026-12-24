@@ -1345,25 +1345,25 @@ fn the_bubble_and_book_switches_leave_capture_and_each_other_alone() {
 #[test]
 fn the_chosen_colours_outrank_the_profile_the_tab_states() {
     use quantick_orderflow::HeatColours;
-    use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, COLOURFUL_HEAT_PROFILE};
+    use quantick_orderflow::heat_profile::{BLUISH_HEAT_PROFILE, OWN_RAMP_HEAT_PROFILE};
     let mut view = pane_on("BTCUSDT");
     assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "the default");
-    view.set_heat_profile(COLOURFUL_HEAT_PROFILE);
-    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
+    view.set_heat_profile(OWN_RAMP_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
     view.edit_config_for_test(|config| {
         config.show_depth = !config.show_depth;
         config.heat_profile = BLUISH_HEAT_PROFILE;
     });
-    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
 
     assert!(view.edit_config(|config| config.heat_colours = Some(HeatColours::Bluish)));
     assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE);
-    view.set_heat_profile(COLOURFUL_HEAT_PROFILE);
+    view.set_heat_profile(OWN_RAMP_HEAT_PROFILE);
     assert_eq!(view.config.heat_profile, BLUISH_HEAT_PROFILE, "his choice");
 
     view.edit_panel(|panel| panel.reset_l2_visuals());
     assert_eq!(view.config.heat_colours, None);
-    assert_eq!(view.config.heat_profile, COLOURFUL_HEAT_PROFILE);
+    assert_eq!(view.config.heat_profile, OWN_RAMP_HEAT_PROFILE);
 }
 
 /// One pick in, one pick out: Black and white and back to the colours before

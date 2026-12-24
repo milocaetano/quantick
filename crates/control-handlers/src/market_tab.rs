@@ -4,6 +4,7 @@
 //! exist.
 pub use quantick_session::tab_core::source::{SourceOutcome, SourceRefusal};
 use quantick_session::{HistoryAct, HistoryOutcome, SessionSnapshot, sets_window_default};
+use quantick_sources::candles::OlderCandles;
 use quantick_sources::history_reach::HistoryReach;
 use quantick_sources::recovery::{AutoRoll, Recovery};
 use quantick_stores::config::AppConfig;
@@ -58,6 +59,9 @@ pub trait MarketTab {
     fn pages_history(&self, config: &AppConfig) -> bool;
     /// The History button's press or cancel on the tab.
     fn history(&mut self, config: &AppConfig, act: HistoryAct) -> HistoryOutcome;
+    /// One more span of older venue candles on this tab, id `tab_id`: whether
+    /// a request went out, and what can be asked for after it.
+    fn load_older_candles(&mut self, config: &AppConfig, tab_id: u64) -> (bool, OlderCandles);
     /// The tab's session as it stands.
     fn session(&self) -> SessionSnapshot;
     /// The tab's script strategies and charts, lent for one

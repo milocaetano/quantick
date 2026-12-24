@@ -127,6 +127,19 @@ impl Exchange {
         self.accept_at_most(usize::MAX);
     }
 
+    /// How many closes came in so far, all of them answered.
+    pub fn closes(&mut self) -> usize {
+        self.accept();
+        let log = self.log.iter();
+        log.filter(|line| line.starts_with("close")).count()
+    }
+
+    /// All that came in so far, answered.
+    pub fn accepted(&mut self) -> &[String] {
+        self.accept();
+        &self.log
+    }
+
     /// Read what was sent and answer the oldest `most` of it.
     pub fn accept_at_most(&mut self, most: usize) {
         self.inbox.extend(self.bridge.take_sent());
