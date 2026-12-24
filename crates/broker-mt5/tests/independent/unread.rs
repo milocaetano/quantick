@@ -56,10 +56,14 @@ fn one(
         }
     }
     desk.exchange.logged_out = false;
+    let mut blocked = false;
     for read in 1..=2 {
         desk.pump(100);
         if press == Press::Back(read) {
+            desk.said.clear();
             desk.exit(exit);
+            blocked = (desk.said.iter())
+                .any(|event| matches!(event, VenueEvent::Rejected(RejectReason::Blocked(_))));
         }
     }
     for _ in 0..5 {
@@ -79,7 +83,12 @@ fn one(
     if net != shown {
         return Err(format!("back, holds {net}, shown {shown}: {log}"));
     }
-    if matches!(press, Press::Back(_)) && net != 0 && !desk.exit_said() && !desk.said_changing() {
+    if matches!(press, Press::Back(_))
+        && net != 0
+        && !blocked
+        && !desk.exit_said()
+        && !desk.said_changing()
+    {
         return Err(format!("open without a word: holds {net}, {log}"));
     }
     if press == Press::Away && net != 0 && desk.said.is_empty() {
