@@ -666,7 +666,11 @@ impl BrokerCore {
             }
         }
         let mut order = self.ids.order(deal.order);
-        if order.is_none() && !is_close && deal.magic == self.config.magic {
+        if order.is_none()
+            && !is_close
+            && deal.magic == self.config.magic
+            && !self.is_doubted(deal.comment.as_deref())
+        {
             order = self.claim_unticketed_entry(side, deal.order);
         }
         let ours = deal.magic == self.config.magic

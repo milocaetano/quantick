@@ -88,6 +88,11 @@ impl BrokerCore {
             .map(|doubt| &doubt.order)
     }
 
+    /// Whether `comment` names an order in doubt: its deal is no other order's.
+    pub(super) fn is_doubted(&self, comment: Option<&str>) -> bool {
+        comment.is_some_and(|id| (self.doubts.open.iter()).any(|doubt| doubt.is_tagged(id)))
+    }
+
     /// The trader checked the terminal himself.
     pub(super) fn ack_doubts(&mut self) {
         let (symbol, account) = (&self.config.symbol, self.known_account.as_ref());

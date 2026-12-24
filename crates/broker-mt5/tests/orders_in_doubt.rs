@@ -393,7 +393,8 @@ fn a_cancel_is_never_held_by_an_order_in_doubt() {
 }
 
 /// A close and a flatten send what the order in doubt cannot take at once,
-/// and the rest after at most six seconds, whether it ever arrives or not.
+/// and the rest once six seconds are over and the position was read again,
+/// though it never arrives.
 #[test]
 fn a_close_and_a_flatten_are_never_refused_by_an_order_in_doubt() {
     for flatten in [false, true] {
@@ -422,7 +423,7 @@ fn a_close_and_a_flatten_are_never_refused_by_an_order_in_doubt() {
             if flatten {
                 flat.orders.clear();
             }
-            wait(&mut venue, &bridge, &flat, [1, 10]);
+            wait(&mut venue, &bridge, &flat, [1, 9]);
             let sent = bridge.take_sent();
             assert_eq!(only(&sent, "close")["volume"], "1", "{case}");
             assert_eq!(doubts(&venue), 1, "{case}: entries still wait");
@@ -461,6 +462,29 @@ fn an_order_in_doubt_that_fills_late_is_left_to_the_exit() {
     assert_eq!(venue.entry_block(), None, "shown, so settled");
     never_refused(&venue.flatten(), "late fill");
     assert_eq!(only(&bridge.take_sent(), "close")["volume"], "1");
+}
+
+/// Two buys on their way, the first in doubt, the second accepted without a
+/// ticket: the first one's deal settles the first and leaves the second.
+#[test]
+fn the_deal_of_an_order_in_doubt_is_not_taken_for_another_order() {
+    let (mut venue, bridge) = connected();
+    let buy = || OrderIntent::market(Side::Buy, dec(1));
+    venue.submit(buy());
+    venue.submit(buy());
+    let sent = bridge.take_sent();
+    for (line, mut answer) in sent.iter().zip([code(10012), code(10009)]) {
+        (answer["type"], answer["id"]) = (json!("reply"), line["id"].clone());
+        push(&mut venue, &bridge, &answer);
+    }
+    let mut fill = deal(901, 501, 501, "buy", "in", "expert", 1, 125_000);
+    fill["comment"] = sent[0]["id"].clone();
+    let long = Snapshot::new().position(position(501, "buy", 1, 125_000, MAGIC));
+    push(&mut venue, &bridge, &long.deal(fill).line());
+    assert_eq!(doubts(&venue), 0, "the first is shown");
+    let mut entries = Vec::new();
+    venue.in_flight_entries(&mut entries);
+    assert_eq!(entries.len(), 1, "the second is still on its way");
 }
 
 #[test]
