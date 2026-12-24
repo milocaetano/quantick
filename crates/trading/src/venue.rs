@@ -33,7 +33,7 @@ use crate::position::{Book, ClosedTrade, Position};
 
 /// What a venue that lists a position it could not read says, and why it
 /// refuses an entry then ([`TradingVenue::position_unknown`]).
-pub const POSITION_UNKNOWN: &str = "the broker lists a position here that could not be read: its side and size are unknown, so new orders are refused and the trading lock does not count its result - check the terminal; Flatten still asks the broker to close it";
+pub const POSITION_UNKNOWN: &str = "the broker lists a position here that could not be read: its side, size, price or stop is unknown, so new orders are refused and the trading lock does not count its result - check the terminal; Flatten still asks the broker to close it";
 
 /// An execution backend: orders in, fills and refusals out.
 ///

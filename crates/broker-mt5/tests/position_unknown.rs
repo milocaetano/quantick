@@ -34,6 +34,9 @@ fn unreadable() -> Vec<Field> {
             (name, None),
         ]);
     }
+    for name in ["sl", "tp"] {
+        fields.extend([(name, Some(json!("none"))), (name, Some(json!(124_000)))]);
+    }
     fields
 }
 
@@ -127,6 +130,15 @@ fn an_unreadable_line_in_the_first_state_is_unknown_and_the_first_that_reads_is_
             push(&mut venue, &bridge, &long());
             assert_eq!(venue.entry_block(), None, "broker and book agree");
         }
+    }
+}
+
+#[test]
+fn no_stop_reads_as_no_stop() {
+    for field in [("sl", Some(Value::Null)), ("sl", None), ("tp", None)] {
+        let (venue, _bridge, _) = read(&Snapshot::new().position(unread(&field, MAGIC)));
+        let open = venue.position().expect("the position is read");
+        assert_eq!((open.stop_loss, open.take_profit), (None, None));
     }
 }
 

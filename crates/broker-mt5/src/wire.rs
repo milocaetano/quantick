@@ -121,6 +121,15 @@ fn text<'de, D: Deserializer<'de>>(value: D) -> Result<String, D::Error> {
     })
 }
 
+/// A price that may be absent; one that is no text is there and empty.
+fn text_or_none<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    Ok(match Value::deserialize(value)? {
+        Value::Null => None,
+        Value::String(text) => Some(text),
+        _ => Some(String::new()),
+    })
+}
+
 /// Own exposure on one other symbol: net volume (bought positive), open
 /// positions and working orders.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
@@ -151,7 +160,9 @@ pub struct PositionLine {
     pub volume: String,
     #[serde(default, deserialize_with = "text")]
     pub price_open: String,
+    #[serde(default, deserialize_with = "text_or_none")]
     pub sl: Option<String>,
+    #[serde(default, deserialize_with = "text_or_none")]
     pub tp: Option<String>,
     pub magic: u64,
 }

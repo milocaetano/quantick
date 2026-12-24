@@ -569,14 +569,17 @@ impl BrokerCore {
         for line in lines {
             let of = line.magic == self.config.magic;
             let volume = wire::decimal(&line.volume);
-            let (Some(side), Some(quantity), Some(avg_price)) = (
+            // A stop or target there and not read is not "none".
+            let stops = [&line.sl, &line.tp].map(|at| at.as_deref().map(wire::decimal));
+            let (Some(side), Some(quantity), Some(avg_price), false) = (
                 wire::side(&line.side),
                 // An open position of nothing was not read.
                 volume.filter(|volume| !of || *volume > Decimal::ZERO),
                 wire::decimal(&line.price_open),
+                of && stops.contains(&Some(None)),
             ) else {
-                // One rule for all three: without the price it has no result
-                // and no stop to judge either.
+                // One rule for all: without the price it has no result and no
+                // stop to judge either.
                 unread = unread.or(of.then_some(line.ticket));
                 continue;
             };
