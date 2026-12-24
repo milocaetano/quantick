@@ -663,6 +663,7 @@ fn cancel_passes_waiting_entries(core: &mut FakeCore, broker: &mut dyn Broker) -
     if stage.broker.requests_received().contains(&w3) {
         // This plugin queues nothing, and its venue may cancel only what it answered.
         stage.broker.hold(Hold::Orders, false);
+        stage.core.order("w3", OrderStatus::Working)?;
         let request = stage.cancel("w3")?;
         stage.result(request, true)?;
         return stage.dropped("w3");
