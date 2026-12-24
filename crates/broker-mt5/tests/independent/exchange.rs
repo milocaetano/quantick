@@ -537,6 +537,25 @@ impl Exchange {
         self.push_state(position, &orders);
     }
 
+    /// Every read falls in the middle of a fill nobody here sent: of the
+    /// protective stop, or of one that adds to the position.
+    pub fn torn_part(&mut self, most: i64, adds: bool) {
+        let position = (self.net, self.position, self.average);
+        let part = self.net.signum() * self.net.abs().min(most);
+        if part != 0 {
+            self.tag = "[sl]".to_owned();
+            let ticket = self.ticket();
+            if adds {
+                self.deal(ticket, part, "expert", false);
+            } else {
+                self.excused = true;
+                self.deal(ticket, -part, "sl", false);
+            }
+        }
+        let orders = self.queue.clone();
+        self.push_state(position, &orders);
+    }
+
     fn push_state(&mut self, (net, position, average): (i64, u64, Decimal), orders: &[Queued]) {
         let Some(symbol) = self.watching.clone().filter(|_| !self.mute) else {
             return;

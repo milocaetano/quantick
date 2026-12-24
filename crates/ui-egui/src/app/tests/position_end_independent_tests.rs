@@ -6,6 +6,8 @@
 mod doubt;
 #[path = "../../../../broker-mt5/tests/independent/exits.rs"]
 mod exits;
+#[path = "../../../../broker-mt5/tests/independent/half_read.rs"]
+mod half_read;
 #[path = "../../../../broker-mt5/tests/independent/random.rs"]
 mod random;
 
@@ -568,6 +570,36 @@ fn a_trader_in_doubt_can_always_exit_and_is_not_kept_out() {
                 chart.now_ms,
             );
             random::log(&format!("IN DOUBT, {case}, after a price: {acked:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
+}
+
+/// Every read half of a fill for seconds on end, and Reverse: refused or
+/// not, it never leaves more than he held, the other way.
+#[test]
+fn a_reverse_among_states_half_read_for_long_never_opens_a_larger_position() {
+    let mut wrong = Vec::new();
+    for after in [2, 8, 11, 13, 16, 20] {
+        for most in [1, 3] {
+            let mut chart = Chart::long_on_real(100, false);
+            for _ in 0..after {
+                chart.exchange.torn_part(most, false);
+                chart.frame();
+            }
+            let (held, shown) = chart.end();
+            let taken = chart.account.try_reverse_position(Bracket::none());
+            chart.settle();
+            let (net, end_shown) = chart.end();
+            let line = format!(
+                "REVERSE HALF READ after {} ms, by {most}: held {held}, shown {shown}, taken {}, ends {net}, shown {end_shown}",
+                after * 500,
+                taken.is_ok()
+            );
+            random::log(&line);
+            if net.abs() > held.max(0) || net != end_shown {
+                wrong.push(line);
+            }
         }
     }
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));

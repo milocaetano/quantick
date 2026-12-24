@@ -735,3 +735,119 @@ fn a_lost_closes_deal_is_not_taken_for_a_new_order() {
         assert!(desk.venue.is_idle());
     }
 }
+
+/// A fill read beside the position from before it: until the next state a
+/// Reverse would be sized on the old position, so the fill is in flight.
+#[test]
+fn a_fill_only_half_read_is_in_flight() {
+    let mut desk = Desk::new(1);
+    desk.order(-2);
+    desk.accept();
+    let before = (desk.exchange.net, desk.exchange.position);
+    desk.exchange.fill();
+    let after = (desk.exchange.net, desk.exchange.position);
+    (desk.exchange.net, desk.exchange.position) = before;
+    desk.exchange.state();
+    desk.poll();
+    assert_eq!(desk.venue.in_flight(), 1);
+    (desk.exchange.net, desk.exchange.position) = after;
+    desk.exchange.state();
+    desk.poll();
+    assert_eq!(desk.venue.in_flight(), 0);
+    assert_eq!(desk.net(), -1);
+}
+
+/// Every state brings deals and a position they never explain. An exit takes
+/// each for half a fill, but for six seconds, not for as long as they come.
+#[test]
+fn deals_that_never_explain_the_position_do_not_hold_the_exit() {
+    let mut desk = Desk::new(1);
+    desk.exchange.net = 2;
+    for second in 0..12 {
+        for (side, entry) in [("buy", "in"), ("sell", "out")] {
+            let (deal, order) = (desk.exchange.ticket(), desk.exchange.ticket());
+            desk.exchange.deals.push(json!({
+                "ticket": deal, "order": order, "position_id": 77, "side": side,
+                "entry": entry, "reason": "client", "volume": "1", "price": "10000",
+                "magic": MAGIC, "time_msc": 0,
+            }));
+        }
+        desk.now += 1_000;
+        desk.exchange.accept();
+        desk.exchange.fill();
+        desk.exchange.state();
+        desk.poll();
+        if second == 0 {
+            desk.exit(Exit::Flatten);
+            assert!(desk.venue.exit_waits());
+        }
+        if second < 4 {
+            assert!(desk.venue.exit_waits(), "after {second} s");
+        }
+    }
+    assert!(!desk.venue.exit_waits());
+    assert_eq!(desk.log(), "close -1, close -1");
+    assert_eq!(desk.net(), 0);
+}
+
+/// A close accepted without a ticket that never fills: nothing at the broker
+/// tells its end, so after six seconds it is said to be unknown.
+#[test]
+fn a_close_without_a_ticket_that_never_fills_is_said() {
+    for fills in [false, true] {
+        let mut desk = Desk::new(1);
+        desk.exit(Exit::Close);
+        let sent = desk.exchange.bridge.take_sent();
+        desk.exchange.reply(&sent[0], 10009, 0);
+        desk.poll();
+        if fills {
+            desk.exchange.queue.push((950, -1));
+            desk.exchange.fill();
+        }
+        for _ in 0..8 {
+            desk.now += 1_000;
+            desk.exchange.state();
+            desk.poll();
+        }
+        let unknown = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
+        assert_eq!(desk.said.contains(&unknown), !fills, "{:?}", desk.said);
+        assert_eq!(desk.net(), i64::from(!fills));
+        assert_eq!(desk.venue.in_flight(), 0);
+    }
+}
+
+/// A fill half read before an outage and another after it: the second is not
+/// taken for whole because the first is old.
+#[test]
+fn a_half_read_fill_after_an_outage_is_a_new_one() {
+    let mut desk = Desk::new(1);
+    desk.order(-2);
+    desk.order(-3);
+    desk.accept();
+    for outage in [true, false] {
+        let mut later = desk.exchange.queue.split_off(1);
+        let before = (desk.exchange.net, desk.exchange.position);
+        desk.exchange.fill();
+        let after = (desk.exchange.net, desk.exchange.position);
+        desk.exchange.queue.append(&mut later);
+        (desk.exchange.net, desk.exchange.position) = before;
+        desk.exchange.state();
+        desk.poll();
+        (desk.exchange.net, desk.exchange.position) = after;
+        let left = desk.exchange.queue.len();
+        assert_eq!(desk.venue.in_flight(), left + 1, "outage next: {outage}");
+        if outage {
+            desk.exchange.bridge.disconnect();
+            desk.poll();
+            desk.now += 10_000;
+            desk.poll();
+            desk.exchange.bridge.connect("bridge-1");
+            desk.poll();
+            desk.exchange.accept();
+        }
+    }
+    desk.exchange.state();
+    desk.poll();
+    assert_eq!(desk.venue.in_flight(), 0);
+    assert_eq!(desk.net(), -4);
+}

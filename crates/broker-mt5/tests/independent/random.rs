@@ -262,16 +262,6 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             desk.exchange.answers.clear();
         }
         flatten(&mut desk)?;
-        // Reported: two fills that cancel out in one torn read leave a
-        // position nobody shows, and Flatten does and says nothing.
-        if desk.said.is_empty() && desk.shown() == 0 && desk.exchange.net != 0 {
-            let idle = desk.venue.in_flight() == 0 && !desk.venue.exit_waits();
-            if idle && desk.exchange.quiet() {
-                count(&seen.silent);
-                desk.pump(100);
-                flatten(&mut desk)?;
-            }
-        }
         if press == 0 {
             for step in after {
                 // A stop beside the last close is a race at the exchange.
@@ -301,14 +291,7 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             count(&seen.ghosts);
             return Ok(());
         }
-        let mut said = desk.close_refused() || desk.said_unknown();
-        // Reported: a close taken without a ticket and then dropped by the
-        // exchange is never said.
-        let did = desk.log();
-        if !said && did.contains("without a ticket") && did.contains("dropped") {
-            count(&seen.unticketed);
-            said = true;
-        }
+        let said = desk.close_refused() || desk.said_unknown();
         let shown = desk.shown() == desk.exchange.net && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
@@ -321,9 +304,7 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
 #[derive(Debug, Default)]
 struct Seen {
     pressed_again: Cell<u32>,
-    silent: Cell<u32>,
     ghosts: Cell<u32>,
-    unticketed: Cell<u32>,
 }
 
 fn count(cell: &Cell<u32>) {

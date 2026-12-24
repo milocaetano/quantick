@@ -312,7 +312,11 @@ impl BrokerCore {
                 }
                 tickets.insert(reply.order);
             }
-            Pending::Close { .. } if ok => {}
+            Pending::Close { side, volume, of } if ok => {
+                if of == self.view_key() && !volume.is_zero() {
+                    self.follow_unticketed(side, volume);
+                }
+            }
             Pending::Cancel { .. } | Pending::Close { .. } | Pending::Resume => {
                 events.push(VenueEvent::Rejected(refusal));
             }
@@ -370,14 +374,7 @@ impl BrokerCore {
         self.foreign = ForeignExposure::default();
         self.apply_positions(&state.positions);
         self.apply_orders(&state.orders);
-        let unbooked = self.shown_net() - self.recon.booked;
-        self.torn = !baseline
-            && self.deals.seen.len() != seen
-            && !unbooked.is_zero()
-            && unbooked != self.unbooked;
-        if !self.torn {
-            self.unbooked = unbooked;
-        }
+        self.note_torn(!baseline && self.deals.seen.len() != seen);
         if baseline {
             self.ids.adopted.clear();
         } else if back {
@@ -658,8 +655,9 @@ impl BrokerCore {
     /// The oldest in-flight entry on `side` the broker answered without a
     /// ticket, or whose answer was lost with the link, now known by the
     /// deal's order ticket. One sent and not answered yet has no deal: the
-    /// bridge answers before it reads, so that deal is an older order's. A reply that carried no
-    /// ticket must not leave its entry in flight forever.
+    /// bridge answers before it reads, so that deal is an older order's.
+    /// A reply that carried no ticket must not leave its entry in flight
+    /// forever.
     fn claim_unticketed_entry(&mut self, side: Side, ticket: u64) -> Option<OrderId> {
         let loose = self.may_be_loose(side);
         let id = (self.entries.iter())
@@ -806,6 +804,9 @@ impl BrokerCore {
         // magic: a terminal close, a stop or a target.
         if !ours && !self.recon.held.contains_key(&deal.position_id) {
             return;
+        }
+        if order.is_none() && !is_close && deal.reason == "expert" {
+            self.fill_unticketed(side, quantity);
         }
         let (role, exit) = match deal.reason.as_str() {
             "sl" => (FillRole::StopLoss, ExitReason::StopLoss),
