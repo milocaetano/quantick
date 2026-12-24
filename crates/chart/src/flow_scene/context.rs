@@ -176,6 +176,7 @@ impl<'a> RenderContext<'a> {
             layout: self.layout,
             style: self.style,
             now_ms: self.now_ms,
+            strip: None,
         }
     }
 

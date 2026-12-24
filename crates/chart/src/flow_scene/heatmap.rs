@@ -16,6 +16,7 @@ use quantick_orderflow::config::theme::{
 use quantick_orderflow::projection::{CARRIED_BOOK_ALPHA, GapMarks, book_age_caption};
 use quantick_orderflow::{HeatmapCell, HeatmapProjection};
 
+use super::strip_glide::StripGlide;
 use super::{dashed_vertical, layer, rgba, stroke};
 use crate::flow_geometry::{FlowRect, ProjectedLayout};
 use crate::indicator_scene::SceneLayer;
@@ -52,6 +53,9 @@ pub struct FlowFrame<'a> {
     /// the tape's window, which the book's age is read against; `None` says
     /// nothing of its age.
     pub now_ms: Option<i64>,
+    /// The colours the strip's rows had last frame, which they glide from;
+    /// `None` paints this frame's colours as they are.
+    pub strip: Option<&'a StripGlide>,
 }
 
 /// The depth's palette as the scene paints it.
@@ -150,15 +154,47 @@ fn heat_mesh(frame: FlowFrame<'_>, style: &OrderflowRenderStyle) -> Quads {
             .filter_map(|cell| cell.lead_span)
             .fold(0.0, |from: f64, span| from.min(span.0))
     });
+    // A glide paints the strip's rows itself, after the bands.
+    let glide = frame.strip.filter(|_| previews && style.depth_layer);
+    if let (None, Some(unpainted)) = (glide, frame.strip) {
+        unpainted.rest();
+    }
+    let mut rows = vec![];
     for cell in frame.projection.heat_cells() {
         let cell = cell.as_ref();
-        push_heat_cell(&mut mesh, cell, layout, style, (previews, true));
+        push_heat_cell(
+            &mut mesh,
+            cell,
+            layout,
+            style,
+            (previews && glide.is_none(), true),
+        );
+        if glide.is_some()
+            && quantick_orderflow::projection::current_book_preview(cell, previews)
+            && let Some((rgb, alpha)) =
+                heat_fill_parts(style, cell.side, cell.intensity, cell.alpha)
+        {
+            let row = (matches!(cell.side, BookSide::Ask), cell.y0.to_bits());
+            rows.push((row, ((cell.y0, cell.y1), rgba(rgb, alpha))));
+        }
         if let Some(read_from) = read_from
             && let Some(strip) = layout.transform.before_opening(cell, read_from)
         {
             // Placed on the clock painted now; its rows still move.
             let placed = layout.with_transform(layout.transform.price_only());
             push_heat_cell(&mut mesh, &strip, placed, style, (false, false));
+        }
+    }
+    if let Some(glide) = glide {
+        let read_on = (
+            frame.projection.effective_grouping,
+            frame.projection.price_window,
+        );
+        for ((y0, y1), fill) in glide.step(read_on, rows) {
+            let preview = layout.current_book_preview_rect(y0, y1);
+            if preview.is_positive() {
+                mesh.gradient_rect(corners(preview), fill, fill);
+            }
         }
     }
     let on = read_layout(layout);

@@ -22,6 +22,7 @@ pub mod legend;
 pub mod liquidity_events;
 pub mod pane;
 pub mod preview;
+pub mod strip_glide;
 pub mod style_sample;
 pub mod uncovered;
 

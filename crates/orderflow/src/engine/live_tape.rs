@@ -124,6 +124,20 @@ pub(super) fn journal_tape_fold(symbol: &str, tape: &str, fold: TapeFold) {
     );
 }
 
+/// Journal the tape's book being merged in columns of another length, or
+/// drawn as it was again (`column_ms` absent), as the cell cap has it.
+pub(super) fn journal_tape_heat_column(symbol: &str, column_ms: Option<i64>) {
+    tracing::info!(
+        target: "quantick::app",
+        schema_version = 1_u8,
+        event_code = "HEATMAP_TAPE_MERGED",
+        symbol,
+        column_ms,
+        action = "observe",
+        "tape heat merged in time, largest size per column"
+    );
+}
+
 /// Journal a held tape's fold in pieces starting, with the pieces it has
 /// left, or ending at zero: whole and drawn, or dropped with its hold. The
 /// passes between are counted (`held_fold_pending_pieces`), never journalled.

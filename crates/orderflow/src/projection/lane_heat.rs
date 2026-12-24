@@ -336,6 +336,7 @@ pub(super) fn project_lane_heat_scaled(
     grouping: EffectiveGrouping,
     fold: &mut LaneFold,
 ) -> (Vec<HeatmapCell>, usize, Option<BookSource>) {
+    fold.column_ms = None;
     let config = history.config();
     let Some((lane_start_ms, lane_end_ms)) = timeline.lane_bounds_ms() else {
         return (Vec::new(), 0, None);
@@ -400,6 +401,7 @@ pub(super) fn project_lane_heat_scaled(
         let mut sealed = fold
             .tiles
             .read(&cut, &mut rows, |time_ms| x(time_ms).unwrap_or_default());
+        fold.column_ms = sealed.column_ms;
         let runs = depth_runs(std::mem::take(&mut sealed.fresh));
         (runs, Vec::new(), sealed)
     };

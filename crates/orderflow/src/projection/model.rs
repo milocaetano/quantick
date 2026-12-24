@@ -420,6 +420,11 @@ pub struct HeatmapProjection {
     /// [`aggression_reference`](Self::aggression_reference) whenever nothing
     /// is summarized, which is when both regions share one size scale.
     pub summary_reference: Decimal,
+    /// The tape's book past its share of the cell cap: the longest column of
+    /// market time its runs were merged in, each row showing its largest size
+    /// there. Rows read off the screen count. `None` when no run was merged;
+    /// rows left out are in [`dropped_cells`](Self::dropped_cells) alone.
+    pub heat_column_ms: Option<i64>,
     /// Cells omitted by the configured primitive cap.
     pub dropped_cells: usize,
     /// Aggressions omitted by the configured primitive cap.
@@ -507,6 +512,7 @@ impl HeatmapProjection {
             effective_grouping,
             aggression_reference: Decimal::ZERO,
             summary_reference: Decimal::ZERO,
+            heat_column_ms: None,
             dropped_cells: 0,
             folded_aggressions: 0,
             dropped_liquidity_events: 0,
@@ -692,8 +698,10 @@ pub struct LiveMarks {
     pub cells: Vec<HeatmapCell>,
     /// The coverage gaps inside the tape's lead (`lane_heat::lead_gaps`).
     pub gaps: Vec<GapPrimitive>,
-    /// Tape bands the visible-cell cap left out.
+    /// Tape bands the visible-cell cap merged or left out.
     pub dropped_cells: usize,
+    /// [`HeatmapProjection::heat_column_ms`].
+    pub heat_column_ms: Option<i64>,
     /// The book the current rows among [`cells`](Self::cells) were read from.
     pub current_book: Option<BookSource>,
     /// The tape marks this half left to its native cells
@@ -808,6 +816,7 @@ impl SettledProjection {
             effective_grouping: self.effective_grouping,
             aggression_reference: self.aggression_reference,
             summary_reference: self.summary_reference,
+            heat_column_ms: live.heat_column_ms,
             dropped_cells: self.dropped_cells + live.dropped_cells,
             folded_aggressions,
             dropped_liquidity_events,

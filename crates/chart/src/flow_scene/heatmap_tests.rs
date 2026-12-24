@@ -47,6 +47,7 @@ fn frame<'a>(
         layout,
         style,
         now_ms: None,
+        strip: None,
     }
 }
 
@@ -274,6 +275,94 @@ fn a_kept_book_says_how_old_it_is_on_the_strip_and_on_the_tape() {
             let age = lines().find(|line| line.starts_with("Book "));
             assert_eq!(age, said, "preview {previews}, clock {now_ms:?}");
         }
+    }
+}
+
+/// Every shaded box of a layer with its colours, in one order whatever
+/// order the layer painted them in.
+fn quads(scene: &SceneLayer) -> Vec<quantick_appearance::scene::Quad> {
+    let mut quads: Vec<_> = (scene.prims.iter())
+        .filter_map(|prim| match prim {
+            ScenePrim::Quads(quads) => Some(quads.0.iter().copied()),
+            _ => None,
+        })
+        .flatten()
+        .collect();
+    quads.sort_by(|a, b| a.rect.partial_cmp(&b.rect).expect("finite rects"));
+    quads
+}
+
+/// The pane's glide changes nothing of a book at rest: frame after frame it
+/// paints the boxes and the colours a pane without one paints, the tape's
+/// band beside the strip included. After the row's strength steps it is on
+/// its way for a few frames, then rests on exactly the new colour.
+#[test]
+fn a_gliding_strip_rests_on_the_colour_a_plain_strip_paints() {
+    let mut style = OrderflowRenderStyle {
+        depth_layer: true,
+        lane_depth_layer: true,
+        edge_glow: 0.0,
+        ..OrderflowRenderStyle::default()
+    };
+    style.live_lane.forward_book_preview = true;
+    let mut viewport = Viewport::new();
+    viewport.pan_pixels(-160.0, 60);
+    let layout = ProjectedLayout::new(rect(0.0, 0.0, 1000.0, 100.0), &viewport, 60, 56, 5, 300.0);
+    let book = |strength| {
+        let band = HeatmapCell {
+            intensity: strength,
+            alpha: strength,
+            ..cell([0.9, 1.0], [0.2, 0.3], false)
+        };
+        let row = HeatmapCell {
+            intensity: strength,
+            alpha: strength,
+            ..cell([1.0, 1.0], [0.2, 0.3], true)
+        };
+        let mut projection = projection();
+        projection.cells = Arc::new(vec![band, row]);
+        projection
+    };
+    let plain = |projection: &HeatmapProjection| {
+        let scene = heatmap_background(frame(projection, layout, &style), None);
+        quads(&scene.expect("a pane draws a layer"))
+    };
+    let glide = super::strip_glide::StripGlide::default();
+    let glided = |projection: &HeatmapProjection| {
+        let asked = FlowFrame {
+            strip: Some(&glide),
+            ..frame(projection, layout, &style)
+        };
+        quads(&heatmap_background(asked, None).expect("a pane draws a layer"))
+    };
+
+    let strong = book(0.8);
+    assert!(plain(&strong).len() >= 2, "a band and a strip row");
+    for pass in 0..3 {
+        assert_eq!(glided(&strong), plain(&strong), "at rest, pass {pass}");
+    }
+
+    // The scale steps: the same row, weaker.
+    let weak = book(0.3);
+    assert_ne!(plain(&weak), plain(&strong), "the step changes the colour");
+    let first = glided(&weak);
+    assert_ne!(first, plain(&weak), "the row is on its way");
+    let rects = |quads: &[quantick_appearance::scene::Quad]| -> Vec<[f32; 4]> {
+        quads.iter().map(|quad| quad.rect).collect()
+    };
+    assert_eq!(
+        rects(&first),
+        rects(&plain(&weak)),
+        "only the colour glides"
+    );
+    let arrived = (1..=40).find(|_| glided(&weak) == plain(&weak));
+    assert!(
+        arrived.is_some(),
+        "the row never came to rest on the new colour"
+    );
+    // The same frame again, as a pane paints a reused one.
+    for pass in 0..3 {
+        assert_eq!(glided(&weak), plain(&weak), "resting again, pass {pass}");
     }
 }
 

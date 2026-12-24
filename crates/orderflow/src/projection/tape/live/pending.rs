@@ -485,6 +485,7 @@ fn without_live_aggressions(frame: &HeatmapProjection) -> HeatmapProjection {
         effective_grouping: frame.effective_grouping,
         aggression_reference: frame.aggression_reference,
         summary_reference: frame.summary_reference,
+        heat_column_ms: frame.heat_column_ms,
         dropped_cells: frame.dropped_cells,
         folded_aggressions: frame.folded_aggressions,
         dropped_liquidity_events: frame.dropped_liquidity_events,
