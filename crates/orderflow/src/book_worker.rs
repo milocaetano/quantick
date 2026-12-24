@@ -9,7 +9,7 @@
 
 use quantick_backpressure::envelope::BOOK_COMMAND_QUEUE;
 use quantick_backpressure::progress::{
-    Coalescing, ObservedSender, ProgressSnapshot, SharedProgress, WorkerProgress,
+    Coalescing, ObservedSender, Phase, ProgressSnapshot, SharedProgress, WorkerProgress,
 };
 use quantick_backpressure::worker::WorkerThreads;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, sync_channel};
@@ -107,6 +107,8 @@ impl BookPublication {
 pub struct BookWorker {
     commands: ObservedSender<BookCommand>,
     published: Arc<Mutex<BookPublication>>,
+    #[cfg(any(test, feature = "test-support"))]
+    fall_expected: bool,
 }
 
 impl BookWorker {
@@ -138,6 +140,8 @@ impl BookWorker {
         let worker = Self {
             commands: progress.bind_merging(tx, fold_parked),
             published,
+            #[cfg(any(test, feature = "test-support"))]
+            fall_expected: false,
         };
         let body = move || {
             run(
@@ -168,6 +172,13 @@ impl BookWorker {
 
     pub fn progress(&self) -> ProgressSnapshot {
         self.commands.snapshot()
+    }
+
+    /// Whether the worker's thread panicked: nothing sent reaches it, and its
+    /// last publication is all there will be.
+    #[must_use]
+    pub fn fell(&self) -> bool {
+        self.progress().phase == Phase::Unwound
     }
 
     /// Latest snapshot published by the worker.

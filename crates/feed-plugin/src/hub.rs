@@ -639,10 +639,18 @@ impl HubActor {
                     let _ = self
                         .writer
                         .send(&HostToPluginMsg::SubscribeBook {
-                            symbol,
+                            symbol: symbol.clone(),
                             depth: None,
                         })
                         .await;
+                    // A plugin already streaming may ignore a second
+                    // subscribe: the kept book is the restart's snapshot.
+                    if let Some(cached) = self.cached_books.get(&symbol) {
+                        let price_step = self.symbol_tick_sizes.get(&symbol).copied();
+                        if let Some(sub) = self.subscribers.get_mut(&sub_id) {
+                            sub.try_publish_book_image(cached, price_step);
+                        }
+                    }
                 }
             }
             SubscriberCommand::FetchOhlcv {

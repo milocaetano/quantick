@@ -37,6 +37,7 @@ mod doors;
 mod frame;
 mod outgoing;
 mod panel;
+mod revive;
 pub use panel::PanelEdit;
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
@@ -119,6 +120,7 @@ macro_rules! orderflow_pane {
             pub(crate) declared_heat: quantick_orderflow::HeatProfile,
             /// The book thread: commands in, publications out.
             $vis worker: BookWorker,
+            pub(crate) revival: revive::Revival,
             $vis published: BookPublished,
             /// The capture bucket the engine chose last, a change staged until
             /// the feed answers, and the panel's draft of it.
@@ -203,6 +205,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
             flow_execution: Default::default(),
             flow_paint: Default::default(),
             worker,
+            revival: Default::default(),
             symbol: symbol.into(),
             declared_heat: config.heat_profile,
             config,
@@ -310,7 +313,9 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Pull the newest worker snapshot into this frame's mirror. Cheap: one
     /// mutex lock and a small clone (frames are shared through `Arc`).
     pub fn sync_published(&mut self) {
+        self.revive_worker();
         self.published = self.pane_tape.admit(self.worker.publication());
+        self.show_fallen_worker();
         let base = self.published.base_price_grouping;
         self.capture_grouping.adopt(base, &mut self.config);
     }
@@ -625,6 +630,7 @@ impl<T: WorkerThreads> OrderflowPane<T> {
         self.tape_motion.get_mut().clear();
         self.symbol = symbol.into();
         self.pane_tape.reset_clock();
+        self.revival = Default::default();
         self.config.enabled = false;
         // A hold and a hand's stand-down are about the market being left. Here and not
         // in a preset's `apply_to`, which keeps them: a look chosen mid-spell is no
@@ -788,6 +794,8 @@ impl<T: WorkerThreads> OrderflowPane<T> {
     /// Generation and symbol filtering happen engine-side; only an accepted
     /// timestamped event becomes a latency observation.
     pub fn handle_depth_event_at(&mut self, event: DepthEvent, received_at_ms: i64) {
+        // A hidden tab reads no publication, and records all the same.
+        self.revive_worker();
         self.worker.send(BookCommand::Depth {
             event,
             received_at_ms,

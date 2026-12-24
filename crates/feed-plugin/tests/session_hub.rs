@@ -413,6 +413,42 @@ async fn book_capture_snapshot_and_delta_translate_to_depth_events() {
         "expected a status at generation 4, got {resynced:?}"
     );
 
+    // A restart sends the kept book at once, though the plugin stays silent.
+    sub.commands
+        .send(SubscriberCommand::RestartBookCapture {
+            initial_generation: 9,
+        })
+        .await
+        .expect("restart book");
+    assert!(matches!(
+        peer.recv().await,
+        HostToPluginMsg::SubscribeBook { .. }
+    ));
+    let mut restarted = Vec::new();
+    for _ in 0..3 {
+        let event = timeout(Duration::from_secs(2), sub.book_events.recv());
+        restarted.push(event.await.expect("restart event").expect("open"));
+    }
+    assert!(
+        matches!(
+            &restarted[..],
+            [
+                DepthEvent::Status {
+                    generation: 9,
+                    status: DepthStatus::Connecting,
+                    ..
+                },
+                DepthEvent::Snapshot { generation: 9, snapshot, .. },
+                DepthEvent::Status {
+                    generation: 9,
+                    status: DepthStatus::Synchronized { .. },
+                    ..
+                },
+            ] if snapshot.last_update_id() == 12
+        ),
+        "{restarted:?}"
+    );
+
     drop(sub);
     assert_eq!(
         peer.recv().await,
