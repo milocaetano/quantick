@@ -9,6 +9,7 @@ use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle};
 
 use crate::flow_band::trail_strip;
 use crate::flow_geometry::{FlowRect, lane_divider_x};
+use crate::geometry::PriceScale;
 use crate::price_axis_fit::tape_only_candles_px;
 
 /// One frame's split of the chart rect.
@@ -88,6 +89,48 @@ pub fn side_at(
         LaneSide::Tape
     } else {
         LaneSide::Trail
+    })
+}
+
+/// One stretch of the pane and the price scale every mark in it stands on.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MarkSpan {
+    pub clip: FlowRect,
+    pub scale: PriceScale,
+}
+
+/// The stretches the price marks are painted in over `canvas`, left to right
+/// and edge to edge, so a mark stops at the seam: the trail up to the
+/// published `divider`, the tape from it to `axis_x`, and the one gutter past
+/// it, on the trail's scale while the trail is shown. One stretch without a
+/// tape or with the tape alone. `scales` stand in [`LaneSide`]'s order.
+pub fn mark_spans(
+    canvas: FlowRect,
+    axis_x: f32,
+    tape_only: bool,
+    divider: Option<f32>,
+    scales: [PriceScale; 2],
+) -> impl Iterator<Item = MarkSpan> {
+    let [trail, tape] = scales;
+    let gutter = if tape_only { tape } else { trail };
+    let seam = divider.filter(|divider| !tape_only && *divider < axis_x);
+    let [seam, axis] = seam
+        .map_or([canvas.right; 2], |seam| [seam, axis_x])
+        .map(|x| x.max(canvas.left).min(canvas.right));
+    [
+        (canvas.left, seam, gutter),
+        (seam, axis, tape),
+        (axis, canvas.right, gutter),
+    ]
+    .into_iter()
+    .filter(|(left, right, _)| left < right)
+    .map(move |(left, right, scale)| MarkSpan {
+        clip: FlowRect {
+            left,
+            right,
+            ..canvas
+        },
+        scale,
     })
 }
 

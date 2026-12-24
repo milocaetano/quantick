@@ -85,6 +85,27 @@ fn an_aim_crossing_the_divider_starts_again_on_the_other_axis() {
     }
 }
 
+/// One resting order is two handles: each side answers the hand on its own row
+/// for the price, and never on the other side's.
+#[test]
+fn a_line_is_hovered_and_taken_on_the_row_of_the_side_under_the_hand() {
+    let dir = ScratchDir::new("side-axis-hover");
+    let (mut desk, mut account) = (Desk::default(), account(&dir));
+    let placed = desk.place_resting(&mut account, Side::Buy, EntryKind::Limit, 97.0);
+    assert_eq!(placed, Ok(true));
+    for (tape, at, _) in [TRAIL, TAPE] {
+        for (row_of, hit) in [(tape, true), (!tape, false)] {
+            let hand = Point::new(at.x, Axis { tape: row_of }.y(97.0));
+            let band = frame(hand, false, false).tag_band();
+            let hover = (desk.gesture).hover_cursor(&account, hand, band, &Axis { tape });
+            assert_eq!(hover.is_some(), hit, "tape {tape}, row {row_of}: hovered");
+            let took = drive(&mut desk, &account, tape, frame(hand, false, true)).owned;
+            assert_eq!(took, hit, "tape {tape}, row {row_of}: taken");
+            desk.cancel_gesture();
+        }
+    }
+}
+
 #[test]
 fn a_line_released_over_the_other_side_keeps_its_own_price() {
     for (from, to) in [(TRAIL, TAPE), (TAPE, TRAIL)] {

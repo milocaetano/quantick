@@ -2,6 +2,7 @@
 #![cfg(any(feature = "scenario-harness", test))]
 
 use quantick_chart::indicator_session::IndicatorSource;
+use quantick_orderflow::LaneSide;
 use quantick_session::tab_shell::TabShell;
 use quantick_ui_model::launch_scenario::Op;
 
@@ -18,7 +19,9 @@ pub fn apply_runtime_op<S: TabShell>(runtime: &mut WorkspaceRuntime<S>, op: Op) 
             .hold_for_run(|held| held.bubbles = Some(true)),
         Op::Invert => {
             for pane in runtime.active_tab_mut().panes_mut() {
-                pane.price_view.set_inverted(true);
+                for side in [LaneSide::Trail, LaneSide::Tape] {
+                    pane.price_view_mut(side).set_inverted(true);
+                }
             }
         }
         Op::Window(window) => runtime

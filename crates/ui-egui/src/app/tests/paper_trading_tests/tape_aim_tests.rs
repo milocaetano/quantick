@@ -463,3 +463,68 @@ fn a_fold_rail_is_chrome_and_the_open_side_still_aims() {
         assert_eq!(the_order(h.state()), order, "{fold:?}: the open side aims");
     }
 }
+
+/// An order's line cut at the seam covers what one line across the pane did:
+/// every stretch holds the very dashes of that line it touches, and the
+/// stretches cover the plot once.
+#[test]
+fn an_order_line_cut_at_the_seam_covers_the_one_line() {
+    use quantick_chart::paper_scene::{ORDER_DASH_PX, ORDER_GAP_PX};
+    for (tape, only, stretches) in [(true, false, 3), (false, false, 1), (true, true, 1)] {
+        let mut h = tape_app(TapeMode::Chart);
+        switch_layer(h.state_mut(), ChartLayer::TapeChart, tape);
+        switch_layer(h.state_mut(), ChartLayer::TapeOnly, only);
+        h.run_steps(2);
+        let at = at_x(h.state(), plot(h.state()).center().x);
+        click_with(&mut h, at, egui::Modifiers::SHIFT);
+        let price = the_order(h.state()).1;
+        let away = at + egui::vec2(0.0, 80.0);
+        let shapes = move_with(&mut h, away, egui::Modifiers::NONE).shapes;
+        let (chart, y) = (plot(h.state()), row_of(h.state(), price));
+        let gutter = (h.state().active_tab().flow_pane.frame.price_gutter).unwrap();
+        let dashes = |clip| {
+            let on = shapes.iter().filter(move |shape| shape.clip_rect == clip);
+            on.filter_map(move |shape| match shape.shape {
+                egui::Shape::LineSegment { points, stroke }
+                    if points[0].y == y && points[1].y == y =>
+                {
+                    Some((points, stroke))
+                }
+                _ => None,
+            })
+        };
+        let mut clips = Vec::from_iter(shapes.iter().map(|shape| shape.clip_rect));
+        clips.sort_by(|a, b| a.left().total_cmp(&b.left()));
+        clips.retain(|clip| dashes(*clip).next().is_some());
+        clips.dedup();
+        assert_eq!(
+            clips.len(),
+            stretches,
+            "tape {tape}, only {only}: {clips:?}"
+        );
+        assert!(
+            clips
+                .windows(2)
+                .all(|pair| pair[0].right() == pair[1].left())
+        );
+        let whole = [chart.left(), gutter.left].map(|x| egui::pos2(x, y));
+        assert!(clips[0].left() <= chart.left() && clips[stretches - 1].right() >= gutter.left);
+        for clip in clips {
+            let stroke = dashes(clip).next().unwrap().1;
+            let one = egui::Shape::dashed_line(&whole, stroke, ORDER_DASH_PX, ORDER_GAP_PX);
+            let mut one = Vec::from_iter(one.into_iter().filter_map(|dash| match dash {
+                egui::Shape::LineSegment { points, stroke } => Some((points, stroke)),
+                _ => None,
+            }));
+            one.retain(|(dash, _)| {
+                let half = stroke.width / 2.0;
+                dash[0].x - half <= clip.right() && dash[1].x + half >= clip.left()
+            });
+            assert_eq!(
+                Vec::from_iter(dashes(clip)),
+                one,
+                "tape {tape}, only {only}"
+            );
+        }
+    }
+}

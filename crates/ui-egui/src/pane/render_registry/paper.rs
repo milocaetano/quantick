@@ -14,12 +14,11 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub tag_right: f32,
     pub gutter: egui::Rect,
     pub scale: PriceScale,
-    pub aim_scale: PriceScale,
+    pub hand_scale: PriceScale,
+    pub axis_scale: PriceScale,
     pub reserved_chip_y: Option<f32>,
     pub pointer: Option<egui::Pos2>,
     pub takes_input: bool,
-    pub hud_here: bool,
-    pub hud_anchor: &'a mut Option<(egui::Rect, PriceScale)>,
 }
 pub(in crate::pane) struct TradesPass<'a> {
     pub painter: &'a egui::Painter,
@@ -31,7 +30,7 @@ pub(in crate::pane) struct TradesPass<'a> {
 fn paper(p: &mut PaperPass<'_>) {
     let pointer = if p.takes_input {
         p.pointer
-            .or_else(|| p.paper.forced_hover_pointer(p.rect, p.tag_right, &p.scale))
+            .or_else(|| (p.paper).forced_hover_pointer(p.rect, p.tag_right, &p.hand_scale))
     } else {
         None
     };
@@ -40,23 +39,23 @@ fn paper(p: &mut PaperPass<'_>) {
         p.rect,
         p.tag_right,
         p.gutter.left(),
-        [&p.scale, &p.aim_scale],
+        [&p.scale, &p.hand_scale],
         p.reserved_chip_y,
         pointer,
         p.takes_input,
     );
+    let palette = crate::theme::get(p.painter.ctx());
     let frame = quantick_session::paper::MarkFrame {
         chart: crate::drawings::px_rect(p.rect),
         gutter: crate::drawings::px_rect(p.gutter),
         scale: &p.scale,
+        axis: &p.axis_scale,
         pointer: p.painter.ctx().pointer_hover_pos().map(crate::drawings::px),
-        dark: crate::theme::get(p.painter.ctx()).resolved.dark,
+        dark: palette.resolved.dark,
     };
     let fonts = super::TextFonts(p.painter.ctx());
-    super::paint_scene(p.painter, &p.paper.lock_mark_scene(&frame, &fonts));
-    if p.hud_here {
-        *p.hud_anchor = Some((p.rect, p.scale));
-    }
+    let marks = (p.paper.lock_mark_scene(&frame, &fonts)).prims(&palette.resolved, &fonts);
+    scene_painter::paint_inside(p.painter, &marks, &palette);
 }
 fn trades(p: &mut TradesPass<'_>) {
     let palette = crate::theme::get(p.painter.ctx());

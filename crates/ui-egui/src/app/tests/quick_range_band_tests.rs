@@ -36,11 +36,7 @@ fn cvd_pane() -> Pane {
 
 fn x_at(app: &QuantickApp, bar: f32) -> f32 {
     let pane = &app.active_tab().flow_pane;
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the chart was laid out")
-        .egui();
+    let chart = pane_chart(app, PaneSide::Flow);
     let history_right = pane.frame.candles_right.unwrap_or(chart.right());
     pane.model
         .viewport
@@ -128,13 +124,7 @@ fn a_drag_into_the_candles_stays_clamped_to_the_cvd_pane() {
         _commands,
     } = cvd_pane();
     let (start, _) = cvd_leg(&app);
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the chart was laid out")
-        .egui();
+    let chart = pane_chart(&app, PaneSide::Flow);
     let into_candles = egui::pos2(x_at(&app, 160.5), chart.center().y);
     let edge = right_edge(&app);
     drag_quick_range(&mut app, &ctx, start, into_candles);
@@ -316,13 +306,7 @@ fn a_right_drag_at_the_bottom_of_the_candles_measures_price_as_on_main() {
         _commands,
     } = cvd_pane();
     let divider = pane_body(&app, 0).top();
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the chart was laid out")
-        .egui();
+    let chart = pane_chart(&app, PaneSide::Flow);
     // Inside the divider's grab tolerance, but on the candles.
     let start = egui::pos2(x_at(&app, 80.5), divider - 2.0);
     let end = egui::pos2(x_at(&app, 160.5), chart.center().y);

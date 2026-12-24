@@ -20,6 +20,7 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
+use quantick_orderflow::LaneSide;
 use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -669,8 +670,10 @@ impl<S: TabShell> Tab<S> {
         // Headless policy selects inheritable switches and marks their effects
         // as opening state, so feature owners do not create user undo entries.
         pane.inherit_layer_states(&self.flow_pane, style);
-        pane.price_view
-            .set_inverted(self.flow_pane.price_view.is_inverted());
+        for side in [LaneSide::Trail, LaneSide::Tape] {
+            let inverted = self.flow_pane.price_view_of(side).is_inverted();
+            pane.price_view_mut(side).set_inverted(inverted);
+        }
         match reseed {
             Some(seat) => {
                 // Whatever rode the chart this one replaces goes with it.

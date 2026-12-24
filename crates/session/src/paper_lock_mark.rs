@@ -93,6 +93,8 @@ pub struct MarkFrame<'a> {
     /// The price axis beside it.
     pub gutter: PxRect,
     pub scale: &'a PriceScale,
+    /// The scale the price axis itself stands on, which a hover there reads.
+    pub axis: &'a PriceScale,
     /// Where the pointer is, anywhere in the window.
     pub pointer: Option<Px>,
     /// Whether the chart is dark.
@@ -324,11 +326,12 @@ impl Mark {
             ));
             return;
         }
+        let axis_y = frame.axis.y(self.price.to_f64().unwrap_or_default());
         let hovered = forced
             || frame.pointer.is_some_and(|pointer| {
                 pointer.x >= frame.gutter.min.x
                     && pointer.x <= frame.gutter.max.x
-                    && (pointer.y - y).abs() <= HOVER_BAND_PX
+                    && (pointer.y - axis_y).abs() <= HOVER_BAND_PX
             });
         if self.dashed {
             let line = [Px::new(chart.min.x, y), Px::new(chart.max.x, y)];

@@ -54,7 +54,7 @@ impl PaperTrading {
         chart_rect: egui::Rect,
         tag_right: f32,
         axis_x: f32,
-        [scale, aim_scale]: [&PriceScale; 2],
+        [scale, hand]: [&PriceScale; 2],
         reserved_chip_y: Option<f32>,
         pointer: Option<egui::Pos2>,
         aimed_here: bool,
@@ -76,6 +76,7 @@ impl PaperTrading {
             tag_right,
             axis_x,
             scale,
+            hand,
             pointer,
         };
 
@@ -109,7 +110,7 @@ impl PaperTrading {
             // can actually grab. The tag opens over a wider row and near a
             // chart edge over a different one, which is why the two
             // questions stayed separate.
-            let hovered = ctx.hovers_line(y) || gesture.hovered_order == Some(order.id);
+            let hovered = ctx.hovers_line(shown.price) || gesture.hovered_order == Some(order.id);
             // A protective leg is a working order like any other, but it
             // is not an entry and must never read as one: it takes its
             // role's colour and says what it does rather than which way it
@@ -152,9 +153,10 @@ impl PaperTrading {
         let mut position_reveal = false;
         if let Some(position) = self.paper.account().venue().position().cloned() {
             let color = side_color(&ctx, position.side);
-            let entry_y = ctx.scale.y(position.avg_price.to_f64().unwrap_or_default());
+            let entry = position.avg_price.to_f64().unwrap_or_default();
+            let entry_y = ctx.scale.y(entry);
             if ctx.in_range(entry_y) {
-                let line_hovered = ctx.hovers_line(entry_y);
+                let line_hovered = ctx.hovers_line(entry);
                 let scene = &mut ctx.scene;
                 scene.level_line(entry_y, color, false, POSITION_LINE_WIDTH_PX, false, false);
                 scene.gutter_chip(entry_y, color, &display_decimal(position.avg_price));
@@ -201,11 +203,10 @@ impl PaperTrading {
             ctx.scene.armed_hint(&hint);
         }
 
-        // On top of every order line: the live aim, on the axis it was priced on.
-        ctx.scale = aim_scale;
+        // On top of every order line: the live aim.
         self.draw_cmd_preview(&mut ctx, aimed_here);
         let prims = ctx.scene.finish();
-        scene_painter::paint(painter, egui::Pos2::ZERO, &prims, &palette);
+        scene_painter::paint_inside(painter, &prims, &palette);
     }
 
     /// The protection the aim is carrying, drawn beside it.
@@ -298,7 +299,7 @@ impl PaperTrading {
                 if !ctx.in_range(y) {
                     continue;
                 }
-                let hovered = ctx.hovers_line(y);
+                let hovered = ctx.hovers_line(shown.price);
                 let scene = &mut ctx.scene;
                 scene.level_line(y, color, true, LINE_WIDTH_PX, hovered, shown.held);
                 scene.gutter_chip(y, color, &display_decimal(shown.level));
@@ -415,7 +416,7 @@ impl PaperTrading {
         }
         let dragging = shown.held;
         let creating = dragging && paint.level.is_none();
-        let hovered = ctx.hovers_line(y);
+        let hovered = ctx.hovers_line(shown.price);
         let shown = shown.level;
         let color = role_color(ctx, paint.leg.role());
         let outlined = outlined_tag(ctx.theme, state_of(dragging));
@@ -455,11 +456,10 @@ impl PaperTrading {
         let band = ctx.chart_rect;
         // The aim belongs to the pane that made it; every other pane of
         // the split paints only its echo. The desk decides which.
-        let preview = match self
-            .paper
-            .desk
-            .aim_paint(bounds(band), aimed_here, &Axis(ctx.scale))
-        {
+        // The label rides the hand's own row, whole across the seam.
+        let axis = Axis(if aimed_here { ctx.hand } else { ctx.scale });
+        let desk = &self.paper.desk;
+        let preview = match desk.aim_paint(bounds(band), aimed_here, &axis) {
             Some(AimPaint::Full(preview)) => preview,
             Some(AimPaint::Echo { side, y, price }) => {
                 let color = side_color(ctx, side);
@@ -468,17 +468,21 @@ impl PaperTrading {
             }
             None => return,
         };
+        let (account, own) = (self.paper.account(), ctx.scale == ctx.hand);
+        let Some(row) = desk.aim_row(bounds(band), account.tick(), &Axis(ctx.scale), own) else {
+            return;
+        };
         let color = side_color(ctx, preview.side);
         let (start, end, label) = cmd_preview_layout(band, ctx.axis_x, pos(preview.pointer));
-        let route = self.paper.account().route_kind();
+        let route = account.route_kind();
         let text = aim_label(route, preview.side, preview.kind, preview.quantity);
         let price = display_decimal(preview.price);
         let label = scene_painter::flow_rect(label);
         ctx.scene.aim(
-            [start.into(), end.into()],
+            [[start.x, row], [end.x, row]],
             (label, &text),
             color,
-            (preview.pointer.y, &price),
+            (row, &price),
         );
         self.draw_aim_bracket(ctx, &preview);
         // The wheel is an invisible affordance, and with no strategy armed

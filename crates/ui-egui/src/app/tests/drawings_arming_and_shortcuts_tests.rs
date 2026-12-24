@@ -36,14 +36,7 @@ fn an_armed_tool_leaves_the_chart_navigable() {
 
     // And the wheel over the candles still zooms time.
     let width = app.active_tab().flow_pane.model.viewport.candle_width();
-    let over_candles = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("a frame has been drawn")
-        .egui()
-        .center();
+    let over_candles = pane_chart(&app, PaneSide::Flow).center();
     run_frame_with_events(
         &mut app,
         &ctx,

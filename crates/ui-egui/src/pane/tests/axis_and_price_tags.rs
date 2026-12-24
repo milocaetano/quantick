@@ -212,7 +212,6 @@ fn the_live_price_is_painted_over_a_level_and_not_under_it() {
 }
 
 /// Data honesty on the axis: a mark this chart's data does not back is
-/// Data honesty on the axis: a mark this chart's data does not back is
 /// painted faded, and its tag is faded with it. A full-strength chip on
 /// the gutter would be the axis making a claim the stroke beside it is
 /// explicitly not making.

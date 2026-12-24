@@ -2,9 +2,10 @@
 //! strip's width, the side a point stands on, and the candles' fit width in
 //! either view.
 
-use super::{fit_width, resolve, side_at};
+use super::{fit_width, mark_spans, resolve, side_at};
 use crate::flow_band::TRAIL_CANDLES_MIN_PX;
 use crate::flow_geometry::FlowRect;
+use crate::geometry::PriceScale;
 use crate::price_axis_fit::tape_only_candles_px;
 use quantick_orderflow::{LaneSide, LaneView, LiveLaneStyle};
 
@@ -143,6 +144,62 @@ fn a_point_stands_on_one_side_of_the_divider() {
         ("below the chart", true, None, [300.0, 631.0], None),
     ] {
         assert_eq!(side_at(CHART, tape_only, divider, at), side, "{row}");
+    }
+}
+
+/// On two scales that never agree, a price stands on the row of the side each
+/// pixel belongs to, the seam included, and on the shown trail's in the gutter;
+/// the stretches cover the canvas once.
+#[test]
+fn a_price_mark_stands_on_the_scale_of_the_side_it_crosses() {
+    const AXIS_X: f32 = 1020.0;
+    let canvas = CHART.with_right(1090.0);
+    let trail = PriceScale::from_range(90.0, 110.0, CHART.top, CHART.bottom);
+    let tape = PriceScale::from_range(99.0, 103.0, CHART.top, CHART.bottom);
+    assert_ne!(trail.y(101.0), tape.y(101.0));
+    for (row, tape_only, divider, edges) in [
+        ("both", false, Some(700.0), vec![700.0, AXIS_X]),
+        ("the trail alone", false, None, vec![]),
+        ("the tape alone", true, None, vec![]),
+        (
+            "the tape alone, a divider left over",
+            true,
+            Some(700.0),
+            vec![],
+        ),
+        (
+            "the trail closed to the edge",
+            false,
+            Some(20.0),
+            vec![AXIS_X],
+        ),
+        ("the divider held at the axis", false, Some(AXIS_X), vec![]),
+    ] {
+        let spans: Vec<_> = mark_spans(canvas, AXIS_X, tape_only, divider, [trail, tape]).collect();
+        let mut left = canvas.left;
+        for (span, right) in spans.iter().zip(edges.iter().chain([&canvas.right])) {
+            assert_eq!((span.clip.left, span.clip.right), (left, *right), "{row}");
+            assert_eq!((span.clip.top, span.clip.bottom), (30.0, 630.0), "{row}");
+            left = *right;
+        }
+        assert_eq!(spans.len(), edges.len() + 1, "{row}");
+        let at = |x: f32| {
+            let mut under = spans
+                .iter()
+                .filter(|s| s.clip.left <= x && x < s.clip.right);
+            let span = under.next().expect("covered");
+            assert_eq!(under.next(), None, "{row}: {x} painted twice");
+            span.scale.y(101.0)
+        };
+        for x in [20.0, 699.9, 700.0, 1019.9] {
+            let own = match side_at(CHART, tape_only, divider, [x, 300.0]).unwrap() {
+                LaneSide::Trail => trail,
+                LaneSide::Tape => tape,
+            };
+            assert_eq!(at(x), own.y(101.0), "{row}: {x}");
+        }
+        let gutter = if tape_only { tape } else { trail };
+        assert_eq!(at(1050.0), gutter.y(101.0), "{row}: the gutter");
     }
 }
 

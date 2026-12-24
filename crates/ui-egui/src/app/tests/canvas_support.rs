@@ -418,25 +418,8 @@ pub(super) fn drag_chart(
 
 /// The time pane's chart rect and price scale, as it last drew them.
 pub(super) fn time_pane_projection(app: &QuantickApp) -> (egui::Rect, PriceScale) {
-    let time_pane = app
-        .active_tab()
-        .time_pane()
-        .expect("the split built a time pane");
-    let chart = time_pane
-        .frame
-        .chart_area
-        .expect("the time pane drew")
-        .egui();
-    let (lo, hi) = time_pane
-        .price_view
-        .resolve(time_pane.frame.auto_range.expect("the pane has a range"));
-    let scale = PriceScale::from_range(
-        lo,
-        hi,
-        time_pane.frame.chart_top,
-        time_pane.frame.chart_top + time_pane.frame.chart_height,
-    );
-    (chart, scale)
+    let side = PaneSide::Time(0);
+    (pane_chart(app, side), pane_scale(app, side))
 }
 
 pub(super) fn run_sized_frame(
@@ -526,27 +509,26 @@ pub(super) fn open_second_tab_on(h: &mut AppHarness, symbol: &str) -> TabEnds {
 
 /// A point inside the pane on `side`, for a click that focuses it.
 pub(in crate::app) fn pane_point(app: &QuantickApp, side: PaneSide) -> egui::Pos2 {
-    app.active_tab()
-        .pane(side)
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui()
-        .center()
+    pane_chart(app, side).center()
 }
 
-/// Where `price` sits on `side`'s axis, computed the way that pane's own
-/// frame computes it.
-pub(super) fn price_y(app: &QuantickApp, side: PaneSide, price: f64) -> f32 {
-    let pane = app.active_tab().pane(side);
-    let chart = pane
-        .frame
-        .chart_area
-        .expect("the pane reported its rect")
-        .egui();
+/// The plot the pane on `side` last laid out.
+pub(super) fn pane_chart(app: &QuantickApp, side: PaneSide) -> egui::Rect {
+    let area = app.active_tab().pane(side).frame.chart_area;
+    area.expect("the pane reported its rect").egui()
+}
+
+/// `side`'s price scale, computed the way that pane's own frame computes it.
+pub(super) fn pane_scale(app: &QuantickApp, side: PaneSide) -> PriceScale {
+    let (pane, chart) = (app.active_tab().pane(side), pane_chart(app, side));
     let auto = pane.frame.auto_range.expect("the pane fitted a range");
     let (lo, hi) = pane.price_view.resolve(auto);
-    PriceScale::from_range(lo, hi, chart.top(), chart.bottom()).y(price)
+    PriceScale::from_range(lo, hi, chart.top(), chart.bottom())
+}
+
+/// Where `price` sits on `side`'s axis.
+pub(super) fn price_y(app: &QuantickApp, side: PaneSide, price: f64) -> f32 {
+    pane_scale(app, side).y(price)
 }
 
 /// A frame carrying the window's close request, which is the only signal
@@ -572,11 +554,7 @@ pub(super) fn hover_bar(app: &mut QuantickApp, ctx: &egui::Context, slot: usize)
     run_frame(app, ctx);
     let position = {
         let pane = &app.active_tab().flow_pane;
-        let chart = pane
-            .frame
-            .chart_area
-            .expect("the pane reported its rect")
-            .egui();
+        let chart = pane_chart(app, PaneSide::Flow);
         let right = pane.frame.candles_right.unwrap_or_else(|| chart.right());
         egui::pos2(
             pane.model.viewport.x_center(slot, right, pane.slots()),

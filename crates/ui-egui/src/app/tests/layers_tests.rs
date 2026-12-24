@@ -232,14 +232,7 @@ fn the_chart_menu_leads_with_anchored_vwap_and_nests_display_controls() {
     let ctx = egui::Context::default();
     let (mut app, _commands) = app_with_history(40);
     run_frame(&mut app, &ctx);
-    let target = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the first frame laid out the chart")
-        .egui()
-        .center();
+    let target = pane_chart(&app, PaneSide::Flow).center();
     run_frame_with_events(
         &mut app,
         &ctx,

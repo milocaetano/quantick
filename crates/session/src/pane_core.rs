@@ -10,8 +10,11 @@
 
 mod history_worker;
 
+use std::ops::Range;
+
 use quantick_backpressure::progress::ProgressSnapshot;
 use quantick_backpressure::worker::WorkerThreads;
+use quantick_chart::day_turn::DayTurn;
 use quantick_chart::indicator_session::{
     IndicatorCommand, IndicatorSource, IndicatorWorker, SlotId,
 };
@@ -28,6 +31,8 @@ use quantick_drawings::gesture::{
     Band, DrawingProjection, PaneGestures, PaneMarksMut, SharedMarksMut, band_of,
 };
 use quantick_drawings::{DrawingTool, TextSpacing};
+use quantick_engine::civil::{TzOffset, day_starts};
+use quantick_engine::time_bucket::DAY_MS;
 use quantick_engine::{Bar, Trade};
 use quantick_layers::{ChartLayer, LayerActions, LayerBlock, LayerState};
 use quantick_orderflow::LaneSide;
@@ -642,7 +647,9 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
     /// rebuild of the same market.
     pub fn reset_series_with(&mut self, keep_readings: bool) {
         self.history_worker.cancel();
-        self.price_view.forget_framing();
+        for side in [LaneSide::Trail, LaneSide::Tape] {
+            self.price_view_mut(side).forget_framing();
+        }
         if let Some(owner) = self.orderflow.as_mut() {
             owner.reset_flow_executions();
         }
@@ -650,6 +657,22 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
             .reset(&mut self.model.history, &self.spec, keep_readings);
         self.publish_partial();
         self.model.reset_series_view();
+    }
+
+    /// The price view of `side`; both share one for now. A pointer reads the side
+    /// `quantick_chart::pane_split::side_at` answers, a drawing always the trail.
+    #[must_use]
+    pub fn price_view_of(&self, side: LaneSide) -> &PriceView {
+        match side {
+            LaneSide::Trail | LaneSide::Tape => &self.price_view,
+        }
+    }
+
+    /// [`Self::price_view_of`], to write.
+    pub fn price_view_mut(&mut self, side: LaneSide) -> &mut PriceView {
+        match side {
+            LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
+        }
     }
 
     /// Whether the pane can be swapped under the trader right now. A gesture
@@ -780,6 +803,39 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         self.layer_read().blocked(layer, feed)
     }
 
+    /// Where the display day turns in `slots`, or `None` with the separator
+    /// off. The bar before the first visible one seeds the comparison, so a
+    /// day that opens on the leftmost bar is still marked. The forming bar
+    /// counts: a day is marked the moment its first bar opens. Not on a chart
+    /// cut at a day or longer: every bar opens a new day there, and the time
+    /// labels already write the dates.
+    pub fn day_turns(
+        &self,
+        slots: Range<usize>,
+        style: &ChartStyle,
+        tz: TzOffset,
+    ) -> Option<Vec<DayTurn>> {
+        let days_on = self.layer_visible(ChartLayer::DaySeparator, style)
+            && self
+                .spec
+                .spec()
+                .time_interval_ms()
+                .is_none_or(|ms| ms < DAY_MS);
+        if !days_on {
+            return None;
+        }
+        let series = self.series_read();
+        let slots = slots.start.saturating_sub(1)..slots.end;
+        let starts = day_starts(
+            slots.filter_map(|slot| Some((slot, series.slot_open_time(slot)?))),
+            tz,
+        );
+        let turns = starts
+            .into_iter()
+            .map(|(slot, date)| DayTurn { slot, date });
+        Some(turns.collect())
+    }
+
     /// The tape's two modes, `(tape_only, native_tape)`: tape only hides the
     /// candles, the native tape fits the shared price axis beside them or alone.
     pub fn tape_modes(&self) -> (bool, bool) {
@@ -796,22 +852,6 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
             return &[];
         }
         self.indicators.pane_sizing(buffer)
-    }
-
-    /// The price view of `side`; both share one for now. A pointer reads the side
-    /// `quantick_chart::pane_split::side_at` answers, a drawing always the trail.
-    #[must_use]
-    pub fn price_view_of(&self, side: LaneSide) -> &PriceView {
-        match side {
-            LaneSide::Trail | LaneSide::Tape => &self.price_view,
-        }
-    }
-
-    /// [`Self::price_view_of`], to write.
-    pub fn price_view_mut(&mut self, side: LaneSide) -> &mut PriceView {
-        match side {
-            LaneSide::Trail | LaneSide::Tape => &mut self.price_view,
-        }
     }
 
     /// The side the pane's price axis is of where no pointer names one: the
@@ -834,6 +874,13 @@ impl<T: WorkerThreads, F: FlowLayers> PaneCore<T, F> {
         } else if !held {
             self.order_press = None;
         }
+        self.hand_side(under)
+    }
+
+    /// The side [`Self::order_side`] last answered, for a hand now over `under`:
+    /// a drag keeps the side it started on past the seam.
+    #[must_use]
+    pub fn hand_side(&self, under: Option<LaneSide>) -> LaneSide {
         (self.order_press.or(under)).unwrap_or_else(|| self.axis_side())
     }
 
