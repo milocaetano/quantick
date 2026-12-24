@@ -413,6 +413,29 @@ fn an_exit_is_not_sized_on_a_position_older_than_the_fill() {
     assert_eq!(desk.net(), 0);
 }
 
+/// The same with only part of the order filled: the part closed at once is
+/// sized on the fill, not on the older position beside it.
+#[test]
+fn the_part_closed_at_once_counts_a_fill_the_position_does_not_show_yet() {
+    let mut desk = Desk::new(10);
+    desk.order(-3);
+    desk.accept();
+    let ticket = desk.exchange.queue[0].0;
+    desk.exchange.queue[0].1 = -1;
+    desk.exchange.fill();
+    desk.exchange.queue.push((ticket, -2));
+    desk.exchange.closed.clear();
+    desk.exchange.net = 10;
+    desk.exchange.state();
+    desk.poll();
+    desk.exchange.net = 9;
+    desk.exit(Exit::Flatten);
+    desk.exchange.accept();
+    assert_eq!(desk.log(), "submit -3, close -7");
+    desk.settle();
+    assert_eq!(desk.net(), 0);
+}
+
 /// A waiting exit belongs to its symbol: it is dropped with it, and said.
 #[test]
 fn a_waiting_exit_is_never_sent_for_another_symbol() {

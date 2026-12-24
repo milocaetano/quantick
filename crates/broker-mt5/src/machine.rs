@@ -643,7 +643,7 @@ impl BrokerCore {
             return self.exit_in_parts();
         }
         let crossing = self.crossing_quantity(open.side);
-        let uncrossed = open.quantity.saturating_sub(self.closing_quantity());
+        let uncrossed = self.held(open).saturating_sub(self.closing_quantity());
         if uncrossed <= Decimal::ZERO {
             return Self::blocked(CLOSE_PENDING);
         }
@@ -696,7 +696,7 @@ impl BrokerCore {
         }
         // A close already taking everything off is the flatten's close.
         let rest = self.book.position().map_or(Decimal::ZERO, |open| {
-            open.quantity.saturating_sub(self.closing_quantity())
+            self.held(open).saturating_sub(self.closing_quantity())
         });
         if rest > Decimal::ZERO {
             return self.close(CloseAmount::All);

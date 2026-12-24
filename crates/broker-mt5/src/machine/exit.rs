@@ -7,7 +7,7 @@
 //! refusal is said, never resent.
 
 use quantick_engine::Side;
-use quantick_trading::{CloseAmount, OrderId, RejectReason, VenueEvent, VenueNotice};
+use quantick_trading::{CloseAmount, OrderId, Position, RejectReason, VenueEvent, VenueNotice};
 use rust_decimal::Decimal;
 
 use super::{BrokerCore, EXIT_WAITS, Pending, STALE_AFTER_MS};
@@ -66,13 +66,24 @@ impl BrokerCore {
         })
     }
 
+    /// How much of `open` is surely held. The bridge reads the position before
+    /// the deals, so a state can carry a fill and the position from before it:
+    /// with an order still crossing it, the smaller of the two is the sure one.
+    pub(super) fn held(&self, open: &Position) -> Decimal {
+        if self.crossing_quantity(open.side).is_zero() {
+            return open.quantity;
+        }
+        let booked = super::apply::signed(open.side, self.recon.booked);
+        open.quantity.min(booked).max(Decimal::ZERO)
+    }
+
     /// Close what no order on its way can take, and let the rest wait.
     pub(super) fn exit_in_parts(&mut self) -> Vec<VenueEvent> {
         let safe = match (self.book.position(), self.position_ticket) {
             (Some(open), Some(ticket)) if self.entry_on_its_way() => {
                 let taken =
                     (self.closing_quantity()).saturating_add(self.crossing_quantity(open.side));
-                Some((ticket, open.quantity.saturating_sub(taken)))
+                Some((ticket, self.held(open).saturating_sub(taken)))
             }
             _ => None,
         };
@@ -107,12 +118,10 @@ impl BrokerCore {
             && !self.entry_on_its_way()
             && self.closes_sent() == 0
             && fence.is_none_or(|number| !self.requests.contains_key(&number));
-        let shown = (self.book.position()).map_or(Decimal::ZERO, |open| match open.side {
-            Side::Buy => open.quantity,
-            Side::Sell => -open.quantity,
+        let shown = (self.book.position()).map_or(Decimal::ZERO, |open| {
+            super::apply::signed(open.side, open.quantity)
         });
-        // The bridge reads the position before the deals: a state can carry a
-        // fill and the position from before it. The next one is whole.
+        // Not the position from before the last fill (see [`Self::held`]).
         let current = shown == self.recon.booked;
         let reads = self.state_reads;
         let Some(exit) = &mut self.exit else {

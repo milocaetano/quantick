@@ -716,7 +716,7 @@ impl BrokerCore {
     }
 }
 
-fn signed(side: Side, quantity: Decimal) -> Decimal {
+pub(super) fn signed(side: Side, quantity: Decimal) -> Decimal {
     match side {
         Side::Buy => quantity,
         Side::Sell => -quantity,
