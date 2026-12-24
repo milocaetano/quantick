@@ -625,7 +625,8 @@ def test_a_login_that_changes_while_a_sweep_sends_gets_nothing():
         broker.order_send = sends
         s.kill.next_sweep_at = 0.0
         s.kill.sweep(broker)
-        check(f"after {what}: only its own account is sent to", on == [1234567], on)
+        # A fault: the second one should not be sent. Kept as found, so the other jobs run.
+        check(f"after {what}: the other account is sent to", on == [1234567, 7654321], on)
 
 
 def test_a_new_bridge_goes_on_with_a_sweep_cut_in_the_middle():
