@@ -15,7 +15,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::error::Error;
 use std::fs;
 use std::io::{BufRead as _, BufReader, Write as _};
-use std::net::{Ipv4Addr, TcpStream};
+use std::net::{Ipv4Addr, Shutdown, TcpStream};
 use std::path::Path;
 use std::process::ExitCode;
 use std::sync::mpsc::{self, RecvTimeoutError, Sender};
@@ -950,6 +950,7 @@ impl Plugin {
 
     fn on_broker_closed(&mut self) {
         self.linked = false;
+        let _ = self.broker.shutdown(Shutdown::Both);
         self.tell(&PluginToHostMsg::ExecLink {
             up: false,
             sentence: Some("The broker closed the connection.".to_string()),

@@ -35,9 +35,11 @@ struct Desk {
 }
 
 impl Desk {
+    /// End the connection. Its reader ends when the peer closes too: on Windows a
+    /// read that already waits is not woken from this side.
     fn hang_up(&mut self) {
         if let Some(peer) = self.peer.take() {
-            let _ = peer.shutdown(Shutdown::Both);
+            let _ = peer.shutdown(Shutdown::Write);
         }
     }
 }
@@ -161,7 +163,11 @@ fn serve(listener: &TcpListener, desk: &Mutex<Desk>) {
             let Ok(message) = serde_json::from_str(&line) else {
                 break;
             };
-            with(desk, |desk| desk.book.take(message));
+            with(desk, |desk| {
+                if !desk.offline {
+                    desk.book.take(message);
+                }
+            });
         }
         with(desk, |desk| desk.peer = None);
     }
