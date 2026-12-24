@@ -489,10 +489,10 @@ fn a_terminal_that_logs_out_never_reads_as_a_closed_position() {
     }
 }
 
-/// Fired while the account cannot be read, the lock keeps its one close for
-/// when it can, and the loss counts on the account's own route.
+/// A position kept on screen while its account cannot be read counts for no
+/// rule: the lock judges it, and closes once, when it was read again.
 #[test]
-fn a_lock_that_fires_while_the_account_cannot_be_read_closes_after() {
+fn the_lock_does_not_count_a_position_that_cannot_be_read() {
     let dir = ScratchDir::new("account-lock-unreadable");
     let (mut account, lock, script) = long_on_demo(&dir);
     let _ = frame(&mut account, 0);
@@ -501,12 +501,9 @@ fn a_lock_that_fires_while_the_account_cannot_be_read_closes_after() {
     let _ = frame(&mut account, 100);
     account.on_trade(&print(3, 8900));
     assert_eq!(account.route_kind(), Route::Demo);
-    assert!(
-        lock.followed_close(Route::Demo).is_some(),
-        "said and followed"
-    );
-    assert!(lock.followed_close(Route::Real).is_none());
-    assert_eq!(script.borrow().flattens, 0, "nothing can be sent");
+    assert_eq!(account.open_points(), Some(Decimal::ZERO));
+    let due = |lock: &LockHandle| lock.flatten_due(Route::Demo).is_some();
+    assert!(!due(&lock));
     script.borrow_mut().logged_out = false;
     for (unread, sent) in [(true, 0), (false, 1)] {
         script.borrow_mut().unread = unread;
@@ -514,6 +511,7 @@ fn a_lock_that_fires_while_the_account_cannot_be_read_closes_after() {
             let _ = frame(&mut account, tick * 100);
         }
         assert_eq!(script.borrow().flattens, sent, "not read yet: {unread}");
+        assert_eq!(due(&lock), !unread);
     }
 }
 

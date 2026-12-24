@@ -771,14 +771,27 @@ impl PaperAccount {
         self.ready() && self.entry_block().is_none()
     }
 
+    /// Whether what the broker shows is only what was read last: its link is
+    /// up, but its account is not read, or not again since it was away.
+    pub(super) fn last_read(&self) -> bool {
+        let old =
+            |broker: &dyn BrokerVenue| broker.link_state() == LinkState::Up && !broker.is_read();
+        self.broker_shown() && self.broker().is_some_and(old)
+    }
+
     /// The chip every position surface leads with, in the route's word:
-    /// `SIM LONG 2`, `REAL SHORT 1`; `None` while flat.
+    /// `SIM LONG 2`, `REAL SHORT 1`, `REAL SHORT 1 (last read)`; `None` while
+    /// flat.
     #[must_use]
     pub fn position_chip(&self) -> Option<String> {
         let position = self.venue().position()?;
         let side = crate::format::position_word(position.side);
         let quantity = crate::format::fmt_decimal(position.quantity);
-        Some(format!("{} {side} {quantity}", self.route_kind().word()))
+        let old = if self.last_read() { " (last read)" } else { "" };
+        Some(format!(
+            "{} {side} {quantity}{old}",
+            self.route_kind().word()
+        ))
     }
 
     /// The tone the chart's broker marks wear: the route's colour while a

@@ -520,7 +520,10 @@ fn a_position_stays_in_view_while_its_account_cannot_be_read() {
     ] {
         desk.frame(&mut tabs, LIVE, now_ms);
         let account = tabs.active();
-        assert_eq!(account.position_chip().as_deref(), Some("DEMO LONG 1"));
+        assert_eq!(
+            account.position_chip().as_deref(),
+            Some("DEMO LONG 1 (last read)")
+        );
         assert_eq!(account.route_tone(), RouteTone::Lost);
         let sheet = desk.sheet(&tabs, LIVE, None, now_ms);
         assert_eq!(sheet.notice.text, face);
