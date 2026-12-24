@@ -44,6 +44,25 @@ fn migration_preserves_state_and_effects() {
     }
 }
 
+/// What the lock says next, new or an update, is added under an exit that was
+/// not sent, once.
+#[test]
+fn an_exit_not_sent_stays_said_until_it_is_dismissed() {
+    let mut state = State::default();
+    let mut hold = |title: &str, message: &str, update| {
+        let intent = Intent::lock(title.into(), message.into(), update);
+        Model::update(&mut state, intent);
+        state.pending().map(|popup| popup.message.clone())
+    };
+    let _ = hold(EXIT_NOT_SENT, "the close", false);
+    let _ = hold("Lock", "still open", false);
+    let _ = hold("Lock", "still open", false);
+    let shown = hold("Lock", "closed", true);
+    assert_eq!(shown.as_deref(), Some("the close\nstill open\nclosed"));
+    Model::update(&mut state, Intent::Dismiss);
+    assert!(state.pending().is_none());
+}
+
 /// The lock's popup stays in front whatever is shown after it, a newer one
 /// updates it, and dismissing it uncovers what waited behind.
 #[test]

@@ -674,7 +674,8 @@ and answers `retcode` `null`, `code` `account.other` or `account.unread`, and
 for the request and again right before `order_send`. `exit`, `true` or left out,
 marks one that takes risk off: while the account cannot be read it is looked
 for up to three times, 100 ms apart. Only the reading is repeated, never the
-send. `"account":null` is refused.
+send. After a wait the order is built again: a stop may have filled meanwhile.
+`"account":null` is refused.
 
 Without the field, as from an older quantick, the request is served as before;
 an older bridge ignores it. The terminal can still change account between the

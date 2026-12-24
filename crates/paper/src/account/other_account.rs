@@ -6,6 +6,10 @@ use quantick_trading::{VenueEvent, VenueNotice};
 
 use super::{LockCloseNotice, PaperAccount};
 
+/// The title of the popup of an exit not sent: what the lock says while it is
+/// up is added to it.
+pub const EXIT_NOT_SENT: &str = "NOT sent to the broker";
+
 impl PaperAccount {
     /// Keep what `event` says of an exit not sent. An entry stays a toast.
     pub(super) fn note_unsent_exit(&mut self, event: &VenueEvent) {
@@ -31,12 +35,12 @@ impl PaperAccount {
             return close;
         }
         said.push(
-            "It is not sent again: check the position, its stop and its orders on that account."
+            "Nothing of this, nor what waited for it, is sent again: check what is open on that account and press again."
                 .to_owned(),
         );
         said.extend(close.map(|close| close.message));
         Some(LockCloseNotice {
-            title: "NOT sent to the broker".to_owned(),
+            title: EXIT_NOT_SENT.to_owned(),
             message: said.join("\n"),
             update: false,
         })

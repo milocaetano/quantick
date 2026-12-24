@@ -938,6 +938,12 @@ impl BrokerCore {
     /// on its way that this one would be against.
     fn is_exit(&self, pending: &Pending, request: &Request) -> bool {
         let side = match (pending, request) {
+            // Its stop protects what it filled.
+            (Pending::Modify { previous, .. }, Request::Modify { order, sl, .. })
+                if *sl != previous.bracket.stop_loss() && self.recon.filled.contains_key(order) =>
+            {
+                return true;
+            }
             (Pending::Modify { previous, .. }, _) => previous.side,
             (_, Request::Submit { side, .. }) => *side,
             _ => return true,

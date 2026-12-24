@@ -354,31 +354,35 @@ class ExecSession(TransportMixin):
                 f"the terminal has no symbol information for {symbol or 'the watched symbol'}: "
                 "refusing rather than guessing its price digits"
             )
-        trade_request = getattr(self, f"build_{kind}")(request)
-        long = self.long_side(kind, request)
-        self.snap_to_tick(trade_request, symbol, long)
-        refused = self.kill.refusal(self.terminal, kind, trade_request, long)
-        if refused:
-            raise RequestError(refused)
-        self.refuse_other_account(request)
-        refuse_if_expired(request)
-        return self.send_order(request["id"], trade_request)
+        while True:
+            trade_request = getattr(self, f"build_{kind}")(request)
+            long = self.long_side(kind, request)
+            self.snap_to_tick(trade_request, symbol, long)
+            refused = self.kill.refusal(self.terminal, kind, trade_request, long)
+            if refused:
+                raise RequestError(refused)
+            waited = self.refuse_other_account(request)
+            refuse_if_expired(request)
+            # A stop may have filled meanwhile: a close is sized and checked anew.
+            if not waited:
+                return self.send_order(request["id"], trade_request)
 
-    def refuse_other_account(self, request: dict) -> None:
+    def refuse_other_account(self, request: dict) -> bool:
         """Refuse a request made for another account than the one logged in, or
-        while that cannot be read. Without the field, quantick is from before
-        it and is served as before."""
+        while that cannot be read; else whether it had to wait. Without the
+        field, quantick is from before it and is served as before."""
         if "account" not in request:
-            return
+            return False
         meant = accounts_in([request["account"]])
         here = account_of(self.terminal)
+        waited = here is None
         for _ in range(ACCOUNT_LOOKS - 1 if request.get("exit") is True else 0):
             if here is not None:
                 break
             time.sleep(ACCOUNT_LOOK_S)
             here = account_of(self.terminal)
         if meant == [here]:
-            return
+            return waited
         name = "{login} at {server}".format_map
         raise RequestError(
             f"not executed: it is for {name(meant[0]) if meant else 'no known account'}, "

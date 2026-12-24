@@ -727,6 +727,30 @@ def test_only_an_exit_looks_again_for_an_account_that_cannot_be_read():
         check("one look", looks == 1, looks)
 
 
+def test_a_close_that_waited_for_the_account_is_sized_again():
+    """A stop fills while the second look waits: the close may not open."""
+    for left, volumes in ((0.0, []), (1.0, [1.0]), (2.0, [2.0])):
+        broker = FakeBroker()
+        broker.positions = [position(volume=2.0)]
+        looks = []
+
+        def account_info():
+            looks.append(1)
+            if len(looks) != 2:
+                return logged_in(HOME)
+            broker.positions = [position(volume=left)] if left else []
+            return None
+
+        broker.account_info = account_info
+        wait, exe.ACCOUNT_LOOK_S = exe.ACCOUNT_LOOK_S, 0.0
+        close = dict(on_account(exit=True)[4], volume="2")
+        reply = session(broker).answer(close)
+        exe.ACCOUNT_LOOK_S = wait
+        check(f"{left} left: what is sent", [sent["volume"] for sent in broker.sent] == volumes, broker.sent)
+        if not left:
+            check("says it is not open", "is not open" in reply["error"], reply)
+
+
 def test_an_exit_that_expired_while_it_looked_is_not_sent():
     clock, exe.now_ms = exe.now_ms, lambda: 1_000
     try:

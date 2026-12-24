@@ -9,12 +9,13 @@ use quantick_broker_mt5::Mt5Venue;
 use quantick_broker_mt5::fake::FakeBridgeHandle;
 use quantick_engine::Side;
 use quantick_trading::{
-    Bracket, BracketTarget, BrokerVenue, CloseAmount, OrderIntent, TradingVenue, VenueEvent,
-    VenueNotice, VenueRequest,
+    Bracket, BracketTarget, CloseAmount, OrderIntent, TradingVenue, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use serde_json::{Value, json};
 use support::{
-    LOGIN, MAGIC, Snapshot, account, dec, log_in, notices, only, order, position, reply, venue,
+    LOGIN, MAGIC, Snapshot, account, deal, dec, log_in, notices, only, order, position, reply,
+    venue,
 };
 
 const OTHER: u64 = 7;
@@ -153,6 +154,76 @@ fn a_stop_order_is_an_entry_when_flat_and_an_exit_when_that_is_not_sure() {
     assert_eq!(only(&bridge.take_sent(), "submit")["exit"], true);
 }
 
+fn refuse(bridge: &FakeBridgeHandle, sent: &Value, code: &str, here: Option<u64>) {
+    let logged_in = here.map(|login| json!({"login": login, "server": "Broker-DEMO"}));
+    bridge.push(&json!({
+        "type": "reply", "id": sent["id"], "retcode": null, "code": code,
+        "error": "not executed: it is for another account", "logged_in": logged_in,
+    }));
+}
+
+/// A flatten of 3 beside a resting buy and a sell stop of 1: two cancels, a
+/// close of the 2 the stop cannot take, and 1 that waits.
+#[test]
+fn a_flatten_refused_in_part_over_the_account_is_dropped_whole() {
+    let state = on(LOGIN)
+        .position(position(77, "buy", 3, 125_000, MAGIC))
+        .order(order(500, "buy", "limit", 1, 124_000, MAGIC))
+        .order(order(501, "sell", "stop", 1, 124_500, MAGIC));
+    // Which of the three requests are refused; the others are done.
+    for refused in [vec![0], vec![1], vec![2], vec![0, 1, 2]] {
+        let (mut venue, bridge) = read(&state);
+        venue.flatten();
+        let sent = asked(&bridge);
+        let kinds: Vec<_> = sent.iter().map(|line| line["type"].clone()).collect();
+        assert_eq!(kinds, ["cancel", "cancel", "close"]);
+        assert_eq!(sent[2]["volume"], "2");
+        assert!(venue.core().exit_waits());
+        for (at, line) in sent.iter().enumerate() {
+            if refused.contains(&at) {
+                refuse(&bridge, line, "account.unread", None);
+            } else {
+                bridge.push(&reply(line["id"].as_str().unwrap(), 10009, "done", 700));
+            }
+        }
+        let said = notices(&venue.poll());
+        assert!(!venue.core().exit_waits(), "{refused:?}");
+        let cancels = (said.iter())
+            .filter(|notice| matches!(notice, VenueNotice::CancelNotSent { .. }))
+            .count();
+        assert_eq!(cancels, refused.iter().filter(|at| **at < 2).count());
+        let cut = |notice: &VenueNotice| matches!(notice, VenueNotice::ExitCut { .. });
+        assert!(!said.iter().any(cut), "nothing refused is called sent");
+        for second in 1..10 {
+            bridge.push(&state.line());
+            venue.poll();
+            venue.tick(second * 1_000);
+        }
+        assert_eq!(asked(&bridge), [] as [Value; 0], "{refused:?}");
+    }
+}
+
+/// The stop of an order that filled in part protects what it filled.
+#[test]
+fn a_new_stop_of_a_partly_filled_order_is_an_exit() {
+    for filled in [false, true] {
+        let whole = on(LOGIN).order(order(500, "buy", "limit", 2, 124_000, MAGIC));
+        let (mut venue, bridge) = read(&whole);
+        if filled {
+            let part = on(LOGIN)
+                .position(position(77, "buy", 1, 124_000, MAGIC))
+                .order(order(500, "buy", "limit", 1, 124_000, MAGIC))
+                .deal(deal(900, 500, 77, "buy", "in", "expert", 1, 124_000));
+            bridge.push(&part.line());
+            venue.poll();
+        }
+        let id = venue.working_orders()[0].id;
+        let stop = Bracket::whole(Some(dec(123_500)), None);
+        venue.amend_bracket(BracketTarget::Order(id), stop);
+        assert_eq!(only(&bridge.take_sent(), "modify")["exit"] == true, filled);
+    }
+}
+
 #[test]
 fn a_request_refused_over_the_account_leaves_no_doubt_and_is_not_sent_again() {
     for (code, here) in [("account.other", Some(OTHER)), ("account.unread", None)] {
@@ -161,17 +232,21 @@ fn a_request_refused_over_the_account_leaves_no_doubt_and_is_not_sent_again() {
             let before = venue.working_orders().to_vec();
             press(&mut venue);
             let sent = asked(&bridge);
-            let logged_in = here.map(|login| json!({"login": login, "server": "Broker-DEMO"}));
-            bridge.push(&json!({
-                "type": "reply", "id": sent[0]["id"], "retcode": null, "code": code,
-                "error": "not executed: it is for another account", "logged_in": logged_in,
-            }));
+            refuse(&bridge, &sent[0], code, here);
             let events = venue.poll();
-            let said = VenueNotice::OtherAccount {
-                request,
-                made_for: Some(format!("{LOGIN} at Broker-DEMO")),
-                logged_in: here.map(|login| format!("{login} at Broker-DEMO")),
-                exit,
+            let made_for = format!("{LOGIN} at Broker-DEMO");
+            let said = if request == VenueRequest::Cancel {
+                VenueNotice::CancelNotSent {
+                    order: format!("order {} (buy 1 WINZ26 @ 124000)", before[0].id),
+                    made_for,
+                }
+            } else {
+                VenueNotice::OtherAccount {
+                    request,
+                    made_for: Some(made_for),
+                    logged_in: here.map(|login| format!("{login} at Broker-DEMO")),
+                    exit,
+                }
             };
             assert_eq!(notices(&events), [said], "press {at}, {code}");
             let refused = |event: &VenueEvent| matches!(event, VenueEvent::Rejected(_));

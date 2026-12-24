@@ -327,6 +327,8 @@ pub enum ClickRefusal {
     ProtectionChanged,
     /// The whole click fitted in one frame, and no earlier label said its order.
     NotShown,
+    /// The chart is not, or not for sure, on the account the line was taken on.
+    OtherAccount,
 }
 
 impl std::fmt::Display for ClickRefusal {
@@ -358,6 +360,10 @@ impl std::fmt::Display for ClickRefusal {
                 "nothing sent - the stop or target changed during the click"
             ),
             Self::NotShown => write!(f, "nothing sent - the label had not shown this order yet"),
+            Self::OtherAccount => write!(
+                f,
+                "nothing sent - this chart is not on the account the line was taken on, or cannot read it: the line is where it was"
+            ),
         }
     }
 }

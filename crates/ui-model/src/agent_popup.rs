@@ -1,5 +1,6 @@
 //! Assistant notification presentation state; notification policy stays in control-handlers' wire module.
 use quantick_control_wire::notify::AgentPopup;
+use quantick_paper::account::EXIT_NOT_SENT;
 
 #[derive(Default, Debug, PartialEq, Eq)]
 pub struct State {
@@ -55,6 +56,16 @@ impl Intent {
     }
 }
 
+/// Show `newer` in place of `held`; under an exit that was not sent, which
+/// stays said until it is dismissed.
+fn replace(held: &mut AgentPopup, newer: AgentPopup) {
+    if held.title != EXIT_NOT_SENT {
+        *held = newer;
+    } else if !held.message.contains(&newer.message) {
+        held.message = format!("{}\n{}", held.message, newer.message);
+    }
+}
+
 pub struct Model;
 impl crate::Model for Model {
     type State = State;
@@ -63,10 +74,13 @@ impl crate::Model for Model {
     fn update(state: &mut State, intent: Intent) {
         match intent {
             Intent::Show(popup) => state.pending = Some(popup),
-            Intent::Hold(popup) => state.held = Some(popup),
+            Intent::Hold(popup) => match &mut state.held {
+                Some(held) => replace(held, popup),
+                None => state.held = Some(popup),
+            },
             Intent::UpdateHeld(popup) => {
                 if let Some(held) = &mut state.held {
-                    *held = popup;
+                    replace(held, popup);
                 }
             }
             Intent::Dismiss | Intent::WindowClosed => {

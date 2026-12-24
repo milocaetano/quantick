@@ -36,7 +36,8 @@ fn an_exit_not_sent_stays_up_after_the_account_change_is_said() {
             what,
             "51234567 at XPMT5-PRD",
             "7 at OTHER-1 is logged in",
-            "not sent again",
+            "is sent again",
+            "press again",
         ] {
             assert!(popup.message.contains(part), "{part}: {popup:?}");
         }
@@ -47,7 +48,8 @@ fn an_exit_not_sent_stays_up_after_the_account_change_is_said() {
     }
 }
 
-/// The login change parks the venue, and what is left there still takes exits.
+/// The login change parks the venue; with nothing open there the simulator is
+/// the account's route.
 #[test]
 fn an_exit_not_sent_from_a_parked_broker_is_said_too() {
     let cancel = VenueEvent::Notice(VenueNotice::CancelNotSent {
@@ -63,6 +65,8 @@ fn an_exit_not_sent_from_a_parked_broker_is_said_too() {
             let (mut account, _lock, script) = long_on(&dir, TradeMode::Real);
             if parked {
                 account.park_broker();
+                script.borrow_mut().flat = true;
+                assert!(!account.broker_shown());
             }
             script.borrow_mut().said = vec![said.clone()];
             let popup = frame(&mut account, 0).expect("said in the popup");

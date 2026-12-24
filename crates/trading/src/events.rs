@@ -421,7 +421,8 @@ pub enum VenueNotice {
         logged_in: Option<String>,
         exit: bool,
     },
-    /// The cancel of `order` still waited for its ticket when the login changed.
+    /// The cancel of `order` was not sent over the account: it still waited for
+    /// its ticket when the login changed, or the venue is not on `made_for`.
     CancelNotSent { order: String, made_for: String },
     /// An exit was pressed while an order was still on its way: the rest of it
     /// waits for that order.

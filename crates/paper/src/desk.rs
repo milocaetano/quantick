@@ -146,6 +146,8 @@ pub struct Desk {
     pnl_flipped: bool,
     /// Whose book the last pass read ([`PaperAccount::shown_account`]).
     shown: Option<Option<AccountKey>>,
+    /// Whose book the line in the hand was taken from.
+    taken_on: Option<Option<AccountKey>>,
 }
 
 impl Desk {
@@ -571,10 +573,9 @@ impl Desk {
         frame: &ChartFrame,
         axis: Option<&dyn PriceAxis>,
     ) -> InputOutcome {
-        // What the hand took on one account is never let go on another.
+        // An entry pressed on one account is never let go on another.
         let shown = account.shown_account();
         if std::mem::replace(&mut self.shown, shown) != shown {
-            self.gesture.drop_drag();
             self.gesture.entry_press = None;
         }
         // A press is read where the button went down, never where its frame left
@@ -672,6 +673,9 @@ impl Desk {
             ..*frame
         };
         let idle = self.gesture.drag == PaperDrag::None;
+        if idle {
+            self.taken_on = self.shown;
+        }
         let takes = frame.primary_pressed && idle && !strayed;
         // An overlay control (a tag's ✕, a bracket handle) takes the press before
         // everything: the armed click must never eat the ✕, nor the line grab steal it.
@@ -953,6 +957,10 @@ impl Desk {
         chart: Bounds,
         axis: &dyn PriceAxis,
     ) {
+        // Another book for a moment: the hand's travel counts once its own is back.
+        if self.shown != self.taken_on && self.shown != Some(None) {
+            return;
+        }
         let mut from = self.gesture.hand_y.replace(pointer.y).unwrap_or(pointer.y);
         if let Some(pressed) = self.gesture.press_y {
             let travel = pointer.y - pressed;
@@ -1025,8 +1033,12 @@ impl Desk {
         let clicked = self.gesture.press_y.take().is_some();
         self.gesture.hand_y = None;
         let price = account.snap(self.gesture.drag_price.take()?);
-        if clicked {
+        let other = self.shown != self.taken_on;
+        if clicked && !other {
             return (!matches!(drag, PaperDrag::Order(_))).then_some(ChartCommand::FlipPnl);
+        }
+        if other || self.shown == Some(None) {
+            return Some(ChartCommand::Refuse(ClickRefusal::OtherAccount));
         }
         if resting_level(account, drag) == Some(price) {
             return None;

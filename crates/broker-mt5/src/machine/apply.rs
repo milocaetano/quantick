@@ -220,7 +220,7 @@ impl BrokerCore {
         // The bridge's latch refused it: this side is latched too.
         self.kill.latched |= reply.code.as_deref() == Some(wire::KILL_HALTED);
         let refusal = refusal(reply, request.pending.request());
-        let other_account = other_account(reply, &request);
+        let over_account = self.refused_over_account(reply, &request);
         let ok = accepted(reply.retcode);
         let unticketed = ok && reply.order == 0;
         let unsure = unsure(reply);
@@ -338,7 +338,7 @@ impl BrokerCore {
             }
         }
         // Last: it says more than the refusal.
-        events.extend(other_account);
+        events.extend(over_account);
         events
     }
 
@@ -573,23 +573,45 @@ impl BrokerCore {
     /// The cancels that still wait for a ticket, about to be forgotten with the
     /// account they were asked on.
     fn cancels_not_sent(&self) -> Vec<VenueEvent> {
-        let Some(facts) = &self.known_account else {
-            return Vec::new();
-        };
+        let made_for = self.known_account.as_ref().map(name_of);
         (self.working.iter())
             .filter(|order| self.cancel_on_ack.contains_key(&order.id))
-            .map(|order| {
-                let (id, side, volume) = (order.id, order.side.as_str(), order.quantity);
-                let price = order
-                    .price
-                    .map_or(String::new(), |price| format!(" @ {price}"));
-                let symbol = &self.config.symbol;
-                VenueEvent::Notice(VenueNotice::CancelNotSent {
-                    order: format!("order {id} ({side} {volume} {symbol}{price})"),
-                    made_for: account_text(&name_of(facts)),
-                })
-            })
+            .map(|order| self.cancel_not_sent(order, made_for.as_ref()))
             .collect()
+    }
+
+    fn cancel_not_sent(&self, order: &Order, made_for: Option<&HaltedAccount>) -> VenueEvent {
+        let (id, side, volume) = (order.id, order.side.as_str(), order.quantity);
+        let price = (order.price).map_or(String::new(), |price| format!(" @ {price}"));
+        let symbol = &self.config.symbol;
+        VenueEvent::Notice(VenueNotice::CancelNotSent {
+            order: format!("order {id} ({side} {volume} {symbol}{price})"),
+            made_for: made_for.map_or("no known account".to_owned(), account_text),
+        })
+    }
+
+    /// The bridge refused `request` over the account. An exit it was part of
+    /// waits no more: it is not finished later without the trader.
+    fn refused_over_account(&mut self, reply: &Reply, request: &Unanswered) -> Option<VenueEvent> {
+        let code = reply.code.as_deref()?;
+        let what = (request.pending.request()).filter(|_| wire::ACCOUNT_REFUSED.contains(&code))?;
+        let made_for = request.made_for.as_ref();
+        if matches!(what, VenueRequest::Cancel | VenueRequest::Close)
+            && made_for == self.known_account.as_ref().map(name_of).as_ref()
+        {
+            self.exit = None;
+        }
+        if let Pending::Cancel { id, .. } = request.pending
+            && let Some(order) = self.working.iter().find(|order| order.id == id)
+        {
+            return Some(self.cancel_not_sent(order, made_for));
+        }
+        Some(VenueEvent::Notice(VenueNotice::OtherAccount {
+            request: what,
+            made_for: made_for.map(account_text),
+            logged_in: reply.logged_in.as_ref().map(account_text),
+            exit: request.exit,
+        }))
     }
 
     pub(super) fn apply_positions(&mut self, lines: &[PositionLine]) {
@@ -1106,18 +1128,6 @@ pub(super) fn refusal(reply: &Reply, request: Option<VenueRequest>) -> RejectRea
 
 fn account_text(account: &HaltedAccount) -> String {
     format!("{} at {}", account.login, account.server)
-}
-
-/// Which account a request the bridge refused over it was made for, and which
-/// one is logged in.
-fn other_account(reply: &Reply, request: &Unanswered) -> Option<VenueEvent> {
-    let refused = wire::ACCOUNT_REFUSED.contains(&reply.code.as_deref()?);
-    refused.then_some(VenueEvent::Notice(VenueNotice::OtherAccount {
-        request: request.pending.request()?,
-        made_for: request.made_for.as_ref().map(account_text),
-        logged_in: reply.logged_in.as_ref().map(account_text),
-        exit: request.exit,
-    }))
 }
 
 fn broker_order(
