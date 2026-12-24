@@ -1,13 +1,11 @@
 //! The desk over the workspace's tabs: the `desk.*` acts, the Settings rows
 //! (`settings.*`) and each tab's deal recorder (`feed.deal_recording.set`)
 //! land here. The one painted thing they reach, the Settings window a
-//! `settings.open` brings up, is the window's [`DeskChrome`]; a theme row
-//! publishes through the window's [`ThemeChrome`].
+//! `settings.open` brings up, is the window's [`DeskChrome`].
 
-use quantick_control_handlers::appearance::AppearancePort as _;
 use quantick_control_handlers::deal_recorder::{DealRecorder, DealRecordingPort};
 use quantick_control_handlers::desk::DeskOwner;
-use quantick_control_handlers::settings::{SettingsOwner, SettleError};
+use quantick_control_handlers::settings::SettingsOwner;
 use quantick_control_wire::settings_sections::{
     DeskAct, SettingsAct, SettingsReadings, SettingsSection,
 };
@@ -46,7 +44,7 @@ where
         }
     }
 
-    fn settle(&mut self, act: SettingsAct) -> Result<(), SettleError> {
+    fn settle(&mut self, act: SettingsAct) {
         match act {
             SettingsAct::OpenAppearance => {
                 self.layer_wiring()
@@ -60,13 +58,7 @@ where
             SettingsAct::RecordDeals(on) => {
                 deal_recording::set_default(self.record_deals, &mut self.runtime.tabs, on);
             }
-            SettingsAct::Theme(choice) => {
-                let applied = self.runtime.appearance.apply_builtin(choice, true);
-                applied.map_err(|error| SettleError::Theme(error.to_string()))?;
-                self.publish_appearance();
-            }
         }
-        Ok(())
     }
 }
 
@@ -115,8 +107,10 @@ where
                 workspace_picker::open_import(picker, home);
                 free
             }
-            DeskAct::ReadReopen => self.runtime.workspace.files.session().save_on_exit(),
             DeskAct::SetReopen(reopen) => self.commit_desk(DeskWrite::SetReopen(reopen)),
         }
+    }
+    fn reopens_on_launch(&self) -> bool {
+        self.runtime.workspace.files.session().save_on_exit()
     }
 }

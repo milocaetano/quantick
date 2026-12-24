@@ -50,6 +50,7 @@ pub(crate) enum BorrowedSurfaceEnv<'a> {
 use std::time::Instant;
 
 use eframe::egui;
+use quantick_control_wire::settings_sections::SettingsShown;
 
 pub(crate) use drawing_chrome::{DrawingChromeSurface, DrawingEnv};
 pub(crate) use market_palette::MarketPaletteSurface;
@@ -402,6 +403,11 @@ impl Surfaces {
         surfaces
     }
 
+    /// What Settings and the chart settings show, each while it is up.
+    pub(crate) fn settings_shown(&self) -> SettingsShown {
+        let chart = self.chart_settings.model_state.shown();
+        SettingsShown::new(self.settings_window.model_state.shown(), chart)
+    }
     #[cfg(test)]
     fn trace_phase(&mut self, phase: &'static str, entry: &'static str) {
         if let Some(trace) = self.phase_trace.as_mut() {

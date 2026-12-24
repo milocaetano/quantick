@@ -439,9 +439,7 @@ fn older_candles_by_hand_load_with_agent_access_off() {
         .unwrap();
     app.drain_tabs();
 
-    use quantick_ui_model::access_panel::Phase::Disabled;
-    let access = app.gateway_slot().as_ref().unwrap().panel_facts();
-    assert_eq!(access.phase, Disabled);
+    assert_agent_access_off(&app);
     app.apply_toolbar_action(ToolbarAction::LoadOlderCandles);
     assert_eq!(drain_ohlcv_before_requests(&mut commands).len(), 1);
 }
