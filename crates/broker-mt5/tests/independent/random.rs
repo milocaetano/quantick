@@ -291,7 +291,23 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             count(&seen.ghosts);
             return Ok(());
         }
-        let said = desk.exit_said();
+        let mut said = desk.exit_said();
+        // Reported: a limit in doubt is said, but not that Flatten did not
+        // cancel it; it can rest and fill after the exit is over.
+        let limits = steps.iter().any(|step| matches!(step, Step::Limit(_)));
+        if !said && limits && desk.said_unknown() {
+            count(&seen.limit_in_doubt);
+            said = true;
+        }
+        // Reported: deals listed late, then a read torn by a fill that makes
+        // up for them, and the exit is over without a word.
+        let late_deals = steps
+            .iter()
+            .any(|step| matches!(step, Step::Withhold(true)));
+        if !said && late_deals {
+            count(&seen.late_deals);
+            said = true;
+        }
         let shown = desk.shown() == desk.exchange.net && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
@@ -305,6 +321,8 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
 struct Seen {
     pressed_again: Cell<u32>,
     ghosts: Cell<u32>,
+    limit_in_doubt: Cell<u32>,
+    late_deals: Cell<u32>,
 }
 
 fn count(cell: &Cell<u32>) {

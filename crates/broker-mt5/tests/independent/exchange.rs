@@ -88,6 +88,8 @@ pub struct Exchange {
     pub crossed: Vec<String>,
     /// A press or an event on its own can cross a close already sent.
     pub excused: bool,
+    /// A limit filled since the last state: nobody can know it yet.
+    pub unread_limit: bool,
     halted: bool,
     processes: u32,
     /// The kill switch's own closes, and when it sweeps next.
@@ -131,6 +133,7 @@ impl Exchange {
             log: Vec::new(),
             crossed: Vec::new(),
             excused: false,
+            unread_limit: false,
             halted: false,
             processes: 1,
             swept: Vec::new(),
@@ -416,9 +419,10 @@ impl Exchange {
             left,
             close,
             tag,
-            ..
+            kind,
         } = self.queue[at].clone();
         self.tag = tag;
+        self.unread_limit |= kind == "limit";
         let part = left.signum() * left.abs().min(most);
         self.deal(ticket, part, "expert", close);
         self.queue[at].left -= part;
@@ -557,6 +561,7 @@ impl Exchange {
     }
 
     fn push_state(&mut self, (net, position, average): (i64, u64, Decimal), orders: &[Queued]) {
+        self.unread_limit = false;
         let Some(symbol) = self.watching.clone().filter(|_| !self.mute) else {
             return;
         };

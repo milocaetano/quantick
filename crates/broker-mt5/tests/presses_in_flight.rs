@@ -8,6 +8,7 @@ use quantick_broker_mt5::{BrokerConfig, Mt5Venue};
 use quantick_engine::Side;
 use quantick_trading::{
     BrokerVenue, CloseAmount, OrderIntent, RejectReason, TradingVenue, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive;
@@ -810,7 +811,7 @@ fn a_close_without_a_ticket_that_never_fills_is_said() {
             desk.poll();
         }
         let unknown = VenueEvent::Notice(VenueNotice::OutcomeUnknown {
-            request: quantick_trading::VenueRequest::Close,
+            request: VenueRequest::Close,
             id: None,
         });
         assert_eq!(desk.said.contains(&unknown), !fills, "{:?}", desk.said);

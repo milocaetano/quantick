@@ -106,7 +106,7 @@ impl Desk {
 
     /// With nothing on its way, a crossed close has no excuse any more.
     pub fn before_press(&mut self) {
-        if self.venue.in_flight() == 0 && self.exchange.quiet() {
+        if self.venue.in_flight() == 0 && self.exchange.quiet() && !self.exchange.unread_limit {
             self.exchange.excused = false;
         }
     }
@@ -197,6 +197,8 @@ impl Desk {
         ))
     }
 
+    /// An outcome was called unknown, or a close was said to have no clear
+    /// answer or never to have been sent.
     pub fn said_unknown(&self) -> bool {
         (self.said.iter()).any(|event| {
             matches!(
