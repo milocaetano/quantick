@@ -87,8 +87,10 @@ impl PriceView {
             };
         }
         let outer = (wall - gutter.right).abs() < EDGE_SLACK_PX;
+        // The plot owns its right edge itself: a press there may be an order's.
         let on_divider = |[x, _]: [f32; 2]| {
-            outer && open && (gutter.left..=gutter.left + DIVIDER_GRIP_PX).contains(&x)
+            let into = x - gutter.left;
+            outer && open && into > 0.0 && into <= DIVIDER_GRIP_PX
         };
         let free = AxisDragStep {
             scales: true,

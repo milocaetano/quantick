@@ -174,6 +174,14 @@ fn a_sideways_drag_past_the_threshold_moves_the_axis_on_release_alone() {
             (scales, idle, None),
         ),
         (
+            "on the plot's last pixel, where an order may be",
+            (open, WALL),
+            (956.0, false),
+            &[[30.0, 0.0]],
+            Release,
+            (scales, idle, None),
+        ),
+        (
             "off the divider, on the numbers",
             (open, WALL),
             (970.0, false),
