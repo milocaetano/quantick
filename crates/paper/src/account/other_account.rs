@@ -35,7 +35,7 @@ impl PaperAccount {
             return close;
         }
         said.push(
-            "Nothing of this, nor what waited for it, is sent again: check what is open on that account and press again."
+            "Nothing of this, nor what waited for it, is sent again. A part of the exit may have gone out: check what is open on that account and press again."
                 .to_owned(),
         );
         said.extend(close.map(|close| close.message));

@@ -37,6 +37,7 @@ fn an_exit_not_sent_stays_up_after_the_account_change_is_said() {
             "51234567 at XPMT5-PRD",
             "7 at OTHER-1 is logged in",
             "is sent again",
+            "A part of the exit may have gone out",
             "press again",
         ] {
             assert!(popup.message.contains(part), "{part}: {popup:?}");
