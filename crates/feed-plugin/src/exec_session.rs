@@ -63,7 +63,8 @@ pub enum ExecEvent {
     /// A line was refused and dropped, and a fill may have been in it.
     Refused { why: String },
     /// The session ended or never started, and its process has ended. The last
-    /// event, reported once. What was sent and not answered is unknown.
+    /// event, reported once. Every order [`ExecSession::send`] took and no
+    /// report settled is now unknown, never "not sent": it may be live.
     Disconnected { session: u64, reason: String },
 }
 
@@ -77,7 +78,9 @@ pub enum SendRefused {
 }
 
 /// The caller's end of one session. Dropping it ends the session: what is
-/// queued is sent within the grace time, then `shutdown`.
+/// queued is sent within the grace time, then `shutdown`. That lets a queued
+/// flatten or cancel out, and a queued entry too: nobody is left to hear what
+/// became of it.
 #[derive(Debug)]
 pub struct ExecSession {
     session: u64,
@@ -92,7 +95,7 @@ pub struct ExecSession {
 impl ExecSession {
     /// Queue `msg` for the plugin of `session`, the number
     /// [`ExecEvent::Connected`] gave. After `Ok` the message is on its way until
-    /// it is answered or [`ExecEvent::Disconnected`] arrives.
+    /// it is answered or [`ExecEvent::Disconnected`] arrives, which makes it unknown.
     ///
     /// # Errors
     ///

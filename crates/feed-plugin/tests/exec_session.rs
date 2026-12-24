@@ -5,7 +5,7 @@
 //! end of that connection proves the end of the process on every platform.
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
-use std::io::{BufRead as _, BufReader, Read as _, Write as _};
+use std::io::{BufRead as _, BufReader, Write as _};
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -267,14 +267,30 @@ async fn messages_keep_their_order_both_ways() {
     }
     assert_eq!(results, expected, "from the plugin");
     assert_eq!(bench.cancels(), expected, "to the plugin");
+    drop(session);
+    timeout(PATIENCE, work).await.unwrap().unwrap();
+}
 
-    // Queued just before the end, a message still goes out, ahead of `shutdown`.
-    session.send(number, cancel(201)).unwrap();
+#[tokio::test]
+async fn a_flatten_queued_just_before_the_drop_reaches_the_plugin() {
+    let bench = Bench::new().await;
+    let (mut session, work) = bench.start("answers");
+    let number = connected(&mut session).await;
+    session.send(number, cancel(1)).unwrap();
+    let flatten = HostToPluginMsg::Flatten {
+        request: 2,
+        symbol: "X".to_owned(),
+    };
+    session.send(number, flatten).unwrap();
     drop(session);
     timeout(PATIENCE, work).await.unwrap().unwrap();
     let all = received(bench.dir.path());
-    assert_eq!(all[all.len() - 1]["type"], "shutdown");
-    assert_eq!(all[all.len() - 2]["request"], 201);
+    let types: Vec<&str> = all
+        .iter()
+        .map(|msg| msg["type"].as_str().unwrap())
+        .filter(|kind| *kind != "ping")
+        .collect();
+    assert_eq!(types, ["order_cancel", "flatten", "shutdown"]);
 }
 
 #[tokio::test]
@@ -307,7 +323,7 @@ async fn a_message_for_an_ended_session_never_reaches_the_next_one() {
     assert_eq!(next_result(&mut session).await, 54);
     drop(session);
     timeout(PATIENCE, work).await.unwrap().unwrap();
-    assert_eq!(second.cancels(), [54]);
+    assert_eq!(second.cancels(), [54_u64]);
 }
 
 #[tokio::test]
@@ -325,7 +341,7 @@ async fn a_full_channel_to_the_plugin_ends_the_session() {
     let (_, reason) = until_end(&mut session).await;
     assert!(reason.contains("full"), "{reason}");
     assert_gone(process, "full channel").await;
-    assert_eq!(bench.cancels(), [], "what waited is not sent late");
+    assert!(bench.cancels().is_empty(), "what waited is not sent late");
 }
 
 #[tokio::test]
@@ -357,7 +373,7 @@ async fn a_start_that_fails_a_check_says_why_and_leaves_no_process() {
         let (mut session, _work) = bench.start(mode);
         let process = bench.process().await;
         let (events, reason) = until_end(&mut session).await;
-        assert_eq!(events, [], "{mode}: nothing before the end");
+        assert!(events.is_empty(), "{mode}: {events:?}");
         assert!(reason.contains(why), "{mode}: {reason}");
         let secret = std::fs::read_to_string(bench.dir.join(SECRET)).unwrap();
         assert!(!reason.contains(&secret), "{mode}: tells the secret");
@@ -391,7 +407,7 @@ async fn a_launch_that_fails_a_check_starts_no_process() {
     ] {
         let (mut session, _work) = bench.start_with(manifest, options);
         let (events, reason) = until_end(&mut session).await;
-        assert_eq!(events, [], "{row}");
+        assert!(events.is_empty(), "{row}: {events:?}");
         assert!(reason.contains(why), "{row}: {reason}");
         bench.assert_no_process(row).await;
     }
