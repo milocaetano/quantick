@@ -92,7 +92,7 @@ fn a_source_with_no_book_never_banks_the_heatmap_as_switched_off() {
 /// dragged back over the future has to resume with no button pressed.
 #[test]
 fn a_region_the_tape_walked_past_says_so_on_the_badge_and_keeps_listening() {
-    use super::paper_trading_tests::{bar, print};
+    use super::paper_trading_tests::bar;
 
     let (mut app, _events, _commands, _book) = test_app();
     let rectangle = quantick_drawings::DRAWING_TOOLS
