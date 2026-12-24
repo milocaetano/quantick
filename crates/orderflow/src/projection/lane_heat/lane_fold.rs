@@ -532,6 +532,9 @@ pub struct LaneFold {
     pub(super) current: super::CurrentRows,
     /// The book's sealed chunks: the exact lane's, and a held tape's on any.
     pub(crate) tiles: super::chunk_tiles::ChunkTiles,
+    /// What the last lane's book was merged in
+    /// ([`HeatmapProjection::heat_column_ms`](crate::projection::HeatmapProjection::heat_column_ms)).
+    pub(crate) column_ms: Option<i64>,
 }
 
 impl LaneFold {

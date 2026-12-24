@@ -1,7 +1,7 @@
 //! A style's picture stays inside its frame and tells the styles apart.
 
 use super::super::bubble_support::{bookmap_colors, rect};
-use super::{tape_sample, trail_sample};
+use super::{lamp_sample, tape_sample, trail_sample};
 use crate::flow_geometry::FlowRect;
 use quantick_appearance::ResolvedTheme;
 use quantick_appearance::scene::ScenePrim;
@@ -15,7 +15,9 @@ fn reach(prims: &[ScenePrim]) -> Vec<[f32; 2]> {
     let mut points = Vec::new();
     for prim in prims {
         match prim {
-            ScenePrim::Circle([x, y], radius, _) | ScenePrim::Ring([x, y], radius, _) => {
+            ScenePrim::Circle([x, y], radius, _)
+            | ScenePrim::OutlinedCircle([x, y], radius, ..)
+            | ScenePrim::Ring([x, y], radius, _) => {
                 points.extend([[x - radius, y - radius], [x + radius, y + radius]]);
             }
             ScenePrim::Mesh(mesh) => points.extend(mesh.vertices.iter().map(|(at, _)| *at)),
@@ -56,4 +58,15 @@ fn a_trail_picture_fits_its_frame_and_spheres_differ_from_regions() {
         assert!(inside(frame, picture));
     }
     assert_ne!(pictures[0], pictures[1], "the two styles read apart");
+}
+
+#[test]
+fn the_lamp_fits_its_frame_and_reads_lit_or_not() {
+    for frame in [rect(84.0, 112.0), rect(86.0, 44.0)] {
+        let (on, off) = (lamp_sample(frame, true), lamp_sample(frame, false));
+        assert!(inside(frame, &on) && inside(frame, &off));
+        let filled = |prim: &ScenePrim| matches!(prim, ScenePrim::OutlinedCircle(..));
+        assert!(on.iter().any(filled) && !off.iter().any(filled));
+        assert!(off.iter().any(|prim| matches!(prim, ScenePrim::Ring(..))));
+    }
 }

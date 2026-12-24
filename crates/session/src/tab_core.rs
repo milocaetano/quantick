@@ -78,8 +78,7 @@ pub struct TabCore<D> {
     /// they raised, walked through each live print; the app plays the
     /// sounds through its alert sink.
     pub market: TabMarket<D>,
-    /// The markets its bars closed on, by the tag each close carries to the
-    /// indicators and each script alarm echoes back.
+    /// The markets its scripts rang on, by the tag each script alarm carries.
     pub alarm_labels: AlarmLabels,
     /// `SYMBOL · venue`, as the strip shows it — see [`Self::chip_label`].
     chip_label: String,

@@ -4,7 +4,9 @@
 
 use quantick_control::{error::ControlError, registry::RegistryError, wire::WireU64};
 use quantick_control_host::actions::ActionRegistry;
-use quantick_stores::ui_state::{AssetFolds, OrderFlowPanel, PanelControl, PanelSection};
+use quantick_stores::ui_state::{
+    AssetFolds, LIGHTS_DESCRIPTION, LIGHTS_NAME, OrderFlowPanel, PanelControl, PanelSection,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -12,9 +14,9 @@ use crate::JournalAccess;
 use crate::call::{Call, CallCx, CallSpec, dock_call};
 use crate::lend::{Family, Lend};
 use quantick_control_wire::orderflow_settings::{
-    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, OPEN, OPEN_CAPABILITY_ID, SECTION, SECTION_CAPABILITY_ID,
-    SettingsCloseInput, SettingsLightsInput, SettingsOpenInput, SettingsResult,
-    SettingsSectionInput,
+    CLOSE, CLOSE_CAPABILITY_ID, LIGHTS, LIGHTS_CAPABILITY_ID, OPEN, OPEN_CAPABILITY_ID, SECTION,
+    SECTION_CAPABILITY_ID, SettingsCloseInput, SettingsLightsInput, SettingsOpenInput,
+    SettingsResult, SettingsSectionInput,
 };
 use quantick_control_wire::scene::{SceneRoleDto, SceneRow};
 
@@ -119,6 +121,14 @@ pub fn scene_row(
             None,
             CLOSE_CAPABILITY_ID,
             None,
+        ),
+        PanelControl::Lights => (
+            LIGHTS_NAME,
+            SceneRoleDto::Toggle,
+            panel.lights_on(),
+            None,
+            LIGHTS_CAPABILITY_ID,
+            Some(LIGHTS_DESCRIPTION),
         ),
     }
 }
@@ -279,14 +289,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.open",
         title: "Open the order-flow panel, on the L2 or the Bubbles section if one is named",
-        reach: "the flow pane's gear and its right-click menu; window menu, Panels; a capsule glyph's right-click; Ctrl+Shift+O",
         keys: &[(Source::Hotkey, "ORDERFLOW_SETTINGS_SHORTCUT")],
         mapping: Mapping::Capabilities(&["orderflow.settings.open"]),
     },
     UiBehaviour {
         id: "orderflow.settings.close",
         title: "Close the order-flow panel",
-        reach: "the panel's ×; the gear's left click; Ctrl+Shift+O",
         keys: &[(
             Source::Authored,
             "the panel's close button is drawn by the panel, not a pane header entry",
@@ -296,7 +304,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.section.set",
         title: "Fold or open a section of the order-flow panel, for the asset on screen",
-        reach: "a click on the section's header in the panel",
         keys: &[(
             Source::Authored,
             "the panel's collapsible headers are drawn by the panel, not a pane header entry",
@@ -306,10 +313,9 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "orderflow.settings.lights.set",
         title: "Switch the order-flow pane's lights: white with a plum wall, or the dark island",
-        reach: "the light bulb beside the gear on the flow pane's ORDER FLOW band; Order flow settings, White ground and the Black and white colours; Light theme only",
         keys: &[(
             Source::Authored,
-            "the White ground switch is drawn by the order-flow settings page, not a registry entry",
+            "the colour rows are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["orderflow.settings.lights.set"]),
     },

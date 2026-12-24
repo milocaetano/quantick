@@ -37,8 +37,10 @@ use crate::{HeatmapConfig, LiquidityHistory};
 
 mod marks;
 mod reductions;
+mod standing;
 mod tiles;
 pub(super) use marks::{MarkAsk, SettledMarks};
+use standing::Standing;
 pub(super) use tiles::ColourKey;
 
 /// Everything a block's content depends on besides its bar's span, compared
@@ -440,8 +442,9 @@ impl HeatBlocks {
         let mut rows = PriceRows::new(ask.grouping, ask.prices);
         let mut heat = SettledHeat::default();
         // Lane form: fresh summary bands, by slot, before the blocks' join.
+        let standing = lane_form.then(|| Standing::of(ask)).flatten();
         let fresh_summary = if lane_form {
-            fresh_lane_heat(ask, &fresh, &mut rows)
+            fresh_lane_heat(ask, &fresh, standing.as_ref(), &mut rows)
         } else {
             Vec::new()
         };
@@ -476,6 +479,9 @@ impl HeatBlocks {
                     .filter(|(index, _)| !tiled_slots.contains(index))
                     .map(|(_, draft)| draft.clone()),
             );
+            if let Some(standing) = &standing {
+                (heat.drafts).extend(standing.bands(ask.timeline, &slots, &mut rows));
+            }
             for (slot, block) in &tiled {
                 let (tile, dropped) =
                     (self.tiles).summary_tile(slot, block, ask, restarted, &mut self.stats);
@@ -672,49 +678,52 @@ impl SlotHeat {
 fn fresh_lane_heat(
     ask: &HeatAsk<'_>,
     fresh: &[Fresh],
+    standing: Option<&Standing>,
     rows: &mut PriceRows,
 ) -> Vec<(usize, DraftCell)> {
     let timeline = ask.timeline;
     let mut summary: BTreeMap<(usize, Decimal, RestingSide), SlotHeat> = BTreeMap::new();
-    for part in fresh {
-        for Piece { run, .. } in &part.pieces {
-            let Some((y0, y1)) = rows.get(run.price_bucket) else {
+    let settled = (fresh.iter().flat_map(|part| &part.pieces)).map(|piece| &piece.run);
+    // A level still open stands through the rest of the bar the book's last
+    // update fell in: a print ahead of the next update is no time it was gone.
+    let unreached = standing.map_or_else(Vec::new, |standing| standing.through_its_bar(timeline));
+    for run in settled.chain(&unreached) {
+        let Some((y0, y1)) = rows.get(run.price_bucket) else {
+            continue;
+        };
+        for span in timeline.slots_between(run.start_ms, run.end_ms) {
+            let overlap = run
+                .end_ms
+                .min(span.end_ms)
+                .saturating_sub(run.start_ms.max(span.start_ms));
+            if overlap <= 0 {
                 continue;
-            };
-            for span in timeline.slots_between(run.start_ms, run.end_ms) {
-                let overlap = run
-                    .end_ms
-                    .min(span.end_ms)
-                    .saturating_sub(run.start_ms.max(span.start_ms));
-                if overlap <= 0 {
-                    continue;
-                }
-                let entry = summary
-                    .entry((span.index, run.price_bucket, run.side))
-                    .or_insert(SlotHeat {
-                        generation: run.generation,
-                        weighted: (Decimal::ZERO, Decimal::ZERO),
-                        stands: Vec::new(),
-                        span_ms: (span.end_ms - span.start_ms).max(1),
-                        since_ms: run.since_ms,
-                        y0,
-                        y1,
-                    });
-                let overlap_ms = Decimal::from(overlap);
-                entry.weighted = (
-                    entry
-                        .weighted
-                        .0
-                        .saturating_add(run.quantity.saturating_mul(overlap_ms)),
-                    entry
-                        .weighted
-                        .1
-                        .saturating_add(run.peak.saturating_mul(overlap_ms)),
-                );
-                entry.stands.push((run.quantity, run.peak, overlap));
-                entry.generation = entry.generation.max(run.generation);
-                entry.since_ms = entry.since_ms.max(run.since_ms);
             }
+            let entry = summary
+                .entry((span.index, run.price_bucket, run.side))
+                .or_insert(SlotHeat {
+                    generation: run.generation,
+                    weighted: (Decimal::ZERO, Decimal::ZERO),
+                    stands: Vec::new(),
+                    span_ms: (span.end_ms - span.start_ms).max(1),
+                    since_ms: run.since_ms,
+                    y0,
+                    y1,
+                });
+            let overlap_ms = Decimal::from(overlap);
+            entry.weighted = (
+                entry
+                    .weighted
+                    .0
+                    .saturating_add(run.quantity.saturating_mul(overlap_ms)),
+                entry
+                    .weighted
+                    .1
+                    .saturating_add(run.peak.saturating_mul(overlap_ms)),
+            );
+            entry.stands.push((run.quantity, run.peak, overlap));
+            entry.generation = entry.generation.max(run.generation);
+            entry.since_ms = entry.since_ms.max(run.since_ms);
         }
     }
     summary

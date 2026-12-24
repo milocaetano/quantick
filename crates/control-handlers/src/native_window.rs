@@ -36,17 +36,12 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "layout.window.state.set",
         title: "Set native window presentation",
-        reach: "title-strip minimize and maximize controls; double-click free title-strip space",
-        keys: &[(
-            Source::Authored,
-            "native title-strip minimize/maximize buttons and free-space double-click",
-        )],
+        keys: &[(Source::Authored, "native window buttons and double-click")],
         mapping: Mapping::Capabilities(&["layout.window.state.set"]),
     },
     UiBehaviour {
         id: "window.snap",
         title: "Snap the native window",
-        reach: "Windows+Left/Right and the operating system's native window snapping",
         keys: &[(Source::Authored, "native Windows snapping")],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::UiOnlyByDecision,
@@ -56,7 +51,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "app.exit",
         title: "Close the application",
-        reach: "the window's own close button",
         keys: &[(Source::Authored, "native window close button")],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::Authority,

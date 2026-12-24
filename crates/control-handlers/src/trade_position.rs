@@ -259,39 +259,40 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "trade.orders.cancel_all",
         title: "Cancel every working order without trading",
-        reach: "Trading panel, Shift+X",
         keys: &[(Source::Hotkey, "PAPER_CANCEL_SHORTCUT")],
         mapping: Mapping::Capabilities(&["trade.order.cancel_all"]),
     },
     UiBehaviour {
         id: "trade.position.breakeven",
         title: "Move the position's stop to its entry while in profit",
-        reach: "the Trading panel's position card",
-        keys: &[(Source::Authored, "the position card Breakeven button")],
+        keys: &[(
+            Source::Authored,
+            "the Breakeven button is a widget, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&["trade.position.protect"]),
     },
     UiBehaviour {
         id: "trade.position.bracket",
         title: "Set or remove the open position's stop and target",
-        reach: "the Trading panel's position card SL and TP rows",
         keys: &[(
             Source::Authored,
-            "the position card SL and TP rows, their Set and clear buttons",
+            "SL and TP Set and clear buttons are widgets, not registry entries",
         )],
         mapping: Mapping::Capabilities(&["trade.position.protect"]),
     },
     UiBehaviour {
         id: "trade.position.close",
         title: "Exit the open position at the next print",
-        reach: "toolbar trade group, Trading panel",
         keys: &[(Source::ToolbarAction, "PaperClose")],
         mapping: Mapping::Capabilities(&["trade.position.close"]),
     },
     UiBehaviour {
         id: "trade.position.close_half",
         title: "Close half the open position at the next print",
-        reach: "the Trading panel's position card",
-        keys: &[(Source::Authored, "the position card Close 50% button")],
+        keys: &[(
+            Source::Authored,
+            "the Close 50% button is a widget, not a registry entry",
+        )],
         mapping: Mapping::Capabilities(&["trade.position.close"]),
     },
 ];

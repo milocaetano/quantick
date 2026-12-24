@@ -345,6 +345,13 @@ pub struct FlowDiagnosisSnapshot {
     /// Thirty-second chunks of the recorded book sealed for the tape, live or
     /// held. A tick, or a drag over time already read, adds none.
     pub tape_tiles_built: WireU64,
+    /// The tape on screen has more book than its cell cap: its heat is merged
+    /// in columns of up to this much market time, each row showing its largest
+    /// size there. Absent when every size is drawn as it was. A change also
+    /// writes `HEATMAP_TAPE_MERGED`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[schemars(extend("x-unit" = "milliseconds"))]
+    pub tape_heat_column_ms: Option<i64>,
     /// What the newest read of a held tape's book cost; absent before one.
     #[schemars(extend("x-unit" = "milliseconds"))]
     pub held_book_read_ms: Option<CanonicalDecimal>,
@@ -435,6 +442,7 @@ impl FlowDiagnosisSnapshot {
             held_tape_refold_causes: counted(&rebuilds.held_tape_refolded),
             held_tape_fold_ms: milliseconds(rebuilds.held_tape_fold_us),
             tape_tiles_built: WireU64::new(rebuilds.tape_tiles_built),
+            tape_heat_column_ms: rebuilds.tape_heat_column_ms,
             held_book_read_ms: milliseconds(rebuilds.held_book_read_us),
             held_fold_pending_pieces: WireU64::new(rebuilds.held_fold_pending_pieces),
             held_tape_dropped: WireU64::new(rebuilds.held_dropped),

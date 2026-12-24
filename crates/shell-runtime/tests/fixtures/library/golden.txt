@@ -6470,7 +6470,7 @@ bar_index,cvd
 # input Color { title: "1 Force: bullish colour", default: Rgba8 { r: 255, g: 255, b: 255, a: 255 } }
 # input Color { title: "1 Force: bearish colour", default: Rgba8 { r: 253, g: 216, b: 53, a: 255 } }
 # input Bool { title: "2 Exhaustion: paint exhaustion bars", default: true }
-# input Int { title: "2 Exhaustion: average body window (bars)", default: 20, min: Some(1), max: Some(500), step: None, options: [] }
+# input Int { title: "2 Exhaustion: average body window (bars)", default: 20, min: Some(1), max: Some(499), step: None, options: [] }
 # input Float { title: "2 Exhaustion: min body (×average)", default: 2.5, min: Some(0.1), max: Some(20.0), step: Some(0.1), options: [] }
 # input Color { title: "2 Exhaustion: bullish colour", default: Rgba8 { r: 0, g: 188, b: 212, a: 255 } }
 # input Color { title: "2 Exhaustion: bearish colour", default: Rgba8 { r: 156, g: 39, b: 176, a: 255 } }
@@ -7121,9 +7121,9 @@ bar_index,bar_paint
 639,#9C27B0FF
 ## exhaustion_reversal exhaustion_reversal
 # indicator "Exhaustion reversal" overlay=true
-# input Int { title: "1 Force bar: body average window (bars)", default: 20, min: Some(1), max: Some(500), step: None, options: [] }
+# input Int { title: "1 Force bar: body average window (bars)", default: 20, min: Some(1), max: Some(499), step: None, options: [] }
 # input Float { title: "1 Force bar: min body (×average)", default: 1.5, min: Some(0.1), max: Some(20.0), step: Some(0.1), options: [] }
-# input Int { title: "1 Force bar: reaches the extreme of (bars)", default: 10, min: Some(1), max: Some(500), step: None, options: [] }
+# input Int { title: "1 Force bar: reaches the extreme of (bars)", default: 10, min: Some(1), max: Some(499), step: None, options: [] }
 # input Bool { title: "1 Force bar: must close in the direction of the push", default: true }
 # input Bool { title: "2 Run: mark a give-back by consecutive candles", default: true }
 # input Int { title: "2 Run: opposite candles in a row", default: 3, min: Some(1), max: Some(20), step: None, options: [] }
@@ -7784,9 +7784,9 @@ bar_index,Exhaustion reversal: sell,Exhaustion reversal: buy
 639,NaN,NaN
 ## exhaustion_reversal_painted exhaustion_reversal 13=10 16=true
 # indicator "Exhaustion reversal" overlay=true
-# input Int { title: "1 Force bar: body average window (bars)", default: 20, min: Some(1), max: Some(500), step: None, options: [] }
+# input Int { title: "1 Force bar: body average window (bars)", default: 20, min: Some(1), max: Some(499), step: None, options: [] }
 # input Float { title: "1 Force bar: min body (×average)", default: 1.5, min: Some(0.1), max: Some(20.0), step: Some(0.1), options: [] }
-# input Int { title: "1 Force bar: reaches the extreme of (bars)", default: 10, min: Some(1), max: Some(500), step: None, options: [] }
+# input Int { title: "1 Force bar: reaches the extreme of (bars)", default: 10, min: Some(1), max: Some(499), step: None, options: [] }
 # input Bool { title: "1 Force bar: must close in the direction of the push", default: true }
 # input Bool { title: "2 Run: mark a give-back by consecutive candles", default: true }
 # input Int { title: "2 Run: opposite candles in a row", default: 3, min: Some(1), max: Some(20), step: None, options: [] }

@@ -987,7 +987,7 @@ fn paper_report_lifecycle_requests_reload_only_at_existing_boundaries() {
         Effects::default()
     );
     Model::update(&mut state, Intent::JournalEdited);
-    assert!(state.history_cache.is_none());
+    assert!(state.ledger_due, "read again at the next look");
     assert_eq!(state.ledger_pages, 4, "journal edits preserve pages");
     Model::update(&mut state, Intent::Ledger(LedgerIntent::Rescope));
     assert_eq!(state.ledger_pages, 1);
