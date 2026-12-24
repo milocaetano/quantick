@@ -13,7 +13,6 @@ fn the_guard_catches_a_contested_claim() {
         super::super::UiBehaviour {
             id: "fixture.one",
             title: "One",
-            reach: "nowhere",
             keys: &[(Source::Hotkey, "FIXTURE_SHORTCUT")],
             mapping: Mapping::Excluded {
                 class: ExclusionClass::PendingCapability,
@@ -23,7 +22,6 @@ fn the_guard_catches_a_contested_claim() {
         super::super::UiBehaviour {
             id: "fixture.two",
             title: "Two",
-            reach: "nowhere",
             keys: &[(Source::Hotkey, "FIXTURE_SHORTCUT")],
             mapping: Mapping::Excluded {
                 class: ExclusionClass::PendingCapability,
