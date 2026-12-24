@@ -11,12 +11,9 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "drawing.scope.toggle",
     title: "Show one drawing on every timeframe of its layout, or keep it to its chart; \
                 and on every layout of its market",
-    reach: "the object context bar's sharing button, beside Hide, and the inspector's \
-                Show on all timeframes and All windows checkboxes",
     keys: &[(
         Source::Authored,
-        "the context bar's sharing button and the inspector checkboxes are widgets, not \
-             registry entries",
+        "the sharing button and checkboxes are widgets, not registry entries",
     )],
     mapping: Mapping::Capabilities(&["annotate.drawing_scope.set"]),
 }];

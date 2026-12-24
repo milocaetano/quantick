@@ -793,16 +793,16 @@ pub(crate) fn draw_canvas_lines(
 ///
 /// Resolved with both panes in hand and before either is borrowed for its
 /// input pass, which is the only moment a pane can be asked about marks it
-/// does not hold. Nothing to answer on an unsplit tab: one pane has no
-/// other pane to mirror.
+/// does not hold. A press is over what it went down on, as the pane reads
+/// it. An unsplit tab has no other pane to mirror.
 fn shared_picks(tab: &Tab, ui: &egui::Ui) -> SmallVec<[Option<SharedPick>; MAX_CANVAS_PANES]> {
     let count = tab.pane_count();
     let mut picks = SmallVec::from_elem(None, count);
     if count < 2 {
-        // One pane has no other pane to mirror.
         return picks;
     }
-    let Some(position) = ui.input(|input| input.pointer.latest_pos()) else {
+    let hand = crate::pane::gesture_input::hand(ui, None);
+    let Some(position) = hand.pressed_at.or(hand.at).map(egui::Pos2::from) else {
         return picks;
     };
 

@@ -151,31 +151,27 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "indicator.hidden.toggle",
         title: "Hide an indicator's drawing without removing it",
-        reach: "the eye on the legend row, and the indicator picker",
         keys: &[(Source::ToolbarAction, "ToggleIndicatorHidden")],
         mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "indicator.native.add",
         title: "Add a native indicator from the catalog",
-        reach: "toolbar indicator picker",
         keys: &[(Source::ToolbarAction, "AddNative")],
         mapping: Mapping::Capabilities(&[wire::EDIT_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "indicator.native.remove",
         title: "Remove a native indicator",
-        reach: "the legend row's close, and the indicator picker",
         keys: &[(
             Source::Authored,
-            "the legend row close, which the toolbar enum sees only as `RemoveIndicator`",
+            "a close button, which the toolbar enum sees only as `RemoveIndicator`",
         )],
         mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID]),
     },
     UiBehaviour {
         id: "indicator.script.remove",
         title: "Remove a script indicator",
-        reach: "the legend row's close, and the indicator picker",
         keys: &[(Source::ToolbarAction, "RemoveIndicator")],
         mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID, "indicator.script.detach"]),
     },

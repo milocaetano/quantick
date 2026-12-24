@@ -148,6 +148,13 @@ fn one_ui_drain_uses_one_observation_for_single_and_batched_trades() {
     );
 }
 
+/// Sound what every tab's strategies have asked for since the last call.
+fn sound_alarms(app: &mut QuantickApp) {
+    let tabs = app.runtime.tabs.iter_mut();
+    let asked = tabs.flat_map(|tab| tab.core.market.drain_alarms());
+    app.audio.play_pending(asked);
+}
+
 /// One print, one bar, one sound: the whole alarm chain from the tape to
 /// the platform's sink, with a recorder standing in for the speaker.
 ///
@@ -195,12 +202,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     bar(&mut app, &mut id, "100", "101");
     bar(&mut app, &mut id, "101", "102");
     bar(&mut app, &mut id, "102", "103");
-    app.audio.play_pending(
-        app.runtime
-            .tabs
-            .iter_mut()
-            .flat_map(|tab| tab.core.market.drain_alarms()),
-    );
+    sound_alarms(&mut app);
     assert!(
         recorder.sounds().is_empty(),
         "a warming ruler has nothing to announce: {:?}",
@@ -216,12 +218,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     for _ in 0..33 {
         print(&mut app, &mut id, "107");
     }
-    app.audio.play_pending(
-        app.runtime
-            .tabs
-            .iter_mut()
-            .flat_map(|tab| tab.core.market.drain_alarms()),
-    );
+    sound_alarms(&mut app);
     assert!(
         recorder.sounds().is_empty(),
         "before 70% of the bar the alarm holds its tongue: {:?}",
@@ -230,12 +227,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
 
     // Print 35 crosses the share. The bar has not closed.
     print(&mut app, &mut id, "107");
-    app.audio.play_pending(
-        app.runtime
-            .tabs
-            .iter_mut()
-            .flat_map(|tab| tab.core.market.drain_alarms()),
-    );
+    sound_alarms(&mut app);
     assert_eq!(
         recorder.cues(),
         vec![quantick_strategy::sound::Cue::cut_after(clip, 3)],
@@ -263,12 +255,7 @@ fn the_signal_alarm_sounds_mid_bar_and_places_nothing() {
     for _ in 0..15 {
         print(&mut app, &mut id, "107");
     }
-    app.audio.play_pending(
-        app.runtime
-            .tabs
-            .iter_mut()
-            .flat_map(|tab| tab.core.market.drain_alarms()),
-    );
+    sound_alarms(&mut app);
     assert_eq!(
         recorder.sounds(),
         vec![clip],
