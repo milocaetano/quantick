@@ -137,7 +137,8 @@ declare function alert(message: string, options: { side: Side }): void;
 /**
  * Pine's helpers. A `length` runs from 1 to 500. A window helper is `NaN`
  * while any value it reads is `NaN`, and reads only the window, so it is safe
- * inside an `if`.
+ * inside an `if`. A length longer than its source stops the script:
+ * `high.slice(1)` holds 499 bars.
  *
  * `ema`, `rsi`, `atr` and `macd` are recursive, as in Pine: each carries its
  * value from the first bar, seeded with the SMA of the first `length`
