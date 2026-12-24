@@ -24,7 +24,6 @@ use smallvec::SmallVec;
 
 use crate::canvas_layout::{self, MAX_CANVAS_PANES, MAX_CONTEXT_PANES};
 use crate::floating_panes::{model_rect, screen_rect};
-use crate::pane::canvas_split::PaneAreas;
 use crate::pane::{
     CANVAS_DIVIDER_HANDLE_PX, PaneChrome, PaneIndex, PaneSide, SharedInteraction, SharedPick,
 };
@@ -33,11 +32,12 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::Surfaces;
 use crate::theme;
-use quantick_chart::pane_bands::{split_flow_pane, split_pane_header, split_pane_layout_strip};
+use quantick_chart::pane_bands::{
+    PaneBodyBands, split_flow_pane, split_pane_header, split_pane_layout_strip,
+};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
 use quantick_ui_model::canvas_chrome_scene;
-use quantick_workspace::canvas_layout::STRIP_HEIGHT;
 
 pub(crate) mod tree;
 
@@ -122,7 +122,7 @@ struct PaneRects {
     /// Per context chart, top to bottom: the chart rect and its layout strip.
     context_charts: SmallVec<[Option<(egui::Rect, egui::Rect)>; MAX_CONTEXT_PANES]>,
     context_dividers: SmallVec<[egui::Rect; MAX_CONTEXT_PANES]>,
-    flow_areas: Option<PaneAreas>,
+    flow_areas: Option<PaneBodyBands>,
     /// Every drawn pane's whole band, header to layout strip: what the focus
     /// frame goes around.
     pane_bands: SmallVec<[(PaneSide, egui::Rect); MAX_CANVAS_PANES]>,
@@ -312,7 +312,7 @@ fn draw_time_band(
     rects: &mut PaneRects,
 ) -> (egui::Rect, egui::Rect) {
     rects.pane_bands.push((PaneSide::Time(slot), band));
-    let pane_areas = split_pane_layout_strip(flow_rect(band), STRIP_HEIGHT);
+    let pane_areas = split_pane_layout_strip(flow_rect(band));
     let height = theme::get(ui.ctx()).layout(crate::time_header::HEIGHT_PX);
     let areas = split_pane_header(pane_areas.body, height);
     let header = areas.header.egui();
@@ -630,7 +630,11 @@ fn draw_panes(
         .iter()
         .enumerate()
         .filter_map(|(slot, areas)| areas.map(|(chart, _)| (slot + 1, chart)))
-        .chain(rects.flow_areas.map(|areas| (0 as PaneIndex, areas.body)))
+        .chain(
+            rects
+                .flow_areas
+                .map(|areas| (0 as PaneIndex, areas.body.egui())),
+        )
         .collect();
     let pointer = crate::pane::gesture_input::hand(ui, None)
         .at
@@ -696,8 +700,8 @@ fn draw_panes(
     let flow = rects.flow_areas.map(|areas| {
         (
             &mut *flow_pane,
-            areas.body,
-            areas.layout_strip,
+            areas.body.egui(),
+            areas.layout_strip.egui(),
             0 as PaneIndex,
         )
     });
@@ -793,16 +797,16 @@ pub(crate) fn draw_canvas_lines(
 ///
 /// Resolved with both panes in hand and before either is borrowed for its
 /// input pass, which is the only moment a pane can be asked about marks it
-/// does not hold. Nothing to answer on an unsplit tab: one pane has no
-/// other pane to mirror.
+/// does not hold. A press is over what it went down on, as the pane reads
+/// it. An unsplit tab has no other pane to mirror.
 fn shared_picks(tab: &Tab, ui: &egui::Ui) -> SmallVec<[Option<SharedPick>; MAX_CANVAS_PANES]> {
     let count = tab.pane_count();
     let mut picks = SmallVec::from_elem(None, count);
     if count < 2 {
-        // One pane has no other pane to mirror.
         return picks;
     }
-    let Some(position) = ui.input(|input| input.pointer.latest_pos()) else {
+    let hand = crate::pane::gesture_input::hand(ui, None);
+    let Some(position) = hand.pressed_at.or(hand.at).map(egui::Pos2::from) else {
         return picks;
     };
 

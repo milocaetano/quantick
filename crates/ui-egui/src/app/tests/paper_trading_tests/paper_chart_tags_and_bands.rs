@@ -1,5 +1,40 @@
 use super::*;
 
+/// Rest a buy limit in the middle of a backfilled price range, so its line and
+/// tag are on screen, and answer where the tag's ✕ is.
+fn rest_a_limit(
+    app: &mut QuantickApp,
+    events: &mpsc::Sender<FeedEvent>,
+    ctx: &egui::Context,
+) -> egui::Pos2 {
+    use quantick_paper::desk::geometry::{clamp_tag_center, close_button_rect};
+    let prints = [2, 6, 10, 14, 18].map(trade).to_vec();
+    events.try_send(FeedEvent::Backfilled(prints)).unwrap();
+    let tab_id = app.runtime.tabs.active_id();
+    app.active_tab_mut().drain_feed(tab_id);
+    let limit = quantick_trading::Command::PlaceLimit {
+        side: quantick_engine::Side::Buy,
+        quantity: Decimal::ONE,
+        price: Decimal::new(1005, 1),
+        bracket: quantick_trading::Bracket::none(),
+        cancel_at: None,
+        flat_only: false,
+    };
+    let paper = &mut app.active_tab_mut().paper;
+    paper.apply_sim_command_for_tests(limit);
+    assert_eq!(paper.working_orders().len(), 1);
+    run_frame(app, ctx);
+    run_frame(app, ctx);
+
+    let frame = &app.active_tab().flow_pane.frame;
+    let chart = frame.chart_area.expect("the pane laid out").egui();
+    let tag_right = frame.candles_right.unwrap_or(chart.right());
+    let y = price_y(app, PaneSide::Flow, 100.5);
+    let center = clamp_tag_center(y, chart.top(), chart.bottom());
+    let close = close_button_rect(tag_right, center).center();
+    egui::pos2(close.x, close.y)
+}
+
 /// Through the real frame pipeline — real pointer events, the pane's own
 /// scale — a click on the ✕ of a working order's chart tag cancels the
 /// order. It must never read as a drag on the order's line: the hit-test
@@ -9,54 +44,7 @@ use super::*;
 fn clicking_the_chart_tag_close_cancels_the_order() {
     let ctx = egui::Context::default();
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
-    evt_tx
-        .try_send(FeedEvent::Backfilled(vec![
-            trade(2),
-            trade(6),
-            trade(10),
-            trade(14),
-            trade(18),
-        ]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    // A resting buy limit in the middle of the backfilled price range,
-    // so its line and tag are on screen.
-    let price = Decimal::new(1005, 1);
-    app.active_tab_mut()
-        .paper
-        .apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
-            side: quantick_engine::Side::Buy,
-            quantity: Decimal::ONE,
-            price,
-            bracket: quantick_trading::Bracket::none(),
-            cancel_at: None,
-            flat_only: false,
-        });
-    assert_eq!(app.active_tab().paper.working_orders().len(), 1);
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the pane laid out")
-        .egui();
-    let tag_right = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .candles_right
-        .unwrap_or(chart.right());
-    let y = price_y(&app, PaneSide::Flow, 100.5);
-    let close = quantick_paper::desk::geometry::close_button_rect(
-        tag_right,
-        quantick_paper::desk::geometry::clamp_tag_center(y, chart.top(), chart.bottom()),
-    )
-    .center();
-    let close = egui::pos2(close.x, close.y);
+    let close = rest_a_limit(&mut app, &evt_tx, &ctx);
     drag_chart(&mut app, &ctx, close, close);
     assert!(
         app.active_tab().paper.working_orders().is_empty(),
@@ -75,54 +63,10 @@ fn clicking_the_chart_tag_close_cancels_the_order() {
 fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
     let ctx = egui::Context::default();
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
-    evt_tx
-        .try_send(FeedEvent::Backfilled(vec![
-            trade(2),
-            trade(6),
-            trade(10),
-            trade(14),
-            trade(18),
-        ]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let price = Decimal::new(1005, 1);
-    app.active_tab_mut()
-        .paper
-        .apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
-            side: quantick_engine::Side::Buy,
-            quantity: Decimal::ONE,
-            price,
-            bracket: quantick_trading::Bracket::none(),
-            cancel_at: None,
-            flat_only: false,
-        });
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
+    let close = rest_a_limit(&mut app, &evt_tx, &ctx);
     app.surfaces
         .toolrail
         .arm(Tool::Drawing(drawing_tool("horizontal-line")));
-
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the pane laid out")
-        .egui();
-    let tag_right = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .candles_right
-        .unwrap_or(chart.right());
-    let y = price_y(&app, PaneSide::Flow, 100.5);
-    let close = quantick_paper::desk::geometry::close_button_rect(
-        tag_right,
-        quantick_paper::desk::geometry::clamp_tag_center(y, chart.top(), chart.bottom()),
-    )
-    .center();
-    let close = egui::pos2(close.x, close.y);
     drag_chart(&mut app, &ctx, close, close);
 
     assert_eq!(
@@ -139,51 +83,7 @@ fn an_armed_tool_does_not_also_cancel_the_order_under_the_pointer() {
 fn a_right_button_with_no_quick_range_leaves_the_close_live() {
     let ctx = egui::Context::default();
     let (mut app, evt_tx, _cmd_rx, _book_tx) = test_app();
-    evt_tx
-        .try_send(FeedEvent::Backfilled(vec![
-            trade(2),
-            trade(6),
-            trade(10),
-            trade(14),
-            trade(18),
-        ]))
-        .unwrap();
-    let tab_id = app.runtime.tabs.active_id();
-    app.active_tab_mut().drain_feed(tab_id);
-    let price = Decimal::new(1005, 1);
-    app.active_tab_mut()
-        .paper
-        .apply_sim_command_for_tests(quantick_trading::Command::PlaceLimit {
-            side: quantick_engine::Side::Buy,
-            quantity: Decimal::ONE,
-            price,
-            bracket: quantick_trading::Bracket::none(),
-            cancel_at: None,
-            flat_only: false,
-        });
-    run_frame(&mut app, &ctx);
-    run_frame(&mut app, &ctx);
-
-    let chart = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .chart_area
-        .expect("the pane laid out")
-        .egui();
-    let tag_right = app
-        .active_tab()
-        .flow_pane
-        .frame
-        .candles_right
-        .unwrap_or(chart.right());
-    let y = price_y(&app, PaneSide::Flow, 100.5);
-    let close = quantick_paper::desk::geometry::close_button_rect(
-        tag_right,
-        quantick_paper::desk::geometry::clamp_tag_center(y, chart.top(), chart.bottom()),
-    )
-    .center();
-    let close = egui::pos2(close.x, close.y);
+    let close = rest_a_limit(&mut app, &evt_tx, &ctx);
     let secondary = |pressed| secondary_button(close, pressed);
     run_frame_with_events(
         &mut app,

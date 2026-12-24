@@ -46,7 +46,7 @@ fn set_inputs_coalesces_latest_wins_per_slot() {
     };
     let batch = [
         set(a, 10),
-        IndicatorCommand::BarClosed(bars_and_partial(3, 2).0[0].clone().into(), 0),
+        IndicatorCommand::BarClosed(bars_and_partial(3, 2).0[0].clone().into()),
         set(b, 20),
         set(a, 11),
         set(a, 12),

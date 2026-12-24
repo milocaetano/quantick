@@ -300,9 +300,6 @@ fn journal<A: JournalAccess>(access: &mut A, actor: &ActorContext, payload: Valu
 pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
     id: "tab.market.roll",
     title: "Roll the active tab to its next configured contract",
-    reach: "the toolbar's market button, then the roll row of the palette in switch mode; \
-                the feed notice popup's Roll button on a contract the venue no longer lists, \
-                and the same Roll beside the status word and on the empty chart",
     keys: &[
         (
             Source::Authored,
