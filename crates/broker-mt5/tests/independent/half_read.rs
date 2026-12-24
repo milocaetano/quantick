@@ -5,7 +5,6 @@
 use quantick_trading::BrokerVenue;
 
 use super::desk::{Desk, Exit};
-use super::random::log;
 
 /// States a tenth of a second apart, each half read for `ms`; pressed at the
 /// first. Then the market is quiet for a while.
@@ -36,14 +35,13 @@ fn half_read_for(start: i64, adds: bool, most: i64, ms: i64) -> Result<(), Strin
     }
     desk.pump(100);
     let (net, shown) = (desk.exchange.net, desk.shown());
-    let said = desk.close_refused() || desk.said_unknown();
+    let said = desk.close_refused() || desk.said_unknown() || desk.said_changing();
     let closes: Vec<_> = (desk.exchange.log.iter())
         .filter(|line| line.contains("close"))
         .collect();
     let line = format!(
         "HALF READ {start}, adds {adds}, by {most}, for {ms} ms: waited {waited:?}, turned {turned}, ends {net}, shown {shown}, said {said}, {closes:?}"
     );
-    log(&line);
     if turned || net != shown || (net != 0 && !said) {
         return Err(line);
     }

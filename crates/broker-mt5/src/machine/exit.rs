@@ -219,7 +219,7 @@ impl BrokerCore {
         if open {
             self.close(CloseAmount::All)
         } else {
-            Vec::new()
+            self.say_if_changing()
         }
     }
 
@@ -253,8 +253,14 @@ impl BrokerCore {
         }
     }
 
-    /// An own deal no known order explains.
+    /// An own deal no known order explains. With another order in doubt on
+    /// its side it may be that one's, so it settles nothing here.
     pub(super) fn fill_unticketed(&mut self, side: Side, quantity: Decimal) {
+        let doubted = self.loose.doubted.iter().filter(|(of, _)| of.side == side);
+        let closes = self.loose.unticketed.iter().filter(|(of, ..)| *of == side);
+        if doubted.count() > closes.count() {
+            return;
+        }
         let mut filled = quantity;
         self.loose.unticketed.retain_mut(|(of, left, _)| {
             if *of == side {
@@ -292,9 +298,20 @@ impl BrokerCore {
         let since = self.torn_since.or(self.silence.clock);
         self.torn_since = since.filter(|_| half_read);
         self.torn = half_read && !self.is_overdue(since);
-        if !self.torn {
+        // While something is unsettled its deals may only be late: what they
+        // leave unexplained for now is no lasting difference.
+        let lasting = self.unsettled().next().is_none();
+        if !self.torn && (lasting || half_read || unbooked.is_zero()) {
             self.unbooked = unbooked;
         }
+    }
+
+    /// What to say of a close sized now: after [`STALE_AFTER_MS`] of half-read
+    /// states it goes by the position shown, and that may be behind.
+    pub(super) fn say_if_changing(&self) -> Vec<VenueEvent> {
+        let changing = self.torn_since.is_some() && !self.torn;
+        let said = changing.then_some(VenueEvent::Notice(VenueNotice::CloseWhileChanging));
+        said.into_iter().collect()
     }
 
     /// The bridge refuses a request that old ([`Self::expiry`]), and it is

@@ -786,6 +786,8 @@ fn deals_that_never_explain_the_position_do_not_hold_the_exit() {
         }
     }
     assert!(!desk.venue.exit_waits());
+    let changing = VenueEvent::Notice(VenueNotice::CloseWhileChanging);
+    assert!(desk.said.contains(&changing), "{:?}", desk.said);
     assert_eq!(desk.log(), "close -1, close -1");
     assert_eq!(desk.net(), 0);
 }
@@ -850,4 +852,57 @@ fn a_half_read_fill_after_an_outage_is_a_new_one() {
     desk.poll();
     assert_eq!(desk.venue.in_flight(), 0);
     assert_eq!(desk.net(), -4);
+}
+
+/// Long 3, a sell in doubt, and a close taken without a ticket that the
+/// exchange drops. The sell fills late: its deal is not taken for the close's.
+#[test]
+fn a_late_deal_of_a_doubted_order_does_not_hide_a_dropped_close() {
+    let mut desk = Desk::new(3);
+    desk.order(-1);
+    let sent = desk.exchange.bridge.take_sent();
+    desk.exchange.reply(&sent[0], 10012, 0);
+    desk.poll();
+    let one = CloseAmount::Partial(Decimal::ONE);
+    desk.said.extend(desk.venue.close(one));
+    let sent = desk.exchange.bridge.take_sent();
+    assert_eq!(sent.len(), 1);
+    desk.exchange.reply(&sent[0], 10009, 0);
+    desk.poll();
+    desk.exchange.queue.push((950, -1));
+    desk.exchange.fill();
+    for _ in 0..8 {
+        desk.now += 1_000;
+        desk.exchange.state();
+        desk.poll();
+    }
+    let unknown = VenueEvent::Notice(VenueNotice::OutcomeUnknown { id: None });
+    assert!(desk.said.contains(&unknown), "{:?}", desk.said);
+    assert_eq!(desk.net(), 2);
+}
+
+/// The stop's deal is listed late and explains the position while a buy is on
+/// its way. The buy, half read, then differs by as much as the stop did.
+#[test]
+fn a_difference_explained_late_does_not_hide_the_next_half_read_fill() {
+    let mut desk = Desk::new(2);
+    desk.exchange.net = 0;
+    desk.exchange.state();
+    desk.poll();
+    desk.order(2);
+    desk.exchange.deals.push(json!({
+        "ticket": 801, "order": 800, "position_id": 77, "side": "sell", "entry": "out",
+        "reason": "sl", "volume": "2", "price": "10000", "magic": MAGIC, "time_msc": 0,
+    }));
+    desk.accept();
+    desk.exchange.fill();
+    desk.exchange.net = 0;
+    desk.exchange.state();
+    desk.poll();
+    desk.exchange.net = 2;
+    assert_eq!(desk.venue.in_flight(), 1, "half read");
+    desk.exit(Exit::Flatten);
+    desk.settle();
+    assert_eq!(desk.net(), 0, "{}", desk.log());
+    assert!(desk.venue.is_idle());
 }

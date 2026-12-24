@@ -161,6 +161,13 @@ impl Desk {
         })
     }
 
+    /// Limits resting at the broker beyond those the app lists.
+    pub fn forgotten_orders(&self) -> usize {
+        let queue = self.exchange.queue.iter();
+        let resting = queue.filter(|order| order.kind == "limit").count();
+        resting.saturating_sub(self.venue.working_orders().len())
+    }
+
     pub fn log(&self) -> String {
         self.exchange.log.join(", ")
     }
@@ -186,6 +193,10 @@ impl Desk {
                 VenueEvent::Notice(VenueNotice::OutcomeUnknown { .. })
             )
         })
+    }
+
+    pub fn said_changing(&self) -> bool {
+        (self.said).contains(&VenueEvent::Notice(VenueNotice::CloseWhileChanging))
     }
 
     pub fn close_refused(&self) -> bool {

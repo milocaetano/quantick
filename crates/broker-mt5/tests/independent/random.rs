@@ -244,6 +244,25 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             desk.exchange.logged_out = false;
         }
         desk.exchange.withhold = false;
+        for _ in 0..4 {
+            desk.pump(100);
+        }
+        let quiet = desk.venue.in_flight() == 0 && !desk.venue.exit_waits();
+        if quiet && desk.forgotten_orders() > 0 && !desk.said_unknown() {
+            let case = format!("FORGOTTEN {start}, {steps:?}, {after:?}: {}", desk.log());
+            // Known, #2348: a fill whose deal the terminal lists late.
+            if !steps
+                .iter()
+                .any(|step| matches!(step, Step::Withhold(true)))
+            {
+                return Err(case);
+            }
+            if seen.forgotten.get() == 0 {
+                log(&case);
+            }
+            count(&seen.forgotten);
+            return Ok(());
+        }
         desk.settle();
         let end = desk.flat();
         if end.is_ok() {
@@ -262,7 +281,7 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
             count(&seen.ghosts);
             return Ok(());
         }
-        let said = desk.close_refused() || desk.said_unknown();
+        let said = desk.close_refused() || desk.said_unknown() || desk.said_changing();
         let shown = desk.shown() == desk.exchange.net && !crossed;
         if !(said && shown && settled) {
             return end.map_err(|why| format!("press {}: {why}", press + 1));
@@ -276,6 +295,7 @@ fn session(start: i64, steps: &[Step], after: &[Step], seen: &Seen) -> Result<()
 struct Seen {
     pressed_again: Cell<u32>,
     ghosts: Cell<u32>,
+    forgotten: Cell<u32>,
 }
 
 fn count(cell: &Cell<u32>) {
@@ -323,6 +343,51 @@ fn whatever_the_limits_do_the_last_flatten_ends_flat() {
     sessions("limits", step, None);
 }
 
+/// And the terminal lists their deals late.
+#[test]
+fn whatever_late_deals_do_to_limits_the_last_flatten_ends_flat() {
+    let late = any::<bool>().prop_map(Step::Withhold);
+    let step = prop_oneof![3 => press(), 3 => limit(), 5 => market(), 2 => late];
+    sessions("late limits", step, None);
+}
+
+/// A limit of 2 fills 1 and the terminal lists that deal one state late. What
+/// still rests at the broker, what the app shows of it and what Flatten does.
+#[test]
+fn a_limit_whose_first_deal_is_late_is_only_looked_at() {
+    use Step::{Fill, Limit, Pump, Withhold};
+    for start in [0, 3] {
+        let mut desk = Desk::new(start);
+        let late = Withhold(true);
+        for step in [
+            Limit(2),
+            Pump,
+            late,
+            Fill(0, 1),
+            Pump,
+            Withhold(false),
+            Pump,
+        ] {
+            take(&mut desk, step);
+        }
+        let shown = desk.venue.working_orders().len();
+        let resting = desk.exchange.queue.len();
+        desk.said.clear();
+        desk.exit(Exit::Flatten);
+        for _ in 0..5 {
+            desk.pump(100);
+        }
+        log(&format!(
+            "LATE DEAL of a limit, from {start}: {resting} rested, {shown} shown; after Flatten {} rest, {} shown, position {} and {} shown, said {:?}",
+            desk.exchange.queue.len(),
+            desk.venue.working_orders().len(),
+            desk.exchange.net,
+            desk.shown(),
+            desk.said
+        ));
+    }
+}
+
 /// Everything above, before the Flatten and after it.
 #[test]
 fn whatever_happens_after_the_flatten_it_ends_flat() {
@@ -342,4 +407,41 @@ fn whatever_the_kill_switch_does_the_last_flatten_ends_flat() {
     ];
     let step = prop_oneof![4 => press(), 4 => market(), 2 => kill];
     sessions("kill", step, None);
+}
+
+/// Found by the property above: deals listed late, then a half-read fill that
+/// makes up for them. No position is shown, or only a part.
+#[test]
+fn late_deals_beside_a_fill_that_makes_up_for_them_end_flat() {
+    use Step::{Fill, Order, Press, Pump, Swift, Torn, Withhold};
+    let close = Press(Exit::Close);
+    let torn = |most| Torn(0, most, false);
+    let cases: [(i64, Vec<Step>); 3] = [
+        (
+            2,
+            vec![Order(2), close, Withhold(true), Swift(1), Swift(1), torn(2)],
+        ),
+        (3, vec![Withhold(true), Order(3), close, Swift(3), torn(3)]),
+        (
+            -2,
+            vec![
+                Order(-1),
+                Order(1),
+                Withhold(true),
+                Pump,
+                Fill(1, 1),
+                Order(-3),
+                Pump,
+                Fill(1, 3),
+                torn(1),
+            ],
+        ),
+    ];
+    for (start, steps) in cases {
+        assert_eq!(
+            session(start, &steps, &[], &Seen::default()),
+            Ok(()),
+            "{start}, {steps:?}"
+        );
+    }
 }
