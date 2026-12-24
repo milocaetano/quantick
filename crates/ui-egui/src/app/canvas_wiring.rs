@@ -94,9 +94,8 @@ pub(super) fn settle_canvas(app: &mut QuantickApp, ctx: &egui::Context) {
         .filter_map(|(slot, events)| window_act(slot, (events.moved, events.closed)))
         .collect();
     acts.extend(dropped.map(|(slot, outcome)| drop_act(slot, outcome, origin, monitor)));
-    let opens = std::mem::take(&mut app.active_tab_mut().ui.menus.opens);
-    let restore = |slot| CanvasCommand::Restore { slot };
-    acts.extend(opens.into_iter().map(restore));
+    let opens = std::mem::take(&mut app.active_tab_mut().ui.menus.opens).into_iter();
+    acts.extend(opens.map(|slot| CanvasCommand::Restore { slot }));
     for act in acts.into_iter().chain(hooked) {
         if let Err(error) = app.as_window().invoke(by_hand(act)) {
             tracing::warn!(error = %error.message, "the canvas act was refused");
