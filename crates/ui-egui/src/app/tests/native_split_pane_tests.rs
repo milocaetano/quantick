@@ -290,19 +290,15 @@ fn the_tape_alone_takes_the_whole_height() {
 /// The edge's band over the chart is dead to orders all along it.
 #[test]
 fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
-    use egui::CursorIcon::{Default, PointingHand, ResizeVertical};
+    use egui::CursorIcon::{self, PointingHand, ResizeVertical};
     let (edge, name, strip) = (
-        (OPEN, -2.0, ResizeVertical),
+        (OPEN, -4.0, ResizeVertical),
         (OPEN, 9.0, PointingHand),
         (PaneSizing::Collapsed, 10.0, PointingHand),
     );
     let mut h = tape_pane(TEST_WINDOW.y, false, &[OPEN], true);
     let pane = &mut h.state_mut().active_tab_mut().flow_pane;
-    pane.set_layer_visible(
-        ChartLayer::LiveStrip,
-        true,
-        &mut std::default::Default::default(),
-    );
+    pane.set_layer_visible(ChartLayer::LiveStrip, true, &mut Default::default());
     let mut spots = [egui::Pos2::ZERO; 3];
     for (sizing, down, icon) in [name, strip, edge] {
         let pane = &mut h.state_mut().active_tab_mut().flow_pane;
@@ -316,11 +312,8 @@ fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
             let moved = move_with(&mut h, at, egui::Modifiers::NONE);
             moved.platform_output.cursor_icon
         });
-        assert_eq!(
-            icons,
-            [icon, Default, Default],
-            "{sizing:?}, {down} px down"
-        );
+        let past = CursorIcon::Default;
+        assert_eq!(icons, [icon, past, past], "{sizing:?}, {down} px down");
     }
     // An aim with Shift held, and a menu on a right click.
     let answers = |h: &mut AppHarness, at| {
@@ -333,9 +326,9 @@ fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
         h.step();
         [aim, menu]
     };
-    // 4 px over the band's middle the tape is alive, and its order stands near
-    // enough to be grabbed from inside the band.
-    let above = spots[2] - egui::vec2(0.0, 4.0);
+    // The band ends 4 px above the edge: at 5 px the tape is alive, and its
+    // order stands near enough to be grabbed from inside the band.
+    let above = spots[2] - egui::vec2(0.0, 1.0);
     assert_eq!(answers(&mut h, above), [true; 2]);
     click_with(&mut h, above, egui::Modifiers::SHIFT);
     let rested = orders_of(&h);
@@ -354,6 +347,29 @@ fn a_sub_pane_takes_the_pointer_under_the_candles_only() {
         bottom - 40.0,
         "the candles' edge resizes"
     );
+}
+
+/// A press that crosses the dead band's border, either way, within a frame or
+/// over two, rests nothing. A pixel further up, the same press rests one.
+#[test]
+fn a_press_that_crosses_the_dead_bands_border_rests_nothing() {
+    let mut rested = vec![];
+    for (from, to) in [(4.0, 5.0), (5.0, 4.0), (5.0, 6.0)] {
+        for split in 0..3 {
+            let mut h = tape_pane(TEST_WINDOW.y, false, &[OPEN], true);
+            let edge = chart_of(&h).right_bottom() - egui::vec2(80.0, 0.0);
+            let [from, to] = [from, to].map(|up| edge - egui::vec2(0.0, up));
+            move_with(&mut h, from, egui::Modifiers::SHIFT);
+            // All in one frame, the release in a second, or the move there too.
+            let mut events = press_at(from, true);
+            events.push(egui::Event::PointerMoved(to));
+            events.push(pointer_button(to, false));
+            let late = events.split_off([4, 3, 2][split]);
+            step_with_modifiers(&mut h, [events, late], egui::Modifiers::SHIFT);
+            rested.push(orders_of(&h).len());
+        }
+    }
+    assert_eq!(rested, [0, 0, 0, 0, 0, 0, 1, 1, 1]);
 }
 
 /// A drag over the candles pans them through history and, up and down, the

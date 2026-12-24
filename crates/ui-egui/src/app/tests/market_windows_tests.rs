@@ -421,13 +421,7 @@ fn market_windows_actual_pointer_reorder_is_atomic_and_escape_wins_release() {
     frame(
         &mut app,
         vec![
-            egui::Event::Key {
-                key: egui::Key::Escape,
-                physical_key: Some(egui::Key::Escape),
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            },
+            crate::event_test_support::key_press(egui::Key::Escape),
             button(outside, false),
         ],
     );

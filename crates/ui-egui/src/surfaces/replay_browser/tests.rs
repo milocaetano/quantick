@@ -420,13 +420,7 @@ mod lifecycle {
         let (_, output, _) = frame(
             browser,
             &ctx,
-            vec![egui::Event::Key {
-                key: egui::Key::Enter,
-                physical_key: Some(egui::Key::Enter),
-                pressed: true,
-                repeat: false,
-                modifiers: egui::Modifiers::NONE,
-            }],
+            vec![crate::event_test_support::key_press(egui::Key::Enter)],
             false,
         );
         assert_eq!(
