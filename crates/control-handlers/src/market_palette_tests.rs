@@ -1024,7 +1024,9 @@ fn calls_without_a_palette_refuse_and_move_nothing() {
     assert!(open(&mut host, &btc).is_err(), "focus by open");
     assert!(remove(&mut host, "binance", "PEPEUSDT").is_err(), "remove");
     assert!(settle(&mut host, PaletteIntent::Add(pepe)).is_err(), "add");
-    assert!(focus(&mut host, 5, "BTCUSDT").is_err(), "focus");
+    let (tab_id, symbol) = (5, "BTCUSDT".to_owned());
+    let focus = PaletteIntent::Focus { tab_id, symbol };
+    assert!(settle(&mut host, focus).is_err(), "focus");
     assert_eq!(
         show(&mut host, "", false).unwrap_err().message,
         UNAVAILABLE_MESSAGE
