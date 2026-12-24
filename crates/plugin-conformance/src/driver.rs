@@ -7,9 +7,27 @@ use crate::session::{Failure, Goodbye, Session};
 /// The quantity of every entry.
 pub const ENTRY_SIZE: Decimal = Decimal::TWO;
 
+/// Two tradable symbols and prices near their market. An order a few ticks away
+/// from `last` must rest until [`Broker::fill`](crate::Broker::fill).
+#[derive(Debug, Clone)]
+pub struct Market {
+    pub symbol: String,
+    pub other: String,
+    pub last: Decimal,
+    pub tick: Decimal,
+}
+
+impl Market {
+    /// The price `ticks` from the last one.
+    #[must_use]
+    pub fn price(&self, ticks: i64) -> Decimal {
+        self.last + self.tick * Decimal::from(ticks)
+    }
+}
+
 /// A core, or what stands in for one: [`FakeCore`](crate::FakeCore) here, the
 /// application's own venue in its tests. It is built with the
-/// [`Market`](crate::Market) of the fake broker, chooses every id and request number,
+/// [`Market`] of the fake broker, chooses every id and request number,
 /// and returns them; a scenario never invents one.
 ///
 /// The scenario reads the plugin's messages into [`Session::messages`]; a driver

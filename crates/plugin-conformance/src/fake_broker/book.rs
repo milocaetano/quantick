@@ -9,7 +9,8 @@ use quantick_plugin_protocol::{
     OrderSide, OrderStatus, PluginToHostMsg, PositionReport, ProtectPlace, TradeMode,
 };
 
-use crate::scenarios::{BrokerRequest, Hold, Market};
+use crate::driver::Market;
+use crate::scenarios::{BrokerRequest, Hold};
 
 /// An order rests until [`Book::fill`]; the closing order of a flatten fills at once
 /// unless [`Hold::Closes`] is on.

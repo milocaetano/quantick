@@ -16,7 +16,7 @@ use quantick_plugin_protocol::{
     ProtectPlace, StopStyle,
 };
 
-use crate::driver::{Driver, ENTRY_SIZE};
+use crate::driver::{Driver, ENTRY_SIZE, Market};
 use crate::fake_core::{FakeCore, limit_order};
 use crate::session::{Failure, Goodbye, TICK, now_ms};
 
@@ -59,24 +59,6 @@ pub enum Hold {
     Closes,
     /// The position keeps the value it had, while fills are reported.
     Position,
-}
-
-/// Two tradable symbols and prices near their market. An order a few ticks away
-/// from `last` must rest until [`Broker::fill`].
-#[derive(Debug, Clone)]
-pub struct Market {
-    pub symbol: String,
-    pub other: String,
-    pub last: Decimal,
-    pub tick: Decimal,
-}
-
-impl Market {
-    /// The price `ticks` from the last one.
-    #[must_use]
-    pub fn price(&self, ticks: i64) -> Decimal {
-        self.last + self.tick * Decimal::from(ticks)
-    }
 }
 
 /// A request the broker received, naming the order's id, that of a flatten's

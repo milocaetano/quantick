@@ -23,8 +23,8 @@ pub mod fake_core;
 pub mod scenarios;
 pub mod session;
 
-pub use driver::{Driver, ENTRY_SIZE};
+pub use driver::{Driver, ENTRY_SIZE, Market};
 pub use fake_broker::{Book, FakeBroker};
 pub use fake_core::FakeCore;
-pub use scenarios::{Broker, BrokerRequest, Hold, Market, Run, Scenario};
+pub use scenarios::{Broker, BrokerRequest, Hold, Run, Scenario};
 pub use session::{Failure, Goodbye, Limits, PluginCommand, Session};

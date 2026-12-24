@@ -11,7 +11,8 @@ use std::time::Duration;
 
 use quantick_plugin_protocol::Decimal;
 
-use crate::scenarios::{Broker, BrokerRequest, Hold, Market};
+use crate::driver::Market;
+use crate::scenarios::{Broker, BrokerRequest, Hold};
 
 pub mod book;
 

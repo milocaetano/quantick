@@ -2,8 +2,7 @@
 
 use quantick_plugin_protocol::{HostToPluginMsg, OrderKind, OrderPlace, OrderRole, OrderSide};
 
-use crate::driver::{Driver, ENTRY_SIZE};
-use crate::scenarios::Market;
+use crate::driver::{Driver, ENTRY_SIZE, Market};
 use crate::session::{Failure, Goodbye, PluginCommand, Session, now_ms};
 
 /// Also the only driver that sends what a correct core never does, through
