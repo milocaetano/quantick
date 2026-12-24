@@ -559,8 +559,13 @@ class ExecSession(TransportMixin):
         if not self.symbol:
             state.update(positions=[], orders=[], deals=[], closed_orders=[])
             return state
-        state["positions"] = [self.position_line(p) for p in self.terminal.positions_get(symbol=self.symbol) or ()]
-        orders = list(self.terminal.orders_get(symbol=self.symbol) or ())
+        positions, orders = self.terminal.positions_get(symbol=self.symbol), self.terminal.orders_get(symbol=self.symbol)
+        if positions is None or orders is None:
+            # A list that failed is not an empty one: named beside no account,
+            # as when logged out, it is never read as nothing open.
+            state.update(account=None, positions=[], orders=[], deals=[], closed_orders=[])
+            return state
+        state["positions"] = [self.position_line(p) for p in positions]
         state["orders"] = [self.order_line(o) for o in orders]
         state["deals"] = self.new_deals()
         state["closed_orders"] = self.closed_orders({int(o.ticket) for o in orders})

@@ -133,10 +133,11 @@ impl PaperAccount {
     /// The open position's result at the last price, in points times
     /// contracts; `None` while flat or unpriced.
     /// `0` while a position is held unpriced, or while the broker shown
-    /// cannot say (no link, reconnecting, position not read): `None` only while known flat.
+    /// cannot say (no link, reconnecting, not read): `None` only while known
+    /// flat.
     pub(super) fn open_points(&self) -> Option<Decimal> {
         let venue = self.venue();
-        match venue.position() {
+        match venue.position().filter(|_| !self.last_read()) {
             Some(position) => {
                 Some((venue.mark_price()).map_or(Decimal::ZERO, |mark| position.open_points(mark)))
             }
@@ -162,11 +163,11 @@ impl PaperAccount {
     /// Where the lock's price-axis marks stand on this account's route
     /// (`crate::trading_lock::mark`): from the open position, else from an
     /// entry of `ticket_quantity` at the last price. `None` without a lock,
-    /// with the daily-loss rule off, with a position not read, or flat with no
-    /// price or quantity yet.
+    /// with the daily-loss rule off, flat with no price or quantity yet, or
+    /// while the broker's position is not read, or only as it was read last.
     #[must_use]
     pub fn lock_marks(&self, ticket_quantity: Option<Decimal>) -> Option<LockMarks> {
-        let lock = self.trading_lock()?;
+        let lock = self.trading_lock().filter(|_| !self.last_read())?;
         let basis = match self.venue().position() {
             Some(open) => MarkBasis::Position {
                 long: open.side == Side::Buy,

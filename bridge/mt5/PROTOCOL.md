@@ -810,7 +810,9 @@ One line holds everything about the watched symbol, so quantick applies it as
 one fact — deals before positions. Pushed when anything in it changes, after
 every reply, and at least every two seconds.
 
-- `account` — `null` when the terminal is logged out. `trade_mode` is
+- `account` — `null` when the terminal is logged out, or could not list its
+  positions or orders. The lists beside it say nothing: quantick keeps showing
+  what it read last, marked as such, and sends nothing. `trade_mode` is
   `demo`, `contest` or `real`, read from `account_info().trade_mode`.
   `margin_mode` is `netting`, `exchange` or `hedging`; quantick refuses a
   hedging account (the bridge reports it, it does not refuse it).

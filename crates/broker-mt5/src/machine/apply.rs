@@ -378,14 +378,17 @@ impl BrokerCore {
             self.deals.baselined = true;
             self.recon.booked = self.observed(state).positions.iter().map(|p| p.net).sum();
         }
-        self.foreign = ForeignExposure::default();
-        self.apply_positions(&state.positions);
-        if self.account.is_some() && self.position_ticket.is_none() {
-            // No fill takes a close of all of it to zero: flat after one, it
-            // is done.
-            let filled = &self.recon.filled;
-            (self.closing)
-                .retain(|ticket, close| !(is_whole(close.left) && filled.contains_key(ticket)));
+        if self.account.is_some() {
+            // Beside no account, a list says nothing: what was read last stays.
+            self.foreign = ForeignExposure::default();
+            self.apply_positions(&state.positions);
+            if self.position_ticket.is_none() {
+                // No fill takes a close of all of it to zero: flat after one,
+                // it is done.
+                let filled = &self.recon.filled;
+                (self.closing)
+                    .retain(|ticket, close| !(is_whole(close.left) && filled.contains_key(ticket)));
+            }
         }
         self.apply_orders(&state.orders, &state.deals);
         if baseline {
@@ -451,7 +454,10 @@ impl BrokerCore {
         self.malformed_lines = self.malformed_lines.saturating_add(unread.count());
         let in_flight = (self.requests.values()).any(|r| r.pending.request().is_some());
         let idle = !in_flight && self.entries.is_empty() && self.closing.values().all(|c| c.filled);
-        let read = !self.account_unread() && !self.position_unknown() && !self.deals.unbased;
+        let read = self.account.is_some()
+            && !self.account_unread()
+            && !self.position_unknown()
+            && !self.deals.unbased;
         self.recon.paused = !(self.has_state && idle && read);
         if self.recon.paused {
             // Two transients either side of a skip are not one that persists.

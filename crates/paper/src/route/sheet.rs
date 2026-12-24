@@ -226,6 +226,8 @@ pub(super) fn reconnect_toast(route: Route, reconnecting: bool) -> String {
 
 /// The broker row's hint while the venue waits for the broker's account.
 const CONNECTING: &str = "connecting…";
+/// The face while a position is shown and the broker names no account.
+const NOT_READABLE: &str = "account not readable · shown as last read";
 /// The broker row while no venue could be built (the port was taken).
 const NOT_CONNECTED: &str = "not connected";
 
@@ -321,6 +323,8 @@ impl BrokerDesk {
                     )
                 }
             }
+            // Its position stays in view as it was read last.
+            (Route::Sim, None) if shown => (RouteTone::Lost, NOT_READABLE.to_owned(), Dot::Hollow),
             _ if locked && source.replay => (
                 RouteTone::Locked,
                 format!("{SIMULATED} · replay"),
@@ -334,8 +338,8 @@ impl BrokerDesk {
             _ if route.route().is_broker() => format!("TRADING · {}", route.route().word()),
             _ => format!(
                 "TRADING · {}",
-                account
-                    .map_or(Route::Real, |facts| Route::of_mode(facts.trade_mode))
+                active
+                    .map_or(Route::Real, crate::PaperAccount::route_kind)
                     .word()
             ),
         };

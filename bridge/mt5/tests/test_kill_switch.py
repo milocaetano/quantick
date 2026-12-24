@@ -682,18 +682,20 @@ def test_a_close_sent_just_before_a_pause_is_not_sent_twice():
         "timed out": ns(retcode=10012, comment="timeout", order=0, deal=0, volume=0.0, price=0.0),
         "no answer": None,
     }
+    for code in kill_module.UNCLEAR:
+        answers[f"{code}, its order not listed"] = ns(retcode=code, comment="", order=501, deal=0, volume=0.0, price=0.0)
     for name, answer in answers.items():
         broker, s = a_halted_book(0)
         broker.result = answer
         first = after_sends(broker, 1, None)
         s.pump()
         broker.account = first
-        broker.orders = [order(501, kind=1)] if answer is not None and answer.order else []
+        broker.orders = [order(501, kind=1)] if answer is not None and answer.order and "not listed" not in name else []
         again(s)
         again(s)
         check(f"77 once: {name}", what(broker) == [77, 78], broker.sent)
-        if name == "no answer":
-            s.kill.closing = {p: (t, at - kill_module.CLOSE_RESTING_S - 1) for p, (t, at) in s.kill.closing.items()}
+        if name == "no answer" or "not listed" in name:
+            s.kill.closing = {p: (t, at - kill_module.CLOSE_RESTING_S - 1, unclear) for p, (t, at, unclear) in s.kill.closing.items()}
             again(s)
             check("again once it is known to be open still", what(broker)[2:] == [77, 78], broker.sent)
 
