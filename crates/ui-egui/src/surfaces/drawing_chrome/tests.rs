@@ -88,14 +88,13 @@ fn catalog_passes_commit_original_inline_target_once_before_queued_menu() {
     assert_eq!(owner.menu_target(), None);
 }
 
-#[cfg(test)]
 #[test]
-pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
-    use crate::surfaces::{BorrowedSurfaceEnv, Surfaces};
+fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
+    use crate::surfaces::BorrowedSurfaceEnv;
+    use crate::surfaces::probe_catalog::{Surfaces, probe_view};
     let mut surfaces = Surfaces::default();
-    surfaces
-        .borrowed_second
-        .update(quantick_ui_model::borrowed_second::Intent::Enable);
+    surfaces.first.view.borrows = true;
+    surfaces.first.view.panel = Some(probe_view::top_panel);
     let drawing = note();
     let presets = quantick_drawings::presets::PresetStore::load_from(std::path::Path::new(
         "missing-pinned-borrowed-presets.toml",
@@ -124,15 +123,16 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
     };
     // Closing this real row must never prevent another registered row from painting.
     let closed = pass(&mut surfaces, &env);
-    assert!(surfaces.borrowed_second.view.painted.is_some());
-    assert_eq!(surfaces.borrowed_second.view.immediate, Some(true));
+    assert!(surfaces.first.view.rect.is_some());
+    assert_eq!(surfaces.first.view.observed, Some(true));
+    let mut probes = closed.model_effects;
+    probes.retain(|effect| matches!(effect, HostEffect::PaperPanel(_)));
     assert_eq!(
-        closed
-            .model_effects
-            .iter()
-            .filter(|effect| matches!(effect, HostEffect::BorrowedSecond(_)))
-            .count(),
-        2,
+        probes,
+        [
+            probe_view::asked(probe_view::FIRST, 1),
+            probe_view::asked(probe_view::RETURNED, 1),
+        ],
         "session and returned host output each arrive once"
     );
     assert!(!surfaces.drawing_chrome.inspector_pinned());
@@ -185,6 +185,6 @@ pub(crate) fn pinned_inspector_borrowed_dispatch_shares_the_floating_owner() {
     // The later floating context bar owns selection-change closure.
     floating(&mut surfaces, &env);
     assert!(!surfaces.drawing_chrome.inspector_open());
-    assert!(surfaces.borrowed_second.view.painted.is_some());
-    assert_eq!(surfaces.borrowed_second.view.immediate, Some(false));
+    assert!(surfaces.first.view.rect.is_some());
+    assert_eq!(surfaces.first.view.observed, Some(false));
 }

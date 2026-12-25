@@ -35,6 +35,8 @@ pub mod pane_menu_scene;
 pub mod pane_strategies;
 pub mod paper_report;
 pub mod plugins;
+#[cfg(any(test, feature = "test-support"))]
+pub mod probe;
 #[cfg(test)]
 #[path = "scratch_tests.rs"]
 mod scratch;
@@ -250,17 +252,16 @@ pub enum Slot {
 
 macro_rules! models {
     (modules { $($modules:tt)* }
-     models { $( [$($model_attr:meta),*] [$($view_attr:meta),*]
-        $field:ident: $tag:ident => $model:ident = $model_file:literal, $view:ident = $view_file:literal,
+     models { $( $field:ident: $tag:ident => $model:ident = $model_file:literal, $view:ident = $view_file:literal,
         $effects:path, $slot:ident $(| $additional_slot:ident)*, $dispatch:ident; )* }) => {
-        $($(#[$model_attr])* #[path = $model_file] pub mod $model;)*
+        $(#[path = $model_file] pub mod $model;)*
         /// Typed host effects can grow when a new catalog row docks.
         /// One variant per row of `catalog.rs` (`field: Tag => ...`); grep `Tag =>`.
         /// Hand-written extras: PaperPanel, Hand.
         #[non_exhaustive]
         #[derive(Debug, PartialEq)]
         pub enum HostEffect {
-            $($(#[$model_attr])* $tag(<$model::Model as Model>::Effects),)*
+            $($tag(<$model::Model as Model>::Effects),)*
             /// What the dock's borrowed paper pass asked for while painting;
             /// dock intents themselves ask the host nothing.
             PaperPanel(dock::PaperPanelEffects),
@@ -271,18 +272,7 @@ macro_rules! models {
 
     };
 }
-#[cfg(any(test, feature = "test-support"))]
-#[macro_use]
-#[path = "chrome/probe_models.rs"]
-mod probe_models;
 surface_catalog!(models);
-
-#[cfg(test)]
-#[path = "lib_inline_tests.rs"]
-mod lib_inline_tests;
-
-#[cfg(test)]
-pub mod chrome;
 
 #[cfg(test)]
 mod local_effects_tests;
