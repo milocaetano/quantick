@@ -18,7 +18,8 @@ use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
 use quantick_workspace::canvas::{
-    Beside, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailStand, seat_slot, slot_seat,
+    Beside, CanvasRect, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailStand, seat_slot, slot_seat,
+    upright_grab,
 };
 use smallvec::SmallVec;
 
@@ -768,8 +769,7 @@ pub(crate) fn draw_canvas_lines(
         let stack = (column, &lines.context_dividers[..]);
         draw_context_dividers(tab, tab_id, ui, stack, surfaces);
         if let Some(divider) = frame.divider.filter(|_| !flow) {
-            let drawn_width = divider.center().x - area.left();
-            draw_canvas_divider(tab, tab_id, ui, divider, drawn_width, area.width());
+            draw_canvas_divider(tab, tab_id, ui, divider, area);
         }
     }
     if context || flow {
@@ -1024,30 +1024,42 @@ fn draw_canvas_divider(
     tab_id: u64,
     ui: &egui::Ui,
     divider: egui::Rect,
-    drawn_width: f32,
-    canvas_width: f32,
+    area: egui::Rect,
 ) {
-    let palette = theme::get(ui.ctx());
     #[cfg(test)]
     {
         tab.ui.canvas_divider = Some(divider);
     }
-    if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
-        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-    }
+    paint_divider(ui, divider, true);
     // Namespaced by tab for the same reason a pane namespaces its own ids
     // (see [`crate::pane`]): egui keeps drag state per id, so one shared
     // id would let a drag started on this tab's divider carry on into the
     // next tab's the moment Ctrl+Tab switches under a held button.
-    let handle = ui.interact(
-        divider.expand2(egui::vec2(CANVAS_DIVIDER_HANDLE_PX, 0.0)),
-        egui::Id::unique(("canvas_divider", tab_id)),
-        egui::Sense::drag(),
-    );
+    let strips = closed_axes(tab);
+    let grab = upright_grab(model_rect(divider), CANVAS_DIVIDER_HANDLE_PX, &strips);
+    let id = egui::Id::unique(("canvas_divider", tab_id));
+    let handle = ui.interact(screen_rect(grab), id, egui::Sense::drag());
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
-    apply_canvas_drag(tab, &handle, drawn_width, canvas_width, divider.center().x);
+    let line = divider.center().x;
+    apply_canvas_drag(tab, &handle, line - area.left(), area.width(), line);
+}
+
+/// The line between two panes at `at`, where one is `shown`.
+fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
+    if let Some(prim) = canvas_chrome_scene::divider(boxed(at), shown) {
+        let palette = theme::get(ui.ctx());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+    }
+}
+
+/// The strips of the docked panes' closed price axes, which a seam's margin leaves to the hand.
+fn closed_axes(tab: &Tab) -> SmallVec<[CanvasRect; MAX_CANVAS_PANES]> {
+    let closed = |at: &egui::Rect| quantick_chart::price_tag::is_closed(flow_rect(*at));
+    let docked = tab.panes().filter(|(pane, _)| pane.frame.docked);
+    let gutters = docked.filter_map(|(pane, _)| Some(pane.frame.price_gutter?.egui()));
+    gutters.filter(closed).map(model_rect).collect()
 }
 
 fn apply_canvas_drag(tab: &mut Tab, response: &egui::Response, at: f32, width: f32, line: f32) {
@@ -1070,7 +1082,6 @@ fn draw_context_dividers(
     (column, dividers): (egui::Rect, &[egui::Rect]),
     surfaces: &mut Surfaces,
 ) {
-    let palette = theme::get(ui.ctx());
     #[cfg(test)]
     tab.ui.context_dividers.extend(dividers.iter().copied());
     let id = |tab: &Tab, index: usize| {
@@ -1083,11 +1094,8 @@ fn draw_context_dividers(
         if folded(tab, index) || folded(tab, index + 1) {
             continue;
         }
-        if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        }
-        let reach = egui::vec2(0.0, CANVAS_DIVIDER_HANDLE_PX);
-        let grab = divider.expand2(reach);
+        paint_divider(ui, divider, true);
+        let grab = divider.expand2(egui::vec2(0.0, CANVAS_DIVIDER_HANDLE_PX));
         let handle = (ui.interact(grab, id(tab, index), egui::Sense::drag()))
             .on_hover_text("drag to resize the context charts");
         if handle.hovered() || handle.dragged() {
@@ -1096,11 +1104,7 @@ fn draw_context_dividers(
         move_context_divider(tab, tab_id, &handle, index, divider.center().y);
     }
     for (rail, index) in rails {
-        if let Some(prim) =
-            canvas_chrome_scene::divider(boxed(screen_rect(rail.line)), rail.divides())
-        {
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        }
+        paint_divider(ui, screen_rect(rail.line), rail.divides());
         let drag = draw_rail(tab, tab_id, ui, (&rail, column), id(tab, index), surfaces);
         move_context_divider(tab, tab_id, &drag, index, rail.at());
     }

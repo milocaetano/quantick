@@ -56,6 +56,7 @@ mod price_follow;
 pub mod price_grid;
 pub mod price_tag;
 pub mod price_view;
+pub mod print_ranges;
 pub mod side_label;
 pub mod state;
 pub mod style;

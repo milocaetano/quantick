@@ -409,13 +409,42 @@ fn a_folded_grid_is_one_rail_wide() {
     assert!(bands.iter().filter(|band| band.railed).count() == 4);
 }
 
+/// A seam gives up its margin over the closed price axis that ends at it, and
+/// keeps the line and the far margin; a strip elsewhere costs it nothing.
+#[test]
+fn a_seam_is_grabbed_clear_of_the_closed_price_axis_that_ends_at_it() {
+    let seams = tree_seams(&canvas("charts-2"), AREA, DIVIDER);
+    let line = seams[0].rect;
+    let strip = |right: f32, y: f32| CanvasRect::new(right - 5.0, y, 5.0, 300.0);
+    let whole = CanvasRect::new(792.0, 0.0, 16.0, 900.0);
+    for (name, strip, grab) in [
+        (
+            "at the line",
+            strip(line.x, 50.0),
+            CanvasRect::new(798.0, 0.0, 10.0, 900.0),
+        ),
+        (
+            "a point short of it",
+            strip(line.x - 1.0, 50.0),
+            CanvasRect::new(797.0, 0.0, 11.0, 900.0),
+        ),
+        ("at the canvas's edge", strip(AREA.w, 50.0), whole),
+        ("past the seam's end", strip(line.x, AREA.h), whole),
+    ] {
+        assert_eq!(seams[0].grab(6.0, &[strip]), grab, "{name}");
+    }
+}
+
 /// A fold at the canvas's edge is grabbed over its whole press width from that
 /// edge into the open chart.
 #[test]
 fn a_fold_at_the_edge_is_grabbed_over_its_press_width() {
     let mut state = canvas("charts-2");
     let open = tree_seams(&state, AREA, DIVIDER)[0].clone();
-    assert_eq!(open.grab(6.0), CanvasRect::new(792.0, 0.0, 16.0, 900.0));
+    assert_eq!(
+        open.grab(6.0, &[]),
+        CanvasRect::new(792.0, 0.0, 16.0, 900.0)
+    );
     drag(&mut state, &root(0), AREA.w);
     let rail = tree_rails(&state, AREA, DIVIDER)[0].rail.clone();
     assert_eq!(rail.reach, [true, false]);
