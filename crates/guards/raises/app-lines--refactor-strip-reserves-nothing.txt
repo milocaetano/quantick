@@ -1,2 +1,0 @@
-# The code that reserved height for the layout strip left ui-egui.
-crates/ui-egui -21
