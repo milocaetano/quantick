@@ -36,9 +36,8 @@ Windows only; Linux and macOS users build from source. The workflow can only be 
    [CONTRIBUTING.md](../CONTRIBUTING.md#a-guard-failed-what-now).
 3. **Generated files drift after a merge.** The schemas committed under
    `schemas/control` are generated from code; a clean text merge can still leave them stale.
-   Never hand-merge them: `sh tools/merge_main.sh` merges `origin/main` and
-   regenerates, and `sh tools/merge_main.sh --continue` finishes after you
-   resolve the hand-written conflicts. Drift tests:
+   Never hand-merge them: a failing drift test names the command that
+   regenerates them. Drift tests:
    `cargo test -p quantick-control -p quantick-control-handlers`, which CI runs
    in the `linux-tests` job of [ci.yml](../.github/workflows/ci.yml).
 4. **A dependency advisory or duplicate appears.** `cargo deny check bans
