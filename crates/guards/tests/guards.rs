@@ -293,19 +293,11 @@ fn the_report_mode_refuses_extra_arguments() {
 }
 
 #[test]
-fn base_root_and_fold_flags_reject_incomplete_or_mixed_modes() {
+fn the_fold_flag_rejects_incomplete_or_mixed_modes() {
     let root = scratch_dir::ScratchDir::new("ratchet-cli-arguments");
-    for args in [
-        vec!["--base-root"],
-        vec!["--base-root", ""],
-        vec!["--base-root", ".", "--report"],
-        vec!["--base-root", ".", "--tighten", "--fold"],
-        vec!["--fold"],
-        vec!["--tighten", "--fold", "unexpected"],
-    ] {
+    for args in [vec!["--fold"], vec!["--tighten", "--fold", "unexpected"]] {
         let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
             .env("QUANTICK_GUARDS_ROOT", root.path())
-            .env_remove("QUANTICK_GUARDS_BASE_ROOT")
             .args(&args)
             .output()
             .unwrap();
@@ -352,7 +344,6 @@ fn every_ratchet_fails_to_measure_a_tree_it_cannot_scan() {
 fn the_report_says_failed_rather_than_zero_when_a_scan_fails() {
     let missing = scratch_dir::ScratchDir::new("report-failed-scan");
     let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
         .env("QUANTICK_GUARDS_ROOT", missing.path())
         .arg("--report")
         .output()

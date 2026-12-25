@@ -60,12 +60,11 @@ fn relative_to(root: &Path, argument: &str) -> Result<String, GuardError> {
 // would do both, while only the first argument was ever honoured — a mistyped
 // invocation exiting 0 having done half of what was asked.
 const USAGE: &str = "\
-usage: quantick-guards [--base-root <path>] [--file <path>]
+usage: quantick-guards [--file <path>]
        quantick-guards (--tighten [--fold] | --report)
 
   (no arguments)   run every guard over the repository
   --file <path>    run every guard over one workspace-relative path
-  --base-root     accepted and ignored: no guard compares with a merge base
   --tighten        lower any baseline entry whose file has shrunk, in every
                    ratchet, and the !budget totals to match -- only downward
   --fold           after tightening, consolidate all signed fragments
@@ -88,19 +87,7 @@ fn main() -> ExitCode {
         .filter(|value| !value.is_empty())
         .map(PathBuf::from)
         .unwrap_or_else(workspace_root);
-    let mut args: Vec<String> = std::env::args().skip(1).collect();
-    // Still parsed, because CI passes it; the path is not read.
-    if args.first().is_some_and(|arg| arg == "--base-root") {
-        if args.get(1).is_none_or(String::is_empty) {
-            eprintln!("--base-root needs a path\n\n{USAGE}");
-            return ExitCode::FAILURE;
-        }
-        args.drain(..2);
-        if !args.is_empty() && args[0] != "--file" {
-            eprintln!("--base-root only composes with --file\n\n{USAGE}");
-            return ExitCode::FAILURE;
-        }
-    }
+    let args: Vec<String> = std::env::args().skip(1).collect();
 
     match args.first().map(String::as_str) {
         None => run_guards(&root, None),
