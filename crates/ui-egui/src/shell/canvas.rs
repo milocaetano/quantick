@@ -9,7 +9,7 @@
 
 use crate::surfaces::drawing_chrome::DrawingChromeExt as _;
 use eframe::egui;
-use quantick_chart::pane_header::{CapsuleSide, PaneIdentity};
+use quantick_chart::{geometry::PixelRect, pane_header::CapsuleSide, pane_header::PaneIdentity};
 use quantick_chart_interaction::pane_ask::PaneAsk;
 use quantick_chart_interaction::pane_focus::{
     AimFacts, DrawnPanes, Pass, PressFacts, aim, pin_after, press_focus,
@@ -18,7 +18,8 @@ use quantick_engine::bar_selection::BarInputAvailability;
 use quantick_session::pane_stack::StackPane;
 use quantick_session::tab::layout::TabCanvas;
 use quantick_workspace::canvas::{
-    Beside, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailStand, seat_slot, slot_seat,
+    Beside, CanvasRect, Hand, PANE_MENU_BUTTON_PX, PaneSlot, Rail, RailStand, seat_slot, slot_seat,
+    upright_grab,
 };
 use smallvec::SmallVec;
 
@@ -32,12 +33,10 @@ use crate::shell::Tab;
 use crate::style::ChartStyle;
 use crate::surfaces::Surfaces;
 use crate::theme;
-use quantick_chart::pane_bands::{
-    PaneBodyBands, split_flow_pane, split_pane_header, split_pane_layout_strip,
-};
+use quantick_chart::pane_bands::{split_flow_pane, split_pane_header};
 use quantick_engine::civil::TzOffset;
 use quantick_stores::config::FeedCapabilities;
-use quantick_ui_model::canvas_chrome_scene;
+use quantick_ui_model::{canvas_chrome_scene, layout_dialogs::handle_row};
 
 pub(crate) mod tree;
 
@@ -119,12 +118,12 @@ pub(crate) struct CanvasLines {
 /// spent its header strips.
 #[derive(Default)]
 struct PaneRects {
-    /// Per context chart, top to bottom: the chart rect and its layout strip.
-    context_charts: SmallVec<[Option<(egui::Rect, egui::Rect)>; MAX_CONTEXT_PANES]>,
+    /// Per context chart, top to bottom: the chart rect.
+    context_charts: SmallVec<[Option<egui::Rect>; MAX_CONTEXT_PANES]>,
     context_dividers: SmallVec<[egui::Rect; MAX_CONTEXT_PANES]>,
-    flow_areas: Option<PaneBodyBands>,
-    /// Every drawn pane's whole band, header to layout strip: what the focus
-    /// frame goes around.
+    flow_chart: Option<egui::Rect>,
+    /// Every drawn pane's whole band, header included: what the focus frame
+    /// goes around.
     pane_bands: SmallVec<[(PaneSide, egui::Rect); MAX_CANVAS_PANES]>,
     /// The row of the flow pane's side headers, painted after its chart, and the
     /// bar inputs its bars control offers.
@@ -163,7 +162,7 @@ pub(crate) fn draw_canvas(
         let palette = theme::get(ui.ctx());
         let prim = canvas_chrome_scene::surface_fill(boxed(area), premultiplied(fill).into());
         scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        tab.panes_mut().for_each(|p| p.frame.layout_strip = None);
+        tab.panes_mut().for_each(|p| p.frame.docked = false);
         return None;
     }
     let columns = tab.canvas.column_painted();
@@ -289,20 +288,13 @@ fn draw_context_column(
         }
     }
     if frame.show_flow {
-        draw_flow_band(
-            tab,
-            tab_id,
-            ui,
-            (frame.flow_band, false),
-            chrome,
-            &mut rects,
-        );
+        draw_flow_band(tab, tab_id, ui, frame.flow_band, chrome, &mut rects);
     }
     rects
 }
 
-/// One context chart's band: its header spent, its chart rect and layout
-/// strip handed back. Both painters lay a band out through here.
+/// One context chart's band: its header spent, its chart rect handed back.
+/// Both painters lay a band out through here.
 fn draw_time_band(
     tab: &mut Tab,
     ui: &mut egui::Ui,
@@ -310,14 +302,13 @@ fn draw_time_band(
     (bar_inputs, job_slot): (BarInputAvailability, Option<(String, bool)>),
     surfaces: (u64, &mut crate::surfaces::Surfaces),
     rects: &mut PaneRects,
-) -> (egui::Rect, egui::Rect) {
+) -> egui::Rect {
     rects.pane_bands.push((PaneSide::Time(slot), band));
-    let pane_areas = split_pane_layout_strip(flow_rect(band));
     let height = theme::get(ui.ctx()).layout(crate::time_header::HEIGHT_PX);
-    let areas = split_pane_header(pane_areas.body, height);
+    let areas = split_pane_header(flow_rect(band), height);
     let header = areas.header.egui();
     draw_time_header(tab, ui, slot, header, bar_inputs, job_slot, surfaces);
-    (areas.chart.egui(), pane_areas.layout_strip.egui())
+    areas.chart.egui()
 }
 
 /// Each time pane's capsule, docked in its header, and the tape's seam, after
@@ -415,6 +406,7 @@ fn draw_flow_header(
         strip,
         None,
         theme::get(ui.ctx()).flow_gear_ink(),
+        None,
         (tab_id, chrome.surfaces),
     );
     apply_flow_intent(tab, intent, chrome);
@@ -527,6 +519,7 @@ fn draw_time_header(
         strip,
         Some(slot),
         theme::get(ui.ctx()).text_muted(),
+        None,
         (tab_id, surfaces),
     );
     if indicators {
@@ -542,13 +535,15 @@ fn header_drag(tab: &mut Tab, ui: &egui::Ui, strip: egui::Rect, seat: Option<usi
 }
 
 /// The ⋯ at `strip`'s right end for the chart `seat` shows (`None`: the
-/// flow), while the canvas holds it.
+/// flow), while the canvas holds it; with `corner`, its pane's id and time row,
+/// the corner button of the chart whose whole area `strip` is.
 fn menu_button(
     tab: &mut Tab,
     ui: &egui::Ui,
     strip: egui::Rect,
     seat: Option<usize>,
     ink: egui::Color32,
+    corner: Option<(u64, PixelRect)>,
     (tab_id, surfaces): (u64, &mut crate::surfaces::Surfaces),
 ) {
     let canvas = &mut tab.canvas;
@@ -557,14 +552,14 @@ fn menu_button(
             tab_id,
             |_| {},
             |_, session| {
-                crate::pane_menu::button(
-                    ui,
-                    strip,
-                    (slot, &canvas.model.state),
-                    &mut tab.ui.menus,
-                    ink,
-                    session,
-                );
+                let chart = (slot, &canvas.model.state);
+                let menus = &mut tab.ui.menus;
+                if let Some((pane, time)) = corner {
+                    let at = (strip, pane, time);
+                    crate::pane_menu::corner_button(ui, at, chart, menus, ink, session);
+                } else {
+                    crate::pane_menu::button(ui, strip, chart, menus, ink, session);
+                }
             },
         );
     }
@@ -577,7 +572,7 @@ fn draw_panes(
     tab: &mut Tab,
     tab_id: u64,
     ui: &mut egui::Ui,
-    chrome: &mut CanvasChrome<'_>,
+    window: &mut CanvasChrome<'_>,
     rects: &PaneRects,
     picks: &[Option<SharedPick>],
 ) -> SmallVec<[(PaneIndex, SharedInteraction); MAX_CANVAS_PANES]> {
@@ -606,20 +601,14 @@ fn draw_panes(
     // collapsed context column would otherwise keep the rect it last had,
     // and the overlay would paint off the visible canvas.
     let kept = |index: PaneIndex| rects.kept.contains(&index);
-    if !kept(0) {
-        flow_pane.frame.area = None;
-        flow_pane.frame.layout_strip = None;
-    }
-    if rects.flow_areas.is_none() && !kept(0) {
-        flow_pane.frame.clear_hidden();
-    }
-    for (slot, pane) in time_panes.iter_mut().enumerate() {
-        if kept(slot + 1) {
-            continue;
-        }
-        pane.frame.area = None;
-        pane.frame.layout_strip = None;
-        if rects.context_charts.get(slot).is_none_or(Option::is_none) {
+    let panes = std::iter::once(&mut *flow_pane).chain(time_panes.iter_mut());
+    for (index, pane) in panes.enumerate().filter(|(index, _)| !kept(*index)) {
+        (pane.frame.area, pane.frame.docked) = (None, false);
+        let drawn = match index.checked_sub(1) {
+            None => rects.flow_chart.is_some(),
+            Some(slot) => rects.context_charts.get(slot).is_some_and(Option::is_some),
+        };
+        if !drawn {
             pane.frame.clear_hidden();
         }
     }
@@ -629,12 +618,8 @@ fn draw_panes(
         .context_charts
         .iter()
         .enumerate()
-        .filter_map(|(slot, areas)| areas.map(|(chart, _)| (slot + 1, chart)))
-        .chain(
-            rects
-                .flow_areas
-                .map(|areas| (0 as PaneIndex, areas.body.egui())),
-        )
+        .filter_map(|(slot, chart)| chart.map(|chart| (slot + 1, chart)))
+        .chain(rects.flow_chart.map(|chart| (0 as PaneIndex, chart)))
         .collect();
     let pointer = crate::pane::gesture_input::hand(ui, None)
         .at
@@ -647,17 +632,17 @@ fn draw_panes(
         focused,
         focus_kept: rects.kept.contains(&focused),
     });
-    let chart_style = chrome.style;
+    let chart_style = window.style;
     let mut chrome = PaneChrome {
-        market: chrome.settings.0,
+        market: window.settings.0,
         tab: tab_id,
         side: PaneSide::Flow,
-        toolrail: &mut chrome.surfaces.toolrail,
-        presets: chrome.presets,
-        drawing_chrome: &mut chrome.surfaces.drawing_chrome,
-        begin_text_edit: chrome.begin_text_edit,
-        style: chrome.style,
-        tz: chrome.tz,
+        toolrail: &mut window.surfaces.toolrail,
+        presets: window.presets,
+        drawing_chrome: &mut window.surfaces.drawing_chrome,
+        begin_text_edit: window.begin_text_edit,
+        style: window.style,
+        tz: window.tz,
         paper,
         strategies,
         paper_takes_input: false,
@@ -665,14 +650,14 @@ fn draw_panes(
         shared_pick: None,
         shared: SharedInteraction::default(),
         feed_gaps: link.seams.gaps(),
-        capabilities: chrome.capabilities,
-        side_inferred: chrome.side_inferred,
+        capabilities: window.capabilities,
+        side_inferred: window.side_inferred,
         price_tag: quantick_chart::bar_progress::TagProgress {
-            on: chrome.bar_progress,
+            on: window.bar_progress,
             clock_ms,
         },
-        footprint: chrome.footprint,
-        layers: chrome.settings.1,
+        footprint: window.footprint,
+        layers: window.settings.1,
     };
     // The paper input pane first, then time panes, then flow. Every pane
     // takes the same two steps in the same order — which is what keeps
@@ -683,8 +668,6 @@ fn draw_panes(
     if !rects.solo {
         chrome.paper.clear_cmd_preview();
     }
-    // Context panes carry addresses `1..`, the flow pane `0` — the order
-    // `Tab::pane_at` uses, never the order they sit in.
     let pane_styles: SmallVec<[_; MAX_CANVAS_PANES]> = time_panes
         .iter()
         .chain(std::iter::once(&*flow_pane))
@@ -694,21 +677,12 @@ fn draw_panes(
         .iter_mut()
         .zip(rects.context_charts.iter().copied())
         .enumerate()
-        .filter_map(|(slot, (pane, areas))| {
-            areas.map(|(chart, strip)| (pane, chart, strip, slot + 1))
-        });
-    let flow = rects.flow_areas.map(|areas| {
-        (
-            &mut *flow_pane,
-            areas.body.egui(),
-            areas.layout_strip.egui(),
-            0 as PaneIndex,
-        )
-    });
+        .filter_map(|(slot, (pane, chart))| chart.map(|chart| (pane, chart, slot + 1)));
+    let flow = (rects.flow_chart).map(|chart| (&mut *flow_pane, chart, 0 as PaneIndex));
     let mut walk: SmallVec<[_; MAX_CANVAS_PANES]> = context.chain(flow).collect();
     walk.sort_by_key(|&(.., side)| side != trading_pane);
-    for (pane, rect, strip, side) in walk {
-        pane.frame.layout_strip = Some(scene_painter::pixel_rect(strip));
+    for (pane, rect, side) in walk {
+        pane.frame.docked = !rects.solo;
         chrome.side = PaneSide::from_index(side);
         chrome.paper_takes_input = side == trading_pane;
         // The HUD is one card and follows focus, so it does not flicker
@@ -741,6 +715,18 @@ fn draw_panes(
     let pass = if rects.solo { solo } else { Pass::Canvas };
     let dragging = paper.gesture_active();
     canvas_ui.paper_drag_pane = pin_after(canvas_ui.paper_drag_pane, trading_pane, dragging, pass);
+    for side in (0..tab.pane_count()).filter(|side| !rects.kept.contains(side)) {
+        let Some(pane) = tab.pane_at(side) else {
+            continue;
+        };
+        let (frame, seat) = (&pane.frame, side.checked_sub(1));
+        let time = frame.lane_time_strip.or(frame.time_strip);
+        if let Some((area, time)) = frame.area.zip(time) {
+            let (corner, ink) = (Some((pane.id, time)), theme::get(ui.ctx()).text_muted());
+            let at = (tab_id, &mut *window.surfaces);
+            menu_button(tab, ui, area.egui(), seat, ink, corner, at);
+        }
+    }
     edits
 }
 
@@ -783,8 +769,7 @@ pub(crate) fn draw_canvas_lines(
         let stack = (column, &lines.context_dividers[..]);
         draw_context_dividers(tab, tab_id, ui, stack, surfaces);
         if let Some(divider) = frame.divider.filter(|_| !flow) {
-            let drawn_width = divider.center().x - area.left();
-            draw_canvas_divider(tab, tab_id, ui, divider, drawn_width, area.width());
+            draw_canvas_divider(tab, tab_id, ui, divider, area);
         }
     }
     if context || flow {
@@ -1013,10 +998,11 @@ pub(crate) fn rail_stand(
         let lane = crate::pane::lane_rail::painted_rail(pane);
         (beside.taken).extend(lane.map(|(_, at)| model_rect(at.expand2(egui::vec2(0.0, 12.0)))));
         (beside.prices).extend(pane.frame.price_gutter.map(|at| model_rect(at.egui())));
-        beside.strips.extend(pane.frame.layout_strip.map(|strip| {
+        if pane.frame.docked {
             let end = crate::layout_strip::tabs_end(ctx, pane.id);
-            (model_rect(strip.egui()), end.unwrap_or(strip.left))
-        }));
+            let row = handle_row(scene_painter::pixel_rect(*band), pane.frame.time_strip);
+            (beside.strips).push((model_rect(row.egui()), end.unwrap_or(band.left())));
+        }
     }
     rail.stand(model_rect(canvas), &beside)
 }
@@ -1038,30 +1024,42 @@ fn draw_canvas_divider(
     tab_id: u64,
     ui: &egui::Ui,
     divider: egui::Rect,
-    drawn_width: f32,
-    canvas_width: f32,
+    area: egui::Rect,
 ) {
-    let palette = theme::get(ui.ctx());
     #[cfg(test)]
     {
         tab.ui.canvas_divider = Some(divider);
     }
-    if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
-        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-    }
+    paint_divider(ui, divider, true);
     // Namespaced by tab for the same reason a pane namespaces its own ids
     // (see [`crate::pane`]): egui keeps drag state per id, so one shared
     // id would let a drag started on this tab's divider carry on into the
     // next tab's the moment Ctrl+Tab switches under a held button.
-    let handle = ui.interact(
-        divider.expand2(egui::vec2(CANVAS_DIVIDER_HANDLE_PX, 0.0)),
-        egui::Id::unique(("canvas_divider", tab_id)),
-        egui::Sense::drag(),
-    );
+    let strips = closed_axes(tab);
+    let grab = upright_grab(model_rect(divider), CANVAS_DIVIDER_HANDLE_PX, &strips);
+    let id = egui::Id::unique(("canvas_divider", tab_id));
+    let handle = ui.interact(screen_rect(grab), id, egui::Sense::drag());
     if handle.hovered() || handle.dragged() {
         ui.ctx().set_cursor_icon(egui::CursorIcon::ResizeHorizontal);
     }
-    apply_canvas_drag(tab, &handle, drawn_width, canvas_width, divider.center().x);
+    let line = divider.center().x;
+    apply_canvas_drag(tab, &handle, line - area.left(), area.width(), line);
+}
+
+/// The line between two panes at `at`, where one is `shown`.
+fn paint_divider(ui: &egui::Ui, at: egui::Rect, shown: bool) {
+    if let Some(prim) = canvas_chrome_scene::divider(boxed(at), shown) {
+        let palette = theme::get(ui.ctx());
+        scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
+    }
+}
+
+/// The strips of the docked panes' closed price axes, which a seam's margin leaves to the hand.
+fn closed_axes(tab: &Tab) -> SmallVec<[CanvasRect; MAX_CANVAS_PANES]> {
+    let closed = |at: &egui::Rect| quantick_chart::price_tag::is_closed(flow_rect(*at));
+    let docked = tab.panes().filter(|(pane, _)| pane.frame.docked);
+    let gutters = docked.filter_map(|(pane, _)| Some(pane.frame.price_gutter?.egui()));
+    gutters.filter(closed).map(model_rect).collect()
 }
 
 fn apply_canvas_drag(tab: &mut Tab, response: &egui::Response, at: f32, width: f32, line: f32) {
@@ -1084,7 +1082,6 @@ fn draw_context_dividers(
     (column, dividers): (egui::Rect, &[egui::Rect]),
     surfaces: &mut Surfaces,
 ) {
-    let palette = theme::get(ui.ctx());
     #[cfg(test)]
     tab.ui.context_dividers.extend(dividers.iter().copied());
     let id = |tab: &Tab, index: usize| {
@@ -1097,11 +1094,8 @@ fn draw_context_dividers(
         if folded(tab, index) || folded(tab, index + 1) {
             continue;
         }
-        if let Some(prim) = canvas_chrome_scene::divider(boxed(divider), true) {
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        }
-        let reach = egui::vec2(0.0, CANVAS_DIVIDER_HANDLE_PX);
-        let grab = divider.expand2(reach);
+        paint_divider(ui, divider, true);
+        let grab = divider.expand2(egui::vec2(0.0, CANVAS_DIVIDER_HANDLE_PX));
         let handle = (ui.interact(grab, id(tab, index), egui::Sense::drag()))
             .on_hover_text("drag to resize the context charts");
         if handle.hovered() || handle.dragged() {
@@ -1110,11 +1104,7 @@ fn draw_context_dividers(
         move_context_divider(tab, tab_id, &handle, index, divider.center().y);
     }
     for (rail, index) in rails {
-        if let Some(prim) =
-            canvas_chrome_scene::divider(boxed(screen_rect(rail.line)), rail.divides())
-        {
-            scene_painter::paint(ui.painter(), egui::Pos2::ZERO, &[prim], &palette);
-        }
+        paint_divider(ui, screen_rect(rail.line), rail.divides());
         let drag = draw_rail(tab, tab_id, ui, (&rail, column), id(tab, index), surfaces);
         move_context_divider(tab, tab_id, &drag, index, rail.at());
     }

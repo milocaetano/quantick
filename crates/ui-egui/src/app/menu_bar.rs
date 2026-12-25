@@ -11,6 +11,7 @@ use crate::surfaces::{AccessPanelEnv, BorrowedSurfaceEnv, MarketPaletteSurface, 
 use crate::{chart_layers::shortcuts, tabstrip::TabAction};
 use eframe::egui;
 use quantick_control::error::ControlError;
+use quantick_control_wire::layers::layer_call;
 use quantick_control_wire::market_palette::show_palette;
 use quantick_control_wire::settings_sections::{DeskAct, SettingsSection};
 use quantick_control_wire::windows::REPLAY_BROWSER;
@@ -18,7 +19,7 @@ use quantick_engine::civil::TzOffset;
 use quantick_session::{close_queue::CloseScope, workspace_menu::WorkspaceCommand};
 use quantick_shell_runtime::arrangement_adapter::StripAsk;
 use quantick_shell_runtime::hand_calls::{
-    Hand as _, desk_act, layer_call, toast_refusal, window_act,
+    Hand as _, desk_act, toast_refusal, toggle_context_charts, window_act, workspace_row,
 };
 use quantick_ui_model::market_palette::Intent as PaletteIntent;
 use quantick_ui_model::tab_record;
@@ -155,8 +156,9 @@ pub(super) const PAPER_FLATTEN_SHORTCUT: egui::KeyboardShortcut =
 pub(super) const PAPER_CANCEL_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::X);
 /// Trip the kill switch. Not Shift alone, so no trading hotkey slips into it;
-/// clearing it has no key (`trade.kill.clear`).
-pub(super) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+/// clearing it has no key (`trade.kill.clear`). It fires while the script
+/// source is typed in.
+pub(crate) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT),
     egui::Key::K,
 );
@@ -255,25 +257,22 @@ impl QuantickApp {
     /// the strip is drawn, so it shows what they did, and whatever the menu
     /// and the tab strip record is carried out once it is drawn.
     pub(super) fn draw_menu_bar(&mut self, ui: &mut egui::Ui) {
-        let ctx = &ui.ctx().clone();
-        let mut commands = Vec::new();
+        let (ctx, mut commands) = (&ui.ctx().clone(), Vec::new());
         let layout = self.active_tab().canvas.layout;
         let context_column = layout.shows_time() && layout.shows_flow();
         let chart_shown = !self.chrome.title_bar.surface.is_home();
-        commands::read_shortcuts(ctx, context_column, chart_shown, &mut commands);
+        let asking = self.chrome.window_menu.tab_workspace.asking();
+        let prompt = asking.then_some(&mut self.surfaces);
+        commands::read_shortcuts(ctx, prompt, context_column, chart_shown, &mut commands);
         for command in commands.drain(..) {
             apply_menu_command_on(self, ctx, command);
         }
 
-        self.chrome.title_bar.menu_open = self
-            .chrome
-            .window_menu
-            .opened_from(ctx.viewport_id(), MenuDoor::Kebab);
-        self.chrome.title_bar.agent_on = self
-            .control
-            .control_access
-            .as_ref()
-            .is_some_and(super::control_host::ControlAccess::is_enabled);
+        let menu = &self.chrome.window_menu;
+        self.chrome.title_bar.menu_open = menu.opened_from(ctx.viewport_id(), MenuDoor::Kebab);
+        let access = self.control.control_access.as_ref();
+        self.chrome.title_bar.agent_on =
+            access.is_some_and(super::control_host::ControlAccess::is_enabled);
         let action = super::title_bar::draw(
             ui,
             (&self.runtime, &self.config),
@@ -284,9 +283,8 @@ impl QuantickApp {
         if std::mem::take(&mut self.chrome.title_bar.kebab_clicked) {
             self.chrome.window_menu.toggle(ctx.viewport_id(), false);
         }
-        if std::mem::take(&mut self.chrome.title_bar.agent_clicked) {
-            commands.push(MenuCommand::settings(SettingsSection::AgentAccess));
-        }
+        let agent = std::mem::take(&mut self.chrome.title_bar.agent_clicked);
+        commands.extend(agent.then(|| MenuCommand::settings(SettingsSection::AgentAccess)));
         super::chrome::menu_bar::draw(self, ctx, &mut commands);
         help_window::show(self, ctx);
         self.chrome.window_menu.dialog_rows = workspace_dialogs::dialogs(self, ctx, &mut commands);
@@ -406,7 +404,8 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
         MenuCommand::Window(act) => window_act(window, act).err(),
         MenuCommand::Invoke(c) => window.invoke(c).err(),
         MenuCommand::Workspace(row) => {
-            app.workspace_calls().owners().workspace_row(row);
+            let owner = |w: &mut ControlWindow, r| w.workspace_calls().owners().workspace_row(r);
+            workspace_row(window, row, owner);
             None
         }
         MenuCommand::ToggleLayer(layer) => {
@@ -418,6 +417,7 @@ pub(super) fn apply_menu_command_on(app: &mut QuantickApp, ctx: &egui::Context, 
             let at = blocked.is_none().then_some((tabs.id_at(index), pane.id));
             at.and_then(|at| window.invoke(layer_call(at, layer, visible)).err())
         }
+        MenuCommand::ToggleContextCharts => toggle_context_charts(window),
         MenuCommand::SwitchLayoutIndex(index) => {
             let call = window.workspace_calls().layout().switch_call_at(index);
             let call = call.map_err(|error| ControlError::invalid_request(error.to_string()));

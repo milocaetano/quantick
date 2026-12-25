@@ -5,9 +5,12 @@
 
 use quantick_backpressure::progress::WorkerProgress;
 use quantick_backpressure::worker::test_threads::TestThreads;
+use quantick_engine::Trade;
+use quantick_orderbook::{BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent};
 use quantick_orderflow::HeatmapConfig;
 use quantick_orderflow::book_worker::BookWorker;
 use quantick_stores::bubble_presets::{BubblePreset, PresetSource, embedded};
+use rust_decimal::Decimal;
 
 use super::OrderflowPane;
 
@@ -53,6 +56,35 @@ pub fn file_prints_look(path: &std::path::Path, symbols: &[&str]) {
     }
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("the test home");
     std::fs::write(path, render(&file).expect("the assets render")).expect("the assets file");
+}
+
+/// A drawn book on `pane` with a level each side of `print` from its time,
+/// changing at `until_ms`.
+pub fn open_book(pane: &mut OrderflowPane<TestThreads>, print: &Trade, until_ms: i64) {
+    pane.edit_config(|config| config.show_depth = true);
+    pane.set_enabled(true, 1);
+    let level = |ticks: i64, quantity: i64| {
+        let price = print.price + Decimal::from(ticks);
+        BookLevel::new(price, Decimal::from(quantity)).expect("a level")
+    };
+    let coverage = BookCoverage::Limited { levels_per_side: 1 };
+    let snapshot = BookSnapshot::new(1, vec![level(-1, 5)], vec![level(1, 5)], coverage);
+    let event = DepthEvent::Snapshot {
+        symbol: pane.symbol.clone(),
+        generation: 1,
+        observed_at_ms: print.timestamp_ms,
+        effective_at_ms: print.timestamp_ms,
+        price_step: Some(Decimal::ONE),
+        snapshot,
+    };
+    pane.handle_depth_event_at(event, print.timestamp_ms);
+    let change = DepthEvent::Update {
+        symbol: pane.symbol.clone(),
+        generation: 1,
+        event_time_ms: until_ms,
+        delta: BookDelta::new(2, 2, vec![level(-1, 7)], vec![]),
+    };
+    pane.handle_depth_event_at(change, until_ms);
 }
 
 /// A pane on `BTCUSDT`.

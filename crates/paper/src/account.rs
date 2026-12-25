@@ -27,6 +27,7 @@ mod capture_orders;
 mod journal;
 mod lock;
 mod orders;
+mod other_account;
 mod readout;
 mod risk;
 mod ticket_edit;
@@ -37,6 +38,7 @@ pub use capture_orders::{CaptureOrders, MAX_CAPTURE_RUNGS};
 pub use journal::{JournalExport, elide_path, export_csv, journal_export};
 pub use lock::{EntryRefusal, REVERSE_WAITS, STRATEGY_ENTRY_LOCKED};
 pub use orders::STRATEGIES_SIM_ONLY;
+pub use other_account::EXIT_NOT_SENT;
 pub use risk::RiskRefusal;
 pub use ticket_edit::{MoneyEdit, RiskEdit, RiskEditText};
 pub use venues::{BROKER_TRADES_FOLDER, PARKED_ENTRY_BLOCK, RECONNECTING_BLOCK};
@@ -115,6 +117,10 @@ pub struct AccountResponse {
     /// The trading lock's close that did not go through, for a popup the
     /// trader dismisses. The newest replaces the one waiting.
     pub lock_close: Option<LockCloseNotice>,
+    /// Exits not sent because another account is logged in, for the same popup.
+    pub(crate) unsent_exits: Vec<String>,
+    /// Cancels not sent while the lock's close was followed, for it too.
+    pub(crate) unsent_cancels: Vec<String>,
 }
 
 /// The scripted demo's only state: how many prints it has seen.
@@ -241,6 +247,8 @@ pub struct PaperAccount {
     /// `symbol_widgets` tick): the grid a broker route's prices land on.
     /// `None` until told, and forgotten on a symbol switch.
     price_tick: Option<Decimal>,
+    /// How this market's prices are written, as the host says each frame.
+    prices: crate::format::Prices,
     /// What one trade may lose, and whether an entry over it is refused.
     risk: RiskSettings,
     /// The practice capital, one amount per currency. Never summed across
@@ -354,6 +362,7 @@ impl PaperAccount {
         // ladders in a precision that market has never printed.
         self.tick_scale = 0;
         self.price_tick = None;
+        self.prices = crate::format::Prices::default();
         self.journal_path = None;
         if let Some(broker) = self.venue_broker_mut() {
             // Never closes anything: the broker's orders stay where they are.
@@ -391,6 +400,7 @@ impl PaperAccount {
             selected_strategy: None,
             tick_scale: 0,
             price_tick: None,
+            prices: crate::format::Prices::default(),
             risk: RiskSettings::default(),
             capital: Capital::new(),
             instrument_money: InstrumentBook::new(),
@@ -469,11 +479,6 @@ impl PaperAccount {
 
     pub fn take_toast(&mut self) -> Option<String> {
         self.outbox.toast.take()
-    }
-
-    /// The lock's close that did not go through, once.
-    pub fn take_lock_close(&mut self) -> Option<LockCloseNotice> {
-        self.outbox.lock_close.take()
     }
 
     /// Whether a close was journaled since the last ask, clearing the flag.
@@ -592,9 +597,7 @@ impl PaperAccount {
     /// orders and nothing queued — the human's included.
     #[must_use]
     pub fn is_flat(&self) -> bool {
-        self.venue.position().is_none()
-            && self.venue.working_orders().is_empty()
-            && self.venue.in_flight() == 0
+        self.venue.is_idle()
     }
 
     /// The last price the venue was shown, or `None` before the first print.
@@ -680,6 +683,7 @@ impl PaperAccount {
             stop_loss: position.stop_loss.or(guard.stop_loss()),
             take_profit: position.take_profit.or(guard.take_profit()),
             laddered: guard.is_laddered(),
+            last_read: self.last_read(),
         })
     }
 
@@ -836,7 +840,7 @@ impl PaperAccount {
                             "{word} fill: {} {} @ {}",
                             side_word(fill.side),
                             fmt_decimal(fill.quantity),
-                            fmt_decimal(fill.price),
+                            self.prices.average(fill.price),
                         ));
                     }
                 }

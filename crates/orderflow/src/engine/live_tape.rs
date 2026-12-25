@@ -13,7 +13,7 @@ impl BookEngine {
         // The sealed bars' blocks, tiles and marks key on the history's
         // epoch and the settings they read, so none is dropped here.
         self.rebuilds.note_invalidation(cause);
-        self.settled_cache.half = None;
+        self.settled_cache.drop_half();
         forget_current_book(self.last_frame.as_mut());
         if let Some(trail) = &mut self.trail {
             trail.invalidate(cause);

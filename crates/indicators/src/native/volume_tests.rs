@@ -1,9 +1,8 @@
 use super::*;
+use quantick_engine::test_support::flat_bar;
 
 fn bar(volume: f64, close: f64) -> IndicatorBar {
     IndicatorBar {
-        open_time: 0,
-        close_time: 1,
         open: 10.0,
         high: 12.0,
         low: 8.0,
@@ -11,7 +10,7 @@ fn bar(volume: f64, close: f64) -> IndicatorBar {
         buy_volume: volume * 0.6,
         sell_volume: volume * 0.4,
         trade_count: 2.0,
-        poc: None,
+        ..IndicatorBar::from(&flat_bar(0, 1))
     }
 }
 

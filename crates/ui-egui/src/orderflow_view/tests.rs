@@ -507,7 +507,7 @@ fn the_lane_boundary_resolves_in_the_pane_surface_palette_not_the_axes() {
     appearance.apply(LIGHT).unwrap();
     crate::theme::sync(&ctx, &appearance);
     let (surface, axes) = (crate::theme::bookmap(&ctx), crate::theme::axes(&ctx));
-    let (pane, axis) = (surface.get(Token::Border), axes.get(Token::Border));
+    let [pane, axis] = [&surface, &axes].map(|palette| palette.get(Token::FlowDivider));
     assert_ne!(
         pane, axis,
         "the palettes must disagree for this test to tell them apart"

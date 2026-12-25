@@ -16,6 +16,9 @@ pub fn spawn() -> IndicatorWorker {
 mod script_load_tests;
 
 #[cfg(test)]
+mod armed_parity_tests;
+
+#[cfg(test)]
 mod javascript_tests;
 
 #[cfg(test)]
@@ -25,10 +28,25 @@ mod library_parity_tests;
 mod poc_tests;
 
 #[cfg(test)]
+mod footprint_data_tests;
+
+#[cfg(test)]
+mod prints_data_tests;
+
+#[cfg(test)]
+mod book_data_tests;
+
+#[cfg(test)]
+mod script_drawings_tests;
+
+#[cfg(test)]
 mod exhaustion_reversal_rule_tests;
 
 #[cfg(test)]
 mod force_bar_rule_tests;
+
+#[cfg(test)]
+mod absorption_rule_tests;
 
 /// The bar paint channel end to end: the embedded script, the real worker,
 /// the real delta events, the views the renderer reads.

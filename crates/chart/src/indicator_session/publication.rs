@@ -45,6 +45,11 @@ pub(crate) fn publish_deltas(
                 stale: mirror.stale.clone(),
                 inputs: mirror.values.clone(),
             });
+            let kinds = host.reads(host_id);
+            if kinds != mirror.reads {
+                mirror.reads.clone_from(&kinds);
+                effects.event(IndicatorEvent::Reads { slot, kinds });
+            }
             mirror.known_rows = rows;
             mirror.synced = true;
             mirror.error_reported = false;

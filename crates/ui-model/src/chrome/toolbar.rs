@@ -28,6 +28,8 @@ pub enum ToolbarAction {
     SwitchMarket,
     /// What the REC control beside the symbol asked for.
     DealRecording(quantick_replay::recorder::DealRecordingAction),
+    /// Cut the focused pane by the venue's deals (the REC popover's button).
+    ShowAsTrades,
     /// Fetch and prepend one more span of older venue candles.
     ///
     /// The trade twin above and this one are two different records — a page of
@@ -104,6 +106,7 @@ impl ToolbarAction {
             Self::SetLayout(preset) => Some(workspace::apply_preset(preset.id)),
             Self::LoadHistory(reach) => Some(history::load(reach.token())),
             Self::CancelHistory => Some(history::cancel()),
+            Self::LoadOlderCandles => Some(history::load_older_candles()),
             Self::SwitchMarket => Some(market_palette::show_palette(true)),
             Self::PaperBuy => Some(trade::market_by_ticket(Side::Buy)),
             Self::PaperSell => Some(trade::market_by_ticket(Side::Sell)),
@@ -115,6 +118,13 @@ impl ToolbarAction {
             Self::OpenDiscipline => window(WindowAct::Open(windows::DISCIPLINE)),
             _ => None,
         }
+    }
+
+    /// Whether the window toasts why the call of [`Self::invoke`] was refused.
+    /// The desk toasts a refused trade, but never a refused lock.
+    #[must_use]
+    pub fn toasts_refusal(self) -> bool {
+        matches!(self, Self::LockNow | Self::LoadOlderCandles)
     }
 }
 

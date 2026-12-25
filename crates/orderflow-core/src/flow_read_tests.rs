@@ -792,3 +792,115 @@ fn a_grouping_reset_reads_only_the_new_buckets() {
         ]
     );
 }
+
+#[test]
+fn the_meta_names_where_the_book_began_and_the_correlation_window() {
+    let mut history = LiquidityHistory::new(CaptureConfig {
+        retention_ms: 1_000,
+        ..config()
+    });
+    assert_eq!(history.meta().book_recorded_from_ms, None);
+    history.record_aggression(&print(1, 50, "100", Side::Sell));
+    let snapshot = BookSnapshot::new(10, vec![level("100", "3")], vec![], BookCoverage::Full);
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    let meta = history.meta();
+    assert_eq!(meta.correlation_ms, 10);
+    assert_eq!(
+        meta.book_recorded_from_ms,
+        Some(100),
+        "prints are not a book"
+    );
+    assert_eq!(meta.retained_from_ms, Some(50));
+
+    let delta = BookDelta::new(11, 11, vec![level("100", "1")], vec![]);
+    history.apply_delta(5_000, &delta).unwrap();
+    let meta = history.meta();
+    assert_eq!(meta.retained_from_ms, Some(4_000));
+    assert_eq!(
+        meta.book_recorded_from_ms,
+        Some(100),
+        "kept past the eviction, so evicted is told from unrecorded"
+    );
+}
+
+#[test]
+fn the_flow_read_floor_begins_at_the_earliest_stream_whichever_arrived_first() {
+    let mut history = LiquidityHistory::new(config());
+    history.record_aggression(&print(1, 150, "100", Side::Sell));
+    let snapshot = BookSnapshot::new(10, vec![level("100", "3")], vec![], BookCoverage::Full);
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    assert_eq!(history.meta().retained_from_ms, Some(100));
+    assert_eq!(
+        history.recorded_from_ms(),
+        Some(150),
+        "the painter keeps the first arrival"
+    );
+}
+
+#[test]
+fn a_late_print_older_than_the_first_event_keeps_the_drawn_floor() {
+    let mut history = LiquidityHistory::new(config());
+    let snapshot = BookSnapshot::new(10, vec![level("100", "3")], vec![], BookCoverage::Full);
+    history.install_snapshot(100, 1, snapshot).unwrap();
+    history.record_aggression(&print(1, 40, "100", Side::Sell));
+    assert_eq!(
+        history.recorded_from_ms(),
+        Some(100),
+        "the painter's floor is the first arrival"
+    );
+    assert_eq!(history.earliest_recorded_ms(), Some(40));
+    assert_eq!(history.meta().retained_from_ms, Some(40));
+}
+
+#[test]
+fn print_gaps_are_read_by_window_and_stopped_prints_leave_the_book_clock() {
+    let mut history = history(config());
+    assert_eq!(history.meta().complete_through_ms, Some(350));
+    history.stop_print_recording(360, crate::history::PRINTS_OFF);
+    assert_eq!(
+        history.meta().complete_through_ms,
+        Some(400),
+        "no print can arrive while recording is stopped"
+    );
+    history.resume_print_recording(450);
+    assert_eq!(
+        history.meta().complete_through_ms,
+        Some(400),
+        "the tape is known through the gap, the book through 400"
+    );
+    history.stop_print_recording(500, crate::history::PRINTS_OFF);
+
+    let span = |gap: &PrintGap| (gap.start_ms, gap.end_ms);
+    let (gaps, end) = read(|visit| history.print_gaps(window(100, 1_000, 10), visit));
+    assert_eq!(end, FlowReadEnd::Complete);
+    assert_eq!(
+        gaps.iter().map(span).collect::<Vec<_>>(),
+        [(351, Some(450)), (450, None)]
+    );
+    let (gaps, end) = read(|visit| history.print_gaps(window(100, 1_000, 1), visit));
+    assert_eq!(
+        gaps.iter().map(span).collect::<Vec<_>>(),
+        [(351, Some(450))]
+    );
+    let FlowReadEnd::Truncated {
+        resume_from_ms,
+        skip,
+    } = end
+    else {
+        panic!("one item per page, got {end:?}");
+    };
+    let (rest, _) = read(|visit| {
+        history.print_gaps(
+            FlowWindow {
+                from_ms: resume_from_ms,
+                until_ms: 1_000,
+                max_items: 1,
+                skip,
+            },
+            visit,
+        )
+    });
+    assert_eq!(rest.iter().map(span).collect::<Vec<_>>(), [(450, None)]);
+    let (none, _) = read(|visit| history.print_gaps(window(300, 351, 10), visit));
+    assert!(none.is_empty(), "the first gap begins at the window's end");
+}

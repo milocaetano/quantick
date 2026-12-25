@@ -2,10 +2,13 @@
 
 use std::path::PathBuf;
 
+use quantick_control_wire::command::Invoke;
+use quantick_engine::BarKind;
 use quantick_replay::recorder::{self, DealRecorder};
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::config::AppConfig;
+use quantick_ui_model::bar_switch::BarSwitchRequest;
 use quantick_workspace::arrangement::Arrangement;
 
 use crate::operator_home::operator_paths;
@@ -50,3 +53,19 @@ pub fn set_default<S: TabShell>(
         tab.core.deal_recorder.set_default(on);
     }
 }
+
+/// The call *Show as trades* makes: the active tab's focused pane on the
+/// `trades` rule its selector retained.
+pub fn show_as_trades<S: TabShell>(tabs: &Arrangement<Tab<S>>) -> Invoke {
+    let tab = &tabs[tabs.active_index()];
+    BarSwitchRequest {
+        tab: tabs.active_id(),
+        side: tab.focused_side(),
+        config: *tab.focused_pane().spec.retained(BarKind::Trades),
+    }
+    .call()
+}
+
+#[cfg(test)]
+#[path = "deal_recording_tests.rs"]
+mod deal_recording_tests;

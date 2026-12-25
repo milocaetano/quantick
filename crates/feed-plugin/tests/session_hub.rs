@@ -7,9 +7,9 @@ use std::time::Duration;
 use quantick_engine::Side;
 use quantick_feed_plugin::{
     BOOK_EVENT_CHANNEL_CAPACITY, HostToPluginMsg, MAX_LINE_BYTES, PLUGIN_PROTOCOL_VERSION_V1,
-    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginDataMode,
-    PluginHostPlaceholder, PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg,
-    PluginTradeSide, PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
+    PluginBookLevelWire, PluginCandleWire, PluginCapabilitiesWire, PluginHostPlaceholder,
+    PluginNotice, PluginNoticeLevel, PluginSessionHub, PluginToHostMsg, PluginTradeSide,
+    PluginTradeWire, SubscriberCommand, connect_accepted_stream, encode_host_line,
     generate_secret_hex, parse_plugin_line,
 };
 use quantick_orderbook::{DepthEvent, DepthStatus, OrderBook};
@@ -20,6 +20,9 @@ use tokio::io::{AsyncBufReadExt as _, AsyncWriteExt as _, BufReader};
 use tokio::net::tcp::{OwnedReadHalf, OwnedWriteHalf};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
+
+#[path = "support/hello.rs"]
+mod hello;
 
 struct FakePluginPeer {
     reader: BufReader<OwnedReadHalf>,
@@ -83,16 +86,8 @@ async fn start_authenticated_hub(
     let secret_clone = secret.clone();
     let peer_task = tokio::spawn(async move {
         let mut peer = FakePluginPeer::connect(port).await;
-        peer.send(&PluginToHostMsg::Hello {
-            protocol: PLUGIN_PROTOCOL_VERSION_V1,
-            plugin_id: plugin_id_owned,
-            version: "0.1.0".to_string(),
-            secret: secret_clone,
-            data_mode: PluginDataMode::Realtime,
-            capabilities: caps,
-            execution: None,
-        })
-        .await;
+        peer.send(&hello::hello(&plugin_id_owned, secret_clone, caps))
+            .await;
         peer
     });
 
@@ -157,16 +152,11 @@ async fn handshake_rejects_wrong_secret_and_wrong_protocol() {
         let sent_secret = sent_secret.to_string();
         let peer_task = tokio::spawn(async move {
             let mut peer = FakePluginPeer::connect(port).await;
-            peer.send(&PluginToHostMsg::Hello {
-                protocol,
-                plugin_id: sent_id,
-                version: "0.1.0".to_string(),
-                secret: sent_secret,
-                data_mode: PluginDataMode::Realtime,
-                capabilities: PluginCapabilitiesWire::default(),
-                execution: None,
-            })
-            .await;
+            let mut hello = hello::hello(&sent_id, sent_secret, PluginCapabilitiesWire::default());
+            if let PluginToHostMsg::Hello { protocol: sent, .. } = &mut hello {
+                *sent = protocol;
+            }
+            peer.send(&hello).await;
         });
 
         let (stream, _) = listener.accept().await.expect("accept");
@@ -1004,6 +994,118 @@ async fn second_book_subscriber_receives_replayed_snapshot_and_applies_subsequen
         }
     );
     assert_eq!(peer.recv().await, HostToPluginMsg::Shutdown);
+}
+
+/// One tab restarts its book on a session two tabs share: it gets the kept book
+/// at once, the plugin hears nothing, and the other tab's book and both tapes
+/// go on.
+#[tokio::test]
+async fn a_book_restart_reaches_only_the_tab_that_asked() {
+    let (hub, mut peer) = start_authenticated_hub(
+        "cedro-crystal",
+        PluginCapabilitiesWire {
+            book_capture: true,
+            ..PluginCapabilitiesWire::default()
+        },
+    )
+    .await;
+    let mut tabs = [
+        hub.subscribe("WINFUT", None).expect("the restarting tab"),
+        hub.subscribe("WINFUT", None).expect("the other tab"),
+    ];
+    let _ = peer.recv().await; // SubscribeTape
+    for (tab, initial_generation) in tabs.iter().zip([1, 5]) {
+        let enable = SubscriberCommand::SetBookCapture {
+            enabled: true,
+            initial_generation,
+        };
+        tab.commands.send(enable).await.expect("enable book");
+    }
+    let _ = peer.recv().await; // SubscribeBook
+    let level = |price: i64| PluginBookLevelWire {
+        price: Decimal::from(price),
+        quantity: Decimal::ONE,
+    };
+    peer.send(&PluginToHostMsg::BookSnapshot {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_000,
+        sequence: Some(10),
+        bids: vec![level(100)],
+        asks: vec![level(105)],
+    })
+    .await;
+    // Connecting, snapshot, synchronized.
+    for tab in &mut tabs {
+        for _ in 0..3 {
+            next_book_event(&mut tab.book_events).await;
+        }
+    }
+
+    let restart = SubscriberCommand::RestartBookCapture {
+        initial_generation: 9,
+    };
+    tabs[0].commands.send(restart).await.expect("restart book");
+    let mut restarted = Vec::new();
+    for _ in 0..3 {
+        restarted.push(next_book_event(&mut tabs[0].book_events).await);
+    }
+    assert!(
+        matches!(
+            &restarted[..],
+            [
+                DepthEvent::Status { generation: 9, status: DepthStatus::Connecting, .. },
+                DepthEvent::Snapshot { generation: 9, snapshot, .. },
+                DepthEvent::Status { generation: 9, status: DepthStatus::Synchronized { .. }, .. },
+            ] if snapshot.last_update_id() == 10
+        ),
+        "{restarted:?}"
+    );
+    peer.assert_no_msg_within(Duration::from_millis(80)).await;
+
+    peer.send(&PluginToHostMsg::BookDelta {
+        symbol: "WINFUT".to_string(),
+        timestamp_ms: 1_100,
+        sequence: Some(11),
+        bids: vec![level(95)],
+        asks: Vec::new(),
+    })
+    .await;
+    peer.send(&PluginToHostMsg::Trade {
+        symbol: "WINFUT".to_string(),
+        trade: PluginTradeWire {
+            timestamp_ms: 1_200,
+            price: Decimal::from(105),
+            quantity: Decimal::ONE,
+            side: PluginTradeSide::Buy,
+            trade_id: None,
+            deal_count: None,
+        },
+    })
+    .await;
+    for (tab, expected) in tabs.iter_mut().zip([9, 5]) {
+        let next = next_book_event(&mut tab.book_events).await;
+        assert!(
+            matches!(&next, DepthEvent::Update { generation, .. } if *generation == expected),
+            "the next change is the next event: {next:?}"
+        );
+        let print = timeout(Duration::from_secs(2), async {
+            loop {
+                match tab.events.recv().await.expect("open") {
+                    FeedEvent::Live(trade) => break trade,
+                    FeedEvent::Continuity(gap) => panic!("a gap: {gap:?}"),
+                    _ => {}
+                }
+            }
+        });
+        assert_eq!(print.await.expect("a print").timestamp_ms, 1_200);
+    }
+}
+
+async fn next_book_event(events: &mut tokio::sync::mpsc::Receiver<DepthEvent>) -> DepthEvent {
+    timeout(Duration::from_secs(2), events.recv())
+        .await
+        .expect("a book event")
+        .expect("open")
 }
 
 #[tokio::test]

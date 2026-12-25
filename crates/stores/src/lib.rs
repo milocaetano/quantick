@@ -44,6 +44,7 @@ pub mod plugins;
 #[cfg(test)]
 mod plugins_tests;
 mod removed_looks;
+pub mod save_effects;
 #[cfg(test)]
 #[path = "lib_tests.rs"]
 mod scratch;

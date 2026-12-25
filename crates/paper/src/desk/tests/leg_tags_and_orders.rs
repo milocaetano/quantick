@@ -18,25 +18,31 @@ fn a_leg_tag_says_what_it_is_and_what_it_is_worth() {
     let stop = Decimal::from(95);
     let pnl = PnlReader::plain().of("WIN$N");
     assert_eq!(
-        leg_tag_text(&paint, stop, false, false, pnl),
+        leg_tag_text(&paint, stop, false, false, pnl, Prices::default()),
         "SL -5 pts × 1"
     );
     assert_eq!(
-        leg_tag_text(&paint, stop, true, false, pnl),
+        leg_tag_text(&paint, stop, true, false, pnl, Prices::default()),
         "SL -5 pts × 1"
     );
+    // Between two ticks the axis chip rounds, so the tag says the price.
+    let between = Decimal::new(975, 1);
     assert_eq!(
-        leg_tag_text(&paint, stop, true, true, pnl),
+        leg_tag_text(&paint, between, false, false, pnl, Prices::default()),
+        "SL @ 97.5 -2.5 pts × 1"
+    );
+    assert_eq!(
+        leg_tag_text(&paint, stop, true, true, pnl, Prices::default()),
         "SL -5 pts × 1 · R:R 2"
     );
     paint.owner = BracketTarget::Order(OrderId(3));
     paint.pending = true;
     assert_eq!(
-        leg_tag_text(&paint, stop, false, false, pnl),
+        leg_tag_text(&paint, stop, false, false, pnl, Prices::default()),
         "#3 SL -5 pts × 1"
     );
     assert_eq!(
-        leg_tag_text(&paint, stop, true, false, pnl),
+        leg_tag_text(&paint, stop, true, false, pnl, Prices::default()),
         "#3 SL -5 pts × 1 · on fill"
     );
 }
@@ -104,6 +110,51 @@ fn a_chart_reprice_moves_the_order_it_names_and_no_other() {
         *other, before[1],
         "the other order is byte for byte as it was"
     );
+}
+
+/// A drag begun beside the plot, on an open price axis's divider, or on the
+/// chrome over a closed one's edge, asks the desk for nothing wherever it goes
+/// and is released: over an order, over its ✕ or on open canvas, with a ticket
+/// armed and with the aim key held.
+#[test]
+fn a_drag_begun_on_a_price_axis_never_places_moves_or_cancels_an_order() {
+    let dir = ScratchDir::new("desk-axis-drag");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    rest_two_limits(&mut desk, &mut account);
+    let resting = account.working_orders();
+    let axis = Some(&LinearAxis as &dyn PriceAxis);
+    let line = LinearAxis.y(95.0);
+    let cross = close_button_rect(600.0, clamp_tag_center(line, 0.0, 400.0)).center();
+    let path = [Point::new(700.0, line), cross, Point::new(300.0, 50.0)];
+    for (from, on_chrome) in [(803.0, false), (795.0, true)] {
+        for (armed, aiming) in [(true, false), (false, true), (true, true)] {
+            desk.armed = armed.then_some(ArmedPlacement {
+                side: Side::Buy,
+                kind: EntryKind::Limit,
+            });
+            let press = ChartFrame {
+                on_chrome,
+                primary_down: true,
+                ..beside_tape(Point::new(from, line), aiming, true)
+            };
+            let moves = path.map(|at| ChartFrame {
+                primary_down: true,
+                ..beside_tape(at, aiming, false)
+            });
+            let releases = path.map(|at| ChartFrame {
+                primary_released: true,
+                ..beside_tape(at, aiming, false)
+            });
+            for frame in [press].iter().chain(&moves).chain(&releases) {
+                let told = desk.handle_input(&account, frame, axis);
+                assert_eq!(told.command, None, "{from} {armed} {aiming}");
+                assert!(!told.owned && desk.gesture.drag == PaperDrag::None);
+            }
+            assert_eq!(desk.armed.is_some(), armed, "the ticket stays as it was");
+        }
+    }
+    assert_eq!(account.working_orders(), resting);
 }
 
 /// On the pane's chrome (the tape chip, the lane divider, a floating
@@ -410,25 +461,29 @@ fn an_expanded_order_tag_carries_its_plate_and_cancel_level() {
         .clone();
     let plate = account.plate_id(first);
     let shown = Decimal::from(96);
+    let plain = Prices::default();
 
-    assert_eq!(order_tag_text(&order, plate, shown, false), "BUY LMT 1");
     assert_eq!(
-        order_tag_text(&order, plate, shown, true),
+        order_tag_text(&order, plate, shown, false, plain),
+        "BUY LMT 1"
+    );
+    assert_eq!(
+        order_tag_text(&order, plate, shown, true, plain),
         format!("#{plate} BUY LMT 1 @ 96")
     );
-    assert_eq!(order_row_text(&order), "LMT 1 @ 95");
+    assert_eq!(order_row_text(&order, plain), "LMT 1 @ 95");
 
     order.cancel_at = Some(Decimal::from(105));
     assert_eq!(
-        order_tag_text(&order, plate, shown, false),
+        order_tag_text(&order, plate, shown, false, plain),
         "BUY LMT 1",
         "the pill stays short"
     );
     assert_eq!(
-        order_tag_text(&order, plate, shown, true),
+        order_tag_text(&order, plate, shown, true, plain),
         format!("#{plate} BUY LMT 1 @ 96 · cancels @ 105")
     );
-    assert_eq!(order_row_text(&order), "LMT 1 @ 95 · cancels @ 105");
+    assert_eq!(order_row_text(&order, plain), "LMT 1 @ 95 · cancels @ 105");
     assert_eq!(
         rung_tag_text(
             Leg::TakeProfit,
@@ -437,6 +492,7 @@ fn an_expanded_order_tag_carries_its_plate_and_cancel_level() {
             Decimal::from(99),
             Decimal::ONE,
             PnlReader::plain().of("DESKX"),
+            plain,
         ),
         "TP 99 · 1 · +4 pts × 1"
     );
@@ -459,7 +515,7 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
             [false, true, true, false],
         ),
     ] {
-        let entries = context_entries(Some(Decimal::from(2)), price, mark);
+        let entries = context_entries(Some(Decimal::from(2)), price, mark, Prices::default());
         let shape: Vec<_> = entries
             .iter()
             .map(|entry| (entry.side, entry.kind))
@@ -479,7 +535,12 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
         }
         assert_eq!(entries[0].label, format!("BUY 2 limit @ {price}"), "{row}");
     }
-    let below = context_entries(Some(Decimal::ONE), Decimal::from(95), mark);
+    let below = context_entries(
+        Some(Decimal::ONE),
+        Decimal::from(95),
+        mark,
+        Prices::default(),
+    );
     assert_eq!(
         below[1].refusal.as_deref(),
         Some(
@@ -493,6 +554,48 @@ fn the_context_menu_entries_rest_only_on_their_side_of_the_market() {
             "a sell limit at or below the market would fill immediately - use a market order, or a stop to sell a breakdown"
         )
     );
-    let no_size = context_entries(None, Decimal::from(95), mark);
+    let no_size = context_entries(None, Decimal::from(95), mark, Prices::default());
     assert_eq!(no_size[3].label, "SELL ? stop @ 95", "no size reads `?`");
+}
+
+/// A closed price axis hands the desk a plot that ends short of the price tags
+/// inside it. The ✕ is found where the tag moved to and nowhere else; with the
+/// axis open the band is the candles' own, to the pixel.
+#[test]
+fn a_shortened_plot_moves_the_tags_and_their_cancel_with_it() {
+    let candles = beside_tape(Point::default(), false, false).chart;
+    assert_eq!(tag_band(candles, chart()), candles, "open, beside the tape");
+    assert_eq!(tag_band(chart(), chart()), chart(), "open, no tape");
+    let band = Bounds::from_min_max(Point::new(0.0, 0.0), Point::new(740.0, 400.0));
+    assert_eq!(
+        tag_band(band, chart()),
+        band,
+        "the desk keeps the host's band"
+    );
+
+    let dir = ScratchDir::new("desk-shortened-plot");
+    let mut account = marked_account(&dir);
+    let mut desk = Desk::default();
+    let (first, _) = rest_two_limits(&mut desk, &mut account);
+    let y = clamp_tag_center(LinearAxis.y(95.0), 0.0, 400.0);
+    let mut press = |right: f32, on_chrome: bool| {
+        let at = close_button_rect(right, y).center();
+        let pressed = ChartFrame {
+            chart: band,
+            on_chrome,
+            ..frame(at, false, true)
+        };
+        let command = (desk.handle_input(&account, &pressed, Some(&LinearAxis))).command;
+        let off = ChartFrame {
+            chart: band,
+            primary_released: true,
+            ..frame(Point::new(at.x, 390.0), false, false)
+        };
+        desk.handle_input(&account, &off, Some(&LinearAxis));
+        command
+    };
+    assert_eq!(press(740.0, false), Some(ChartCommand::CancelOrder(first)));
+    assert_eq!(press(800.0, false), None, "where the price tags stand now");
+    // The scaling band of a closed axis is the pane's chrome.
+    assert_eq!(press(740.0, true), None, "and chrome cancels nothing");
 }

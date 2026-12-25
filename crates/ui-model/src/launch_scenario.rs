@@ -3,7 +3,7 @@
 //! the persisted layout and layer changes precede the saved-layer snapshot.
 use crate::remove_chart::Intent as ChartMenu;
 use quantick_control_wire::{
-    command::Invoke, launch_calls, launch_values as values, orderflow_settings, workspace,
+    command::Invoke, launch_calls, launch_values as values, layers, orderflow_settings, workspace,
 };
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneWindow;
@@ -495,7 +495,8 @@ impl Scenario<'_> {
 /// One switch on the active tab's flow pane, through the layer call.
 fn flow_layer(desk: &mut impl Desk, layer: ChartLayer, visible: bool) {
     let (tab, pane) = desk.flow_address();
-    desk.apply(Op::Call(launch_calls::layer(layer, visible, tab, pane)));
+    let call = layers::layer_call((tab, pane), layer, visible);
+    desk.apply(Op::Call(call));
 }
 
 quantick_operability::declare_hooks![

@@ -497,8 +497,10 @@ fn an_order_line_cut_at_the_seam_covers_the_one_line() {
         clips.sort_by(|a, b| a.left().total_cmp(&b.left()));
         clips.retain(|clip| dashes(*clip).next().is_some());
         clips.dedup();
+        // A last dash that ends on the axis's edge touches the gutter's stretch too.
+        let in_plot = clips.iter().filter(|clip| clip.left() < gutter.left);
         assert_eq!(
-            clips.len(),
+            in_plot.count(),
             stretches,
             "tape {tape}, only {only}: {clips:?}"
         );

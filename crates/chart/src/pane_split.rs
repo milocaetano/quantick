@@ -97,6 +97,9 @@ pub fn side_at(
 pub struct MarkSpan {
     pub clip: FlowRect,
     pub scale: PriceScale,
+    /// The scale under the price tags: the gutter's, or beside a closed axis
+    /// the one of the side they stand in.
+    pub tags: PriceScale,
 }
 
 /// The stretches the price marks are painted in over `canvas`, left to right
@@ -114,6 +117,8 @@ pub fn mark_spans(
     let [trail, tape] = scales;
     let gutter = if tape_only { tape } else { trail };
     let seam = divider.filter(|divider| !tape_only && *divider < axis_x);
+    let inside = seam.is_some() && gutter.inside_tags().is_some();
+    let tags = if inside { tape } else { gutter };
     let [seam, axis] = seam
         .map_or([canvas.right; 2], |seam| [seam, axis_x])
         .map(|x| x.max(canvas.left).min(canvas.right));
@@ -131,6 +136,7 @@ pub fn mark_spans(
             ..canvas
         },
         scale,
+        tags,
     })
 }
 

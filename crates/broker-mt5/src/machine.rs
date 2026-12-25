@@ -19,6 +19,7 @@
 mod apply;
 mod doubt;
 mod exit;
+mod kill;
 mod left;
 mod reread;
 
@@ -30,7 +31,8 @@ use quantick_trading::reconcile::{
 };
 use quantick_trading::{
     Book, Bracket, BracketTarget, CancelReason, CloseAmount, EntryKind, Order, OrderId,
-    OrderIntent, OrderRole, Position, RejectReason, VenueEvent, VenueNotice, VenueRequest,
+    OrderIntent, OrderRole, POSITION_UNKNOWN, Position, RejectReason, VenueEvent, VenueNotice,
+    VenueRequest,
 };
 use rust_decimal::Decimal;
 
@@ -48,6 +50,8 @@ pub const NO_STATE: &str =
 /// The terminal is not logged into any account.
 pub const NO_ACCOUNT: &str =
     "the terminal is not logged into an account - log in at the terminal first";
+/// The terminal is logged in, but its positions or orders could not be read.
+pub const LISTS_UNREAD: &str = "the terminal could not read the account's positions and orders - nothing is sent until it can; if this stays, check the terminal";
 /// The account does not net positions.
 pub const NOT_NETTING: &str = "this account hedges positions (or reports a mode Quantick does not know) - Quantick trades netting accounts only; log into a netting account";
 /// The bridge speaks another protocol version.
@@ -114,6 +118,7 @@ pub struct BrokerConfig {
     pub session_tag: String,
 }
 
+use quantick_trading::broker::HaltedAccount;
 /// Whether the execution channel is up: the venue-neutral state.
 pub use quantick_trading::broker::LinkState;
 
@@ -213,6 +218,9 @@ struct Unanswered {
     sent: Option<i64>,
     /// Asked about again on a new connection: a state may answer it first.
     asked_again: bool,
+    /// The account it was made for, and whether it takes risk off.
+    made_for: Option<HaltedAccount>,
+    exit: bool,
 }
 
 /// The broker venue's state machine. See the module doc.
@@ -302,13 +310,21 @@ struct Reconciling {
     elsewhere: Vec<OwnElsewhere>,
     /// The bridge could not list the account in the last state.
     elsewhere_unknown: bool,
+    /// It names no account because its lists could not be read.
+    lists_unread: bool,
     /// The symbols of the last list the bridge could make.
     listed: BTreeSet<String>,
 }
 
-/// The kill switch as this side holds it.
+/// The kill switch as this side holds it (`kill.rs`).
 #[derive(Debug, Default)]
 struct KillSwitch {
+    /// The accounts it is for, as pressed here or named by the bridge.
+    accounts: Vec<quantick_trading::broker::HaltedAccount>,
+    /// Pressed before any account was seen: it is for the first to log in.
+    first_login: bool,
+    /// The bridge keeps a halt to its accounts.
+    by_account: bool,
     /// The bridge's latch in the last state.
     bridge: bool,
     /// Latched by a halt, a state or a refusal; cleared by a state after an answered resume.
@@ -319,6 +335,8 @@ struct KillSwitch {
     halted_from: u64,
     /// The bridge's answer to the last halt: whether it wrote its halt file.
     durable: Option<bool>,
+    /// The account the bridge sweeps with something still open, and since when.
+    open_since: Option<(quantick_trading::broker::HaltedAccount, i64)>,
 }
 
 /// How long the bridge has said nothing, counted only from times handed in.
@@ -385,6 +403,9 @@ struct DealCursor {
     /// The first logged-in state's deals are history from before this session
     /// and produce no events; after it, every unseen deal is news.
     baselined: bool,
+    /// The first state's own position did not read: what the deals make is
+    /// compared with the broker only from a state that reads on.
+    unbased: bool,
     /// The bridge has pushed a state since it was last told what to watch: a
     /// deal it sent then is not sent again.
     pushed: bool,
@@ -452,6 +473,7 @@ impl BrokerCore {
             return Some(NO_STATE);
         }
         match &self.account {
+            None if self.recon.lists_unread => Some(LISTS_UNREAD),
             None => Some(NO_ACCOUNT),
             Some(account) if !account.margin_mode.nets() => Some(NOT_NETTING),
             Some(_) => self.silence.clock.is_none().then_some(NO_CLOCK),
@@ -465,6 +487,7 @@ impl BrokerCore {
     #[must_use]
     pub fn entry_block(&self) -> Option<&'static str> {
         self.write_block()
+            .or_else(|| self.position_unknown().then_some(POSITION_UNKNOWN))
             .or_else(|| (!self.foreign.is_empty()).then_some(FOREIGN_EXPOSURE))
             .or_else(|| self.deals.reread.is_some().then_some(READING_AGAIN))
             .or_else(|| self.account_unread().then_some(ACCOUNT_UNREAD))
@@ -631,6 +654,9 @@ impl BrokerCore {
     }
 
     fn change_position_stops(&mut self, bracket: Bracket) -> Vec<VenueEvent> {
+        if self.position_unknown() {
+            return Self::blocked(POSITION_UNKNOWN);
+        }
         let (Some(position), Some(ticket)) = (self.book.position_mut(), self.position_ticket)
         else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
@@ -690,6 +716,10 @@ impl BrokerCore {
         if let Some(sentence) = self.write_block() {
             return Self::blocked(sentence);
         }
+        if self.position_unknown() {
+            // It has no size to close by; a flatten needs none.
+            return Self::blocked(POSITION_UNKNOWN);
+        }
         let (Some(open), Some(ticket)) = (self.book.position(), self.position_ticket) else {
             return vec![VenueEvent::Rejected(RejectReason::NoPosition)];
         };
@@ -700,7 +730,7 @@ impl BrokerCore {
             || self
                 .unsettled()
                 .any(|sent| !sent.close || sent.side != side);
-        let waits = self.exit_waits() && !self.kill.latched;
+        let waits = self.exit_waits() && !self.sweeps_here();
         if waits || (amount == CloseAmount::All && others) {
             return self.exit_in_parts();
         }
@@ -736,10 +766,7 @@ impl BrokerCore {
             self.exit_takes_orders();
             return events;
         }
-        if self.book.position().is_some() {
-            return self.close(CloseAmount::All);
-        }
-        self.say_if_changing()
+        self.close_whatever_is_open()
     }
 
     /// Latch the kill switch here at once and ask the bridge to latch its own. The bridge
@@ -747,22 +774,21 @@ impl BrokerCore {
     /// side; a link that is down is asked when it is back.
     pub fn halt(&mut self) -> Vec<VenueEvent> {
         self.kill.latched = true;
-        self.kill.resume_answered = false;
+        if std::mem::take(&mut self.kill.resume_answered) {
+            // Cleared, only no state said so yet: those accounts are not meant.
+            self.kill.accounts.clear();
+            self.kill.first_login = false;
+        }
         self.kill.halted_from = self.next_request;
+        match self.known_account.as_ref().map(kill::name_of) {
+            Some(on_screen) => self.halt_covers(on_screen),
+            None => self.kill.first_login = true,
+        }
         self.doubt_exit(); // the sweep changes the position too
         if self.link == LinkState::Up {
             self.ask_halt_again();
         }
         Vec::new()
-    }
-
-    /// Ask the bridge to halt while latched and no resume is answered: on a halt and on
-    /// every return of the link, as a bridge that missed it holds no latch. A repeated
-    /// halt is the fail-safe side: at worst the bridge sweeps again.
-    pub(super) fn ask_halt_again(&mut self) {
-        if self.kill.latched && !self.kill.resume_answered && !self.incompatible {
-            self.queue(Pending::Halt, &Request::Halt);
-        }
     }
 
     /// Ask the bridge to clear its kill switch. This side stays latched
@@ -791,7 +817,7 @@ impl BrokerCore {
     fn left_open(&self) -> VenueEvent {
         VenueEvent::Notice(VenueNotice::ResetLeftOpen {
             working: self.working.len(),
-            position: self.book.position().is_some(),
+            position: self.may_be_open(),
         })
     }
 
@@ -855,6 +881,7 @@ impl BrokerCore {
     /// expired (see [`Self::expiry`]).
     pub fn on_clock(&mut self, now_ms: i64) -> Vec<VenueEvent> {
         self.silence.clock = Some(now_ms);
+        self.note_unclosed(now_ms);
         if self.link != LinkState::Up {
             self.silence.alive_at = None;
             return Vec::new();
@@ -917,7 +944,32 @@ impl BrokerCore {
         number.strip_prefix('-')?.parse().ok()
     }
 
+    /// Whether a refusal of `request` leaves a position the trader believes
+    /// closed or protected. A new or changed order does when it is against what
+    /// is open, and when that cannot be told: the position not read, or an order
+    /// on its way that this one would be against.
+    fn is_exit(&self, pending: &Pending, request: &Request) -> bool {
+        let side = match (pending, request) {
+            // Its stop protects what it filled.
+            (Pending::Modify { previous, .. }, Request::Modify { order, sl, .. })
+                if *sl != previous.bracket.stop_loss() && self.recon.filled.contains_key(order) =>
+            {
+                return true;
+            }
+            (Pending::Modify { previous, .. }, _) => previous.side,
+            (_, Request::Submit { side, .. }) => *side,
+            _ => return true,
+        };
+        let against = |of: Side| of != side;
+        self.torn
+            || self.position_unknown()
+            || (self.book.position()).is_some_and(|open| against(open.side))
+            || (self.unsettled()).any(|sent| !sent.close && against(sent.side))
+    }
+
     fn queue(&mut self, pending: Pending, request: &Request) {
+        let made_for = self.known_account.as_ref().map(kill::name_of);
+        let exit = self.is_exit(&pending, request);
         let number = self.next_request;
         self.next_request = self.next_request.saturating_add(1);
         let id = self.request_id(number);
@@ -927,6 +979,8 @@ impl BrokerCore {
                 magic: self.config.magic,
                 deviation_points: self.config.deviation_points,
                 expires_ms: self.expiry(),
+                account: made_for.as_ref(),
+                exit,
             },
         );
         self.outbox.push(line.clone());
@@ -936,6 +990,8 @@ impl BrokerCore {
             line,
             sent,
             asked_again: false,
+            made_for,
+            exit,
         };
         self.requests.insert(number, request);
     }
@@ -966,6 +1022,17 @@ impl BrokerCore {
     #[must_use]
     pub fn mark_timestamp_ms(&self) -> Option<i64> {
         self.mark.price.map(|_| self.mark.ms)
+    }
+
+    /// Whether the last state listed an own position that did not read: its
+    /// ticket is known and nothing else of it.
+    #[must_use]
+    pub fn position_unknown(&self) -> bool {
+        self.position_ticket.is_some() && self.book.position().is_none()
+    }
+
+    fn may_be_open(&self) -> bool {
+        self.book.position().is_some() || self.position_unknown()
     }
 
     /// The position and the round trips booked from the broker's deals.
@@ -1083,6 +1150,8 @@ impl BrokerCore {
             confirmed: self.kill.bridge,
             durable: self.kill.durable,
             own_elsewhere_unknown: self.recon.elsewhere_unknown,
+            accounts: self.kill.accounts.clone(),
+            note: self.halt_note(),
         }
     }
 

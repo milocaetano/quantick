@@ -26,6 +26,8 @@ quantick-control = { path = "../control" }
 # The launch scenario declares its hooks with the registry's one type.
 quantick-operability = { path = "../operability" }
 quantick-strategy = { path = "../strategy" }
+# What each part of an open script is, for its colours.
+quantick-script-lint = { path = "../script-lint" }
 quantick-indicators = { path = "../indicators" }
 quantick-drawings = { path = "../drawings" }
 quantick-appearance = { path = "../appearance" }

@@ -633,12 +633,185 @@ def test_every_refusal_before_order_send_reads_as_quantick_knows_it():
                 if name in case["terminal"]:
                     setattr(broker, name, case["terminal"][name])
             if case["terminal"].get("held"):
-                broker.positions = [position()]
-            reply = session(broker).answer(case["request"])
+                broker.positions = [position(sl=case["terminal"].get("stop", 0.0))]
+            if "account" in case["terminal"]:
+                broker.account = logged_in(case["terminal"]["account"])
+            if case["terminal"].get("working"):
+                broker.orders = [ns(ticket=601, symbol=SYMBOL, type=2, type_time=0, time_expiration=0, price_open=124900.0, sl=0.0)]
+            s = session(broker)
+            # An app that is not told of the halt gets no code beside the text.
+            s.kill.latched = case["terminal"].get("halted") is True
+            if case["terminal"].get("closing"):
+                s.kill.accounts = [HOME]
+                s.kill.sweep(broker)
+                broker.sent.clear()
+                s.kill.accounts = []
+            reply = s.answer(case["request"])
+            check("no code of the kill switch", reply.get("code") != "kill.halted", reply)
             check(case["error"], reply["retcode"] is None and reply.get("error") == case["error"], reply)
             check("the terminal saw nothing", broker.sent == [], broker.sent)
     finally:
         exe.now_ms = clock
+
+
+HOME = {"login": 1234567, "server": "Broker-DEMO"}
+AWAY = {"login": 7, "server": "Broker-DEMO"}
+OTHER_SERVER = {"login": 1234567, "server": "Broker-REAL"}
+
+
+def logged_in(account):
+    """What the terminal says while `account` is in, `None` for no answer."""
+    return account and ns(**account)
+
+
+def on_account(account=HOME, **extra) -> list[dict]:
+    """One of each request that names its account."""
+    named = {"account": account, **extra}
+    return [
+        submit("market", **named),
+        {"type": "cancel", "id": "a-1", "order": 601, **named},
+        {"type": "modify", "id": "a-2", "order": 601, "price": "124850", **named},
+        {"type": "sltp", "id": "a-3", "symbol": SYMBOL, "position": 77, "sl": "124800", "magic": MAGIC, **named},
+        {"type": "close", "id": "a-4", "position": 77, "volume": "1", "deviation": 10, "magic": MAGIC, **named},
+    ]
+
+
+def ask(request: dict, seen: list) -> tuple[FakeBroker, dict, int]:
+    """Answer `request` while the terminal names `seen`, one look each and the
+    last for good: the broker, the reply and the looks taken."""
+    broker = FakeBroker()
+    broker.positions = [position()]
+    broker.orders = [ns(ticket=601, symbol=SYMBOL, type=2, type_time=0, time_expiration=0)]
+    looks = []
+
+    def account_info():
+        looks.append(1)
+        return logged_in(seen[min(len(looks), len(seen)) - 1])
+
+    broker.account_info = account_info
+    wait, exe.ACCOUNT_LOOK_S = exe.ACCOUNT_LOOK_S, 0.0
+    try:
+        return broker, session(broker).answer(request), len(looks)
+    finally:
+        exe.ACCOUNT_LOOK_S = wait
+
+
+def refused(what: str, broker: FakeBroker, reply: dict, code: str, here) -> None:
+    check(f"{what}: nothing was sent", broker.sent == [], broker.sent)
+    check(f"{what}: refused as such", (reply["retcode"], reply["code"], reply["logged_in"]) == (None, code, here), reply)
+    check(f"{what}: says so", reply["error"].startswith("not executed: "), reply)
+
+
+def test_a_request_goes_only_to_the_account_it_names():
+    for request in on_account():
+        kind = request["type"]
+        broker, reply, _ = ask(request, [HOME])
+        check(f"{kind}: sent once on its own account", len(broker.sent) == 1 and reply["retcode"] == 10009, reply)
+        for here in (AWAY, OTHER_SERVER):
+            broker, reply, looks = ask(request, [here])
+            refused(f"{kind} on {here}", broker, reply, "account.other", here)
+            check(f"{kind}: known at the first look", looks == 1, looks)
+            both = all(f"{a['login']} at {a['server']}" in reply["error"] for a in (HOME, here))
+            check(f"{kind}: names both accounts", both, reply)
+
+
+def test_a_login_change_while_the_request_is_built_sends_nothing():
+    for request in on_account():
+        for here, code in ((AWAY, "account.other"), (None, "account.unread")):
+            broker, reply, _ = ask(request, [HOME, here])
+            refused(f"{request['type']}, then {here}", broker, reply, code, here)
+
+
+def test_only_an_exit_looks_again_for_an_account_that_cannot_be_read():
+    for request in on_account(exit=True):
+        kind = request["type"]
+        broker, reply, looks = ask(request, [None, None, HOME])
+        check(f"{kind}: sent once when it reads", len(broker.sent) == 1 and reply["retcode"] == 10009, reply)
+        broker, reply, looks = ask(request, [None])
+        refused(f"{kind} unread", broker, reply, "account.unread", None)
+        check(f"{kind}: three looks and no more", looks == 3, looks)
+        broker, reply, _ = ask(request, [None, AWAY])
+        refused(f"{kind}, another at the second look", broker, reply, "account.other", AWAY)
+    for request in on_account():
+        broker, reply, looks = ask(request, [None, HOME])
+        refused(f"{request['type']} at once", broker, reply, "account.unread", None)
+        check("one look", looks == 1, looks)
+
+
+def test_a_close_that_waited_for_the_account_is_sized_again():
+    """A stop fills while the look before the send waits: the close may not open."""
+    for left, volumes in ((0.0, []), (1.0, [1.0]), (2.0, [2.0])):
+        broker = FakeBroker()
+        broker.positions = [position(volume=2.0)]
+        looks = []
+
+        def account_info():
+            looks.append(1)
+            if len(looks) != 3:
+                return logged_in(HOME)
+            broker.positions = [position(volume=left)] if left else []
+            return None
+
+        broker.account_info = account_info
+        wait, exe.ACCOUNT_LOOK_S = exe.ACCOUNT_LOOK_S, 0.0
+        close = dict(on_account(exit=True)[4], volume="2")
+        reply = session(broker).answer(close)
+        exe.ACCOUNT_LOOK_S = wait
+        check(f"{left} left: what is sent", [sent["volume"] for sent in broker.sent] == volumes, broker.sent)
+        if not left:
+            check("says it is not open", "is not open" in reply["error"], reply)
+
+
+def test_an_exit_that_expired_while_it_looked_is_not_sent():
+    clock, exe.now_ms = exe.now_ms, lambda: 1_000
+    try:
+        broker = FakeBroker()
+        broker.positions = [position()]
+        looks = []
+
+        def account_info():
+            looks.append(1)
+            exe.now_ms = lambda: 1_000 + 100 * len(looks)
+            return logged_in(HOME if len(looks) != 3 else None)
+
+        broker.account_info = account_info
+        wait, exe.ACCOUNT_LOOK_S = exe.ACCOUNT_LOOK_S, 0.0
+        close = dict(on_account(exit=True)[4], expires_ms=1_250)
+        reply = session(broker).answer(close)
+        exe.ACCOUNT_LOOK_S = wait
+        check("nothing was sent", broker.sent == [], broker.sent)
+        check("said to have expired", reply["error"].startswith("expired "), reply)
+    finally:
+        exe.now_ms = clock
+
+
+def test_an_app_that_names_no_account_is_served_as_before_and_a_null_one_is_refused():
+    for request in on_account():
+        old = {key: value for key, value in request.items() if key != "account"}
+        for here in (HOME, AWAY, None):
+            broker, _, looks = ask(old, [here])
+            # A close is remembered for the kill switch: that look refuses nothing.
+            check(f"{old['type']}: sent as before", len(broker.sent) == 1 and looks == (old["type"] == "close"), broker.sent)
+        for account in (None, {}, "1234567", dict(HOME, login="1234567")):
+            broker, reply, _ = ask(dict(request, account=account), [HOME])
+            refused(f"{request['type']} for {account}", broker, reply, "account.other", HOME)
+
+
+def test_each_request_of_a_flatten_answers_for_itself_alone():
+    """A flatten is a cancel per order and a close, a request each: a login
+    change between them refuses those not sent and changes no earlier answer."""
+    broker = FakeBroker()
+    broker.positions = [position()]
+    s = session(broker)
+    requests = [dict(r, exit=True) for r in on_account()]
+    first = s.answer(requests[1])
+    broker.account = logged_in(AWAY)
+    rest = [s.answer(request) for request in requests[2:]]
+    check("the cancel went", first["retcode"] == 10009 and len(broker.sent) == 1, first)
+    check("the rest did not", [r["code"] for r in rest] == ["account.other"] * 3, rest)
+    broker.account = logged_in(HOME)
+    again = s.answer(dict(requests[4], replay_only=True))
+    check("a refusal stays one when asked again", again["code"] == "account.other" and len(broker.sent) == 1, again)
 
 
 def test_an_order_and_a_deal_carry_the_comment_of_the_request_that_placed_them():
@@ -651,6 +824,25 @@ def test_an_order_and_a_deal_carry_the_comment_of_the_request_that_placed_them()
     state = session(broker).build_state()
     check("the orders' comments", [o["comment"] for o in state["orders"]] == ["q1-7", ""], state["orders"])
     check("the deal's comment", [d["comment"] for d in state["deals"]] == ["q1-6"], state["deals"])
+
+
+def test_a_list_that_failed_is_never_sent_as_an_empty_one():
+    for failed in ("positions_get", "orders_get"):
+        broker = FakeBroker()
+        broker.positions = [position(ticket=77)]
+        broker.deals = [
+            ns(ticket=901, order=501, position_id=77, symbol=SYMBOL, type=0, entry=0, reason=3, volume=2.0, price=125000.0, magic=MAGIC, time_msc=5_000)
+        ]
+        s = session(broker)
+        setattr(broker, failed, lambda **_: None)
+        state = s.build_state()
+        check(f"{failed}: no account, so not read as flat", state["account"] is None and state["own_elsewhere_unknown"], state)
+        check(f"{failed}: and why", state["lists_unread"] is True, state)
+        check(f"{failed}: nothing listed", (state["positions"], state["orders"], state["deals"], state["closed_orders"]) == ([], [], [], []), state)
+        delattr(broker, failed)
+        state = s.build_state()
+        check(f"{failed}: read again, all of it", [p["ticket"] for p in state["positions"]] == [77] and state["account"] is not None, state)
+        check(f"{failed}: its deal was not lost", [d["ticket"] for d in state["deals"]] == [901], state["deals"])
 
 
 if __name__ == "__main__":

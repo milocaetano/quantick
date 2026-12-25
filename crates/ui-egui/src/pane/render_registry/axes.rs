@@ -168,7 +168,7 @@ pub(in crate::pane) struct TimeStripPass<'a> {
     pub chip: Option<quantick_chart::price_tag::TimeChip>,
     pub style: &'a ChartStyle,
     pub tz: TzOffset,
-    pub candles_right: Option<f32>,
+    pub candles_right: f32,
     pub viewport: &'a crate::viewport::Viewport,
     pub series: quantick_drawings::gesture::PaneSeriesRead<'a>,
 }
@@ -187,13 +187,11 @@ impl TimeStripPass<'_> {
         let measure = FontMeasure(self.painter.ctx(), &palette);
         let size = scene::time_label_size(&palette.resolved);
         let width_of = |text: &str| measure.measure(text, FontRole::ChartAxis, size)[0];
-        let (history_strip, _) = split_time_strip(self.strip, self.candles_right);
+        let (history_strip, _) = split_time_strip(self.strip, Some(self.candles_right));
         let bars: Vec<BarAt> = (self.start..self.end)
             .filter_map(|slot| {
                 let bar = self.series.closed_bar(slot)?;
-                let x = self
-                    .viewport
-                    .x_center(slot, history_strip.right(), self.total);
+                let x = self.viewport.x_center(slot, self.candles_right, self.total);
                 Some(BarAt {
                     slot,
                     x,

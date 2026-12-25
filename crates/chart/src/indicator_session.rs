@@ -2,12 +2,14 @@
 //! The caller owns admission, transport, clocks and persistence. Effects run
 //! synchronously at the original transitions, without buffering output history.
 mod batch;
+mod flow_join;
 mod protocol;
 mod publication;
 mod session;
 mod source;
 mod worker;
 pub use batch::{Applying, Publishing};
+pub use flow_join::{BookJoin, FlowJoin};
 pub use protocol::{IndicatorCommand, IndicatorEvent, SlotId, fold_parked, unloaded_script_events};
 pub use session::IndicatorSession;
 pub use source::IndicatorSource;

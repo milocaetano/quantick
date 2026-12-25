@@ -203,6 +203,29 @@ fn a_price_mark_stands_on_the_scale_of_the_side_it_crosses() {
     }
 }
 
+/// The price tags stand on the gutter's scale, or beside a closed axis on the
+/// scale of the side they stand in: the tape while it is shown.
+#[test]
+fn the_price_tags_stand_on_the_side_under_them() {
+    let canvas = CHART.with_right(1090.0);
+    let trail = PriceScale::from_range(90.0, 110.0, CHART.top, CHART.bottom);
+    let tape = PriceScale::from_range(99.0, 103.0, CHART.top, CHART.bottom);
+    for (closed, tape_only, divider, side) in [
+        (false, false, Some(700.0), LaneSide::Trail),
+        (true, false, Some(700.0), LaneSide::Tape),
+        (true, false, None, LaneSide::Trail),
+        (false, true, None, LaneSide::Tape),
+        (true, true, None, LaneSide::Tape),
+    ] {
+        let room = if closed { -60.0 } else { 60.0 };
+        let scales = [trail, tape].map(|scale| scale.with_tag_room(room));
+        let own = scales[side as usize];
+        for span in mark_spans(canvas, 1020.0, tape_only, divider, scales) {
+            assert_eq!(span.tags, own, "closed {closed}, {divider:?}: {side:?}");
+        }
+    }
+}
+
 /// Tape only fits the candles the beside view it returns to would hold, so
 /// both views share one price window; beside, the history pane's own width.
 #[test]

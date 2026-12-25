@@ -40,7 +40,7 @@ pub(crate) struct PaintCtx<'a> {
     /// The pane's surface theme, which every level colour is resolved in.
     pub(crate) theme: &'a ResolvedTheme,
     pub(crate) chart_rect: egui::Rect,
-    /// Right edge of the tag band (`tag_band`: the candles' band, or the
+    /// Right edge of the tag band (`order_tag_band`: the candles' band, or the
     /// whole plot in tape only) — tags anchor inside it.
     pub(crate) tag_right: f32,
     /// Left edge of the price axis — lines run to it, gutter chips sit past
@@ -50,6 +50,7 @@ pub(crate) struct PaintCtx<'a> {
     pub(crate) scale: &'a PriceScale,
     /// The scale of the side the hand is on.
     pub(crate) hand: &'a PriceScale,
+    pub(crate) prices: quantick_paper::format::Prices,
     /// The pointer, `Some` only on the pane that owns paper input.
     pub(crate) pointer: Option<egui::Pos2>,
 }
@@ -101,11 +102,6 @@ pub(super) fn bounds(rect: egui::Rect) -> Bounds {
 /// A desk rectangle, back in the window's type.
 pub(super) fn rect(bounds: Bounds) -> egui::Rect {
     egui::Rect::from_min_max(pos(bounds.min), pos(bounds.max))
-}
-
-/// Where the paper tags and their controls anchor; see `geometry::tag_band`.
-pub(crate) fn tag_band(candles: egui::Rect, plot: egui::Rect) -> egui::Rect {
-    rect(geometry::tag_band(bounds(candles), bounds(plot)))
 }
 
 /// Whether a bracket owner's `SL`/`TP` handles paint this frame; see

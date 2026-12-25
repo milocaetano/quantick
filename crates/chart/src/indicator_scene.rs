@@ -1,5 +1,5 @@
 //! Indicator plots as a paint list: the committed plot columns, a pane's frame
-//! and its axis, and the draw objects, laid out headlessly and handed to the
+//! and its axis, and the script drawings, laid out headlessly and handed to the
 //! window's one scene painter.
 //!
 //! Geometry decisions (which rows are visible, where a NaN breaks a line) are
@@ -18,7 +18,7 @@ use quantick_appearance::scene::ScenePrim;
 use quantick_chart_interaction::viewport::Viewport;
 
 pub use guide::{GUIDE_DASH_PX, GUIDE_GAP_PX, guide_scene};
-pub use objects::objects_scene;
+pub use objects::{ObjectFrame, objects_scene};
 pub use pane::{PaneFrame, pane_scene};
 pub use plots::overlays_scene;
 

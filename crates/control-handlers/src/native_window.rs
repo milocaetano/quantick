@@ -5,7 +5,7 @@ use crate::market_windows::NativeWindowHost;
 use quantick_control::{error::ControlError, registry::RegistryError};
 use quantick_control_host::actions::ActionRegistry;
 use quantick_control_wire::native_window::{WINDOW_STATE, WindowInput, WindowResult};
-use quantick_operability::{Mapping, Source, UiBehaviour};
+use quantick_operability::{Mapping, UiBehaviour};
 
 pub fn register<H: NativeWindowHost + ?Sized, A: JournalAccess>(
     registry: &mut ActionRegistry<H, A>,
@@ -34,15 +34,9 @@ impl<H: NativeWindowHost + ?Sized> Call<H> for WindowInput {
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "layout.window.state.set",
-        title: "Set native window presentation",
-        keys: &[(Source::Authored, "native window buttons and double-click")],
-        mapping: Mapping::Capabilities(&["layout.window.state.set"]),
-    },
-    UiBehaviour {
         id: "window.snap",
         title: "Snap the native window",
-        keys: &[(Source::Authored, "native Windows snapping")],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::UiOnlyByDecision,
             reason: "Windows snapping remains an OS gesture; layout.window.placement.set requests an explicit bounded rectangle and does not invoke shell snapping",
@@ -51,7 +45,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "app.exit",
         title: "Close the application",
-        keys: &[(Source::Authored, "native window close button")],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::Authority,
             reason: "`docs/control-plane/observer-threat-model.md` section 6 refuses starting or \

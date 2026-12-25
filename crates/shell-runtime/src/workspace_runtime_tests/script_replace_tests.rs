@@ -368,6 +368,62 @@ fn a_numeric_edit_that_overtakes_the_reload_keeps_the_other_inputs() {
     assert_eq!(reopened(&mut desk), expected);
 }
 
+/// The panel's idle check of the open script, due from `at` milliseconds
+/// after `epoch`, to its end.
+fn check(host: &mut ScriptEditorHost<'_, TestShell>, epoch: Instant, at: u64) {
+    for after in [at, at + 400] {
+        editor_host::tick(host, epoch, epoch + Duration::from_millis(after));
+    }
+    let started = Instant::now();
+    while host.state.editor().validation_pending() {
+        assert!(
+            started.elapsed() < Duration::from_secs(30),
+            "the check ends"
+        );
+        std::thread::yield_now();
+        if let Some(intent) = editor_host::completion(host.compilation) {
+            editor_host::settle(host, intent);
+        }
+    }
+}
+
+/// A script that declares `strategy()` runs by the editor's own save and the
+/// library's add, which take one; `script.save` would refuse it here.
+#[test]
+fn a_run_of_a_strategy_script_is_never_sent_as_an_indicator() {
+    let mut desk = desk_running();
+    let source = "strategy(\"mine\");\nplot(close[0], \"p\");\n".to_owned();
+    std::fs::write(desk.dir.join("indicators").join("line.js"), &source).unwrap();
+    let (mut state, mut compilation) = (EditorState::default(), None);
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    let id = "line.js".to_owned();
+    editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
+    let run = || EditorIntent::Run {
+        source: source.clone(),
+    };
+    assert_eq!(host.update(run()), [], "its kind is not known yet");
+    check(&mut host, Instant::now(), 0);
+    assert_eq!(host.state.editor().diagnostics, None);
+    assert!(host.state.run_due());
+    let asked = host.update(run());
+    let [Effect::Hand(calls)] = &asked[..] else {
+        panic!("{asked:?}")
+    };
+    let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
+    assert_eq!(ids, ["indicator.library.edit"; 3]);
+
+    // An agent's open of a script that is not there changes nothing here.
+    let id = "gone.js".to_owned();
+    editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap_err();
+    assert_eq!(host.update(run()), asked);
+}
+
 /// The script panel's Run on a script two charts run, with the draft still
 /// being typed and with the idle save already writing it: every chart moves to
 /// it by input name, and the check that ends last leaves them there.
@@ -389,9 +445,11 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
         };
         let (id, source) = ("line.js".to_owned(), REORDERED.to_owned());
         editor_host::apply(&mut host, ScriptEditorAction::Open { id }).unwrap();
+        // Its kind is known once the check of the opened file ends.
+        check(&mut host, epoch, 0);
         editor_host::apply(&mut host, ScriptEditorAction::ReplaceSource { source }).unwrap();
         if idle_save_first {
-            for after in [0, 350] {
+            for after in [1000, 1350] {
                 editor_host::tick(&mut host, epoch, epoch + Duration::from_millis(after));
             }
             assert!(host.compilation.is_some(), "saved, its check not read yet");
@@ -402,7 +460,7 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
             panic!("{asked:?}")
         };
         let ids: Vec<_> = calls.iter().map(|call| call.id).collect();
-        assert_eq!(ids, ["script.save", "indicator.library.edit"]);
+        assert_eq!(ids, ["script.save"]);
         let sent = &calls[0].input;
         let (name, draft) = (sent["name"].as_str(), sent["source"].as_str());
         let replace = sent["replace"].as_bool().unwrap();
@@ -424,17 +482,12 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
             tabs: &mut desk.runtime.tabs,
             store: desk.runtime.workspace.files.layouts_mut(),
         };
-        editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
-        for after in [400, 800] {
-            editor_host::tick(&mut host, epoch, epoch + Duration::from_millis(after));
-        }
-        while host.state.editor().validation_pending() {
-            assert!(epoch.elapsed() < Duration::from_secs(30), "the check ends");
-            std::thread::yield_now();
-            if let Some(intent) = editor_host::completion(host.compilation) {
-                editor_host::settle(&mut host, intent);
-            }
-        }
+        editor_host::settle(&mut host, EditorIntent::Look(None));
+        // The idle save's draft reads as unsaved until its check ends.
+        assert_eq!(host.state.editor().dirty, idle_save_first);
+        assert!(!host.state.editor().saved_elsewhere());
+        check(&mut host, epoch, 1400);
+        assert!(!state.editor().dirty);
         reads(&mut desk);
         assert_eq!(reopened(&mut desk), expected);
         let (editor, scale) = (state.editor(), NumericValue::Int(4));
@@ -443,6 +496,153 @@ fn a_run_from_the_panel_reloads_every_chart_by_name() {
         let (_, values) = edited.expect("the editor knows the version it ran");
         assert_eq!(values, [4, 1000, 7].map(InputValue::Int));
     }
+}
+
+/// Another program writes `source` at `path`, a minute from now.
+fn write_outside(path: &std::path::Path, source: &str) {
+    std::fs::write(path, source).unwrap();
+    let outside = std::fs::File::options().write(true).open(path).unwrap();
+    let later = std::time::SystemTime::now() + Duration::from_secs(60);
+    outside.set_modified(later).unwrap();
+}
+
+/// The file watcher's next look, which reloads what changed.
+fn watch(desk: &mut Desk) {
+    let runtime = &mut desk.runtime;
+    quantick_ui_model::script_reload::reload_changed(
+        &mut runtime.indicators,
+        &mut quantick_ui_model::tab_layout::Tabs(&mut runtime.tabs),
+        runtime.workspace.files.layouts(),
+        Instant::now() + Duration::from_secs(5),
+    );
+}
+
+/// A default changed in the file, outside or in the editor, reaches an input
+/// the trader never set; one they set keeps its value, which the editor reads
+/// at once. A chart reopened reads the same.
+#[test]
+fn a_changed_default_reaches_only_the_inputs_never_set() {
+    for (set, by_editor) in [(false, false), (true, false), (false, true), (true, true)] {
+        let mut desk = desk_running();
+        let (mut state, mut compilation) = (EditorState::default(), None);
+        let source = FIRST.replace("\"Length\", 5", "\"Length\", 17");
+        assert_ne!(source, FIRST);
+        let actions = [
+            ScriptEditorAction::Open {
+                id: "line.js".to_owned(),
+            },
+            ScriptEditorAction::ReplaceSource {
+                source: source.clone(),
+            },
+        ];
+        for side in [FLOW, CONTEXT] {
+            view(&mut desk, 0, side);
+        }
+        for (at, action) in actions
+            .into_iter()
+            .take(1 + usize::from(by_editor))
+            .enumerate()
+        {
+            let mut host = ScriptEditorHost {
+                state: &mut state,
+                compilation: &mut compilation,
+                indicators: &mut desk.runtime.indicators,
+                tabs: &mut desk.runtime.tabs,
+                store: desk.runtime.workspace.files.layouts_mut(),
+            };
+            editor_host::apply(&mut host, action).unwrap();
+            check(&mut host, Instant::now(), 0);
+            if at == 0 && set {
+                commit_on(&mut desk, FLOW, &[4, 2]);
+                let read = focused_editor_pane(&desk.runtime).inspect(state.editor(), &[], 0, 1);
+                assert_eq!(read.numeric_inputs[0].value, NumericValue::Int(4));
+            }
+        }
+        if !by_editor {
+            write_outside(&desk.dir.join("indicators").join("line.js"), &source);
+            watch(&mut desk);
+        }
+        let length = if set { 4 } else { 17 };
+        let expected = [length, 2].map(InputValue::Int);
+        for side in [FLOW, CONTEXT] {
+            assert_eq!(view(&mut desk, 0, side).input_values, expected);
+        }
+        let drawn = drawn(&mut desk, FLOW);
+        assert_eq!(drawn, [20, 40, 60].map(|twice| (twice + length) as f64));
+        assert_eq!(saved_set(&desk)[0].inputs.is_empty(), !set);
+        assert_eq!(reopened(&mut desk), expected);
+    }
+}
+
+/// The editor holds text read before the file changed: neither a Save of it,
+/// unedited, nor the end of its check puts it back over the newer version, and
+/// the input edits it knows are refused until the script is opened again.
+#[test]
+fn an_older_text_in_the_editor_never_replaces_the_newer_file() {
+    let mut desk = desk_running();
+    let path = desk.dir.join("indicators").join("line.js");
+    let (mut state, mut compilation) = (EditorState::default(), None);
+    let open = || ScriptEditorAction::Open {
+        id: "line.js".to_owned(),
+    };
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    editor_host::apply(&mut host, open()).unwrap();
+    write_outside(&path, REORDERED);
+    editor_host::apply(&mut host, ScriptEditorAction::Save).unwrap();
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), REORDERED);
+
+    watch(&mut desk);
+    let newer = [1025.0, 1045.0, 1065.0];
+    assert_eq!(
+        drawn(&mut desk, FLOW),
+        newer,
+        "the watcher still reloads it"
+    );
+    assert_eq!(drawn(&mut desk, CONTEXT), [2405.0, 2605.0]);
+
+    let (revision, opened) = (state.editor().revision, state.editor().document.clone());
+    let engine = crate::scripts::script_runtime();
+    let checked = editor_host::validation(revision, opened.unwrap(), engine);
+    assert_eq!(checked.error, None);
+    let (sender, receiver) = std::sync::mpsc::sync_channel(1);
+    sender.send(checked).unwrap();
+    compilation = Some((revision, receiver));
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    let ended = editor_host::completion(host.compilation).unwrap();
+    editor_host::settle(&mut host, ended);
+    assert_eq!(drawn(&mut desk, FLOW), newer);
+    let (scale, epoch) = (NumericValue::Int(4), Instant::now());
+    let edit = |desk: &Desk, state: &EditorState| {
+        let focused = focused_editor_pane(&desk.runtime);
+        let edited = focused.numeric_input(state.editor(), false, "line.js", "Scale", &scale);
+        edited.map(|(_, values)| values)
+    };
+    let refused = quantick_control_wire::indicator_host::IndicatorRefusal::NotValidated;
+    assert_eq!(edit(&desk, &state), Err(refused));
+
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    editor_host::apply(&mut host, open()).unwrap();
+    check(&mut host, epoch, 0);
+    let values = [4, 1000, 5].map(InputValue::Int);
+    assert_eq!(edit(&desk, &state).unwrap(), values);
 }
 
 /// The settings window is open with `Length` 9 only previewed when an agent
@@ -559,4 +759,57 @@ fn an_overlay_off_the_layout_keeps_its_values_by_name() {
     assert_eq!(input_values(&mut desk), [8, 4].map(InputValue::Int));
     save(&mut desk, REORDERED);
     assert_eq!(input_values(&mut desk), [4, 1000, 8].map(InputValue::Int));
+}
+
+/// One frame's requests settle in order, a refused one between the others.
+#[test]
+fn a_batch_settles_success_and_refusal_before_the_next_request() {
+    let mut desk = desk_running();
+    let (mut state, mut compilation) = (EditorState::default(), None);
+    let mut host = ScriptEditorHost {
+        state: &mut state,
+        compilation: &mut compilation,
+        indicators: &mut desk.runtime.indicators,
+        tabs: &mut desk.runtime.tabs,
+        store: desk.runtime.workspace.files.layouts_mut(),
+    };
+    let (id, new_id) = ("ema.js".to_owned(), "batch.js".to_owned());
+    let replace = |source: &str| ScriptEditorAction::ReplaceSource {
+        source: source.to_owned(),
+    };
+    let actions = vec![
+        ScriptEditorAction::Open { id: id.clone() },
+        replace("plot(low)"),
+        ScriptEditorAction::Copy { id, new_id },
+        replace("plot(high)"),
+        ScriptEditorAction::Save,
+    ];
+    let now = Instant::now();
+    let refusals = host.frame(actions, now, now);
+    let refusals: Vec<_> = refusals.iter().map(ToString::to_string).collect();
+    let read_only = "built-in scripts are read-only; create an editable copy";
+    assert_eq!(refusals, [read_only]);
+    let open = host.state.editor().document.clone().unwrap();
+    assert_eq!(
+        (open.id.as_str(), open.source.as_str()),
+        ("batch.js", "plot(high)")
+    );
+    assert_eq!(host.library().read("batch.js").unwrap(), open);
+    assert!(editor_host::apply(&mut host, ScriptEditorAction::Close).is_err());
+}
+
+/// A version that throws on one chart: the panel's footer reads that chart's
+/// own mark, and a version that runs there clears it.
+#[test]
+fn the_charts_that_kept_the_old_version_are_counted_by_their_marks() {
+    let mut desk = desk_running();
+    for (source, kept) in [(FIRST, 0), (THROWS_ON_CONTEXT, 1), (REORDERED, 0)] {
+        save(&mut desk, source);
+        for side in [FLOW, CONTEXT] {
+            view(&mut desk, 0, side);
+        }
+        let focused = focused_editor_pane(&desk.runtime);
+        assert_eq!(focused.kept_old("line.js"), kept, "{source}");
+        assert_eq!(focused.kept_old("other.js"), 0);
+    }
 }

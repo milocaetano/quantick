@@ -67,6 +67,16 @@ fn the_auto_fit_is_read_without_a_drawn_chart() {
     assert_eq!((range.low.as_str(), range.high.as_str()), ("95.5", "101.5"));
 }
 
+/// The read follows the pane's own axis, open until it is closed.
+#[test]
+fn the_price_axis_reads_open_until_it_is_closed() {
+    let mut tab = tab();
+    let pane = &mut tab.flow_pane;
+    assert_eq!(viewport_snapshot(pane).price_axis_open, Some(true));
+    assert!(pane.price_view.set_axis_open(false));
+    assert_eq!(viewport_snapshot(pane).price_axis_open, Some(false));
+}
+
 /// The chart's width runs to where the candles end, else to its right edge.
 #[test]
 fn the_drawn_chart_is_as_wide_as_its_candles() {

@@ -1,11 +1,9 @@
-//! The position card: the ticket's first block, as a view that decides
-//! nothing.
+//! The position card: the ticket's first block, a view that decides nothing.
 //!
-//! [`PositionCard`] reads a snapshot of the position and the ticket's
-//! offsets and paints them; every press comes back as a [`TradeCommand`] the
-//! ticket sends once the card is drawn. The card never
-//! reaches the account itself, so what it shows and what a press does are
-//! two separate readings a test can hold apart.
+//! [`PositionCard`] paints a snapshot of the position and the ticket's offsets;
+//! every press comes back as a [`TradeCommand`] the ticket sends once the card
+//! is drawn. The card never reaches the account itself, so what it shows and
+//! what a press does are two separate readings a test can hold apart.
 
 use eframe::egui;
 use egui_phosphor::regular as icons;
@@ -17,14 +15,14 @@ use crate::paper_chrome::{
     display_decimal, financial_text, points_color, position_word, trade_action_ink,
 };
 use crate::theme;
-use quantick_paper::desk::ticket::offset_price;
+use quantick_paper::{desk::ticket::offset_price, format::Prices};
 
-/// The snapshot the card paints from: the position, if any, and the few
-/// account and ticket readings its rows need.
+/// What the card paints from: the position, if any, and what its rows need.
 pub(super) struct PositionCard<'a> {
-    /// The chip the card leads with, the HUD's own: `SIM LONG 2`.
+    /// The HUD's own chip: `SIM LONG 2`, empty while flat, or that it is not known.
     pub chip: String,
     pub position: Option<&'a Position>,
+    pub prices: Prices,
     pub mark: Option<Decimal>,
     /// The session's realized points, shown on the flat row.
     pub realized: Decimal,
@@ -43,8 +41,8 @@ pub(super) struct PositionCard<'a> {
 
 impl PositionCard<'_> {
     /// A one-row FLAT card while flat (with the session's realized points),
-    /// the full card while a position is open — identity, brackets with
-    /// their P&L, the R:R read, and the actions.
+    /// with a Flatten while the position is not known, the full card while one
+    /// is open — identity, brackets with their P&L, the R:R read, the actions.
     ///
     /// A bracket edit is returned before the action rows are drawn, exactly
     /// as it was applied before them when the card wrote the account itself;
@@ -54,7 +52,7 @@ impl PositionCard<'_> {
             return self.flat_row(ui);
         };
         let open = self.mark.map(|mark| position.open_points(mark));
-        identity_row(ui, (&self.chip, position), open, self.open_text.as_deref());
+        identity_row(ui, &self, position, open);
         let mut command = self.brackets(ui, position);
         reward_to_risk(ui, position);
         if let Some(action) = actions(ui, &self, position) {
@@ -65,11 +63,14 @@ impl PositionCard<'_> {
 
     fn flat_row(&self, ui: &mut egui::Ui) -> Option<TradeCommand> {
         let palette = theme::get(ui.ctx());
-        ui.label(
-            egui::RichText::new("FLAT")
-                .monospace()
-                .color(palette.text_muted()),
-        );
+        let (word, ink) = match self.chip.as_str() {
+            "" => ("FLAT", palette.text_muted()),
+            unknown => (unknown, palette.warn()),
+        };
+        ui.label(egui::RichText::new(word).monospace().color(ink));
+        if !self.chip.is_empty() && ui.button("Flatten all").clicked() {
+            return Some(TradeCommand::Flatten);
+        }
         ui.label(financial_text(
             &palette,
             &self.realized_text,
@@ -107,7 +108,7 @@ impl PositionCard<'_> {
                 },
             ];
             for leg in legs {
-                if let Some(change) = leg.show(ui, position) {
+                if let Some(change) = leg.show(ui, position, self.prices) {
                     bracket_change = Some(change);
                 }
             }
@@ -127,7 +128,7 @@ struct BracketLeg {
 }
 
 impl BracketLeg {
-    fn show(&self, ui: &mut egui::Ui, position: &Position) -> Option<TradeCommand> {
+    fn show(&self, ui: &mut egui::Ui, position: &Position, prices: Prices) -> Option<TradeCommand> {
         let palette = theme::get(ui.ctx());
         let mut change = None;
         let leg_ink = if self.stop {
@@ -139,7 +140,7 @@ impl BracketLeg {
             ui.label(egui::RichText::new(self.word).color(palette.text_muted()));
             match (&self.level, self.offset) {
                 (Some((level, _)), _) => {
-                    let text = display_decimal(*level);
+                    let text = prices.order(*level);
                     ui.label(egui::RichText::new(text).monospace().color(
                         if palette.resolved.dark {
                             leg_ink
@@ -200,9 +201,9 @@ impl BracketLeg {
 /// Identity: the HUD's own chip, so the two surfaces read as one.
 fn identity_row(
     ui: &mut egui::Ui,
-    (chip, position): (&str, &Position),
+    card: &PositionCard<'_>,
+    position: &Position,
     open: Option<Decimal>,
-    text: Option<&str>,
 ) {
     let palette = theme::get(ui.ctx());
     let color = palette.side_color(position.side);
@@ -213,19 +214,19 @@ fn identity_row(
             .inner_margin(egui::Margin::symmetric(5, 1))
             .show(ui, |ui| {
                 ui.label(
-                    egui::RichText::new(chip)
+                    egui::RichText::new(&card.chip)
                         .color(trade_action_ink(&palette, color))
                         .strong()
                         .small(),
                 );
             });
         ui.label(
-            egui::RichText::new(format!("@ {}", display_decimal(position.avg_price)))
+            egui::RichText::new(format!("@ {}", card.prices.average(position.avg_price)))
                 .monospace()
                 .color(palette.text_primary()),
         );
     });
-    if let (Some(open), Some(text)) = (open, text) {
+    if let Some((open, text)) = open.zip(card.open_text.as_deref()) {
         ui.label(financial_text(
             &palette,
             text,

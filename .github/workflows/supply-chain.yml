@@ -32,7 +32,7 @@ jobs:
         with:
           command: check advisories
 
-  # A pull request only type-checks `fuzz/` (ci.yml, job `ci`); this runs each
+  # A pull request only type-checks `fuzz/` (ci.yml, job `gate`); this runs each
   # target for a bounded time, where a slow run blocks nobody. The matrix lists
   # every `[[bin]]` in fuzz/Cargo.toml, which tools/ci/test_workflow_policy.py
   # checks.

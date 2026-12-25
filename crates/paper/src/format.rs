@@ -6,7 +6,7 @@
 //! Presentation only: nothing here holds state or reads a clock.
 
 use quantick_engine::Side;
-use quantick_engine::display::display_decimal;
+use quantick_engine::display::{DISPLAY_DECIMALS, display_decimal, round_for_display};
 use quantick_trading::{EntryKind, OrderRole};
 use rust_decimal::Decimal;
 
@@ -28,6 +28,8 @@ pub struct PositionSummary {
     /// Whether exits are split into rungs, each its own working stop and
     /// target, besides any whole level above.
     pub laddered: bool,
+    /// The broker's account cannot be read now: this is what it said last.
+    pub last_read: bool,
 }
 
 /// `LONG`/`SHORT` — shared with the HUD so every surface uses one register.
@@ -93,6 +95,61 @@ pub fn order_line_name(order: &quantick_trading::Order) -> String {
     }
 }
 
+/// More decimals than any market's tick has: a price that runs past them came
+/// out of a division.
+const LONGEST_TICK_DECIMALS: u32 = 12;
+
+/// How one market's prices are written, in the decimals of its price axis;
+/// none until the account hears them ([`crate::PaperAccount::prices`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Prices {
+    pub decimals: u32,
+}
+
+impl Prices {
+    /// The price of an order, a stop or a target: no digit is cut, and it is
+    /// filled to the market's decimals. A level set from a position's average
+    /// (a break-even stop) can repeat for ever, and is written as an average.
+    #[must_use]
+    pub fn order(self, price: Decimal) -> String {
+        let price = price.normalize();
+        if price.scale() > LONGEST_TICK_DECIMALS.max(self.decimals) {
+            return self.average(price);
+        }
+        self.filled(price)
+    }
+
+    /// A price on the axis, which is cut for the market's own prices: one
+    /// between two ticks rounds to the market's decimals there, and is written
+    /// in full on its tag.
+    #[must_use]
+    pub fn axis(self, price: Decimal) -> String {
+        self.filled(price.round_dp(self.decimals))
+    }
+
+    fn filled(self, price: Decimal) -> String {
+        let mut price = price.normalize();
+        if price.scale() < self.decimals {
+            price.rescale(self.decimals);
+        }
+        price.to_string()
+    }
+
+    /// A price that was computed, not placed (a position's average, a lock's
+    /// mark). It can run past any tick, so it rounds to the market's decimals,
+    /// or to [`DISPLAY_DECIMALS`] where the market has fewer; a price that
+    /// would erase keeps its first digits.
+    #[must_use]
+    pub fn average(self, price: Decimal) -> String {
+        let rounded = price.round_dp(self.decimals.max(DISPLAY_DECIMALS));
+        self.filled(if rounded.is_zero() {
+            round_for_display(price)
+        } else {
+            rounded
+        })
+    }
+}
+
 /// A working order's in-plot tag. Resting, the pill says what waits there
 /// (`BUY LMT 1`): the price is the gutter chip's, and the plate's number only
 /// matters once the trader means to act on it, so both wait for the open form
@@ -103,6 +160,7 @@ pub fn order_tag_text(
     plate: u64,
     shown: Decimal,
     expanded: bool,
+    prices: Prices,
 ) -> String {
     let name = order_line_name(order);
     if !expanded {
@@ -111,28 +169,28 @@ pub fn order_tag_text(
     format!(
         "#{plate} {name} {} @ {}{}",
         display_decimal(order.quantity),
-        display_decimal(shown),
-        cancels(order),
+        prices.order(shown),
+        cancels(order, prices),
     )
 }
 
 /// A working order's row in the dock: kind, size and price (`LMT 1 @ 95`).
 #[must_use]
-pub fn order_row_text(order: &quantick_trading::Order) -> String {
+pub fn order_row_text(order: &quantick_trading::Order, prices: Prices) -> String {
     format!(
         "{} {} @ {}{}",
         kind_short(order.kind),
         display_decimal(order.quantity),
-        order.price.map_or_else(String::new, display_decimal),
-        cancels(order),
+        (order.price).map_or_else(String::new, |price| prices.order(price)),
+        cancels(order, prices),
     )
 }
 
 /// The self-cancel level an order carries (` · cancels @ 105`), empty without
 /// one: an order that can vanish on its own never does so unannounced.
-fn cancels(order: &quantick_trading::Order) -> String {
+fn cancels(order: &quantick_trading::Order, prices: Prices) -> String {
     order.cancel_at.map_or_else(String::new, |cancel| {
-        format!(" · cancels @ {}", display_decimal(cancel))
+        format!(" · cancels @ {}", prices.order(cancel))
     })
 }
 
@@ -147,12 +205,13 @@ pub fn rung_tag_text(
     shown: Decimal,
     share: Decimal,
     pnl: crate::pnl::SymbolPnl<'_>,
+    prices: Prices,
 ) -> String {
     let points = quantick_trading::signed_points(side, reference, shown, share);
     format!(
         "{} {} · {} · {}",
         leg.word(),
-        display_decimal(shown),
+        prices.order(shown),
         display_decimal(share),
         pnl.reader.compact(pnl.symbol, points, share),
     )
@@ -249,7 +308,7 @@ pub fn entry_drift(entry_y: f32, top: f32, bottom: f32) -> EntryDrift {
 /// The HUD caret row's words, `None` while the entry line is on screen; the
 /// painter leads them with the arrow glyph.
 #[must_use]
-pub fn caret_text(summary: &PositionSummary, drift: EntryDrift) -> Option<String> {
+pub fn caret_text(summary: &PositionSummary, drift: EntryDrift, prices: Prices) -> Option<String> {
     let word = match drift {
         EntryDrift::OnScreen => return None,
         EntryDrift::Above => "above",
@@ -257,7 +316,7 @@ pub fn caret_text(summary: &PositionSummary, drift: EntryDrift) -> Option<String
     };
     Some(format!(
         "entry {} {word} the view",
-        display_decimal(summary.avg_price)
+        prices.average(summary.avg_price)
     ))
 }
 

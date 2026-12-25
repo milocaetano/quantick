@@ -127,6 +127,8 @@ fn revision<P: OpenTabs<Tab: SessionTab> + ?Sized>(app: &P) -> Vec<SessionRevisi
             position: desk
                 .position_summary()
                 .map(|summary| (summary.side.as_str(), summary.quantity, summary.avg_price)),
+            last_read: (desk.position_summary()).is_some_and(|summary| summary.last_read),
+            flat: desk.account().is_flat(),
             working_orders: desk
                 .working_orders()
                 .iter()
@@ -146,6 +148,9 @@ struct SessionRevisionKey {
     symbol: String,
     replay: Option<ReplayRevisionKey>,
     position: Option<(&'static str, rust_decimal::Decimal, rust_decimal::Decimal)>,
+    last_read: bool,
+    /// With no position: flat, or one the broker lists and did not read.
+    flat: bool,
     working_orders: Vec<OrderRevisionKey>,
     closed_trades: usize,
     selected_trade_row: Option<usize>,
@@ -331,6 +336,7 @@ fn position_snapshot(summary: PositionSummary) -> PaperPositionSnapshot {
         stop_loss: summary.stop_loss.map(canonical_decimal),
         take_profit: summary.take_profit.map(canonical_decimal),
         laddered: summary.laddered,
+        last_read: summary.last_read,
     }
 }
 

@@ -15,10 +15,11 @@ pub(in crate::pane) struct PaperPass<'a> {
     pub gutter: egui::Rect,
     pub scale: PriceScale,
     pub hand_scale: PriceScale,
-    pub axis_scale: PriceScale,
+    pub tag_scale: PriceScale,
     pub reserved_chip_y: Option<f32>,
     pub pointer: Option<egui::Pos2>,
     pub takes_input: bool,
+    pub chip_rows: &'a mut Vec<f32>,
 }
 pub(in crate::pane) struct TradesPass<'a> {
     pub painter: &'a egui::Painter,
@@ -34,7 +35,7 @@ fn paper(p: &mut PaperPass<'_>) {
     } else {
         None
     };
-    p.paper.draw_layer(
+    let rows = p.paper.draw_layer(
         p.painter,
         p.rect,
         p.tag_right,
@@ -44,12 +45,13 @@ fn paper(p: &mut PaperPass<'_>) {
         pointer,
         p.takes_input,
     );
+    p.chip_rows.extend(rows);
     let palette = crate::theme::get(p.painter.ctx());
     let frame = quantick_session::paper::MarkFrame {
         chart: crate::drawings::px_rect(p.rect),
         gutter: crate::drawings::px_rect(p.gutter),
         scale: &p.scale,
-        axis: &p.axis_scale,
+        axis: &p.tag_scale,
         pointer: p.painter.ctx().pointer_hover_pos().map(crate::drawings::px),
         dark: palette.resolved.dark,
     };

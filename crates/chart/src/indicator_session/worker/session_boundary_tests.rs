@@ -173,7 +173,8 @@ fn a_middle_flush_waits_for_later_inputs_while_a_probe_answers_before_publicatio
         &events[1],
         IndicatorEvent::Preview { frame: Some(_), .. }
     ));
-    assert_eq!(events.len(), 2);
+    assert!(matches!(&events[2], IndicatorEvent::Objects { .. }));
+    assert_eq!(events.len(), 3);
     assert_eq!(worker.progress().counts.retired, 8);
     drop(worker);
     thread.join().expect("worker closes normally");

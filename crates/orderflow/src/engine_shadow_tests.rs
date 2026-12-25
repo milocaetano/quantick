@@ -44,7 +44,9 @@ impl BookEngine {
     /// The frame and held tape a fresh engine builds for `request`: this
     /// engine's history, settings, symbol and view, how finely it drew the
     /// tape's chunks before, which it keeps, and no cache. `seal`
-    /// first, when given, seals the bars a block of this engine keeps.
+    /// first, when given, seals the bars a block of this engine keeps. Heat
+    /// drawn from book evicted since is handed over: only the engine that
+    /// read it can draw it (`projection/heat_blocks/growing.rs`).
     fn shadow(
         &self,
         seal: Option<&ProjectionRequest>,
@@ -60,6 +62,7 @@ impl BookEngine {
         let drawn = &self.view.lane_fold.tiles;
         fresh.view.lane_fold.tiles.keep_lengths_of(drawn);
         fresh.settled_cache.rows = self.settled_cache.rows;
+        fresh.settled_cache.blocks = self.settled_cache.blocks.evicted(&self.history);
         fresh.view.reads_beside =
             (self.view.held.as_ref()).is_some_and(|held| held.shown().reads_beside());
         if let Some(seal) = seal {

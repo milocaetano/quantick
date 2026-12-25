@@ -13,13 +13,12 @@
 use crate::error::SessionError;
 use quantick_backpressure::worker::WorkerThreads;
 use quantick_chart::geometry::PixelRect;
-use quantick_chart::state::{BarConfiguration, BarKind};
+use quantick_chart::state::BarConfiguration;
 use quantick_chart::style::ChartStyle;
 use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::gesture::{PaneIndex, SharedEdit, SharedInteraction};
 use quantick_drawings::{DrawingBand, DrawingId};
 use quantick_engine::DealSample;
-use quantick_engine::bar_registry::BarDefinition;
 use quantick_engine::bar_selection::{
     BarInputAvailability, SelectionCommand, SelectionEffect, SelectionError,
 };
@@ -221,16 +220,6 @@ impl<'a, P: StackPane> PaneStack<'a, P> {
         if let Some(pane) = strategies.existing_mut(core.id) {
             pane.sweep_orphans(|id| core.drawings.index_of(id).is_some());
         }
-    }
-
-    /// The `trades` rule the pane at `index` switches to: the one its
-    /// selector retained, or the registry default where no pane is.
-    #[must_use]
-    pub fn trades_spec(self, index: PaneIndex) -> BarConfiguration {
-        self.pane_at(index).map_or_else(
-            || <&BarDefinition>::from(BarKind::Trades).default_config(),
-            |pane| *pane.core().spec.retained(BarKind::Trades),
-        )
     }
 
     /// Every pane as the session reads it, flow first: the order an
@@ -503,8 +492,8 @@ impl<'a, P: StackPane> PaneStackMut<'a, P> {
 
     /// Select `spec` on the pane at `index` against what the feed offers and
     /// what the pane's readings hold: the rule to recut on, or `None` when no
-    /// pane is there or the series already cuts by it. The toolbar, the REC
-    /// popover and the control plane all select through here.
+    /// pane is there or the series already cuts by it. The toolbar and the
+    /// control plane both select through here.
     ///
     /// # Errors
     /// The selector's refusal: a rule that does not configure, or one whose

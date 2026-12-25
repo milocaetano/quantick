@@ -29,3 +29,42 @@ fn batch_after_recovery_timeout_is_live() {
     let event = classify_trade_batch(vec![trade(1)], &mut recovery_pending);
     assert!(matches!(event, FeedEvent::LiveBatch(trades) if trades.len() == 1));
 }
+
+/// A book restart replaces the book's own task. The trade stream, its link and
+/// a running candle fetch are not touched.
+#[tokio::test]
+async fn a_book_restart_leaves_the_trades_the_link_and_the_candles_alone() {
+    let (tx, mut rx) = mpsc::channel(4);
+    let (book_tx, _book_rx) = mpsc::channel(4);
+    let (notice_tx, mut notices) = mpsc::channel(4);
+    let (ohlcv_tx, _ohlcv_rx) = mpsc::channel(1);
+    let mut feed = HyperliquidLoop {
+        symbol: "BTC".to_owned(),
+        tx,
+        book_tx,
+        notice_tx,
+        book_capture: Some(BookCaptureTask {
+            initial_generation: 1,
+            handle: tokio::spawn(std::future::pending()),
+        }),
+        ohlcv_tx,
+        ohlcv_task: Some(tokio::spawn(std::future::pending())),
+        ever_connected: true,
+        recovery_pending: false,
+    };
+    let restart = FeedCommand::RestartBookCapture {
+        initial_generation: 2,
+    };
+    assert!(feed.on_command(Some(restart)).await.is_continue());
+    let book = feed.book_capture.take().expect("a new book task");
+    // Before its first poll: a test dials no venue.
+    book.handle.abort();
+    assert_eq!(book.initial_generation, 2);
+    assert!(notices.try_recv().is_err(), "the link did not drop");
+    assert!(rx.try_recv().is_err(), "no refill and no gap");
+    let candles = feed.ohlcv_task.take().expect("the candle fetch");
+    assert!(!candles.is_finished());
+    candles.abort();
+    assert!(feed.on_batch(vec![trade(1)]).await.is_continue());
+    assert!(matches!(rx.try_recv(), Ok(FeedEvent::LiveBatch(prints)) if prints.len() == 1));
+}

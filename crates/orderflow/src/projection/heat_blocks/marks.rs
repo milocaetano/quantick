@@ -19,13 +19,12 @@
 //! safety cap and paint order are applied at assembly. Owner: the settled
 //! half's build, through [`HeatBlocks::assemble_marks`].
 
-use crate::cache_epoch::CacheEpoch;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use rust_decimal::Decimal;
 
-use super::{BarKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, sweep};
+use super::{BarKey, ColourKey, HeatAsk, HeatBlock, HeatBlocks, drop_foreign, sweep};
 use crate::HeatmapConfig;
 use crate::grouping::EffectiveGrouping;
 use crate::history::CoverageSegment;
@@ -53,8 +52,9 @@ struct MarkEpoch {
     dot_rungs: Option<i64>,
     summarizing: bool,
     /// The history's epoch and the settings a closed bar's marks read
-    /// ([`super::settled_settings`]).
-    epoch: CacheEpoch,
+    /// ([`super::settled_settings`]), and the scales a reduction's size is
+    /// judged on.
+    epoch: ColourKey,
 }
 
 /// One sealed bar's marks over `[open, end_ms)`.
@@ -320,7 +320,7 @@ impl HeatBlocks {
             prices: heat.prices,
             dot_rungs: ask.dots.map(|dots| dots.candle_level_ticks),
             summarizing: ask.summarizing,
-            epoch: heat.epoch,
+            epoch: ColourKey::of(history, heat.epoch),
         });
         let marks = &mut self.marks;
         if marks.epoch != epoch {
@@ -680,7 +680,7 @@ fn context_events(
         let mut before = window
             .kept_between(from_ms, heat.start_ms)
             .unwrap_or_else(|| {
-                sweep(heat, from_ms, heat.start_ms.saturating_add(1))
+                sweep(heat, heat.prices, from_ms, heat.start_ms.saturating_add(1))
                     .events
                     .into_iter()
                     .filter(|event| {

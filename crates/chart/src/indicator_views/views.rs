@@ -22,6 +22,8 @@ pub struct IndicatorViews {
     /// Slots whose rows a rebuild already answered, so a script that cannot reach
     /// `bars` is not rebuilt once a frame for ever, nor hides a later drift beside it.
     row_drift_answered: std::collections::BTreeSet<SlotId>,
+    /// The order-flow data kinds each slot reads, as its worker last said.
+    reading: std::collections::BTreeMap<SlotId, Vec<&'static str>>,
 }
 
 impl IndicatorViews {
@@ -166,7 +168,18 @@ impl IndicatorViews {
                     view.stale = Some(message);
                 }
             }
+            IndicatorEvent::Reads { slot, kinds } => {
+                self.reading.insert(slot, kinds);
+            }
         }
+    }
+
+    /// Whether a slot still on the pane reads the order-flow data `kind`.
+    #[must_use]
+    pub fn reads(&self, kind: &str) -> bool {
+        (self.reading.iter()).any(|(slot, kinds)| {
+            kinds.contains(&kind) && self.views.iter().any(|view| view.slot == *slot)
+        })
     }
 
     pub fn view_mut(&mut self, slot: SlotId) -> Option<&mut IndicatorView> {

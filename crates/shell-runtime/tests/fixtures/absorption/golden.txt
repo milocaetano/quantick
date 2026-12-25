@@ -1,0 +1,3 @@
+circle abs:1000:bid:100 Both bar 0 time 1000 price 100.5 radius 6 Rgba8 { r: 46, g: 204, b: 113, a: 255 } filled true
+text abs:1000:bid:100:t Trail bar 0 time 1000 price 100 "absorbed 14" Small Below
+kept 2 refused 0 replaced 0

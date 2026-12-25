@@ -84,15 +84,31 @@ impl TreeSeam {
         self.rail.is_none()
     }
 
-    /// What takes the drag: the seam with `handle` points either side.
+    /// What takes the drag: the seam with `handle` points either side, clear
+    /// of the closed price axes in `strips`.
     #[must_use]
-    pub fn grab(&self, handle: f32) -> CanvasRect {
+    pub fn grab(&self, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
         let at = self.rect;
         match self.axis {
-            SplitAxis::Row => CanvasRect::new(at.x - handle, at.y, at.w + 2.0 * handle, at.h),
+            SplitAxis::Row => upright_grab(at, handle, strips),
             SplitAxis::Column => CanvasRect::new(at.x, at.y - handle, at.w, at.h + 2.0 * handle),
         }
     }
+}
+
+/// What takes the drag of the upright `line`: `handle` points either side, but
+/// none of a closed price axis in `strips` that ends at the line. The strip is
+/// narrower than the margin and has no other place to be pressed.
+#[must_use]
+pub fn upright_grab(line: CanvasRect, handle: f32, strips: &[CanvasRect]) -> CanvasRect {
+    let from = line.x - handle;
+    let beside = |strip: &&CanvasRect| {
+        let along = strip.y < line.bottom() && strip.bottom() > line.y;
+        along && strip.x < line.x && strip.right() > from
+    };
+    let left = (strips.iter().filter(beside)).fold(from, |left, strip| left.max(strip.right()));
+    let left = left.min(line.x);
+    CanvasRect::new(left, line.y, line.right() + handle - left, line.h)
 }
 
 /// Every seam of `state`'s docked tree when the canvas is `area` with

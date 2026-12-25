@@ -463,3 +463,20 @@ fn older_candles_go_in_front_and_an_overlap_keeps_the_held_candle() {
     assert_eq!(base[0].open, Decimal::from(109), "the new minute is taken");
     assert_eq!(base[1].open, Decimal::from(100), "the held minute wins");
 }
+
+/// Published words: a client matches on them, so none may change.
+#[test]
+fn each_older_candles_state_keeps_its_published_word() {
+    use OlderCandles::*;
+    let words = [
+        (Available, "available"),
+        (FeedServesNone, "feed_serves_none"),
+        (NoChartCutByTime, "no_chart_cut_by_time"),
+        (Fetching, "fetching"),
+        (NotArrivedYet, "not_arrived_yet"),
+        (RecordStartsHere, "record_starts_here"),
+    ];
+    for (state, word) in words {
+        assert_eq!(state.word(), word, "{state:?}");
+    }
+}
