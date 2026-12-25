@@ -1,5 +1,6 @@
 use super::*;
 use crate::scratch::ScratchDir;
+use quantick_workspace::arrangement_document::SavedTab;
 use quantick_workspace::indicator_document::{SavedIndicator, SavedKind};
 use quantick_workspace::workspace_recipe::DeclaredLayout;
 use quantick_workspace::write_refusal::{WritesRefused, refuse_writes_on_this_thread};
@@ -59,7 +60,7 @@ fn the_store_reads_a_stranger_as_clean_default_and_writes_beside_the_layouts() {
 }
 
 /// A tab reads "cvd.pine" back as "cvd.js"; the workspace that saved the old
-/// name must not make that an edit.
+/// name must not make that an edit, nor its tabs' held copies a second name.
 #[test]
 fn a_workspace_saved_under_a_retired_name_opens_unedited() {
     let dir = ScratchDir::new("workspaces-retired-name");
@@ -84,6 +85,17 @@ fn a_workspace_saved_under_a_retired_name_opens_unedited() {
     let store = WorkspaceBookStore::open_at(path);
     let saved = store.book().recipe("Scalp").unwrap();
     assert!(saved.holds(&holding("cvd.js")), "{saved:?}");
+    let mut desk = quantick_workspace::workspace_document::Workspace::default();
+    desk.tabs.push(SavedTab {
+        workspace_copy: Some(holding("cvd.pine")),
+        workspace_settled: Some(holding("cvd.pine")),
+        ..SavedTab::new("sim", "SIMX", DeclaredLayout::Flow, "tick:50")
+    });
+    let path = dir.join(crate::ui_state::UI_STATE_FILE);
+    crate::ui_state::save(&path, &desk).unwrap();
+    let tab = crate::ui_state::load(&path).tabs.remove(0);
+    let copies = [tab.workspace_copy, tab.workspace_settled].map(Option::unwrap);
+    assert_eq!(copies, [holding("cvd.js"), holding("cvd.js")]);
 }
 
 /// The upkeep's word decides the write: nothing to save leaves the disk alone.

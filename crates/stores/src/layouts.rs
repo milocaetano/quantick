@@ -40,7 +40,12 @@ pub fn load(path: &Path) -> Loaded {
         })
     };
     match versioned_store::open(path, "Layouts", parse) {
-        Opened::Loaded(book) => Loaded::Book(book),
+        Opened::Loaded(mut book) => {
+            // The workspaces file is read the same way: a set under two names
+            // for one script would count as two sets.
+            book.rename_scripts(crate::script_library::twin_name);
+            Loaded::Book(book)
+        }
         Opened::Missing => Loaded::Missing,
         Opened::SetAside(_) => Loaded::Refused { set_aside: true },
         Opened::Refused => Loaded::Refused { set_aside: false },
