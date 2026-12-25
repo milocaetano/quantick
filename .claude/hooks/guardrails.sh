@@ -863,26 +863,41 @@ powershell_gated() {
         END { exit !(hit || (commit && skip)) }'
 }
 
-# What changes a file, as an extended regular expression over lower-case text.
-FILE_WRITERS='(rm|del|erase|unlink|shred|truncate|tee|mv|move|ren|rename|ri|mi|rni|sc|ac|clc|ni|(remove|move|rename|new)-item|(set|add|clear)-content|out-file|tee-object)([.]exe)? '
-FILE_COPIERS='(cp|copy|copy-item|cpi|install|ln)([.]exe)? '
-
 # Reads statements, one per line, and prints `kill` when they stop a process
 # picked by the app's name or folder and `private` when they write, move or
-# delete one of the owner's private files.
+# delete one of the owner's private files: by a shell command, a redirect or a
+# script's call, the file named there or in a variable set earlier.
 owner_harm() {
-    # Named bare, or in a folder that is or may be the repository root: a copy
-    # under the same name elsewhere is not the owner's file.
-    awk -v private="([^ >]*(quantick|[.]|[$][^ /]*|[}])/)?($PRIVATE_FILES|(cedro|quantick-real)[.a-z]*[*?[])" -v writers="$FILE_WRITERS" -v copiers="$FILE_COPIERS" '
+    awk -v name="($PRIVATE_FILES|(cedro|quantick-real)[.a-z]*[*?[][^ ]*)" '
+        BEGIN {
+            # Named bare, or in a folder that is or may be the repository
+            # root: a copy under the same name elsewhere is not the file.
+            file = "([^ >]*(quantick|[.]|[$][^ /]*|[}])/|/)?" name "([^a-z0-9._-]|$)"
+            cmd = "^ *([$][a-z_]+ *= *)?(cmd /c )?"
+            write = cmd "(rm|del|erase|unlink|shred|truncate|tee|mv|move|ren|rename|ri|mi|rni|sc|ac|clc|ni|(remove|move|rename|new)-item|(set|add|clear)-content|out-file|tee-object)([.]exe)? "
+            copy = cmd "(cp|mv|move|copy|copy-item|move-item|cpi|install|ln)([.]exe)? "
+            call = "(remove|unlink|rename|replace|move|delete|rm|rmsync|(write|append)(file|all)[a-z]*) *[(]"
+        }
         {
             l = tolower($0); sub(/^#in /, "", l)
-            if (l ~ /^#/) next
-            gsub(/["\047]/, "", l); gsub(/,/, " ", l); gsub(/\\/, "/", l)
+            script = l ~ /^#data / && l !~ /^#data (cat|tee|git|gh|-)( |$)/
+            if (l ~ /^#/ && !script) next
+            gsub(/["\047]/, "", l); gsub(/[,\t]/, " ", l); gsub(/\\/, "/", l)
+            for (v in held) gsub("[$][{]?(env:)?" v "[}]?([^a-z0-9_]|$)", "cedro.txt ", l)
+            if (l ~ ("^ *(export )?[$]?(env:)?[a-z_][a-z0-9_]* *=.*" name " *$")) {
+                v = l; sub(/ *=.*/, "", v); sub(/^ *(export )?[$]?(env:)?/, "", v); held[v] = 1
+            }
             text = l ~ /^ *((git|gh|echo|printf|rg|sed|cat|head|tail|cargo|write-output|write-host)( |$))/
-            if (l ~ ("> *" private) || l ~ ("^ *(cmd /c )?" writers "(.* )?" private) ||
-                l ~ ("^ *(cmd /c )?" copiers ".* " private "( +-[a-z]+)* *([0-9*]*>.*)?$") ||
-                (!text && l ~ ("(-o|--output|-outfile|-destination|of=) *" private)) ||
-                l ~ ("^ *(sed|perl) .*-[a-z]*i.* " private) || l ~ ("(^|[ (])" private " +(mode=)?[wa]b?( |\\)|$)")) print "private"
+            if (l ~ ("(^|[^-=])> *" file) || l ~ (write "(.* )?" file) || (open_write-- > 0 && l ~ ("(^|[ (])" file)) ||
+                l ~ (copy ".* " file " *(-[a-z]+ *)*([0-9*]*>.*)?$") ||
+                l ~ (copy ".*" name " +(-destination +)?([.]|[^ ]*quantick)/?( +-[a-z]+)* *$") ||
+                l ~ ("^ *(curl|wget|sort|iwr|invoke-webrequest) .*(-o|--output|-outfile) *" file) || l ~ ("(-destination|of=) *" file) ||
+                l ~ ("^ *(sed|perl) (.* )?-[a-z]*i[^ ]* .*" file) || l ~ ("^ *find .*" name ".*(-delete|-exec +(rm|mv|sh|sed) )") ||
+                l ~ (call "[^)]*" file) || l ~ ("copy[a-z0-9]* *[(] *[^ )]+ +" file) ||
+                l ~ (name " +(mode=)?[wa]b?[+]?( |[)]|$)") || l ~ (name " *[)][.](write_|unlink|rename|replace)")) print "private"
+            # A bracket ends the line before the path a write names.
+            if (l ~ ("(" write "(.* )?|" call ")[$(]? *$") && l ~ /[$(] *$/) open_write = 2
+            if (script) next
             if (text) next
 
             # grep and awk pick a process only out of a process list.
@@ -1097,9 +1112,11 @@ GATE_DEADLINE_SECONDS=7
 
 # What the raw command `$1` may hold, by a pattern match that starts no process:
 # a spawn costs tens of milliseconds on Windows and every shell call comes here.
+# It may only match too much, which costs time; a miss would skip the rule. A
+# line break is still the two characters `\n` here.
 # `has_gh`: `gh` (or `gh.exe`, or `gh` and a JSON `\t`) before `pr` or `api`, or
 # the review marker. `has_git`: a git command `deny_git_harm` judges.
-# `has_harm`: a way to stop a process, or a change to a private file.
+# `has_harm`: a way to stop a process, or the name of a private file.
 classify() {
     has_gh= has_git= has_harm=
     case "$1" in
@@ -1107,18 +1124,17 @@ classify() {
             *[cC][oO][dD][eE]-[rR][eE][vV][iI][eE][wW]-[oO][kK]*) has_gh=1 ;;
     esac
     case "$1" in
-        *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*--no-v* | *[gG][iI][tT]*commit*[[:space:]]-n* | \
-            *[gG][iI][tT]*commit*[[:space:]]-[a-zA-Z]n* | *[gG][iI][tT]*commit*[[:space:]]-[a-zA-Z][a-zA-Z]n* | \
-            *[gG][iI][tT]*commit*[[:space:]]-[a-zA-Z][a-zA-Z][a-zA-Z]n* | \
+        *[gG][iI][tT]*push* | *[gG][iI][tT]*commit*--no-v* | *[gG][iI][tT]*commit*\\[nrt]-*n* | \
+            *[gG][iI][tT]*commit*[!a-zA-Z0-9]-n* | *[gG][iI][tT]*commit*[!a-zA-Z0-9]-[a-zA-Z]n* | \
+            *[gG][iI][tT]*commit*[!a-zA-Z0-9]-[a-zA-Z][a-zA-Z]n* | *[gG][iI][tT]*commit*[!a-zA-Z0-9]-[a-zA-Z][a-zA-Z][a-zA-Z]n* | \
             *[gG][iI][tT]*reset*--ha* | *[gG][iI][tT]*clean*-*f* | \
-            *[gG][iI][tT]*checkout*[[:space:]\"\'][.:*]* | *[gG][iI][tT]*restore*[[:space:]\"\'][.:*]*) has_git=1 ;;
+            *[gG][iI][tT]*checkout*[!a-zA-Z0-9_/-][.:*]* | *[gG][iI][tT]*checkout*\\[nrt][.:*]* | \
+            *[gG][iI][tT]*restore*[!a-zA-Z0-9_/-][.:*]* | *[gG][iI][tT]*restore*\\[nrt][.:*]*) has_git=1 ;;
     esac
     case "$1" in
         *[kK][iI][lL][lL]* | *[sS][tT][oO][pP]-[pP]* | *[sS][pP][pP][sS]* | *[tT][eE][rR][mM][iI][nN][aA][tT][eE]* | \
-            *[cC][lL][oO][sS][eE][mM][aA][iI][nN]* | *[wW][mM][iI][cC]* | *[cC][iI][mM][iI][nN][sS][tT][aA][nN][cC][eE]*) has_harm=1 ;;
-        *[cC][eE][dD][rR][oO][.*?[]* | *[qQ][uU][aA][nN][tT][iI][cC][kK]-[rR][eE][aA][lL]*)
-            # A read or a launch ends here: nothing in it changes a file.
-            printf '%s' "$1" | grep -qiE "(>|of=|-o|(^|[^a-z])($FILE_WRITERS|$FILE_COPIERS)|-destination|sed|perl).*(cedro|quantick-real)|(cedro|quantick-real).*[wa]b?[^a-z]" && has_harm=1 ;;
+            *[cC][lL][oO][sS][eE][mM][aA][iI][nN]* | *[wW][mM][iI][cC]* | *[cC][iI][mM][iI][nN][sS][tT][aA][nN][cC][eE]* | \
+            *[cC][eE][dD][rR][oO][.*?[]* | *[qQ][uU][aA][nN][tT][iI][cC][kK]-[rR][eE][aA][lL]*) has_harm=1 ;;
     esac
 }
 
