@@ -226,22 +226,6 @@ fn tick_tuning(input: &TickBubblesInput) -> Result<TickTuning, ControlError> {
     Ok(tuning)
 }
 
-use quantick_operability::{Mapping, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[
-    UiBehaviour {
-        id: "orderflow.bubbles.preset.apply",
-        title: "Apply or reapply a named whole bubble look",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["orderflow.bubbles.preset.apply"]),
-    },
-    UiBehaviour {
-        id: "orderflow.bubbles.reset",
-        title: "Reset the bubble look to the asset's factory preset",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["orderflow.bubbles.reset"]),
-    },
-];
-
 #[cfg(test)]
 #[path = "bubble_preset_tests.rs"]
 mod tests;

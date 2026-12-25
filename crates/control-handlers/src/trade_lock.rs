@@ -470,12 +470,6 @@ where
 /// The UI behaviours these calls perform, joined into the matrix by the manifest row.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
-        id: "trade.lock.day.read",
-        title: "See the day against the trading lock: loss used, size allowed, pause, why locked",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.lock.read"]),
-    },
-    UiBehaviour {
         id: "trade.lock.rules.edit",
         title: "Choose the trading lock's rules, from the next session",
         keys: &[
@@ -489,12 +483,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Lock the chart's route and asset for the rest of the day",
         keys: &[(Source::ToolbarAction, "LockNow")],
         mapping: Mapping::Capabilities(&["trade.lock.lock_now"]),
-    },
-    UiBehaviour {
-        id: "trade.lock.rules.restore",
-        title: "Put back the trading lock's last rules while its rules file does not read",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.lock.restore_last_good"]),
     },
 ];
 

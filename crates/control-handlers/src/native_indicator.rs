@@ -161,12 +161,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&[wire::EDIT_CAPABILITY_ID]),
     },
     UiBehaviour {
-        id: "indicator.native.remove",
-        title: "Remove a native indicator",
-        keys: &[],
-        mapping: Mapping::Capabilities(&[wire::SLOT_SET_CAPABILITY_ID]),
-    },
-    UiBehaviour {
         id: "indicator.script.remove",
         title: "Remove a script indicator",
         keys: &[(Source::ToolbarAction, "RemoveIndicator")],
