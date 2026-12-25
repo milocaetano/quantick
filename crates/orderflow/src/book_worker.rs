@@ -520,8 +520,10 @@ fn run(
             cadences.project(&mut engine, request, now);
         }
         // So does a window with more book to read than one build takes; a pane
-        // nobody looks at reads the rest at its own pace.
-        owed |= engine.held_fold_pending() || (looking && engine.book_read_pending());
+        // nobody looks at reads the rest at its own pace, and one that draws
+        // nothing reads none.
+        let reads = looking && last_request.is_some() && engine.any_layer_enabled();
+        owed |= engine.held_fold_pending() || (reads && engine.book_read_pending());
         coalescing.publishing();
         {
             let mut mailbox = recovered(shared);

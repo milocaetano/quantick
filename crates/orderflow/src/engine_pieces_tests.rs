@@ -147,6 +147,79 @@ fn a_view_that_comes_back_drops_the_read_under_way() {
     assert!(rest < whole, "{rest} of {whole} passes");
 }
 
+/// A half dropped by a new setting stands in while its bars are read anew,
+/// and never answers for them once that read is given up.
+#[test]
+fn a_dropped_half_answers_no_request() {
+    let regrouped = |book: &mut Book| {
+        let ask = newest(book, 12, false);
+        read_out(book, |_| ask.clone(), |_| ());
+        let mut visual = config(false, 15_000);
+        visual.display_grouping = DisplayGrouping::Multiple(5);
+        book.session.engine.apply_visual_config(visual);
+        book.session.engine.project(&ask, SettledAge::Due);
+        assert!(book.session.engine.book_read_pending());
+        ask
+    };
+
+    let mut book = self::book(89);
+    let ask = regrouped(&mut book);
+    let mut empty = ask.clone();
+    empty.closed.clear();
+    empty.partial = None;
+    assert!((book.session.engine.project(&empty, SettledAge::Due)).is_none());
+    read_out(&mut book, |_| ask.clone(), |_| ());
+    equals_one_read(&mut book, &ask, "after an empty request");
+
+    let mut book = self::book(89);
+    let ask = regrouped(&mut book);
+    let mut tape = ask.clone();
+    tape.price_range.1 += 200.0;
+    let sides = SideRequests {
+        trail: Some(ask.clone()),
+        tape: Some(tape),
+    };
+    let engine = &mut book.session.engine;
+    engine.open_sides(&sides);
+    let mut trail = None;
+    for _ in 0..500 {
+        trail = engine.on_trail(|engine| engine.project(&ask, SettledAge::Due));
+        if !engine.trail_reads() {
+            break;
+        }
+    }
+    let grouping = trail
+        .flatten()
+        .expect("a frame")
+        .projection
+        .effective_grouping;
+    assert_eq!(grouping.multiple, 5, "the trail opened on its own");
+}
+
+/// A book dropped while nothing is shown is never drawn again.
+#[test]
+fn a_dropped_book_stands_in_for_nothing() {
+    let mut book = book(97);
+    let ask = newest(&book, 6, false);
+    read_out(&mut book, |_| ask.clone(), |_| ());
+    let dropped_ms = book.session.latest_ms;
+    let mut hidden = config(false, 15_000);
+    (hidden.show_depth, hidden.show_liquidity) = (false, false);
+    (hidden.show_aggressions, hidden.volume_dots.enabled) = (false, false);
+    hidden.live_lane.enabled = false;
+    let engine = &mut book.session.engine;
+    engine.apply_visual_config(hidden);
+    assert!(engine.project(&ask, SettledAge::Due).is_none());
+    engine.apply_grouping_now(Decimal::from(10));
+    book.reconnect();
+    book.advance(400_000, 100);
+    (book.session.engine).apply_visual_config(config(false, 15_000));
+    let ask = newest(&book, 8, false);
+    let first = book.session.engine.project(&ask, SettledAge::Due);
+    assert!(book.session.engine.book_read_pending());
+    assert!(first.is_none_or(|frame| frame.opens.iter().all(|open| *open >= dropped_ms)));
+}
+
 /// The open bar's reductions are all there once it is read, those beside the
 /// tape too: a live half matched while they were missing is matched again.
 #[test]

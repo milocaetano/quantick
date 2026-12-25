@@ -55,6 +55,9 @@ impl SettledCache {
     /// Forget the half, which answers no request again.
     pub(super) fn drop_half(&mut self) {
         self.outgoing = self.half.take().or(self.outgoing.take());
+        if let Some(outgoing) = &mut self.outgoing {
+            outgoing.dropped = true;
+        }
     }
 }
 
@@ -93,6 +96,9 @@ pub(super) struct ProjectionCache {
     /// The finished half of the chart, reused until the layout moves or the
     /// caller's cadence lets in the history it lags.
     pub(super) settled: Arc<SettledProjection>,
+    /// An invalidation dropped it: it stands in while the next is read, and
+    /// answers no request as its own.
+    dropped: bool,
     /// What the last frame on this half was built from; the same again
     /// draws the same frame, so a request that changes nothing rebuilds nothing.
     live_key: Option<LiveKey>,
@@ -233,9 +239,12 @@ impl BookEngine {
         clock: &mut Stopwatch<'_>,
     ) -> Option<Arc<VisibleOrderflow>> {
         let resumed = self.settled_cache.reading.take();
-        // A build that draws reads little: what the feed added meanwhile.
+        // A build that draws reads little: what the feed added meanwhile. So
+        // does the first of a pane with nothing to show, which draws at once.
         let few = self.piece_runs / 4;
-        let draws = resumed.is_some_and(|reading| reading.draws);
+        let cache = &self.settled_cache;
+        let blank = cache.half.is_none() && cache.outgoing.is_none();
+        let draws = blank || resumed.is_some_and(|reading| reading.draws);
         let read = BookRead::Piece {
             whole: if resumed.is_some() {
                 few
@@ -292,6 +301,7 @@ impl BookEngine {
             Some(cache)
                 if resumed.is_none()
                     && read != BookRead::SoFar
+                    && !cache.dropped
                     && cache.layout == layout
                     && cache.dot_rungs == dot_rungs
                     && cache.seam_ms == timeline.live_boundary_ms()
@@ -378,6 +388,7 @@ impl BookEngine {
                     seam_ms: timeline.live_boundary_ms(),
                     dot_rungs,
                     settled: Arc::clone(&settled),
+                    dropped: false,
                     live_key: None,
                     slide_base: None,
                 });
