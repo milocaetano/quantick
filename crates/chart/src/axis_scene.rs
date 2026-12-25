@@ -13,9 +13,9 @@ use crate::flow_geometry::FlowRect;
 use crate::geometry::{PriceScale, nice_ticks};
 use crate::price_tag::{self, claimed, price_text};
 use crate::style::{CandleStyle, ChartStyle};
-use quantick_appearance::color;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
 use quantick_appearance::{FontRole, Inheritance, PremultipliedRgba, ResolvedTheme, Token};
+use quantick_appearance::{color, contrast};
 use rust_decimal::prelude::ToPrimitive as _;
 
 mod time;
@@ -66,7 +66,8 @@ pub struct GridLook<'a> {
 /// A label stands aside where one of `claims` (a chip's height) lands on
 /// it, and where it would be cut by the pane's edge; the line is drawn
 /// either way, since a gridline under a chip is still the grid. A closed
-/// gutter writes no label: each line ends in a short ruler tick on the strip.
+/// gutter writes no label: each line ends in a short ruler tick on the strip,
+/// and [`strip_numbers`] writes the prices while the trader is on the pane.
 pub fn grid(
     axis: &PriceAxis<'_>,
     look: &GridLook<'_>,
@@ -93,11 +94,7 @@ pub fn grid(
     }
     let ink = axis_ink(theme);
     let (lo, hi) = scale.range();
-    let size = label_size(theme, AXIS_LABEL_FONT_PX, theme.chart_axes.price_label_size);
-    // Measured once per frame: every label on this axis is one line of the
-    // same font, and the chips on it are the same font and padding, so one
-    // extent answers for both.
-    let label_height = measure.measure("0", FontRole::ChartAxis, size)[1];
+    let (size, label_height) = price_label(theme, measure);
     let grid_ink = Ink::Rgba(grid_rgba(look.style));
     for tick in price_grid_ticks(theme, lo, hi, chart.bottom - chart.top) {
         let y = scale.y(tick);
@@ -116,13 +113,7 @@ pub fn grid(
             prims.push(segment([axis_x, line_y], [end, line_y], width, ink));
             continue;
         }
-        if claimed(y, label_height, label_height, claims.clone()) {
-            continue;
-        }
-        // A label half off the pane reads as clipped, not as a price:
-        // TradingView keeps only the labels whose whole text fits.
-        let half = label_height / 2.0;
-        if !(chart.top + half..=chart.bottom - half).contains(&y) {
+        if !has_label_room(chart, y, label_height, claims.clone()) {
             continue;
         }
         prims.push(text(
@@ -142,6 +133,71 @@ pub fn grid(
         rule,
     ));
     prims
+}
+
+/// The grid's prices over the plot's right edge, ending at a closed gutter's
+/// strip: the numbers [`grid`] leaves out there, written while the trader is on
+/// the pane. They take no width and stand aside where a label of the grid does.
+/// Each stands on a plate of `ground`, the colour the plot is painted on, in the
+/// axis ink moved as far as it takes to read there: the order-flow plot is dark
+/// under a light theme too. Nothing beside an open gutter, which holds its own.
+pub fn strip_numbers(
+    axis: &PriceAxis<'_>,
+    ground: PremultipliedRgba,
+    theme: &ResolvedTheme,
+    claims: impl Iterator<Item = f32> + Clone,
+    measure: &dyn TextMeasure,
+) -> Vec<ScenePrim> {
+    let PriceAxis {
+        chart,
+        axis_x,
+        scale,
+    } = *axis;
+    if scale.inside_tags().is_none() {
+        return Vec::new();
+    }
+    let (lo, hi) = scale.range();
+    let (size, height) = price_label(theme, measure);
+    // A plot that paints no background shows the theme's canvas.
+    let ground = contrast::over(ground, theme.color(Token::Canvas));
+    let ink = contrast::legible_at(
+        theme.color(axis_token(theme)),
+        ground,
+        contrast::MIN_BARE_TEXT_CONTRAST,
+    );
+    let half = height / 2.0 + TAG_PAD_Y_PX;
+    let ticks = price_grid_ticks(theme, lo, hi, chart.bottom - chart.top).into_iter();
+    ticks
+        .map(|tick| (tick, scale.y(tick)))
+        .filter(|&(_, y)| has_label_room(chart, y, height, claims.clone()))
+        .flat_map(|(tick, y)| {
+            let price = price_text(tick, scale.decimals());
+            let right = axis_x - price_tag::TAG_PAD_X_PX;
+            let width = measure.measure(&price, FontRole::ChartAxis, size)[0];
+            let left = right - width - price_tag::TAG_PAD_X_PX;
+            let plate = [left, y - half, axis_x, y + half];
+            [
+                ScenePrim::Rect(plate, TAG_ROUNDING, Ink::Rgba(ground)),
+                text([right, y], price, Ink::Rgba(ink), Align::Right, size),
+            ]
+        })
+        .collect()
+}
+
+/// The size a grid price is written at and the height it takes. Measured once a
+/// frame: every label on this axis is one line of the same font, and the chips
+/// on it are the same font and padding, so one extent answers for both.
+fn price_label(theme: &ResolvedTheme, measure: &dyn TextMeasure) -> (f32, f32) {
+    let size = label_size(theme, AXIS_LABEL_FONT_PX, theme.chart_axes.price_label_size);
+    (size, measure.measure("0", FontRole::ChartAxis, size)[1])
+}
+
+/// Whether a grid price `height` tall is written at `y`: clear of every claimed
+/// chip, and whole on the pane. Half off it reads as clipped, not as a price:
+/// TradingView keeps only the labels whose whole text fits.
+fn has_label_room(chart: FlowRect, y: f32, height: f32, claims: impl Iterator<Item = f32>) -> bool {
+    let half = height / 2.0;
+    (chart.top + half..=chart.bottom - half).contains(&y) && !claimed(y, height, height, claims)
 }
 
 /// The last price of `bar` and the row its tag stands on, `None` off the chart.
@@ -425,11 +481,15 @@ fn label_size(theme: &ResolvedTheme, reference: f32, fixed: Option<f32>) -> f32 
 
 /// Light themes write axis labels in their own ink; Dark keeps `text_muted`.
 fn axis_ink(theme: &ResolvedTheme) -> Ink {
-    Ink::from(if theme.dark {
+    Ink::from(axis_token(theme))
+}
+
+fn axis_token(theme: &ResolvedTheme) -> Token {
+    if theme.dark {
         Token::TextMuted
     } else {
         Token::AxisInk
-    })
+    }
 }
 
 /// Light themes rule their axes in their own colours; Dark rules them in the
