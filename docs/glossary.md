@@ -15,8 +15,8 @@ The project's terms, defined once. Contributors start at [CONTRIBUTING.md](../CO
   room above the measurement. It is not raised, and nothing asks for it to
   be lowered. A docking count is the exception: an architecture move may edit
   it, saying why.
-- **Docking**: adding a feature as a new file plus one registration line,
-  instead of edits spread through the app.
+- **Docking**: adding a feature through an existing port and its registration;
+  [what each addition costs](architecture/docking-shape.md#what-each-addition-costs).
 - **Golden test**: a test that compares output for fixed input with a stored
   expected file, so any behaviour change shows up as a diff.
 - **Control plane**: the typed interface through which scripts and AI agents

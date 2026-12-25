@@ -9,7 +9,7 @@ Every capability is one named call. An agent reaches it through the gateway and 
 3. **Dock it** in the family's free `register` fn with `dock_call`. What the spec cannot say (a version, a schema, a posture) goes in the call's `PUBLISH`.
 4. **Send it by hand** as an `Invoke`: a surface returns `HostEffect::Hand(invoke)`, a menu row or shortcut records `MenuCommand::Invoke`, and window code calls `Hand::invoke`, or `hand_calls::run_all` when a refusal should be toasted. If the hand may do what an agent may not, check `cx.by_hand()` in the call and test both.
    Every one of these is the same path; see [One path from the hand](#one-path-from-the-hand).
-5. **List what an agent reads**: `READBACKS` beside the call. A `BEHAVIOURS` row only for a hotkey, menu row, tool or button, for an act that takes several calls, or for an exclusion.
+5. **List what an agent reads**: a `READBACKS` row in the family's wire or handler file. A `BEHAVIOURS` row only for a hotkey, menu row, tool or button, for an act that takes several calls, or for an exclusion.
 
 A drawing tool an agent can place needs none of these steps: add one row to the table in `crates/control-handlers/src/annotate/tools.rs`, which gives it the id, the call, the matrix row and the readback, and add the tool to the test its `proof` names. The tool itself is still its own file in `crates/drawings/src/tools/`, named in `register_drawing_tools!`.
 
@@ -27,6 +27,55 @@ A new family also needs:
 
 It needs no host trait. One blanket impl in `crates/control-handlers/src/lend.rs` lends every family from any window that lends its calls. `alerts.rs` is a whole family to copy; `script_alarms.rs` is one call.
 
+## What each addition costs
+
+Production files, tests aside; paths are under `crates/`, here and in the next section.
+
+| Addition | Edits | Where to check |
+| --- | --- | --- |
+| A call on an owner that already has the operation | 2 files, 4 edits: the wire block (input, answer, id, spec) and the readback row in `control-wire`; `impl Call` and the `dock_call` line in `control-handlers`. A `BEHAVIOURS` row too when the hand reaches it | `chart.price_axis.open.set`, in the `price_axis.rs` of both crates |
+| A Settings switch on state the window owns, on the existing `settings.set` call | 8 files in 5 crates: `control-wire` (`settings_sections.rs`), `control-handlers` (`settings.rs`, `desk.rs`), `shell-runtime` (the field, `workspace_owners.rs`, `workspace_owners/desk.rs`), `ui-model` (`settings_window.rs`), `ui-egui` (`app.rs`). Saving it adds 3 files: `arrangement_adapter.rs`, `tab_record.rs`, `arrangement_document.rs` | `git grep -nE 'show_perf\|perf_readings\|PerfReadings' -- 'crates/*.rs'`; the status bar files it lists read the value |
+| A new call on state the window owns | the first row, plus a method on the owner port, its impl under `shell-runtime/src/workspace_owners/`, the field lent in `workspace_owners.rs` and in `ui-egui/src/app.rs` | the same grep |
+| A bare key on the order-flow band whose call exists | 3 files when it sets the panel directly, 6 when it sends the call; [Dock one](#dock-one) names them | `BAND_KEYS` in `ui-model/src/pane_header/scene.rs` |
+| A toolbar button whose call exists | 3 files: a `ToolbarAction` variant and its `invoke` arm in `ui-model/src/chrome/toolbar.rs`, the button in `ui-egui/src/toolbar.rs` or under `toolbar/`, its key in the call's `BEHAVIOURS` row in `control-handlers` | `git grep -n LockNow -- crates` |
+| A pane setting on the price view or footprint | 1 file, `stores/src/pane_setting.rs`: the setting and its entry in `PANE_SETTINGS` (and `SETTABLE_SETTINGS`), plus the behaviour it sets | `PRICE_AXIS` |
+| A bar type | a definition file and one `register!` line in `engine/src/bar_registry/definitions/`; a new `BarBuilder` is its own file, exported in `lib.rs` | `definitions/renko.rs`, `renko.rs` |
+
+## Why a command travels this path
+
+One layer switch from a pane's menu, line numbers at `d951514d0`:
+
+| Step | Where | What it is for |
+| --- | --- | --- |
+| The menu's choice becomes a typed call | `ui-egui/src/app/canvas_wiring.rs:183`, `control-wire/src/layers.rs:55` | the input type and the id cannot disagree |
+| `run_all` sends it as `Human` | `shell-runtime/src/hand_calls.rs:57`, `ui-egui/src/app/control_host/mod.rs:52` | a refusal reaches the toast |
+| `invoke_local_action` calls `prepare` | `shell-runtime/src/control_hosting/gateway/local_action.rs:82` and `:111` | the one entry for every origin |
+| Look up, validate | `control-handlers/src/local_invoke.rs:127` and `:158` | an unknown id or a bad input stops here |
+| Resolve | `local_invoke.rs:160` | "the bar under the pointer" becomes a named bar; only `dock_resolved` calls change their input |
+| Write the intent | `local_invoke.rs:204` | the trace has the act before it happens; only for a traced call on a replaying tab |
+| Run | `control-handlers/src/layers.rs:131` | refuse a blocked layer, journal the result |
+| Lend the owner | `layers.rs:144`, `lend.rs:33`, `shell-runtime/src/workspace_owners/style.rs:105` | the window is borrowed for one call |
+| Finish | `local_invoke.rs:239` | check the answer, write the result line |
+
+The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `gateway.rs:335`, after its permission check, and a replayed trace at `local_action.rs:55`.
+
+**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. At `6c455343d`, of the traits declared in production code, 172 have one production impl, and tests implement 126 of those; in `control-handlers`, 72 and 64. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
+
+```sh
+git ls-files 'crates/*.rs' | perl -ne '
+chomp; $test = m{(_tests?|/tests)\.rs$|/fake|/tests/|_tests/|test_support|test-support|/benches/} ? 1 : 0;
+open F, $_; { local $/; $s = <F> }
+unless ($test) { $home{$1} = $_ while $s =~ /^\s*(?:pub(?:\(.*?\))? )?trait (\w+)/mg }
+while ($s =~ /^\s*(?:unsafe )?impl\b([^{;]*?)\sfor\s/mg) {
+  $h = $1; $h =~ s/->//g; 1 while $h =~ s/<[^<>]*>//g;
+  $n{$1}[$test]++ if $h =~ /(\w+)\s*$/ }
+END { for $c ("", "control-handlers/") {
+  @one = grep { $home{$_} =~ /$c/ && $n{$_}[0] == 1 } keys %home;
+  printf "%s %d, in tests too %d\n", $c, scalar @one, scalar grep { $n{$_}[1] } @one } }'
+```
+
+**Launch hooks.** At `6c455343d`, 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; [hook-prose.md](../ui-harness/hook-prose.md) describes each.
+
 ## One path from the hand
 
 Every act by hand that has an exact call goes through one entry: `Hand::invoke(Invoke)`, in `crates/shell-runtime/src/hand_calls.rs`. A call is exact when it does what the click did, journal and trace rows included. The window's implementation runs `control_action` as `Human`, which lends the gateway and runs the registered handler. `Hand` takes no origin, so code holding it can only act as the trader.
@@ -42,7 +91,7 @@ The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
 - `window_act`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `desk_act` always has a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
-- An agent's request and a replayed trace are not the hand; nor is a launch hook, except `QUANTICK_CONTROL_MARK`, which marks as the human through `Hand::invoke`. Other hooks go through `run_hook_action` to `control_action` as an agent; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
+- An agent's request and a replayed trace are not the hand; nor is a launch hook, except those that act as the hand, such as the ones named under [launch hooks](#why-a-command-travels-this-path). Hooks that run a call as an agent go through `run_hook_action` to `control_action`; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
 
