@@ -39,8 +39,10 @@ impl ChartState {
         self.series_revision = displayed.series_revision.saturating_add(1);
         // Gaps marked while the recut ran.
         let ranges = displayed.print_ranges();
-        self.note_feed_gaps(ranges.gaps(), ranges.whole_from_ms());
-        self.want_prints(displayed.print_ranges().wanted());
+        self.print_ranges_mut()
+            .note_gaps(ranges.gaps(), ranges.whole_from_ms());
+        self.print_ranges_mut()
+            .want(displayed.print_ranges().wanted());
     }
 }
 

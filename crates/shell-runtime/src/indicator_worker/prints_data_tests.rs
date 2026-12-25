@@ -41,9 +41,11 @@ fn script() -> JsIndicator {
 fn bars() -> (Vec<FootprintBar>, FootprintBar) {
     let trades: Vec<Trade> = fixture::parse_trades(TRADES).expect("the fixture parses");
     let mut state = ChartState::new(BarSpec::Tick(3));
-    state.want_prints(true);
+    state.print_ranges_mut().want(true);
     trades.iter().for_each(|trade| state.ingest_live(trade));
-    state.note_feed_gaps(&[(1_700_000_000_650, 1_700_000_000_690)], None);
+    state
+        .print_ranges_mut()
+        .note_gaps(&[(1_700_000_000_650, 1_700_000_000_690)], None);
     let spec = SpecSelector::new(BarSpec::Tick(3));
     let prefix = [flat_bar(1_699_999_940_000, 1_699_999_999_999)];
     let series = PaneSeriesRead {
@@ -117,7 +119,7 @@ fn a_preview_step_reads_not_given_and_an_unknown_gap() {
 fn past_the_limit_the_first_prints_arrive_and_total_counts_every_one() {
     let count = MAX_PRINTS + 52;
     let mut state = ChartState::new(BarSpec::Tick(count as u64));
-    state.want_prints(true);
+    state.print_ranges_mut().want(true);
     for id in 0..=count as u64 {
         state.ingest_live(&Trade {
             agg_id: id,

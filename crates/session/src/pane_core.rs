@@ -499,7 +499,7 @@ impl<T: WorkerThreads, F: PaneFlow> PaneCore<T, F> {
         // Prints are built only while a script reads them; the history it
         // has not seen them on is replayed once.
         let wants = self.indicators.reads("prints");
-        if self.series.state.want_prints(wants) && wants {
+        if self.series.state.print_ranges_mut().want(wants) && wants {
             self.replay_indicators();
         }
     }

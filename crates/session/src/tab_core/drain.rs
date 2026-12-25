@@ -396,7 +396,10 @@ fn share_gaps<O: DrainOwners>(owners: &mut O) {
             continue;
         }
         let noted: Vec<_> = gaps().collect();
-        core.series.state.note_feed_gaps(&noted, whole_from);
+        core.series
+            .state
+            .print_ranges_mut()
+            .note_gaps(&noted, whole_from);
         core.apply_series_effects([crate::series::SeriesEffect::ReplayIndicators]);
     }
 }

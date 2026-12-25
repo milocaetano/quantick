@@ -77,14 +77,14 @@ fn live_ingest_and_a_rebuild_give_the_same_ranges() {
         trades.iter().for_each(|trade| live.ingest_live(trade));
         let mut rebuilt = ChartState::new(BarSpec::Tick(1));
         rebuilt.ingest_backfill(&trades);
-        rebuilt.note_feed_gaps(&[(1, 2)], None);
+        rebuilt.print_ranges_mut().note_gaps(&[(1, 2)], None);
         rebuilt.set_spec(spec);
         assert_eq!(
             rebuilt.print_ranges().gaps(),
             [(1, 2)],
             "gaps outlive a rebuild"
         );
-        live.note_feed_gaps(&[(1, 2)], None);
+        live.print_ranges_mut().note_gaps(&[(1, 2)], None);
         assert_eq!(live.print_ranges(), rebuilt.print_ranges(), "{spec:?}");
     }
 }
@@ -127,11 +127,13 @@ fn an_uncounted_print_belongs_to_no_bar() {
 fn a_bar_reads_its_prints_and_whether_a_gap_touches_it() {
     let trades = tape();
     let mut state = ChartState::new(BarSpec::Tick(10));
-    state.want_prints(true);
+    state.print_ranges_mut().want(true);
     state.ingest_backfill(&trades);
     // A silence between two prints of bar 1.
     let (gap_from, gap_to) = (trades[15].timestamp_ms, trades[16].timestamp_ms);
-    state.note_feed_gaps(&[(gap_from, gap_to)], None);
+    state
+        .print_ranges_mut()
+        .note_gaps(&[(gap_from, gap_to)], None);
     let spec = SpecSelector::new(BarSpec::Tick(10));
     let prefix = [quantick_engine::test_support::flat_bar(0, 1)];
     let series = PaneSeriesRead {
@@ -166,12 +168,12 @@ fn a_history_recut_takes_the_gaps_held_at_install_and_recuts_the_ranges() {
     let older = std::sync::Arc::new(trades[..20].to_vec());
     let rebuild = state.history_rebuild(vec![older]);
     // A gap marked while the recut runs.
-    state.note_feed_gaps(&[(1, 2)], None);
+    state.print_ranges_mut().note_gaps(&[(1, 2)], None);
     let mut recut = rebuild.run(|| false).expect("not cancelled");
     recut.advance_history_revision(&state);
     let mut whole = ChartState::new(BarSpec::Tick(3));
     whole.ingest_backfill(&trades);
-    whole.note_feed_gaps(&[(1, 2)], None);
+    whole.print_ranges_mut().note_gaps(&[(1, 2)], None);
     assert_eq!(recut.print_ranges(), whole.print_ranges());
 }
 
@@ -180,7 +182,9 @@ fn without_a_reader_no_prints_are_built_and_the_gap_is_still_known() {
     let trades = tape();
     let mut state = ChartState::new(BarSpec::Tick(10));
     state.ingest_backfill(&trades);
-    state.note_feed_gaps(&[(trades[15].timestamp_ms, trades[16].timestamp_ms)], None);
+    state
+        .print_ranges_mut()
+        .note_gaps(&[(trades[15].timestamp_ms, trades[16].timestamp_ms)], None);
     let spec = SpecSelector::new(BarSpec::Tick(10));
     let series = PaneSeriesRead {
         history_prefix: &[],
@@ -199,7 +203,7 @@ fn a_bar_older_than_the_gaps_still_kept_reads_an_unknown_gap() {
     state.ingest_backfill(&trades);
     // Older gaps fell off; the list is whole from bar 2's closing print.
     let whole = state.trades()[29].timestamp_ms;
-    state.note_feed_gaps(
+    state.print_ranges_mut().note_gaps(
         &[(trades[5].timestamp_ms, trades[6].timestamp_ms)],
         Some(whole),
     );
