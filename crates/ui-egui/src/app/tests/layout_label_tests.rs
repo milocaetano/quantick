@@ -6,6 +6,20 @@ use super::*;
 use crate::scene_painter::premultiplied;
 use quantick_control_handlers::layout::LayoutOwner as _;
 
+/// Two docked charts each rest their label on their own foot.
+#[test]
+fn each_docked_chart_shows_its_label_at_its_own_foot() {
+    let (h, _commands) = split_harness(200);
+    let charts = [PaneSide::Flow, PaneSide::Time(0)].map(|side| {
+        let chart = h.state().active_tab().pane(side).frame.chart_rect;
+        let (chart, label) = (chart.expect("a chart"), foot(&h, side).rect);
+        assert_eq!(label.left_bottom(), egui::pos2(chart.left, chart.bottom));
+        assert!(label.right() <= chart.right, "{side:?}: {label:?}");
+        chart
+    });
+    assert!(charts[1].right <= charts[0].left, "{charts:?}");
+}
+
 /// The strip opens over the chart, whose rectangle never changes, from the
 /// label and from its shortcut, and Escape closes it.
 #[test]

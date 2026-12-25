@@ -2,6 +2,7 @@
 //! centres it. The rule is `quantick_chart::price_view`'s; this is its frame.
 use super::*;
 use egui::Pos2;
+use quantick_workspace::canvas::PaneKind;
 use rust_decimal::prelude::ToPrimitive as _;
 
 /// Native tape, tape only: the trail by its tape, by a plain lane; no trail.
@@ -154,6 +155,39 @@ fn a_pointer_resting_on_the_layout_label_or_strip_leaves_the_price_followed() {
             assert_eq!(foot(h).width() > label.width(), open);
             assert_shown(h, &format!("open {open}"));
         });
+    }
+}
+
+/// Nor is one on the corner button or dragging from it: no scale moves and an armed ticket
+/// rests no order, nor once a price tag hangs into the corner and takes the button away.
+#[test]
+fn the_corner_button_holds_no_price_and_orders_nothing() {
+    for (pressed, lo, step) in [(false, 95.0, 1), (true, 95.0, 1), (true, 99.99, 0)] {
+        let (mut h, _, candles) = framed(LAYOUTS[0], (lo, 107.0));
+        let panes = h.state().active_tab().canvas.state.panes();
+        let flow = panes.iter().find(|pane| pane.1 == PaneKind::Flow);
+        let id = format!("pane_corner.{}", flow.expect("a flow chart").0);
+        step_with(&mut h, [vec![egui::Event::PointerMoved(candles)], vec![]]);
+        let frame = &h.state().active_tab().flow_pane.frame;
+        let corner = frame.area.expect("drawn").egui().max - egui::vec2(9.0, 9.0);
+        assert_eq!(drawn(h.state(), &id).is_some(), lo < 99.0, "{lo}");
+        let paper = &mut h.state_mut().active_tab_mut().paper;
+        paper.arm_for_tests(
+            quantick_engine::Side::Buy,
+            quantick_trading::EntryKind::Limit,
+        );
+        let events = press_at(corner, true).into_iter();
+        step_with(&mut h, [events.take(1 + usize::from(pressed)).collect()]);
+        rest(&mut h);
+        run_price(&mut h, 101, step.into(), |h| assert_shown(h, "corner"));
+        if pressed {
+            let before = range(&h);
+            // Held for a frame of its own, so a widget under the press would drag.
+            let over = vec![egui::Event::PointerMoved(candles)];
+            step_with(&mut h, [over, vec![], press_at(candles, false)]);
+            assert_eq!(range(&h), before, "the drag moved no scale");
+        }
+        assert!(h.state().active_tab().paper.working_orders().is_empty());
     }
 }
 

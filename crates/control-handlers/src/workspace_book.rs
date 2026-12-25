@@ -1155,12 +1155,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["workspace.rename"]),
     },
     UiBehaviour {
-        id: "workspace.colour.set",
-        title: "Give a workspace a colour, swapping with its holder only when asked",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["workspace.colour.set"]),
-    },
-    UiBehaviour {
         id: "workspace.list",
         title: "List the workspaces and the tabs using each",
         keys: &[(Source::MenuEntry, "Workspace")],
@@ -1178,36 +1172,6 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         title: "Recolour any workspace from its Manage row, swapping with the holder when asked",
         keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.set", "workspace.colour.palette"]),
-    },
-    UiBehaviour {
-        id: "workspace.manage.rename",
-        title: "Rename a workspace in its Manage row: Enter saves, Esc cancels",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["workspace.rename"]),
-    },
-    UiBehaviour {
-        id: "workspace.manage.delete",
-        title: "Delete a workspace, confirmed in its row naming the tabs that go back to Default",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["workspace.delete"]),
-    },
-    UiBehaviour {
-        id: "workspace.manage.undo",
-        title: "Undo a workspace delete for 10 seconds: the workspace, its colour and its tabs",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["workspace.delete.undo"]),
-    },
-    UiBehaviour {
-        id: "workspace.colour.palette",
-        title: "Read a workspace's palette: the presets, who holds each, the last custom colour",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["workspace.colour.palette"]),
-    },
-    UiBehaviour {
-        id: "workspace.colour.popover",
-        title: "Open the colour popover, pick a swatch, type a Custom colour and answer the swap question",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["workspace.colour.popover"]),
     },
 ];
 

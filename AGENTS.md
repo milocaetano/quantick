@@ -32,7 +32,7 @@ Load only relevant `.agents/skills/` adapters.
 | `control-local` | Instance directory and loopback client. |
 | `control-host` | Projections, admission, idempotency, event journal; told the time. |
 | `gateway` | Shell-layer loopback control listener, threads, clock. |
-| `indicators` | The `Indicator` trait, `ta.*` kernels, draw objects. |
+| `indicators` | The `Indicator` trait, `ta.*` kernels, script drawings. |
 | `replay` | Recorded sessions, playback clock; told the time. Test support: `replay::test_support`. |
 | `paper` | Paper account, risk, journal and report. |
 | `sim` | `TradingVenue` impl; fills only on tape, never quotes. |

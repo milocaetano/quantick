@@ -8,6 +8,8 @@
 
 use std::path::PathBuf;
 
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::price_view::PriceView;
 use quantick_engine::{Side, Trade};
 use quantick_paper::route::UNREAD_BLOCK;
 use quantick_paper::{PaperAccount, fake_broker};
@@ -15,7 +17,7 @@ use quantick_strategy::runner::StrategyPort;
 use quantick_trading::{Command, OrderId, RejectReason, TradeMode, VenueEvent};
 use rust_decimal::Decimal;
 
-use crate::paper::{CaptureHooks, TabPaper, TradeCommand};
+use crate::paper::{CaptureHooks, TabPaper, TradeCommand, order_tag_band};
 
 fn flat() -> TabPaper {
     TabPaper::new(PaperAccount::with_trades_dir(PathBuf::new()))
@@ -28,6 +30,38 @@ fn print(agg_id: u64, price: i64) -> Trade {
         price: Decimal::from(price),
         quantity: Decimal::ONE,
         side: Side::Buy,
+    }
+}
+
+/// A closed axis takes its price tags' width off the band's right, whether the
+/// candles or the whole plot hold it; candles ending short of them, an open axis
+/// and no scale at all change nothing.
+#[test]
+fn a_closed_axis_keeps_the_order_tags_clear_of_its_price_tags() {
+    let across = |right: f32| FlowRect {
+        left: 0.0,
+        top: 0.0,
+        right,
+        bottom: 400.0,
+    };
+    let mut view = PriceView::new();
+    let open = view.scale((90.0, 110.0), 0.0, 400.0);
+    assert!(view.set_axis_open(false));
+    let closed = view.scale((90.0, 110.0), 0.0, 400.0);
+    let clear = 800.0 - closed.inside_tags().expect("a closed axis's tags");
+    assert!((500.0..800.0).contains(&clear), "{clear}");
+    let plot = across(800.0);
+    for (candles, scale, band) in [
+        (800.0, Some(&open), 800.0),
+        (800.0, None, 800.0),
+        (500.0, Some(&open), 500.0),
+        (800.0, Some(&closed), clear),
+        (500.0, Some(&closed), 500.0),
+        (0.0, Some(&open), 800.0),
+        (0.0, Some(&closed), clear),
+    ] {
+        let found = order_tag_band(across(candles), plot, scale);
+        assert_eq!(found, across(band), "candles end at {candles}");
     }
 }
 

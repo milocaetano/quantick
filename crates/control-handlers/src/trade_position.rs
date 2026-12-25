@@ -258,27 +258,9 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
         mapping: Mapping::Capabilities(&["trade.order.cancel_all"]),
     },
     UiBehaviour {
-        id: "trade.position.breakeven",
-        title: "Move the position's stop to its entry while in profit",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.position.protect"]),
-    },
-    UiBehaviour {
-        id: "trade.position.bracket",
-        title: "Set or remove the open position's stop and target",
-        keys: &[],
-        mapping: Mapping::Capabilities(&["trade.position.protect"]),
-    },
-    UiBehaviour {
         id: "trade.position.close",
         title: "Exit the open position at the next print",
         keys: &[(Source::ToolbarAction, "PaperClose")],
-        mapping: Mapping::Capabilities(&["trade.position.close"]),
-    },
-    UiBehaviour {
-        id: "trade.position.close_half",
-        title: "Close half the open position at the next print",
-        keys: &[],
         mapping: Mapping::Capabilities(&["trade.position.close"]),
     },
 ];

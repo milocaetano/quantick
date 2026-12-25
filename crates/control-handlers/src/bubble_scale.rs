@@ -157,14 +157,6 @@ fn apply_pane<P: BubbleScalePort + ?Sized>(
     input.result(kept, changed)
 }
 
-use quantick_operability::{Mapping, UiBehaviour};
-pub const BEHAVIOURS: &[UiBehaviour] = &[UiBehaviour {
-    id: "orderflow.bubbles.size.set",
-    title: "Adjust Tape and tick-chart bubble size independently",
-    keys: &[],
-    mapping: Mapping::Capabilities(&["orderflow.bubbles.size.set"]),
-}];
-
 #[cfg(test)]
 #[path = "bubble_scale_tests.rs"]
 mod bubble_scale_tests;

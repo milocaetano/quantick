@@ -75,6 +75,8 @@ pub struct PointerReadout {
     pub price: f64,
     /// The decimals that scale writes its prices in.
     pub decimals: u32,
+    /// The scale itself, whose gutter may be closed.
+    pub scale: PriceScale,
     /// The bar under the pointer, when one is there.
     pub bar: Option<PointerBar>,
 }
@@ -103,6 +105,7 @@ pub fn readout(
         position,
         price: scale.price_at(y),
         decimals: scale.decimals(),
+        scale: *scale,
         bar,
     })
 }
@@ -192,7 +195,8 @@ pub fn time_tag(
 ///
 /// The tick is what makes the chip readable as *the pointer's* rather than as
 /// one more axis label: it joins the height the mouse is at to the number
-/// beside it, over the six pixels of gutter between them.
+/// beside it, over the six pixels of gutter between them. Beside a closed
+/// gutter the chip stands at the pointer's height inside the plot, no tick.
 #[must_use]
 pub fn price_mark(
     axis_x: f32,
@@ -206,8 +210,14 @@ pub fn price_mark(
         second: None,
         fill: axes.color(Token::TagBg),
         ink: axes.color(Token::TextPrimary),
+        inside: false,
+        edge: None,
     };
-    let mut prims = vec![tick([axis_x, y], [axis_x + TICK_PX, y])];
+    let tag = tag.beside(&readout.scale, axes, axes.color(Token::TextPrimary));
+    let mut prims = Vec::new();
+    if !tag.inside {
+        prims.push(tick([axis_x, y], [axis_x + TICK_PX, y]));
+    }
     prims.extend(crate::axis_scene::price_tag(axis_x, y, tag, measure));
     prims
 }

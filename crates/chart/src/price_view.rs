@@ -280,12 +280,31 @@ impl PriceView {
     }
 
     /// `metrics` with this axis's own gutter in it: as wide as the longest
-    /// price it has had to show, or as the theme fixes it. `over_panes` says
+    /// price it has had to show, as the theme fixes it, or closed. `over_panes` says
     /// indicator panes write their values in the same column.
     #[must_use]
     pub fn axis_metrics(&self, metrics: AxisMetrics, over_panes: bool) -> AxisMetrics {
         let gutter = self.gutter.width(&metrics, over_panes);
         AxisMetrics { gutter, ..metrics }
+    }
+
+    /// Whether this axis's gutter is open, at its fitted width, or closed to a
+    /// strip with its tags inside the plot.
+    #[must_use]
+    pub fn is_axis_open(&self) -> bool {
+        self.gutter.is_open()
+    }
+
+    /// Open or close this axis's gutter: the one door for the axis menu's
+    /// "Price axis" row and the strip's double click. Answers whether it moved.
+    pub fn set_axis_open(&mut self, open: bool) -> bool {
+        self.gutter.set_open(open)
+    }
+
+    /// Measure in `metrics` the width this axis's tags take inside the plot
+    /// while its gutter is closed.
+    pub fn measure_inside_tags(&mut self, metrics: &AxisMetrics) {
+        self.gutter.measure_inside(metrics);
     }
 
     /// Cut a gutter that has shown no price yet for `newest`, the pane's last bar,

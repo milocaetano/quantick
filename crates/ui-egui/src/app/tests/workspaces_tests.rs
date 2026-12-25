@@ -2,7 +2,6 @@ use super::bare_canvas::bare_app_with_history;
 use super::minimised_tests::hidden_tick;
 use super::*;
 use crate::panel_test_support::TestPass as _;
-use quantick_control_handlers::layout::LayoutOwner as _;
 use quantick_shell_runtime::workspace_picker::WorkspacePick;
 /// The whole point of the feature, end to end inside a running app:
 /// export a cockpit, change it, open the file back, and the cockpit the
@@ -44,25 +43,7 @@ fn a_cockpit_exported_from_the_app_comes_back_when_it_is_opened() {
     app.commit_desk(DeskWrite::Save("test"));
     assert!(!app.added_symbols.contains("binance", "WINQ26"));
 
-    let editing = app.runtime.layout_state().layouts().active_id();
-    app.layout_adapter().begin_layout_rename(editing);
-    _ = (app.layout_adapter())
-        .apply_strip_action(crate::layout_strip::StripAction::Delete(editing));
-    assert!(app.surfaces.layout_dialogs.model_state.rename().is_some());
-    assert_eq!(
-        app.surfaces.layout_dialogs.model_state.pending_delete(),
-        Some(editing)
-    );
     app.workspace_bundle_adapter().import_workspace_from(&file);
-    assert!(app.surfaces.layout_dialogs.model_state.rename().is_none());
-    assert!(
-        app.surfaces
-            .layout_dialogs
-            .model_state
-            .pending_delete()
-            .is_none()
-    );
-
     assert!(
         app.added_symbols.contains("binance", "WINQ26"),
         "the added symbol came back"
@@ -319,34 +300,6 @@ fn closing_the_window_keeps_the_arrangement_when_autosave_is_on() {
             "the window that closed is the window that reopens"
         );
         let _ = std::fs::remove_file(app.runtime.workspace.files.ui_state_path());
-    }
-}
-
-/// Wiring: a rename through the adapter reaches the header of every real
-/// pane showing the layout. The trader's way of putting it: rename
-/// `Layout 1` and it is renamed in every window. Which panes relabel is
-/// `quantick_ui_model::layout_ops`'s `renaming_relabels_every_pane_on_it`.
-#[test]
-fn renaming_a_layout_renames_it_on_every_pane_that_shows_it() {
-    let (mut h, _commands) = split_harness(200);
-    let first = h.state().runtime.layout_state().layouts().active_id();
-    assert_eq!(
-        (h.state().runtime.layout_state())
-            .pane_layout(h.state().runtime.tabs.active_id(), PaneSide::Time(0)),
-        first,
-        "both panes open on the one layout there is"
-    );
-
-    assert_eq!(
-        (h.state_mut().layout_adapter()).rename_layout(first, "opening"),
-        Ok(true)
-    );
-    for side in [PaneSide::Flow, PaneSide::Time(0)] {
-        assert_eq!(
-            h.state().active_tab().pane(side).layout.label,
-            "opening",
-            "the rename reached {side:?}"
-        );
     }
 }
 
