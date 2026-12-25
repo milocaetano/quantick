@@ -296,8 +296,8 @@ async fn feed_task(
     let mut server = tokio::spawn(run_bridge_server(server_cfg.clone(), mt5_tx));
 
     loop {
-        tokio::select! {
-            maybe_event = mt5_rx.recv() => {
+        match next_input(&mut cmd_rx, &mut mt5_rx, feed.refill_deadline).await {
+            Input::Event(maybe_event) => {
                 let flow = match maybe_event {
                     Some(event) => feed.on_event(event).await,
                     // The server ended: a bind failure (retry it — ports free
@@ -321,15 +321,13 @@ async fn feed_task(
                     EventFlow::UiGone => break,
                 }
             }
-            maybe_cmd = cmd_rx.recv() => {
+            Input::Command(maybe_cmd) => {
                 if feed.on_command(maybe_cmd).await.is_break() {
                     break;
                 }
             }
             // The live tape is held behind a refill for a bounded time only.
-            () = tokio::time::sleep_until(
-                feed.refill_deadline.map_or_else(tokio::time::Instant::now, |deadline| deadline.at)
-            ), if feed.refill_deadline.is_some() => {
+            Input::RefillDeadline => {
                 if let EventFlow::UiGone = feed.on_refill_deadline().await {
                     break;
                 }
@@ -342,6 +340,37 @@ async fn feed_task(
     // feed that wanted it.
     if let Some(autostart) = autostart {
         autostart.abort();
+    }
+}
+
+/// What the feed loop acts on next.
+enum Input {
+    /// `None`: the UI dropped the command sender.
+    Command(Option<FeedCommand>),
+    /// `None`: the listener task ended.
+    Event(Option<Mt5Event>),
+    RefillDeadline,
+}
+
+/// Wait for the loop's next input. A waiting command goes first: the seam of
+/// a respawned feed is sent before a bridge connects, and has to be known
+/// before that session's prints are read, or they are charted twice.
+async fn next_input(
+    cmd_rx: &mut mpsc::Receiver<FeedCommand>,
+    mt5_rx: &mut mpsc::Receiver<Mt5Event>,
+    deadline: Option<RefillDeadline>,
+) -> Input {
+    let bridge = async {
+        let due = deadline.map_or_else(tokio::time::Instant::now, |deadline| deadline.at);
+        tokio::select! {
+            event = mt5_rx.recv() => Input::Event(event),
+            () = tokio::time::sleep_until(due), if deadline.is_some() => Input::RefillDeadline,
+        }
+    };
+    tokio::select! {
+        biased;
+        command = cmd_rx.recv() => Input::Command(command),
+        input = bridge => input,
     }
 }
 

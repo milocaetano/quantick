@@ -17,7 +17,7 @@ use tokio::net::TcpStream;
 use quantick_engine::{Bar, Side, TickBarBuilder, TimeBarBuilder, Trade, golden};
 
 use super::gap_fill::RefillLimits;
-use super::{spawn, spawn_holding};
+use super::{Input, Mt5Event, next_input, spawn, spawn_holding};
 use crate::FeedHandle;
 use quantick_sources::config::{MetaTraderSettings, Mt5SideSource};
 use quantick_sources::feed_event::{FeedEvent, FeedNotice};
@@ -741,4 +741,26 @@ async fn a_respawned_feed_drops_the_live_replay_of_what_the_chart_holds() {
         "every print once, in order ({} prints)",
         chart.tape.len()
     );
+}
+
+/// With both waiting, the command is read first, every time: the seam the
+/// tests above send has to be known before the session's prints are.
+#[tokio::test]
+async fn a_waiting_command_is_read_before_a_waiting_bridge_event() {
+    let (cmd_tx, mut cmd_rx) = tokio::sync::mpsc::channel(1);
+    let (mt5_tx, mut mt5_rx) = tokio::sync::mpsc::channel(1);
+    for round in 0..64 {
+        mt5_tx
+            .send(Mt5Event::Settlement(None))
+            .await
+            .expect("room for the event");
+        cmd_tx
+            .send(crate::FeedCommand::LoadOlder { count: 1 })
+            .await
+            .expect("room for the command");
+        let first = next_input(&mut cmd_rx, &mut mt5_rx, None).await;
+        assert!(matches!(first, Input::Command(Some(_))), "round {round}");
+        let second = next_input(&mut cmd_rx, &mut mt5_rx, None).await;
+        assert!(matches!(second, Input::Event(Some(_))), "round {round}");
+    }
 }
