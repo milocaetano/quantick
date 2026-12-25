@@ -107,7 +107,9 @@ pub(super) fn second_set_waits_for_a_live_one(
     stage.link(true)?;
     let (set, ids) = stage.set("four", stage.pairs());
     stage.send(&set)?;
-    stage.placed(&ids[0])
+    stage.placed(&ids[0])?;
+    // The link is back: whatever would be sent again has time to arrive.
+    stage.listen(stage.quiet())
 }
 
 pub(super) fn cancel_passes_waiting_entries(

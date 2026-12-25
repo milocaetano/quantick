@@ -46,21 +46,24 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
             market,
             mark: 0,
         };
-        stage.begin()?;
+        stage.link(true)?;
+        stage.known_position("at the start")?;
         Ok(stage)
     }
 
-    /// What comes first in every session.
-    pub(super) fn begin(&mut self) -> Outcome {
-        self.link(true)?;
-        self.complete_snapshot("at the start", |_, _| true)
+    /// Wait for a snapshot with a `net`: a core sends no entry before it knows one.
+    pub(super) fn known_position(&mut self, when: &str) -> Outcome {
+        let what = format!("with a net {when}");
+        self.complete_snapshot(&what, |_, position| position.net.is_some())
             .map(drop)
     }
 
     pub(super) fn restart(&mut self) -> Outcome {
         self.core.restart()?;
         self.mark = 0;
-        self.begin()
+        self.link(true)?;
+        self.complete_snapshot("after the restart", |_, _| true)
+            .map(drop)
     }
 
     pub(super) fn quiet(&self) -> Duration {
@@ -232,6 +235,28 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         self.order(&id, OrderStatus::Filled)?;
         self.net(ENTRY_SIZE)?;
         Ok(id)
+    }
+
+    /// The same for a short position.
+    pub(super) fn open_short(&mut self) -> Outcome {
+        let id = self.resting(OrderSide::Sell, 10)?;
+        self.broker.fill(&id, ENTRY_SIZE, self.price(10));
+        self.order(&id, OrderStatus::Filled)?;
+        self.net(-ENTRY_SIZE)
+    }
+
+    /// Check that the position is flat once every order is final.
+    pub(super) fn flat_after_the_flatten(&mut self) -> Outcome {
+        let (_, position) = self.complete_snapshot("after the flatten", |orders, _| {
+            orders.iter().all(|order| order.status.is_final())
+        })?;
+        let left = position
+            .net
+            .map_or("unknown".to_string(), |n| n.to_string());
+        ensure(
+            position.net == Some(Decimal::ZERO),
+            format!("the flatten left a position of {left}"),
+        )
     }
 
     /// Sell the whole position by the resting order `id` while the broker's own
@@ -420,16 +445,7 @@ impl<'a, D: Driver + ?Sized> Stage<'a, D> {
         self.broker.hold(Hold::Cancels, false);
         self.flatten_result(request)?;
         self.broker.hold(Hold::Position, false);
-        let (_, position) = self.complete_snapshot("after the flatten", |orders, _| {
-            orders.iter().all(|order| order.status.is_final())
-        })?;
-        let left = position
-            .net
-            .map_or("unknown".to_string(), |n| n.to_string());
-        ensure(
-            position.net == Some(Decimal::ZERO),
-            format!("the flatten left a position of {left}"),
-        )?;
+        self.flat_after_the_flatten()?;
         Ok(true)
     }
 
@@ -673,6 +689,18 @@ pub(super) fn closes_for(request: &BrokerRequest) -> Option<String> {
     };
     let name = id.strip_prefix(FLATTEN_ID_PREFIX)?;
     name.split('-').next().map(str::to_string)
+}
+
+/// Rule 1: whatever a scenario did, an id reaches the broker at most once.
+pub(super) fn ids_are_placed_once(broker: &mut dyn Broker) -> Outcome {
+    let mut placed = BTreeSet::new();
+    for request in broker.requests_received() {
+        if let BrokerRequest::Place(Some(id)) = request {
+            let twice = format!("'{id}' reached the broker more than once");
+            ensure(placed.insert(id), twice)?;
+        }
+    }
+    Ok(())
 }
 
 /// The venue's own flatten, or a closing order the plugin made for one.

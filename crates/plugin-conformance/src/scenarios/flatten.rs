@@ -6,9 +6,11 @@ use quantick_plugin_protocol::{
     Decimal, FlattenCancels, OrderReport, OrderRole, OrderSide, OrderStatus, PluginToHostMsg,
 };
 
-use super::stage::{Outcome, Stage, closes_for, ensure, flatten_id, is_flatten, is_foreign};
+use super::stage::{
+    Outcome, Stage, closes_for, ensure, flatten_id, is_flatten, is_foreign, report_on,
+};
 use super::{Broker, BrokerRequest, Hold};
-use crate::driver::Driver;
+use crate::driver::{Driver, ENTRY_SIZE};
 use crate::fake_core::FakeCore;
 use crate::session::Failure;
 
@@ -99,12 +101,65 @@ pub(super) fn flatten_is_per_symbol(core: &mut dyn Driver, broker: &mut dyn Brok
     let running = stage.flatten()?;
 
     stage.market.symbol = stage.market.other.clone();
-    stage.complete_snapshot("of the other symbol", |_, _| true)?;
+    stage.known_position("on the other symbol")?;
     stage.open_position()?;
     stage.flatten_all()?;
     stage.broker.hold(Hold::Cancels, false);
     stage.flattened(running, true)?;
     stage.position(&first, Decimal::ZERO)
+}
+
+/// The other symbol has a position, a working order, one the broker has not answered
+/// and, at a plugin that queues, two not sent yet.
+pub(super) fn flatten_leaves_the_orders_of_another_symbol(
+    core: &mut dyn Driver,
+    broker: &mut dyn Broker,
+) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    let flattened = stage.market.symbol.clone();
+    stage.open_position()?;
+
+    let other = stage.market.other.clone();
+    stage.market.symbol = other.clone();
+    stage.known_position("on the other symbol")?;
+    stage.open_position()?;
+    let resting = stage.resting(OrderSide::Buy, -10)?;
+    let mut kept = vec![resting.clone()];
+    kept.extend(stage.three_waiting_entries()?);
+
+    stage.market.symbol = flattened;
+    stage.snapshot()?;
+    stage.flatten_while_held()?;
+    stage.barrier()?;
+    stage.listen(stage.quiet())?;
+    let received = stage.broker.requests_received();
+    for id in &kept {
+        let cancelled = received.contains(&BrokerRequest::Cancel(Some(id.clone())));
+        ensure(
+            !cancelled,
+            format!("the flatten cancelled '{id}' of another symbol"),
+        )?;
+        let messages = stage.core.session().messages();
+        let mut reports = messages.iter().filter_map(|message| report_on(id, message));
+        ensure(
+            !reports.any(|report| report.status.is_final()),
+            format!("the flatten dropped '{id}' of another symbol"),
+        )?;
+    }
+    for id in &kept {
+        stage.order(id, OrderStatus::Working)?;
+    }
+    stage.market.symbol = other;
+    stage.snapshot_names(&[(resting.as_str(), OrderStatus::Working)])?;
+    stage.net(ENTRY_SIZE)
+}
+
+pub(super) fn flatten_buys_back_a_short(core: &mut dyn Driver, broker: &mut dyn Broker) -> Outcome {
+    let mut stage = Stage::open(core, broker)?;
+    stage.open_short()?;
+    let request = stage.flatten()?;
+    stage.flattened(request, true)?;
+    stage.flat_after_the_flatten()
 }
 
 pub(super) fn flatten_closes_what_is_open_after_its_cancels(

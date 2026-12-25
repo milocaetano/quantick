@@ -4,14 +4,17 @@
 
 use std::path::PathBuf;
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use quantick_plugin_conformance::scenarios::ALL;
 use quantick_plugin_conformance::{
-    Broker, BrokerRequest, Failure, FakeBroker, FakeCore, Hold, Limits, Market, PluginCommand,
-    Scenario, Session,
+    Broker, BrokerRequest, Driver, Failure, FakeBroker, FakeCore, Hold, Limits, Market,
+    PluginCommand, Scenario, Session,
 };
-use quantick_plugin_protocol::Decimal;
+use quantick_plugin_protocol::{
+    Decimal, FLATTEN_ID_PREFIX, HostToPluginMsg, OrderSide, OrderStatus, PluginToHostMsg,
+    ProtectPlace,
+};
 use serde_json::{Value, json};
 
 mod scratch {
@@ -193,6 +196,8 @@ healthy! {
     foreign_order_is_left_alone,
     flatten_runs_once_per_request,
     flatten_is_per_symbol,
+    flatten_leaves_the_orders_of_another_symbol,
+    flatten_buys_back_a_short,
     flatten_closes_what_is_open_after_its_cancels,
     flatten_counts_the_fills_of_a_stop,
     flatten_names_a_stop_still_live,
@@ -219,6 +224,7 @@ repeated_set_is_a_repeat_as_a_whole | part_repeat_is_new | was reported Rejected
 repeated_set_is_a_repeat_as_a_whole | repeat_is_sent | 'one-stop' was reported Rejected
 repeated_set_is_a_repeat_as_a_whole | new_id_is_unknown | 'new-target' must be rejected
 second_set_waits_for_a_live_one | second_set_is_sent | 'two-stop' must be rejected
+second_set_waits_for_a_live_one | link_resends_unanswered | 'three-stop' reached the broker more than once
 cancel_passes_waiting_entries | cancel_keeps_queue | a cancelled order reached the broker later
 flatten_passes_waiting_entries | flatten_keeps_queue | a queued order reached the broker after the flatten
 closes_are_never_queued | close_waits_for_the_link | an exit refused without a link reached the broker
@@ -237,6 +243,9 @@ foreign_order_is_left_alone | flatten_cancels_foreign | the flatten reached a fo
 foreign_order_is_left_alone | flatten_result_hides_orders | did not name the foreign order
 flatten_runs_once_per_request | flatten_runs_again | a repeated flatten request reached the broker
 flatten_is_per_symbol | flatten_ignores_the_symbol | was answered sent: false
+flatten_leaves_the_orders_of_another_symbol | flatten_cancels_every_symbol | the flatten cancelled
+flatten_leaves_the_orders_of_another_symbol | flatten_drops_every_queue | the flatten dropped
+flatten_buys_back_a_short | flatten_always_sells | left a position of -4
 flatten_closes_what_is_open_after_its_cancels | flatten_does_not_wait | closed before its cancels were answered
 flatten_closes_what_is_open_after_its_cancels | flatten_is_late | closed before its cancels were answered
 flatten_closes_what_is_open_after_its_cancels | flatten_trusts_the_shown_position | left a position of 1
@@ -249,6 +258,8 @@ amend_keeps_omitted_prices | amend_drops_omitted_prices | the amend must leave
 amend_keeps_omitted_prices | empty_amend_is_sent | was answered ok: true
 linked_exits_match_the_declaration | pair_is_taken_undeclared | 'one-stop' must be rejected
 lost_link_is_said | offline_snapshot_is_complete | says complete: true
+lost_link_is_said | link_resends_unanswered | 'a' reached the broker more than once
+lost_link_is_said | offline_position_is_sure | is not inferred
 lost_link_is_said | drop_is_a_rejection | unknown, not Some(Rejected)
 refused_line_is_answered | refused_line_ends_the_session | closed the connection
 ";
@@ -264,6 +275,7 @@ closes_are_never_queued | close_is_queued | to receive Place(Some(c))
 end_of_file_sends_nothing | stays_after_the_core | to exit after EndOfFile
 flatten_runs_once_per_request | repeated_flatten_is_silent | the repeated flatten_result
 flatten_cancels_a_resting_close | flatten_leaves_its_old_close | to receive Cancel
+flatten_buys_back_a_short | net_has_no_sign | a position of -2
 flatten_order_keeps_its_id | flatten_order_is_unmarked | order 'flatten-
 unanswered_close_is_unknown | unanswered_close_is_silent | a flatten_result
 linked_exits_match_the_declaration | pair_is_not_linked | 'one-stop' to be reported Cancelled
@@ -289,7 +301,7 @@ fn each_scenario_fails_on_a_plugin_that_breaks_its_rule() {
         let scenario = ALL.iter().find(|scenario| scenario.name == *name);
         let scenario = scenario.ok_or(format!("no scenario {name}"))?;
         let linked = *fault != "pair_is_taken_undeclared";
-        let queues = fault.ends_with("_keeps_queue") || *fault == "close_is_queued";
+        let queues = fault.ends_with("_queue") || *fault == "close_is_queued";
         let config = json!({"fault": fault, "linked_exits": linked, "one_at_a_time": queues});
         let deadline = if *silent { SILENCE } else { PATIENT };
         let verdict = run(scenario, config, SHORT, deadline);
@@ -308,6 +320,70 @@ fn each_scenario_fails_on_a_plugin_that_breaks_its_rule() {
             )),
         }
     });
+}
+
+/// The broker here states a position when it is watched or when an order fills, and
+/// nothing does either.
+#[test]
+fn a_flatten_without_a_known_position_closes_nothing_and_says_so() {
+    for (with_stop, expected) in [
+        (false, "The position is not known, so nothing was closed."),
+        (
+            true,
+            "The position is not known, so nothing was closed. A stop was cancelled too.",
+        ),
+    ] {
+        let dir = ScratchDir::new("unknown-position");
+        let mut broker = FakeBroker::start().expect("a broker");
+        let market = broker.market();
+        let command = command(&dir, &json!({"broker": broker.port()}), PATIENT);
+        let mut core = FakeCore::launch(&command, market.clone()).expect("a session");
+        if with_stop {
+            let stop = HostToPluginMsg::ProtectPlace(ProtectPlace {
+                stop_id: Some("stop".to_string()),
+                target_id: None,
+                symbol: market.symbol.clone(),
+                side: OrderSide::Sell,
+                quantity: Decimal::ONE,
+                stop_price: Some(market.price(-40)),
+                stop_limit: Some(market.price(-50)),
+                target_price: None,
+            });
+            core.session_mut().send(&stop).expect("the stop is sent");
+            let working = |message: &PluginToHostMsg| match message {
+                PluginToHostMsg::OrderReport(report) => {
+                    (report.status == OrderStatus::Working).then_some(())
+                }
+                _ => None,
+            };
+            wait_for(&mut core, working);
+        }
+        core.flatten().expect("the flatten is sent");
+        let (sent, text) = wait_for(&mut core, |message| match message {
+            PluginToHostMsg::FlattenResult { sent, text, .. } => Some((*sent, text.clone())),
+            _ => None,
+        });
+        assert_eq!((sent, text.as_deref()), (false, Some(expected)));
+        let received = broker.requests_received();
+        let closed = received.iter().any(|request| match request {
+            BrokerRequest::Place(Some(id)) => id.starts_with(FLATTEN_ID_PREFIX),
+            _ => false,
+        });
+        assert!(!closed, "with a stop: {with_stop}: {received:?}");
+    }
+}
+
+/// The first message of the session that `pick` accepts.
+fn wait_for<T>(core: &mut FakeCore, pick: impl Fn(&PluginToHostMsg) -> Option<T>) -> T {
+    let deadline = Instant::now() + PATIENT;
+    loop {
+        if let Some(found) = core.session().messages().iter().find_map(&pick) {
+            return found;
+        }
+        assert!(Instant::now() < deadline, "the message never came");
+        let wait = Duration::from_millis(10);
+        core.session_mut().pump(wait).expect("the plugin runs");
+    }
 }
 
 #[test]

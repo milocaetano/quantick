@@ -266,6 +266,8 @@ struct Flatten {
     cancels: BTreeSet<u64>,
     /// The id of its closing order, once sent.
     close: Option<String>,
+    /// The stops it asked to cancel, with those of the flattens it replaced.
+    stops: BTreeSet<String>,
 }
 
 /// The policy between the core and the broker. It never blocks: each event is
@@ -291,7 +293,7 @@ struct Plugin {
     queue: VecDeque<OrderPlace>,
     /// Used by the fault that waits for answers only.
     waiting: VecDeque<HostToPluginMsg>,
-    /// Used by the fault that sends a close when the link returns only.
+    /// Used by the faults that send when the link returns only.
     late: Vec<HostToPluginMsg>,
 }
 
@@ -352,7 +354,19 @@ impl Plugin {
     fn on_broker_back(&mut self, link: Link) {
         self.broker = link.stream;
         self.linked_again(link.greeting);
-        for message in std::mem::take(&mut self.late) {
+        let mut late = std::mem::take(&mut self.late);
+        if self.fault("link_resends_unanswered") {
+            late.retain(|message| {
+                let id = match message {
+                    HostToPluginMsg::OrderPlace(order) => Some(&order.id),
+                    HostToPluginMsg::ProtectPlace(set) => set.stop_id.as_ref(),
+                    _ => None,
+                };
+                let order = self.known(id.map(String::as_str));
+                order.is_some_and(|order| order.status == OrderStatus::Unknown)
+            });
+        }
+        for message in late {
             self.forward(&message);
         }
     }
@@ -497,7 +511,7 @@ impl Plugin {
                         net: self.shown.contains_key(&symbol).then(|| self.net(&symbol)),
                         symbol,
                         avg_price: None,
-                        inferred: true,
+                        inferred: !self.fault("offline_position_is_sure"),
                     };
                     let complete = self.fault("offline_snapshot_is_complete");
                     self.tell_snapshot(request, position, complete);
@@ -564,6 +578,9 @@ impl Plugin {
         if refusal.is_some() {
             return;
         }
+        if self.fault("link_resends_unanswered") {
+            self.late.push(message.clone());
+        }
         match message {
             HostToPluginMsg::OrderPlace(order)
                 if busy && (order.role == OrderRole::Entry || self.fault("close_is_queued")) =>
@@ -622,12 +639,19 @@ impl Plugin {
 
     /// Note what the broker shows, and say what is open instead when that lags.
     fn correct(&mut self, position: &mut PositionReport) {
-        let Some(shown) = position.net else { return };
+        let Some(shown) = position.net else {
+            // The number the broker stated before says nothing about now.
+            self.shown.remove(&position.symbol);
+            return;
+        };
         self.shown.insert(position.symbol.clone(), shown);
         let net = self.net(&position.symbol);
         if shown != net && !self.fault("position_lag_is_hidden") {
             position.net = Some(net);
             position.inferred = true;
+        }
+        if self.fault("net_has_no_sign") {
+            position.net = position.net.map(|net| net.abs());
         }
     }
 
@@ -650,7 +674,8 @@ impl Plugin {
         }
         self.answered.insert(request, None);
         if !self.fault("flatten_keeps_queue") {
-            self.drop_queued(|order| order.symbol == symbol);
+            let every = self.fault("flatten_drops_every_queue");
+            self.drop_queued(|order| order.symbol == symbol || every);
         }
         let now = Instant::now();
         let mut flatten = Flatten {
@@ -660,6 +685,7 @@ impl Plugin {
             since: now,
             cancels: BTreeSet::new(),
             close: None,
+            stops: BTreeSet::new(),
         };
         if !taken || !self.linked {
             self.answer(&flatten, false);
@@ -673,6 +699,7 @@ impl Plugin {
                 if !self.fault("replaced_flatten_restarts_the_wait") {
                     flatten.since = flatten.since.min(replaced.since);
                 }
+                flatten.stops.extend(replaced.stops.iter().cloned());
                 self.answer(replaced, false);
             }
         }
@@ -689,12 +716,22 @@ impl Plugin {
         for id in self.cancellable(&flatten.symbol) {
             self.own_request += 1;
             flatten.cancels.insert(self.own_request);
+            if self.find(&id).is_some_and(is_stop) {
+                flatten.stops.insert(id.clone());
+            }
             self.forward(&HostToPluginMsg::OrderCancel {
                 request: self.own_request,
                 id,
             });
         }
         self.running.push(flatten);
+    }
+
+    /// The order called `name`, an `id` or a `venue_ref`.
+    fn find(&self, name: &str) -> Option<&OrderReport> {
+        let named = |given: &Option<String>| given.as_deref() == Some(name);
+        let mut orders = self.orders.iter();
+        orders.find(|order| named(&order.id) || named(&order.venue_ref))
     }
 
     /// The live orders a flatten of `symbol` cancels, by `id` or `venue_ref`.
@@ -704,7 +741,8 @@ impl Plugin {
         let closes = !self.fault("flatten_leaves_its_old_close");
         self.orders
             .iter()
-            .filter(|order| order.symbol == symbol && !order.status.is_final())
+            .filter(|order| order.symbol == symbol || self.fault("flatten_cancels_every_symbol"))
+            .filter(|order| !order.status.is_final())
             .filter(|order| order.own || (is_close(order) && closes) || (all && !is_close(order)))
             .filter_map(|order| order.id.clone().or_else(|| order.venue_ref.clone()))
             .collect()
@@ -787,7 +825,7 @@ impl Plugin {
         let order = OrderPlace {
             id: id.clone(),
             symbol: flatten.symbol.clone(),
-            side: if open > Decimal::ZERO {
+            side: if open > Decimal::ZERO || self.fault("flatten_always_sells") {
                 OrderSide::Sell
             } else {
                 OrderSide::Buy
@@ -806,7 +844,22 @@ impl Plugin {
         id
     }
 
+    /// What a flatten says that did not know the position.
+    fn nothing_closed(&self, flatten: &Flatten) -> String {
+        let cancelled = |name: &String| {
+            self.find(name)
+                .is_some_and(|order| order.status == OrderStatus::Cancelled)
+        };
+        let mut text = "The position is not known, so nothing was closed.".to_string();
+        if flatten.stops.iter().any(cancelled) {
+            text.push_str(" A stop was cancelled too.");
+        }
+        text
+    }
+
     fn answer(&mut self, flatten: &Flatten, sent: bool) {
+        let unknown = !sent && !self.shown.contains_key(&flatten.symbol);
+        let text = unknown.then(|| self.nothing_closed(flatten));
         let left = |order: &&OrderReport| {
             order.symbol == flatten.symbol
                 && !order.status.is_final()
@@ -816,7 +869,7 @@ impl Plugin {
             request: flatten.request,
             sent,
             orders: self.orders.iter().filter(left).cloned().collect(),
-            text: None,
+            text,
         };
         self.tell(&answer);
         self.answered.insert(flatten.request, Some(answer));
@@ -1009,6 +1062,11 @@ impl Plugin {
 fn is_close(order: &OrderReport) -> bool {
     let id = order.id.as_deref();
     id.is_some_and(|id| id.starts_with(FLATTEN_ID_PREFIX))
+}
+
+/// Whether this may protect a position. A foreign order names no role.
+fn is_stop(order: &OrderReport) -> bool {
+    order.role == Some(OrderRole::Stop) || (order.role.is_none() && order.kind == OrderKind::Stop)
 }
 
 /// The two halves of a pair, as sets of their own.

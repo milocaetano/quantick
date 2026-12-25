@@ -109,8 +109,12 @@ pub(super) fn lost_link_is_said(core: &mut FakeCore, broker: &mut dyn Broker) ->
     stage.placed("a")?;
     stage.broker.link(false);
     stage.link(false)?;
-    let (orders, _, complete) = stage.snapshot()?;
+    let (orders, position, complete) = stage.snapshot()?;
     ensure(!complete, "a snapshot without a link says complete: true")?;
+    ensure(
+        position.inferred,
+        "the position without a link is not inferred",
+    )?;
     // An incomplete snapshot may leave the order out; listed, it is unknown.
     let listed = orders.iter().find(|order| order.id.as_deref() == Some("a"));
     let status = listed.map(|order| order.status);
@@ -119,7 +123,11 @@ pub(super) fn lost_link_is_said(core: &mut FakeCore, broker: &mut dyn Broker) ->
         format!("an unanswered order without a link is unknown, not {status:?}"),
     )?;
     stage.send(&stage.entry("a"))?;
-    stage.repeated("a", &[OrderStatus::Unknown])
+    stage.repeated("a", &[OrderStatus::Unknown])?;
+    // The link is back: whatever would be sent again has time to arrive.
+    stage.broker.link(true);
+    stage.link(true)?;
+    stage.listen(stage.quiet())
 }
 
 pub(super) fn refused_line_is_answered(core: &mut FakeCore, broker: &mut dyn Broker) -> Outcome {
