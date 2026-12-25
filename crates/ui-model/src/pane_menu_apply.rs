@@ -336,6 +336,7 @@ pub fn apply_header<F: PaneMenuFlow>(
         pane.model.ask(ask);
         return;
     }
+    // A control with no row is no band key, and `BandKey::click` never asks for one.
     let key = match intent {
         HeaderIntent::SetKey(control, _) => BAND_KEYS.iter().find(|key| key.control == control),
         _ => None,
