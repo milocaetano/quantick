@@ -85,6 +85,7 @@ fn make(index: usize, row: Ohlc) -> IndicatorBar {
         sell_volume: 1.0,
         trade_count: 3.0,
         poc: None,
+        flow: Default::default(),
     }
 }
 

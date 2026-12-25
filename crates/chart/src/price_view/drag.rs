@@ -35,6 +35,8 @@ pub(super) struct AxisDrag {
     open: bool,
     direction: TapeDrag,
     sideways: bool,
+    /// Esc spent this press: it asks nothing more until the button is up.
+    cancelled: bool,
 }
 
 /// The pointer on a price axis this frame.
@@ -72,7 +74,7 @@ impl PriceView {
     /// Whether a press that may still move the axis is in the hand.
     #[must_use]
     pub fn is_axis_held(&self) -> bool {
-        self.drag.is_some()
+        self.drag.is_some_and(|drag| !drag.cancelled)
     }
 
     /// One frame of `hand` on this axis, whose gutter was drawn at `gutter` in
@@ -104,14 +106,20 @@ impl PriceView {
                 open,
                 direction: TapeDrag::default(),
                 sideways: false,
+                cancelled: false,
             });
         }
         let Some(mut drag) = self.drag.take() else {
             return free;
         };
+        drag.cancelled |= hand.escape;
+        if drag.cancelled {
+            self.drag = (hand.down && !hand.released).then_some(drag);
+            return AxisDragStep::default();
+        }
         // A button that came up unseen, or an axis moved by a call meanwhile,
         // leaves nothing to confirm.
-        let held = (hand.down || hand.released) && drag.open == open && !hand.escape;
+        let held = (hand.down || hand.released) && drag.open == open;
         let Some([x, y]) = hand.at.filter(|_| held) else {
             return AxisDragStep::default();
         };

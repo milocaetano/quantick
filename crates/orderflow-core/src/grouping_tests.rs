@@ -310,3 +310,31 @@ fn a_clipped_range_is_dated_by_its_last_change() {
         assert_eq!(dated, expected, "x{multiple}");
     }
 }
+
+/// Two levels trade sizes at 500: the sum and the peak stand and the range
+/// is dated anew, as a read that starts later dates it.
+#[test]
+fn levels_trading_sizes_date_the_range_alike_wherever_a_read_starts() {
+    let runs = [
+        run(BookSide::Ask, "100", "6", 100, Some(500)),
+        run(BookSide::Ask, "101", "4", 100, Some(500)),
+        run(BookSide::Ask, "100", "4", 500, None),
+        run(BookSide::Ask, "101", "6", 500, None),
+    ];
+    let grouping = EffectiveGrouping::resolve(DisplayGrouping::Multiple(2), Decimal::ONE, dec("5"));
+    for (start_ms, expected) in [
+        (0, vec![(100, 500, 100), (500, 1_000, 500)]),
+        (700, vec![(700, 1_000, 500)]),
+    ] {
+        let window = GroupingWindow {
+            start_ms,
+            ..window()
+        };
+        let grouped = sweep_grouped_runs(&runs, [&coverage(100, None)], grouping, window);
+        let dated: Vec<_> = (grouped.runs.iter())
+            .map(|run| (run.start_ms, run.end_ms, run.since_ms))
+            .collect();
+        assert_eq!(dated, expected);
+        assert!(grouped.transitions.is_empty(), "nothing left the range");
+    }
+}

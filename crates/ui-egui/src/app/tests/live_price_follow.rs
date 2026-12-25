@@ -143,8 +143,7 @@ fn work_elsewhere_leaves_the_price_followed() {
 fn a_pointer_resting_on_the_layout_label_or_strip_leaves_the_price_followed() {
     for open in [false, true] {
         let (mut h, _, _) = framed(LAYOUTS[0], (95.0, 107.0));
-        let id = format!("layout_strip.{}", h.state().active_tab().flow_pane.id);
-        let foot = |h: &AppHarness| drawn(h.state(), &id).expect("the label or the strip");
+        let foot = |h: &AppHarness| layout_foot(h, PaneSide::Flow).rect;
         let label = foot(&h);
         if open {
             click_at(&mut h, label.center());

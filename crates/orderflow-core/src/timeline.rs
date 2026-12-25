@@ -116,10 +116,52 @@ impl LiveEdge {
     }
 }
 
+/// When each bar's slot starts, in time order: at its open, unless the bar is
+/// out of time order.
+///
+/// A late bar opens before the slot ahead of it. A bar stamped ahead opens
+/// after the next one does; the bar before it, or for the first bar the third,
+/// tells it from a good bar with a late one behind it. Either starts once the
+/// bar before it closed, but by the next bar's open: the bars after it keep
+/// their slots.
+///
+/// Stamps alone cannot tell a first bar ahead of good ones from a good one
+/// with only late bars behind it. It is taken for ahead, so in the second case
+/// its own prints and book may be in no slot.
+fn slot_starts(bars: &[&Bar]) -> Vec<i64> {
+    let mut starts: Vec<i64> = Vec::with_capacity(bars.len());
+    // When the bar before closed, on its slot's clock.
+    let mut closed_ms = 0;
+    for (offset, bar) in bars.iter().enumerate() {
+        let (mut start_ms, mut close_ms) = (bar.open_time, bar.close_time);
+        let before = starts.last().copied();
+        let next = (bars.get(offset + 1).map(|next| next.open_time))
+            .filter(|&next| before.is_none_or(|before| next > before));
+        let late = before.is_some_and(|before| start_ms < before);
+        let ahead = next.is_some_and(|next| {
+            next < start_ms
+                && match before {
+                    Some(_) => next >= closed_ms,
+                    None => (bars.get(2)).is_none_or(|third| third.open_time < start_ms),
+                }
+        });
+        if late || ahead {
+            let by_next = |ms: i64| next.map_or(ms, |next| ms.min(next));
+            let after = before.map(|before| closed_ms.max(before.saturating_add(1)));
+            start_ms = by_next(after.unwrap_or(start_ms));
+            close_ms = by_next(close_ms.max(start_ms));
+        }
+        closed_ms = close_ms;
+        starts.push(start_ms);
+    }
+    starts
+}
+
 /// Mapping from exchange timestamps to the chart's equal-width bar slots, plus
 /// the live lane past the last of them.
 ///
-/// Internal boundaries are anchored by the next bar's `open_time`. Therefore
+/// Internal boundaries are anchored by the next bar's slot start: its
+/// `open_time`, unless it is out of time order. Therefore
 /// book changes between two trades remain visible in the preceding slot
 /// instead of disappearing into an unrepresented wall-clock gap.
 #[derive(Debug, Clone, Default)]
@@ -139,6 +181,11 @@ impl BarTimeline {
     /// `first_bar_index` lets a visible slice retain global chart indices.
     /// Supplying a [`LiveEdge`] appends the live lane, covering the window of
     /// market time that ends at it.
+    ///
+    /// Bars keep the order they are supplied in. A print stamped late or ahead
+    /// may open one out of time order
+    /// ([`quantick_engine::BarBuilderDiagnostics::late_prints`]); it is fitted
+    /// between its neighbours here, so the slots never run backwards.
     #[must_use]
     pub fn from_bars(
         first_bar_index: usize,
@@ -148,12 +195,10 @@ impl BarTimeline {
     ) -> Self {
         let bars: Vec<&Bar> = closed.iter().chain(partial).collect();
         let mut slots = Vec::with_capacity(bars.len());
+        let starts = slot_starts(&bars);
 
-        for (offset, bar) in bars.iter().enumerate() {
-            let start_ms = bar.open_time;
-            let natural_end = bars
-                .get(offset + 1)
-                .map_or(bar.close_time, |next| next.open_time);
+        for (offset, (bar, &start_ms)) in bars.iter().zip(&starts).enumerate() {
+            let natural_end = starts.get(offset + 1).copied().unwrap_or(bar.close_time);
             let live_end = match live {
                 Some(edge) if edge.on_newest_bar && offset + 1 == bars.len() => edge.now_ms,
                 _ => natural_end,
@@ -509,6 +554,10 @@ impl BarTimeline {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "timeline_late_bar_tests.rs"]
+mod timeline_late_bar_tests;
 
 #[cfg(test)]
 #[path = "timeline_tests.rs"]

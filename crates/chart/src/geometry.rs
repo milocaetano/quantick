@@ -216,6 +216,12 @@ impl PriceScale {
     pub fn range(&self) -> (f64, f64) {
         (self.lo, self.hi)
     }
+
+    /// The pixel rows it maps prices over, top then bottom.
+    #[must_use]
+    pub fn rows(&self) -> (f32, f32) {
+        (self.top, self.bottom)
+    }
 }
 
 /// The price window to draw a frame with, given what is in view.

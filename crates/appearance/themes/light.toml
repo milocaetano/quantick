@@ -279,7 +279,7 @@ drawing_sell = "#EF5350"
 drawing_vwap = "#8AB4F8"
 drawing_profile = "#7A8EC2"
 flow_surface = "#1e2433"
-flow_divider = "#3a4357"
+flow_divider = "#9AA6B4"
 flow_ink = "#e8ecf2"
 flow_key_down = "#141924"
 flow_key_down_shade = { premultiplied = [0, 0, 0, 179] }
@@ -410,7 +410,7 @@ candle_casing_px = 1.5
 
 [lit_flow.colors]
 flow_surface = "#FFFFFF"
-flow_divider = "#9AA1AC"
+flow_divider = "#7C8591"
 tape_path = "#2828348C"
 buy = "#3DAE6F"
 sell = "#20242B"

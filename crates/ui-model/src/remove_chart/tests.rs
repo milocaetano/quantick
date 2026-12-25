@@ -43,11 +43,12 @@ fn enter_and_escape_both_keep_the_chart() {
     let mut state = State::default();
     open(&mut state);
     let asked = question(state.prompt().unwrap());
-    assert_eq!(asked.buttons[asked.enter], "Cancel");
+    let enter = asked.enter.unwrap();
+    assert_eq!(asked.buttons[enter], "Cancel");
     assert_eq!(asked.buttons[asked.escape], "Cancel");
     assert_eq!(asked.buttons.len(), RemoveAnswer::ALL.len());
     assert_eq!(
-        Model::update(&mut state, Intent::Chose(asked.enter)),
+        Model::update(&mut state, Intent::Chose(enter)),
         Effects::Act(None)
     );
     assert_eq!(state.pending(), None, "kept");

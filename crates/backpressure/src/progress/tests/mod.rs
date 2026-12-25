@@ -204,3 +204,19 @@ fn send_racing_receiver_destruction_is_unfinished_after_terminal_observation() {
     assert!(tx.send(()).is_err());
     assert_eq!(p.snapshot().counts.failed_sends, 1);
 }
+
+/// A test that ends while it holds the worker must not make it panic.
+#[test]
+fn a_dropped_hold_lets_the_worker_go_on() {
+    let clock = Gate::new();
+    let hold = clock.hold(Phase::Applying);
+    let worker = std::thread::spawn({
+        let clock = clock.clone();
+        move || clock.phase(Phase::Applying)
+    });
+    hold.reached();
+    drop(hold);
+    assert!(worker.join().is_ok(), "held already");
+    drop(clock.hold(Phase::Applying));
+    clock.phase(Phase::Applying);
+}

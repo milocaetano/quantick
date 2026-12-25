@@ -322,10 +322,12 @@ impl ChartPane {
         }
         self.frame.bands = carved;
         super::lane_rail::paint_lane_rail(self, painter, chart_rect);
-        self.paint_strip_numbers(&frame, axis_x, area, &claims);
-        self.paper_hud_anchor = self
-            .paint_paper(&frame, layout.areas.price_gutter, scales, chrome)
-            .map(|(rect, scale)| (pixel_rect(rect), scale));
+        let numbers = crate::scene_painter::reserve(painter);
+        let (hud_anchor, chips) =
+            self.paint_paper(&frame, layout.areas.price_gutter, scales, chrome);
+        self.paper_hud_anchor = hud_anchor.map(|(rect, scale)| (pixel_rect(rect), scale));
+        let heights = claims.heights().chain(chips.iter().copied());
+        self.paint_strip_numbers(&frame, axis_x, area, heights, numbers);
         self.paint_axis_marks(&frame, axis_x, &levels, time_chip, chrome, &time_marks);
         let clock = layout
             .native_tape
@@ -685,13 +687,15 @@ impl ChartPane {
         }
     }
 
-    /// A closed axis's prices, under every tag, while the pointer or the focus is on this pane.
+    /// A closed axis's prices, in `slot` under every tag and clear of the `heights` they take,
+    /// while the pointer or the focus is on this pane.
     fn paint_strip_numbers(
         &self,
         frame: &DrawFrame<'_>,
         axis_x: f32,
         area: egui::Rect,
-        claims: &PriceAxisClaims<'_>,
+        heights: impl Iterator<Item = f32> + Clone,
+        slot: egui::layers::ShapeIdx,
     ) {
         let (ctx, layer) = (frame.painter.ctx(), frame.painter.layer_id());
         let over = |at| area.contains(at) && ctx.layer_id_at(at) == Some(layer);
@@ -705,10 +709,12 @@ impl ChartPane {
             scale: &frame.scale,
         };
         let palette = theme::axes(ctx);
-        let (heights, measure) = (claims.heights(), FontMeasure(ctx, &palette));
+        let measure = FontMeasure(ctx, &palette);
         let ground = crate::scene_painter::premultiplied(frame.canvas_background);
         let prims = strip_numbers(&axis, ground, &palette.resolved, heights, &measure);
-        crate::scene_painter::paint(frame.painter, egui::Pos2::ZERO, &prims, &palette);
+        let shapes =
+            crate::scene_painter::shapes(frame.painter, egui::Pos2::ZERO, &prims, &palette);
+        frame.painter.set(slot, egui::Shape::Vec(shapes));
     }
 
     /// Simulated orders and the position sit above the drawings: they are
@@ -720,17 +726,18 @@ impl ChartPane {
     ///
     /// Switched off, they are only unpainted: the orders keep working and
     /// the dock keeps listing them (see the layer's hint). Returns where the
-    /// position HUD anchored, for the pane to publish.
+    /// position HUD anchored, for the pane to publish, and the rows the price
+    /// chips took.
     fn paint_paper(
         &self,
         frame: &DrawFrame<'_>,
         gutter: egui::Rect,
         scales: [PriceScale; 2],
         chrome: &mut PaneChrome<'_>,
-    ) -> Option<(egui::Rect, PriceScale)> {
-        let mut hud_anchor = None;
+    ) -> (Option<(egui::Rect, PriceScale)>, Vec<f32>) {
+        let (mut hud_anchor, mut chip_rows) = (None, Vec::new());
         if !self.layer_visible(ChartLayer::PaperTrading, chrome.style) {
-            return hud_anchor;
+            return (hud_anchor, chip_rows);
         }
         let chart_rect = frame.chart_rect;
         // The last-price chip's row, which the paper chips dodge: at the instant
@@ -764,8 +771,9 @@ impl ChartPane {
             takes_input: chrome.paper_takes_input,
             hud_here: chrome.paper_hud_here,
             hud_anchor: &mut hud_anchor,
+            chip_rows: &mut chip_rows,
         });
-        hud_anchor
+        (hud_anchor, chip_rows)
     }
 
     /// The lane's own time axis, under the tape. Returns this frame's automatic
@@ -891,6 +899,8 @@ impl ChartPane {
             let second = progress.map(|_| pointer_compass::second_line_height(&measure));
             price_claims.extend(quantick_chart::price_tag::price_tag_claims(y, second));
         }
+        let paper = self.layer_visible(ChartLayer::PaperTrading, chrome.style);
+        price_claims.extend((chrome.paper.lock_mark_rows(scale)).filter(|_| paper));
         AxisChips {
             compass,
             price: price_claims,

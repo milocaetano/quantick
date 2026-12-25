@@ -490,13 +490,13 @@ fn a_gutter_fits_the_longest_price_its_axis_writes() {
         let mut gutter = Gutter::of(decimals, metrics);
         gutter.over_panes = over_panes;
         let settled = gutter.settled(price, range);
-        let text = glyphs * 0.6 * metrics.price_size + 12.0;
+        let text = glyphs * 0.6 * metrics.price_size + 14.0;
         let expected = width.unwrap_or(text);
         assert!((settled - expected).abs() < 1e-3, "{row}: {settled}");
         assert_eq!(gutter.frame(price, range), settled, "{row}: it stands");
         assert_eq!(gutter.view.moves_in(), None, "{row}: nothing more is due");
         let scale = gutter.view.scale(range, 0.0, 600.0);
-        assert_eq!(scale.tag_room(), settled - 12.0, "{row}: its tags' room");
+        assert_eq!(scale.tag_room(), settled - 14.0, "{row}: its tags' room");
     }
     let tick_5 = Gutter::of(0, light_axes()).settled("169800", (169_000.0, 170_500.0));
     assert!(tick_5 < 72.0, "narrower than the old column: {tick_5}");
@@ -592,7 +592,7 @@ fn a_gutter_opens_on_the_newest_price_and_never_again() {
 fn a_gutter_without_a_last_price_fits_its_range() {
     let mut gutter = Gutter::of(0, light_axes());
     (gutter.view).follow(None, (1_000_000.0, 1_000_100.0), LiveFrame::default());
-    let seven = 7.0 * 0.6 * gutter.metrics.price_size + 12.0;
+    let seven = 7.0 * 0.6 * gutter.metrics.price_size + 14.0;
     assert!((gutter.width() - seven).abs() < 1e-3);
 }
 
@@ -679,7 +679,7 @@ fn a_gutter_holds_the_tags_longer_than_its_own_prices() {
     assert_eq!(gutter.settled("169800", near), six, "under the hand");
     gutter.busy = false;
     let eight = gutter.settled("169800", near);
-    let text = 8.0 * 0.6 * gutter.metrics.price_size + 12.0;
+    let text = 8.0 * 0.6 * gutter.metrics.price_size + 14.0;
     assert!((eight - text).abs() < 1e-3, "{eight}");
     gutter.view.hold_tags(0);
     assert_eq!(gutter.settled("169800", near), eight, "the position closed");

@@ -125,7 +125,7 @@ fn flow_identity_dark_parity_and_partial_theme_fallback() {
             .unwrap();
     for (token, bytes) in [
         (Token::FlowSurface, [30, 36, 51, 255]),
-        (Token::FlowDivider, [58, 67, 87, 255]),
+        (Token::FlowDivider, [154, 166, 180, 255]),
         (Token::FlowKeyUpLip, [56, 56, 56, 56]),
         (Token::FlowKeyDownShade, [0, 0, 0, 179]),
         (Token::FlowKeyUpInk, [255, 255, 255, 255]),
@@ -540,7 +540,7 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
             fixed_gutter: None,
             price_size: 11.0,
             price_advance_em: 0.6,
-            price_clear: 12.0,
+            price_clear: 14.0,
         }
     );
     let large = ResolvedTheme::parse(
@@ -556,7 +556,7 @@ fn role_hierarchy_uses_fixed_units_and_configuration_controls_all_sizes() {
             fixed_gutter: None,
             price_size: 22.0,
             price_advance_em: 0.6,
-            price_clear: 24.0,
+            price_clear: 28.0,
         }
     );
 }

@@ -24,15 +24,22 @@ type Side = "buy" | "sell";
 /** A price or a quantity, exact: `"125430.5"`. */
 type Decimal = string;
 
-/** Opens an indicator: it draws, and its alerts ring. */
-declare function indicator(title: string, options?: { overlay?: boolean }): void;
+/** Order-flow data a script reads only once it names it in `data`. */
+type DataKind = "footprint";
+
+/**
+ * Opens an indicator: it draws, and its alerts ring. `data` names the
+ * order-flow data the script reads, such as `["footprint"]`; only what it
+ * names is sent to it.
+ */
+declare function indicator(title: string, options?: { overlay?: boolean; data?: DataKind[] }): void;
 
 /**
  * Opens a strategy. Until `strategy.entry` lands, an `alert` with a side is
  * its entry intent: the host places it as the instance is armed (quantity,
  * stop and gain), through the trading lock and the simulator-only rule.
  */
-declare function strategy(title: string, options?: { overlay?: boolean }): void;
+declare function strategy(title: string, options?: { overlay?: boolean; data?: DataKind[] }): void;
 
 /**
  * A series, newest first: `close[0]` is the current closed bar, `close[1]`
@@ -56,6 +63,39 @@ declare const time: Series;
 declare const poc: Series;
 /** Cumulative volume delta: buy less sell volume, summed from the first bar. */
 declare const cvd: Series;
+
+/**
+ * The current bar's ladder, with `data: ["footprint"]`: the rows that
+ * traded, lowest first, as parallel arrays. `price` is each row's lower edge
+ * and `row` the width of one row. A bar has at most 512 rows; past that,
+ * rows merge in pairs until they fit, and `aggregated` is true, as it is when
+ * the chart's own ladder was widened. Past bars are not kept: keep what the
+ * script needs in `state`. Reading it without naming it in `data` stops the
+ * script.
+ *
+ * `null` when the bar has no ladder of its own; `footprintMissing` says why.
+ * An armed alarm or strategy reads `null`, `"not_given"`, on every bar.
+ */
+declare const footprint: null | {
+  readonly price: readonly number[];
+  readonly buy: readonly number[];
+  readonly sell: readonly number[];
+  readonly trades: readonly number[];
+  readonly row: number;
+  readonly aggregated: boolean;
+};
+
+/**
+ * Why `footprint` is `null`, else `null`:
+ * - `"no_ladder"`: the bar has no ladder, as while footprints are off or for
+ *   a venue's history candles;
+ * - `"approximated"`: its only ladder is spread from its summary, which is
+ *   never given;
+ * - `"not_given"`: the bar has a ladder that did not reach this run, as in
+ *   the steps a preview walks through the forming bar and in an armed alarm or
+ *   strategy.
+ */
+declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given";
 
 /** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
 type Color = string;
@@ -145,6 +185,10 @@ declare function alert(message: string, options: { side: Side }): void;
  * numbers, and a `NaN` input gives `NaN` and keeps the value. So call each on
  * every bar, outside any `if`, in the same order: a bar that calls them
  * otherwise stops the script. Their `source` is a series or a number.
+ *
+ * An armed alarm or strategy first runs every closed bar the chart shows, so
+ * these values and `cvd` read as the chart's copy does. Older history loaded
+ * after the arm reaches only the chart's copy.
  */
 declare const ta: {
   sma(source: Series, length: number): number;

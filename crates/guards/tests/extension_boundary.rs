@@ -76,16 +76,15 @@ fn fixture() -> ScratchDir {
     };
     write_sec("durable-write", "");
     write_sec("headless", "");
-    // The app-lines ratchet runs beside this one in the CLI. A ceiling equal to
-    // its own slack admits any fixture total from zero to that many lines, so
-    // no specimen below has to be counted twice.
-    let ceiling = app_lines::SLACK;
+    // The app-lines cap runs beside this one in the CLI. A cap far above the
+    // fixture admits any specimen below.
+    let ceiling = 2000;
     write_sec(
         app_lines::POLICY.section,
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
     );
-    // The UI test total: the same ceiling-equals-slack trick.
-    let ceiling = ui_test_lines::SLACK;
+    // The UI test total: the same.
+    let ceiling = 2000;
     write_sec(
         ui_test_lines::LINES_POLICY.section,
         &format!("!budget {ceiling}\ncrates/ui-egui {ceiling}\n"),
@@ -273,20 +272,13 @@ fn moving_a_root_impl_preserves_union_and_new_sibling_deposits_fail() {
 }
 
 #[test]
-fn cross_root_shrink_cannot_buy_growth_and_tighten_only_lowers() {
+fn cross_root_shrink_cannot_buy_growth() {
     let root = fixture();
     let source = SOURCE.replace("impl ChartState {\n    fn existing(&self) {}\n}\n", "")
         + "impl QuantickApp { fn deposit(&mut self) {} }\n";
     fs::write(root.join("crates/ui-egui/src/app.rs"), source).unwrap();
     assert!(findings(&root).contains("QuantickApp: 5"));
     assert_cli_rejected(&root, "crates/ui-egui/src/app.rs", "QuantickApp: 5");
-    boundary::tighten(&root).unwrap();
-    let baseline = boundary::POLICY.baseline(&root).unwrap();
-    let ceiling = |name: &str| baseline.entry(name).map(|entry| entry.ceiling);
-    assert_eq!(ceiling("QuantickApp"), Some(4));
-    assert_eq!(ceiling("ChartState"), Some(1));
-    assert_eq!(baseline.budget.map(|budget| budget.allowed), Some(5));
-    assert!(findings(&root).contains("QuantickApp: 5"));
 }
 
 const OWNED_NATIVE: &str = "\
@@ -507,8 +499,7 @@ fn corrupt_or_unreadable_inputs_are_findings() {
 
 /// #365 item 3: a scan that fails is reported as a failure, not as 0 root
 /// lines. The fixture measures its literal caps; a source that does not
-/// decode, or a root with no source at all, has no measurement, and
-/// `--report` prints `failed` with the scan's own reason.
+/// decode, or a root with no source at all, has no measurement.
 #[test]
 fn a_failed_scan_is_not_measured_as_zero() {
     let root = fixture();
@@ -521,34 +512,6 @@ fn a_failed_scan_is_not_measured_as_zero() {
         failure.missed[0].starts_with("  crates/ui-egui/src/app.rs: unreadable source"),
         "{failure}"
     );
-    let output = Command::new(env!("CARGO_BIN_EXE_quantick-guards"))
-        .env_remove("QUANTICK_GUARDS_BASE_ROOT")
-        .env("QUANTICK_GUARDS_ROOT", root.path())
-        .arg("--report")
-        .output()
-        .unwrap();
-    let table = String::from_utf8_lossy(&output.stdout);
-    assert!(
-        table
-            .lines()
-            .any(|line| line == "ratchet.extension-boundary.measured\tfailed"),
-        "{table}"
-    );
-    assert!(
-        !table
-            .lines()
-            .any(|line| line == "ratchet.extension-boundary.measured\t0")
-    );
-    let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(
-        stderr.contains(
-            "extension-boundary: 1 path(s) could not be measured:
-  crates/ui-egui/src/app.rs: unreadable source"
-        ),
-        "{stderr}"
-    );
-    assert!(!output.status.success());
-
     let missing = ScratchDir::new("extension-measured-missing-root");
     let failure = boundary::measured(&missing).expect_err("no source is not zero lines");
     assert!(

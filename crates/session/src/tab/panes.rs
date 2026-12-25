@@ -22,10 +22,10 @@ use quantick_chart_interaction::pane::PaneSide;
 use quantick_chart_interaction::pane_focus::DrawnPanes;
 use quantick_drawings::gesture::PaneIndex;
 use quantick_engine::bar_selection::SelectionError;
+use quantick_engine::display::display_decimal;
 use quantick_layers::ChartLayer;
 use quantick_orderflow::LaneSide;
 use quantick_paper::PaperAccount;
-use quantick_paper::format::fmt_decimal;
 use quantick_replay::recorder::{DealChip, DealRecordingAction, RecordingView};
 use quantick_stores::config::AppConfig;
 use quantick_workspace::canvas_layout::CanvasLayout;
@@ -639,7 +639,7 @@ impl<S: TabShell> Tab<S> {
         for side in self.paper.lock_marks().into_iter().flat_map(|m| m.sides) {
             levels.extend([side.lock, side.break_even.filter(|_| break_even)]);
         }
-        let texts = levels.into_iter().flatten().map(fmt_decimal);
+        let texts = levels.into_iter().flatten().map(display_decimal);
         texts.map(|text| text.len()).max().unwrap_or_default()
     }
 

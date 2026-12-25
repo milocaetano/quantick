@@ -11,8 +11,8 @@
 //!
 //! Three parts. The ratchet keeps one recorded count per [`TOKENS`] entry in
 //! the manifest's `[docking]` section, with a `!budget` over their sum:
-//! growth fails, a fall asks for `--tighten`, and a raise is a signed
-//! fragment like any other ratchet's. The hold keeps each [`FINISHED`] way at
+//! growth fails, a fall asks for nothing, and a raise is a signed file in
+//! `crates/guards/raises/`. The hold keeps each [`FINISHED`] way at
 //! zero in every file, and no raise lifts it.
 //! The bans hold for every file, so a new one needs no row here: a
 //! [`RETIRED`] token may not appear anywhere under `crates/`, tests included,
@@ -35,18 +35,13 @@ use crate::walk::{self, Links, Missed};
 /// The recorded counts and their budget.
 pub const BASELINE_FILE: &str = crate::guard_manifest::MANIFEST_FILE;
 
-/// What the guard asks for when a count grew, or fell without a tighten.
+/// What the guard asks for when a count grew.
 pub const REMEDY: &str = "An old docking token grew. Dock the capability as a `Call` bound \
     `H: Lend<F>` on its family, registered by the family's `register` fn, and have the UI invoke \
     it by its `CommandId` instead of adding a host trait, a `UiCommand` variant, a hand-written \
-    registration or a `HostEffect` arm. A count that fell needs no argument: \
-    `cargo run -p quantick-guards -- --tighten` writes the new number. A deliberate raise is a \
+    registration or a `HostEffect` arm. A deliberate raise is a \
     file at crates/guards/raises/docking--<branch>.txt, `<token> +N` and `!budget +N` with a \
     comment saying why.";
-
-/// What the guard asks for when the budget has fallen below the counts.
-pub const BUDGET_SLACK_REMEDY: &str = "The recorded counts fell and the !budget has not caught \
-    up. `cargo run -p quantick-guards -- --tighten` writes the new total, only ever downward.";
 
 /// What the guard asks for when the section cannot be read as data.
 pub const BASELINE_REMEDY: &str = "The [docking] section of crates/guards/manifest.txt could not \
@@ -79,8 +74,8 @@ pub const POLICY: Policy = Policy {
     section: "docking",
     // Zero: every counted token needs an entry, so a new one fails.
     threshold: 0,
-    // Zero: a count is a handful of sites, and each removed site is a
-    // concept gone; the ceiling follows it down at once.
+    raised: true,
+    // Zero: `--tighten` lowers a count to exactly what the tree holds.
     slack: 0,
     budget_slack: 0,
     // Zero: the budget sums signed permissions.
@@ -88,7 +83,6 @@ pub const POLICY: Policy = Policy {
     unit: "old docking tokens",
     remedy: REMEDY,
     budget_remedy: REMEDY,
-    budget_slack_remedy: BUDGET_SLACK_REMEDY,
     baseline_remedy: BASELINE_REMEDY,
 };
 
@@ -134,6 +128,31 @@ pub const TOKENS: [Token; 5] = [
         under: "crates/",
         except: None,
         count: host_effect_arms,
+    },
+];
+
+/// A line that matches a counted token but is already the target shape.
+pub struct TargetShape {
+    pub label: &'static str,
+    pub file: &'static str,
+    pub code: &'static str,
+}
+
+/// The lines not counted, each for the reason in `docs/architecture/docking-shape.md`.
+/// Each entry excuses one match of its exact code in its one file: a second
+/// copy, a changed line or the same line in another file is counted.
+pub const TARGET_SHAPE: [TargetShape; 2] = [
+    // Queues the trader's call for `Hand::invoke`: the guide's step 4.
+    TargetShape {
+        label: "host_effect_arm",
+        file: "crates/ui-model/src/late_effects.rs",
+        code: "HostEffect::Hand(call) => self.hand.push(call),",
+    },
+    // Names the bounds the whole registry needs, with no method of its own.
+    TargetShape {
+        label: "host_trait",
+        file: "crates/control-handlers/src/standard.rs",
+        code: "trait StandardHost: $($bounds)+ {}",
     },
 ];
 
@@ -363,6 +382,15 @@ fn host_effect_arms(text: &[u8]) -> usize {
         .count()
 }
 
+/// How many of `token`'s matches in one file are [`TARGET_SHAPE`] lines.
+fn excused(token: &Token, relative: &str, text: &[u8]) -> usize {
+    TARGET_SHAPE
+        .iter()
+        .filter(|shape| shape.label == token.label && shape.file == relative)
+        .filter(|shape| occurrences(text, shape.code).next().is_some())
+        .count()
+}
+
 /// Each token's count across the production tree today, in [`TOKENS`]
 /// order; an error naming every path that could not be read, never a
 /// smaller count.
@@ -394,7 +422,8 @@ pub fn inventory(root: &Path) -> Result<Vec<(String, usize)>, Unmeasured> {
         };
         let text = lex::production(&source);
         for token in applies {
-            *counts.get_mut(token.label).unwrap() += (token.count)(&text);
+            let old = (token.count)(&text) - excused(token, relative, &text);
+            *counts.get_mut(token.label).unwrap() += old;
         }
     }
     let counts: Vec<(String, usize)> = TOKENS
@@ -535,8 +564,8 @@ pub fn check_file(root: &Path, relative: &str) -> Vec<Finding> {
     findings
 }
 
-/// Lower each count that fell, and the budget with them. Refused when the
-/// tree could not be scanned whole.
+/// Lower each count that fell, and the budget with them, for `--tighten`.
+/// Nothing asks for it. Refused when the tree could not be scanned whole.
 pub fn tighten(root: &Path) -> Result<Vec<String>, GuardError> {
     let counts =
         inventory(root).map_err(|unmeasured| GuardError::unmeasured(POLICY.section, unmeasured))?;

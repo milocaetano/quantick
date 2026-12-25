@@ -22,11 +22,13 @@ use quantick_session::close_queue::{
 };
 use quantick_session::prompt::Prompt;
 use quantick_session::workspace_menu::{NameDialogMode, WorkspaceCommand, WorkspaceMenuState};
+use quantick_stores::save_effects::SaveEffects;
 use quantick_stores::workspaces::{
     ColourOutcome, ColourTaken, CreateOutcome, DeleteOutcome, RenameOutcome, SaveOutcome,
     SetOutcome, UnsavedEdits, Unsynced, WorkspaceBook, WorkspaceBookStore, WorkspaceColour,
     WorkspaceRecipe, WorkspaceRefusal,
 };
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
@@ -171,7 +173,7 @@ pub fn colour_rows(book: &WorkspaceBook) -> Vec<WorkspaceColourRow> {
 pub type Journal<'a, A> = Option<(&'a mut A, &'a ActorContext)>;
 
 fn save_prompt_label(workspace: &str) -> String {
-    if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    if workspace == DEFAULT_WORKSPACE {
         text::SAVE_AS_DIALOG_TITLE.to_owned()
     } else {
         text::save_to_short_label(workspace)
@@ -719,17 +721,18 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
     let CloseQuestion {
         workspace,
         changes,
+        saving,
         followers,
         ..
     } = asked;
-    let keep = if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    let keep = if workspace == DEFAULT_WORKSPACE {
         "Call workspace.save_as first to keep the edits".to_owned()
     } else {
         format!("Pass save true to save to {workspace}")
     };
     let mut error = ControlError::invalid_request(format!(
         "{} {keep}, or save false to close without saving.",
-        text::close_prompt_body(workspace, changes, followers),
+        text::close_prompt_body(workspace, changes, saving, followers),
     ));
     error.context.details = Some(json!({ "code": UNSAVED_EDITS_CODE,
         "workspace": workspace, "followers": followers, "changes": changes }));
@@ -741,23 +744,41 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
 /// refuses with this same question, so the call and the window's prompt
 /// cannot disagree on when to ask.
 pub fn close_question<H: WorkspaceOwner + ?Sized>(app: &mut H, tab: u64) -> Option<CloseQuestion> {
+    let book = app.workspace_book()?;
     let UnsavedEdits {
         workspace,
         followers,
         changes,
-    } = app.workspace_book()?.unsaved_edits(tab)?;
+    } = book.unsaved_edits(tab)?;
+    let saving = save_effects(book, tab);
     Some(CloseQuestion {
         tab,
         symbol: app.tab_symbols(&[tab]).pop().unwrap_or_default(),
         followers: app.tab_symbols(&followers),
         workspace,
         changes,
+        saving,
     })
+}
+
+/// What a save of `tab` does to its workspace: nothing on `Default`, whose
+/// save makes a workspace of its own.
+fn save_effects(book: &WorkspaceBook, tab: u64) -> SaveEffects {
+    book.layout_edit(tab)
+        .filter(|_| book.tab_workspace(tab) != DEFAULT_WORKSPACE)
+        .map(|(held, saved)| SaveEffects::of(&held, saved))
+        .unwrap_or_default()
+}
+
+/// Enter's button: the save, last in the row, unless it takes something out
+/// of the workspace. Then Enter answers nothing.
+fn enter_saves(saving: &SaveEffects, buttons: usize) -> Option<usize> {
+    buttons.checked_sub(1).filter(|_| !saving.removes())
 }
 
 /// The window's words for the question up: `Close WINZ26`, what changed and
 /// who follows, then Cancel / Close without saving / Save to Scalp, with
-/// Enter on the save and Esc on Cancel. An exit's question about the script
+/// Enter on the save ([`enter_saves`]) and Esc on Cancel. An exit's question about the script
 /// panel's edits answers the same three ways.
 #[must_use]
 pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
@@ -773,7 +794,7 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
             body: text::exit_script_body(&asked.name),
             note: (asked.refusal.as_deref()).map(text::exit_script_refused),
             buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
-            enter: CloseAnswer::BUTTONS.len() - 1,
+            enter: Some(CloseAnswer::BUTTONS.len() - 1),
             escape: 0,
         });
     }
@@ -786,10 +807,15 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
     Some(Prompt {
         id: format!("workspace_close_prompt_{}", asked.tab),
         title: text::close_prompt_title(&asked.symbol),
-        body: text::close_prompt_body(&asked.workspace, &asked.changes, &asked.followers),
+        body: text::close_prompt_body(
+            &asked.workspace,
+            &asked.changes,
+            &asked.saving,
+            &asked.followers,
+        ),
         note: None,
         buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
-        enter: CloseAnswer::BUTTONS.len() - 1,
+        enter: enter_saves(&asked.saving, CloseAnswer::BUTTONS.len()),
         escape: 0,
     })
 }
@@ -1107,14 +1133,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.save_as",
         title: "Save a tab as a new workspace",
-        keys: &[
-            (Source::MenuEntry, "Save as new\u{2026}"),
-            (
-                Source::Authored,
-                "the dialog's name field, palette and Save are marks the dialog paints: listed \
-                 in the scene as toolbar.name_dialog.colour.<key>",
-            ),
-        ],
+        keys: &[(Source::MenuEntry, "Save as new\u{2026}")],
         mapping: Mapping::Capabilities(&["workspace.dialog.open", "workspace.save_as"]),
     },
     UiBehaviour {
@@ -1138,10 +1157,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.colour.set",
         title: "Give a workspace a colour, swapping with its holder only when asked",
-        keys: &[(
-            Source::Authored,
-            "the popover is painted marks: each swatch, Apply and Swap is listed in the scene as toolbar.workspace_menu.colour.<key>",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.set"]),
     },
     UiBehaviour {
@@ -1160,57 +1176,37 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "workspace.manage.colour",
         title: "Recolour any workspace from its Manage row, swapping with the holder when asked",
-        keys: &[(
-            Source::Authored,
-            "the chip and the palette are marks the dialog paints: listed in the scene as toolbar.manage_workspaces.<workspace>.chip and toolbar.manage_workspaces.<workspace>.colour.<key>",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.set", "workspace.colour.palette"]),
     },
     UiBehaviour {
         id: "workspace.manage.rename",
         title: "Rename a workspace in its Manage row: Enter saves, Esc cancels",
-        keys: &[(
-            Source::Authored,
-            "the pencil and the field are marks the dialog paints: \
-             toolbar.manage_workspaces.<workspace>.rename and .name",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.rename"]),
     },
     UiBehaviour {
         id: "workspace.manage.delete",
         title: "Delete a workspace, confirmed in its row naming the tabs that go back to Default",
-        keys: &[(
-            Source::Authored,
-            "the trash, Delete and Keep are marks the dialog paints: \
-             toolbar.manage_workspaces.<workspace>.delete, .confirm and .keep",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.delete"]),
     },
     UiBehaviour {
         id: "workspace.manage.undo",
         title: "Undo a workspace delete for 10 seconds: the workspace, its colour and its tabs",
-        keys: &[(
-            Source::Authored,
-            "the Undo row is marks the dialog paints: toolbar.manage_workspaces.<workspace>.undo",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.delete.undo"]),
     },
     UiBehaviour {
         id: "workspace.colour.palette",
         title: "Read a workspace's palette: the presets, who holds each, the last custom colour",
-        keys: &[(
-            Source::Authored,
-            "the popover is drawn from this model; its swatches are scene entries toolbar.workspace_menu.colour.<key>",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.palette"]),
     },
     UiBehaviour {
         id: "workspace.colour.popover",
         title: "Open the colour popover, pick a swatch, type a Custom colour and answer the swap question",
-        keys: &[(
-            Source::Authored,
-            "presses on painted marks, and arrows, Enter and Esc read by the popover",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["workspace.colour.popover"]),
     },
 ];
