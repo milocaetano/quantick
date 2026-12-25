@@ -45,6 +45,9 @@ mod exhaustion_reversal_rule_tests;
 #[cfg(test)]
 mod force_bar_rule_tests;
 
+#[cfg(test)]
+mod absorption_rule_tests;
+
 /// The bar paint channel end to end: the embedded script, the real worker,
 /// the real delta events, the views the renderer reads.
 ///
