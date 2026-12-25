@@ -8,6 +8,7 @@
 use std::borrow::BorrowMut as _;
 use std::path::PathBuf;
 
+use quantick_chart_interaction::pane::PaneSide;
 use quantick_drawings::DrawingTool;
 use quantick_drawings::presets::PresetStore as DrawingPresets;
 use quantick_layers::LayerRegistry;
@@ -19,6 +20,7 @@ use quantick_stores::home::CockpitStore;
 use quantick_stores::paths::ResolvedStorePaths;
 use quantick_stores::symbols_file::AddedSymbols;
 use quantick_stores::workspaces::WorkspaceBookStore;
+use quantick_ui_model::layout_dialogs::Intent;
 use quantick_ui_model::replay_browser::State as ReplayState;
 use quantick_workspace::layout_document::LayoutBook;
 use quantick_workspace::layout_store::LayoutStore;
@@ -26,6 +28,7 @@ use quantick_workspace::workspace_commit::DeskWrite;
 
 use super::{CockpitHome, WorkspaceBundleAdapter};
 use crate::arrangement_adapter::arrangement_adapter_tests::{Chrome, Desk};
+use crate::layout_adapter::LayoutChrome as _;
 use crate::workspace_picker::WorkspacePick;
 use crate::workspace_store::WorkspaceStore;
 
@@ -201,7 +204,8 @@ fn a_desk_save_records_the_starred_tools_the_chrome_shows() {
 }
 
 /// A cockpit exported, changed and opened again stars on the rail what it
-/// starred when it left, through the chrome a startup restore uses.
+/// starred when it left, through the chrome a startup restore uses, and drops
+/// the rename box and the delete prompt of the layouts it replaced.
 #[test]
 fn an_exported_cockpit_stars_its_tools_again_when_it_is_opened() {
     let mut cockpit = Cockpit::new();
@@ -212,7 +216,23 @@ fn an_exported_cockpit_stars_its_tools_again_when_it_is_opened() {
 
     cockpit.star(&[]);
     assert!(cockpit.save_desk());
+    let layout = cockpit.desk.workspace.files.layouts().book().active_id();
+    let chrome = &mut cockpit.desk.chrome;
+    chrome.layout_dialog(Intent::BeginRename {
+        tab: 1,
+        pane: PaneSide::Flow,
+        layout,
+        name: "draft".to_owned(),
+    });
+    chrome.layout_dialog(Intent::RequestDelete {
+        layout,
+        exists: true,
+    });
+    assert!(chrome.dialogs.rename().is_some());
+    assert_eq!(chrome.dialogs.pending_delete(), Some(layout));
     cockpit.adapter().import_workspace_from(&file);
+    assert!(cockpit.desk.chrome.dialogs.rename().is_none());
+    assert_eq!(cockpit.desk.chrome.dialogs.pending_delete(), None);
     assert_eq!(
         cockpit.desk.chrome.favorites.as_deref(),
         Some(&["measure".to_owned()][..]),

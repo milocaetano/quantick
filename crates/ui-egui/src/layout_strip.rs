@@ -50,25 +50,38 @@ pub fn draw_foot(
     session: &mut quantick_ui_model::UpdateSession<'_, quantick_ui_model::layout_dialogs::Model>,
 ) -> (Vec<StripAction>, egui::Rect) {
     let ctx = ui.ctx();
-    let text = format!("{} {name}", icons::LAYOUT);
-    let font = egui::FontId::proportional(LABEL_SIZE_PX);
-    let text = (ui.painter()).layout_no_wrap(text, font, egui::Color32::PLACEHOLDER);
+    let text = ui.painter().layout_no_wrap(
+        format!("{} {name}", icons::LAYOUT),
+        egui::FontId::proportional(LABEL_SIZE_PX),
+        egui::Color32::PLACEHOLDER,
+    );
     let width = text.size().x + LABEL_PAD_PX;
     note_label(ctx, strip.at, width);
-    let label = label_rect(strip.rect, width + LABEL_PAD_PX);
-    let rect = (if open { strip.rect } else { label }).egui();
+    let rect = if open {
+        strip.rect.egui()
+    } else {
+        label_rect(strip.rect, width + LABEL_PAD_PX).egui()
+    };
     let id = egui::Id::unique(("layout_foot", strip.pane));
-    let layer = (egui::Area::new(id).order(egui::Order::Background)).fixed_pos(rect.min);
-    let layer = layer.constrain(false).fade_in(false).show(ctx, |ui| {
+    let layer = egui::Area::new(id)
+        .order(egui::Order::Background)
+        .fixed_pos(rect.min)
+        .constrain(false)
+        .fade_in(false);
+    let shown = layer.show(ctx, |ui| {
         let hand = ui.allocate_rect(rect, egui::Sense::click());
         if open {
             ctx.request_repaint_after(layout_dialogs::DOOR_TICK);
             return draw(ui, rect, strip.pane, model, session);
         }
         let hand = hand.on_hover_text("Layouts · Alt+0");
-        let ink = [palette.text_muted(), palette.text_primary()][usize::from(hand.hovered())];
+        let ink = if hand.hovered() {
+            palette.text_primary()
+        } else {
+            palette.text_muted()
+        };
         let at = rect.left_bottom() + egui::vec2(LABEL_PAD_PX, -LABEL_PAD_PX - text.size().y);
-        (ui.painter().with_clip_rect(rect)).galley(at, text, ink);
+        ui.painter().with_clip_rect(rect).galley(at, text, ink);
         ctx.data_mut(|data| data.insert_temp(tabs_end_id(strip.pane), rect.right()));
         if hand.clicked() {
             session.update(Intent::OpenStrip(strip.at));
@@ -78,7 +91,7 @@ pub fn draw_foot(
     if open && crate::popup::take_escape(ctx, id) {
         session.update(Intent::CloseStrip);
     }
-    (layer.inner, rect)
+    (shown.inner, rect)
 }
 
 /// Where the last draw of pane `salt`'s strip or label ended.

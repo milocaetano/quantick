@@ -169,8 +169,9 @@ fn a_footer_action_lands_on_its_pane_and_focuses_it() {
     assert!(desk.chrome.notes.is_empty(), "{:?}", desk.chrome.notes);
 }
 
-/// A rename opens on the addressed pane, commits through the dialog and
-/// focuses the pane it was opened from; a blank name renames nothing.
+/// A rename opens on the addressed pane, commits through the dialog, focuses
+/// the pane it was opened from and relabels every pane on the layout; a blank
+/// name renames nothing.
 #[test]
 fn a_rename_opens_on_its_pane_and_commits_through_the_dialog() {
     let mut desk = Desk::new(1);
@@ -192,6 +193,26 @@ fn a_rename_opens_on_its_pane_and_commits_through_the_dialog() {
     desk.adapter().rename_layout(layout, "shared").unwrap();
     assert_eq!(desk.name(layout), "shared");
     assert_eq!(desk.focused(), TOP);
+    for side in [FLOW, TOP] {
+        let pane = desk.tabs.pane_at((TAB, side)).unwrap();
+        assert_eq!(pane.layout.label, "shared", "{side:?}");
+    }
+
+    // The box finished by a key goes back to its pane, kept or cancelled.
+    let kept = Effects::Rename {
+        layout,
+        name: "kept".to_owned(),
+        target: Some((TAB, TOP)),
+    };
+    let cancelled = Effects::Focus {
+        tab: TAB,
+        pane: TOP,
+    };
+    for (effect, calls) in [(kept, 1), (cancelled, 0)] {
+        desk.tabs.runtime_mut(0).focus = FLOW;
+        let asked = desk.adapter().settle_strips(vec![effect], Vec::new());
+        assert_eq!((asked.len(), desk.focused()), (calls, TOP));
+    }
 
     let blank = StripAction::CommitRename(layout, "   ".to_owned());
     assert!((desk.adapter().apply_strip_action_at(TAB, TOP, blank)).is_none());

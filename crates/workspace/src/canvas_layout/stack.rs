@@ -277,9 +277,8 @@ impl ContextStack {
     }
 
     /// Move the boundary below chart `index` of the stack drawn in `column`
-    /// towards `wanted_y`, each chart keeping its floor (`footer_px` of
-    /// footer on top of a pane's); dragged within reach of an edge, a chart
-    /// folds, and dragged back out it reopens.
+    /// towards `wanted_y`, each chart keeping its floor; dragged within reach
+    /// of an edge, a chart folds, and dragged back out it reopens.
     ///
     /// # Errors
     /// `wanted_y` is not finite.
@@ -289,7 +288,6 @@ impl ContextStack {
         wanted_y: f32,
         column: CanvasRect,
         dividers: &[Span],
-        footer_px: f32,
     ) -> Result<ContextPairResult, ContextResizeError> {
         if !wanted_y.is_finite() {
             return Err(ContextResizeError::InvalidCoordinate);
@@ -301,8 +299,6 @@ impl ContextStack {
             .get(index + 1)
             .map_or(column.bottom(), |at| centre(*at));
         let pair_height = pair_bottom - pair_top;
-        // Height buys the pane-local footer too, so it cannot eat the chart's floor.
-        let floor = MIN_PANE_WIDTH_PX + footer_px;
         let previous_y = centre(dividers[index]);
         // A fold by the hand keeps the boundary its press found on an open
         // pair, not the floor the drag passed.
@@ -312,7 +308,7 @@ impl ContextStack {
         };
         let kept_y = (self.hold.as_ref().filter(open_at_press)).map_or(previous_y, |hold| hold.at);
         let fraction = |y: f32| (y - column.y) / column.h;
-        if pair_height < floor {
+        if pair_height < MIN_PANE_WIDTH_PX {
             return Ok(ContextPairResult {
                 fraction: fraction(previous_y),
                 changed: false,
@@ -334,8 +330,8 @@ impl ContextStack {
         } else if !collapse_upper && !collapse_lower {
             // A short column can hold one open pane and a rail but cannot
             // satisfy two full floors. Reopening must still be reachable.
-            let open_floor = if pair_height >= floor * 2.0 {
-                floor
+            let open_floor = if pair_height >= MIN_PANE_WIDTH_PX * 2.0 {
+                MIN_PANE_WIDTH_PX
             } else {
                 COLLAPSE_AT_PX
             };
