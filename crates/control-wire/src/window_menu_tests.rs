@@ -253,3 +253,37 @@ fn a_panel_row_reads_selected_while_the_open_panel_shows_its_section() {
 fn exit_is_not_a_row() {
     assert!(ROWS.iter().all(|row| !row.label.contains("Exit")));
 }
+
+/// The question says what the save does, removals first; where it has nothing
+/// to say it names what changed.
+#[test]
+fn the_close_question_says_what_saving_does() {
+    let on = |name: &str, panes: usize| (name.to_owned(), (0..panes).collect::<Vec<_>>());
+    let others = |words: &[&str]| words.iter().map(|word| (*word).to_owned()).collect();
+    let head = "This tab changed its layout since Scalp was last saved";
+    for (saving, tail) in [
+        (SaveEffects::default(), " (cvd)."),
+        (
+            SaveEffects {
+                removed: vec![on("CVD", 5)],
+                ..SaveEffects::default()
+            },
+            ". Saving removes CVD from 5 panes.",
+        ),
+        (
+            SaveEffects {
+                closed_panes: 1,
+                opened_panes: 2,
+                removed: vec![on("CVD", 5), on("EMA", 1), on("RSI", 5)],
+                added: vec![on("Force bar", 1)],
+                changed: vec![on("MACD", 2)],
+                other: others(&["timeframe"]),
+            },
+            ". Saving closes 1 pane; removes CVD and RSI from 5 panes, EMA from 1 pane; \
+             opens 2 panes; adds Force bar to 1 pane; changes MACD on 2 panes, timeframe.",
+        ),
+    ] {
+        let body = close_prompt_body("Scalp", &["cvd".to_owned()], &saving, &[]);
+        assert_eq!(body, format!("{head}{tail}"));
+    }
+}
