@@ -440,8 +440,8 @@ set_full_ci green
 # --- pr-gate: every spelling that runs the gated command --------------------
 #
 # A reached gate denies an unpinned merge. Each case is a way the shell runs
-# `gh pr merge` that a split on `&&`, `||` and
-# `;` alone did not see. `\n` is a JSON escape: the payload carries a newline.
+# `gh pr merge` that a split on `&&`, `||` and `;` alone did not see.
+# `\n` is a JSON escape: the payload carries a newline.
 for spelling in \
     "cat body.md | gh pr merge 42" \
     "echo hi\\ngh pr merge 42" \
@@ -629,6 +629,15 @@ run "an unrecognised mention of a gated call asks" \
     pr-gate "$(json_cmd "$root/wt" 'echo "gh pr merge 42"')" ask "cannot tell"
 run "an unrecognised gated call beside a gated statement is refused" \
     pr-gate "$(json_cmd "$root/wt" 'gh pr create --draft --fill; echo "gh pr ready 42"')" deny "Run the gated command alone"
+for beside in 'gh pr new --fill && echo "gh pr merge 42"' \
+    'gh pr create --title x --body "$(gh pr merge 42 --admin)"' \
+    'gh pr create --title x --body "$(gh api -X PUT repos/o/r/pulls/42/merge)"' \
+    'gh pr create --fill; git commit -m "`gh pr ready 42`"'; do
+    run "a create carries no gated call: $beside" \
+        pr-gate "$(json_cmd "$root/wt" "$beside")" deny "Run the gated command alone"
+done
+run "a create may read GitHub for its body" \
+    pr-gate "$(json_cmd "$root/wt" 'gh pr create --title x --body "$(gh api repos/o/r/pulls/42)"')" silent
 run "a PR body read from a heredoc is the PR's text" \
     pr-gate "$(json_cmd "$root/wt" "gh pr create --draft --body \"\$(cat <<'EOF'
 Then gh pr merge 42.
@@ -741,8 +750,8 @@ export QUANTICK_GRANT_FIXTURE="$root/grant"
 # --- pr-gate: auto-merge into main ------------------------------------------
 #
 # Into main an agent enables auto-merge pinned to its reviewed HEAD, alone,
-# on its own open PR; the ruleset's `ci-ok` holds it
-# until CI is green. Every other merge form stays refused.
+# on its own open PR; the ruleset's `ci-ok` holds it until CI
+# is green. Every other merge form stays refused.
 main_tip=$(git -C "$root/wt" rev-parse origin/main)
 main_identity() {
     printf '%s feat/x %s OPEN %s false\n' "$1" "$2" "$3" > "$root/grant/identity"
@@ -990,8 +999,8 @@ fi
 
 # --- the gate and the implement skill must write the same tier file --------
 #
-# A boundary nothing type-checks: guardrails.sh reads the
-# tier file and the `implement` skill writes it, and the README documents it.
+# A boundary nothing type-checks: guardrails.sh reads the tier file, the
+# `implement` skill writes it, and the README documents it.
 # Rename the file or reorder its fields on one side only and a goal declares a
 # tier the gate never sees - and nothing says so. Pinned on the whole recording
 # command: the branch first, then `implement`, into the file the gate reads.

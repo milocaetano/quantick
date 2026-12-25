@@ -1044,7 +1044,14 @@ pr_gate_deep() {
     fi
     [ -z "$gate_unknown" ] ||
         deny '"Run the gated command alone: something beside it spells another gated call the gate cannot read, and the two cannot share one check."'
-    [ "$gate_action" != create ] || exit 0
+    if [ "$gate_action" = create ]; then
+        # A quoted `$( )` in a title or body runs too.
+        gate_nested=$(printf '%s\n' "$gate_lines" | sed -n 's/^#in //p')
+        if has_statement "$gate_nested" "gh pr (merge|ready)" || api_ships_pr "$gate_nested"; then
+            deny '"Run the gated command alone: this one runs inside the text of another command."'
+        fi
+        exit 0
+    fi
 
     dir=$(effective_dir "$command" "$(normalize_path "$(json_string_field cwd)")")
     [ -d "$dir" ] || exit 0
