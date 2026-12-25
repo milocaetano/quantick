@@ -1,117 +1,198 @@
-//! An indicator's draw objects: its boxes, lines and labels, in bar-index
-//! coordinates on the candles' own x-mapping, so they pan and zoom with the
-//! bars.
+//! The composer of script drawings: an indicator's [`ObjectSnapshot`] in, the
+//! shapes its pane paints out, and a badge for every script whose calls were
+//! refused.
+//!
+//! The candle side draws a drawing's points at their bars, on the candles'
+//! own x-mapping, so drawings pan and zoom with the bars. Sizes are points.
 
-use quantick_appearance::FontRole;
 use quantick_appearance::scene::{Align, Ink, ScenePrim, Stroke, TextMeasure, TextRun};
-use quantick_indicators::{LabelStyle, ObjectSnapshot};
+use quantick_appearance::{FontRole, Token};
+use quantick_indicators::{Anchor, Shape, TextAnchor, TextSize};
 
 use super::{PlotX, rgba};
+use crate::flow_geometry::FlowRect;
+use crate::indicator_views::IndicatorView;
 
-/// Label text size for draw objects, in points.
-const OBJECT_LABEL_FONT: f32 = 11.0;
-/// Padding around a label's text inside its background pill.
-const OBJECT_LABEL_PAD: f32 = 3.0;
-/// Gap between a label's anchor point and its pill, in pixels.
-const OBJECT_LABEL_GAP_PX: f32 = 2.0;
-/// Corner radius of a label's pill, in pixels.
-const OBJECT_LABEL_ROUNDING_PX: f32 = 3.0;
-/// Thinnest stroke a draw object may ask for, in pixels: below this a border
-/// disappears entirely on some scale factors.
-const MIN_OBJECT_STROKE_PX: f32 = 0.5;
+/// Gap between a text and the point it sits above or below, in points.
+const TEXT_GAP_PT: f32 = 2.0;
+/// Dash and gap of a dashed line, in points.
+const DASH_PT: [f32; 2] = [4.0, 4.0];
+/// Stroke of a box's border and of an outlined circle, in points.
+const OUTLINE_PT: f32 = 1.0;
+/// The refusal badge's font, padding, gap between badges and inset from the
+/// corner, in points.
+const BADGE_FONT_PT: f32 = 11.0;
+const BADGE_PAD_PT: f32 = 3.0;
+const BADGE_GAP_PT: f32 = 2.0;
+const BADGE_INSET_PT: f32 = 6.0;
 
-/// One indicator's line/box/label objects over the visible `start..end`
-/// rows. The caller picks the y mapping (price scale on the chart, value scale
-/// in a pane) and the clip.
+/// Where a pane's drawings land.
+pub struct ObjectFrame<'a> {
+    /// The candles' x-mapping.
+    pub x: &'a PlotX<'a>,
+    /// Price to screen y on this pane's scale.
+    pub y_of: &'a dyn Fn(f64) -> f32,
+    /// The visible rows, `start..end`.
+    pub rows: (usize, usize),
+    /// The pane's box: the badges stack up from its lower left corner.
+    pub area: FlowRect,
+    pub measure: &'a dyn TextMeasure,
+}
+
+/// The drawings of `views` on the candle side, then one badge per view whose
+/// calls were refused.
 #[must_use]
-pub fn objects_scene(
-    objects: &ObjectSnapshot,
-    x: &PlotX<'_>,
-    y_of: impl Fn(f64) -> f32,
-    (start, end): (usize, usize),
-    measure: &dyn TextMeasure,
+pub fn objects_scene<'v>(
+    views: impl IntoIterator<Item = &'v IndicatorView>,
+    frame: &ObjectFrame<'_>,
 ) -> Vec<ScenePrim> {
-    // Every sibling plot slices to the visible range, and a label's text is
-    // measured only after it passes: 500 labels off-screen cost 500 layouts a
-    // frame otherwise. The test is overlap, not containment: a line that
-    // starts left of the window and ends right of it crosses the whole screen.
-    let visible_span = |lo: i64, hi: i64| {
-        let (lo, hi) = (lo.min(hi), lo.max(hi));
-        hi >= 0 && (lo as usize) < end && (hi as usize) >= start
-    };
     let mut prims = Vec::new();
-    for object in &objects.boxes {
-        let valid = object.left >= 0
-            && object.right >= 0
-            && visible_span(object.left, object.right)
-            && object.top.is_finite()
-            && object.bottom.is_finite();
-        if !valid {
-            continue;
+    let mut badges = Vec::new();
+    for view in views {
+        let objects = view.render_objects();
+        for drawing in &objects.drawings {
+            if drawing.area.on_trail() {
+                trail_shape(&mut prims, &drawing.shape, frame);
+            }
         }
-        let (xa, xb) = (x.x(object.left as usize), x.x(object.right as usize));
-        let (ya, yb) = (y_of(object.top), y_of(object.bottom));
-        let bounds = [xa.min(xb), ya.min(yb), xa.max(xb), ya.max(yb)];
-        prims.push(ScenePrim::Rect(
-            bounds,
-            0.0,
-            Ink::Rgba(rgba(object.bg_color)),
-        ));
-        let border = Stroke {
-            width: object.border_width.max(MIN_OBJECT_STROKE_PX),
-            ink: Ink::Rgba(rgba(object.border_color)),
-        };
-        prims.push(ScenePrim::RectStroke(bounds, 0.0, border));
-    }
-    for line in &objects.lines {
-        let valid = line.x1 >= 0
-            && line.x2 >= 0
-            && line.y1.is_finite()
-            && line.y2.is_finite()
-            && visible_span(line.x1, line.x2);
-        if !valid {
-            continue;
+        if let Some(text) = refusal_badge(view.label(), objects.status.refused) {
+            badges.push(text);
         }
-        let stroke = Stroke {
-            width: line.width.max(0.5),
-            ink: Ink::Rgba(rgba(line.color)),
-        };
-        let from = [x.x(line.x1 as usize), y_of(line.y1)];
-        let to = [x.x(line.x2 as usize), y_of(line.y2)];
-        prims.push(ScenePrim::Segment([from, to], stroke));
     }
-    for label in &objects.labels {
-        if label.x < 0 || !label.y.is_finite() || !visible_span(label.x, label.x) {
-            continue;
-        }
-        let [text_w, text_h] = measure.measure(&label.text, FontRole::Body, OBJECT_LABEL_FONT);
-        let (w, h) = (
-            text_w + OBJECT_LABEL_PAD * 2.0,
-            text_h + OBJECT_LABEL_PAD * 2.0,
-        );
-        let (ax, ay) = (x.x(label.x as usize), y_of(label.y));
-        // Up points up FROM below: the pill hangs under the anchor at lows;
-        // down hangs above the anchor at highs.
-        let top = match label.style {
-            LabelStyle::Up => ay + OBJECT_LABEL_GAP_PX,
-            LabelStyle::Down => ay - h - OBJECT_LABEL_GAP_PX,
-            LabelStyle::None => ay - h / 2.0,
-        };
-        let left = ax - w / 2.0;
-        let bounds = [left, top, left + w, top + h];
-        prims.push(ScenePrim::Rect(
-            bounds,
-            OBJECT_LABEL_ROUNDING_PX,
-            Ink::Rgba(rgba(label.color)),
-        ));
-        prims.push(ScenePrim::Text(TextRun {
-            at: [left + OBJECT_LABEL_PAD, top + OBJECT_LABEL_PAD],
-            text: label.text.clone(),
-            ink: Ink::Rgba(rgba(label.text_color)),
-            align: Align::TopLeft,
-            font: FontRole::Body,
-            size: OBJECT_LABEL_FONT,
-        }));
-    }
+    badge_scene(&mut prims, &badges, frame);
     prims
 }
+
+/// The badge's text for `refused` refusals, `None` without any.
+fn refusal_badge(label: &str, refused: u64) -> Option<String> {
+    match refused {
+        0 => None,
+        1 => Some(format!("{label}: 1 drawing refused")),
+        n => Some(format!("{label}: {n} drawings refused")),
+    }
+}
+
+fn trail_shape(prims: &mut Vec<ScenePrim>, shape: &Shape, frame: &ObjectFrame<'_>) {
+    let (start, end) = frame.rows;
+    // Overlap, not containment: a line from left of the window to right of
+    // it crosses the whole screen. A text is measured only once it passes.
+    let visible = |a: &Anchor, b: &Anchor| {
+        let (lo, hi) = (a.bar.min(b.bar), a.bar.max(b.bar));
+        lo >= 0
+            && (lo as usize) < end
+            && (hi as usize) >= start
+            && a.price.is_finite()
+            && b.price.is_finite()
+    };
+    let at = |anchor: &Anchor| [frame.x.x(anchor.bar as usize), (frame.y_of)(anchor.price)];
+    match shape {
+        Shape::Line {
+            from,
+            to,
+            color,
+            width,
+            dashed,
+        } if visible(from, to) => {
+            let stroke = Stroke {
+                width: *width,
+                ink: Ink::Rgba(rgba(*color)),
+            };
+            let points = [at(from), at(to)];
+            prims.push(if *dashed {
+                ScenePrim::Dashed(points.to_vec(), stroke, DASH_PT[0], DASH_PT[1])
+            } else {
+                ScenePrim::Segment(points, stroke)
+            });
+        }
+        Shape::Box {
+            from,
+            to,
+            border,
+            fill,
+        } if visible(from, to) => {
+            let ([xa, ya], [xb, yb]) = (at(from), at(to));
+            let bounds = [xa.min(xb), ya.min(yb), xa.max(xb), ya.max(yb)];
+            prims.push(ScenePrim::Rect(bounds, 0.0, Ink::Rgba(rgba(*fill))));
+            let stroke = Stroke {
+                width: OUTLINE_PT,
+                ink: Ink::Rgba(rgba(*border)),
+            };
+            prims.push(ScenePrim::RectStroke(bounds, 0.0, stroke));
+        }
+        Shape::Text {
+            at: point,
+            text,
+            color,
+            size,
+            anchor,
+        } if visible(point, point) => {
+            let size = match size {
+                TextSize::Small => 10.0,
+                TextSize::Normal => 12.0,
+                TextSize::Large => 15.0,
+            };
+            let [w, h] = frame.measure.measure(text, FontRole::Body, size);
+            let [x, y] = at(point);
+            let top = match anchor {
+                TextAnchor::Above => y - h - TEXT_GAP_PT,
+                TextAnchor::Below => y + TEXT_GAP_PT,
+                TextAnchor::Center => y - h / 2.0,
+            };
+            prims.push(ScenePrim::Text(TextRun {
+                at: [x - w / 2.0, top],
+                text: text.clone(),
+                ink: Ink::Rgba(rgba(*color)),
+                align: Align::TopLeft,
+                font: FontRole::Body,
+                size,
+            }));
+        }
+        Shape::Circle {
+            at: point,
+            radius,
+            color,
+            filled,
+        } if visible(point, point) => {
+            let ink = Ink::Rgba(rgba(*color));
+            prims.push(if *filled {
+                ScenePrim::Circle(at(point), *radius, ink)
+            } else {
+                let stroke = Stroke {
+                    width: OUTLINE_PT,
+                    ink,
+                };
+                ScenePrim::Ring(at(point), *radius, stroke)
+            });
+        }
+        _ => {}
+    }
+}
+
+/// `badges`, oldest script lowest, stacked up from the area's lower left.
+fn badge_scene(prims: &mut Vec<ScenePrim>, badges: &[String], frame: &ObjectFrame<'_>) {
+    let mut bottom = frame.area.bottom - BADGE_INSET_PT;
+    for text in badges {
+        let [w, h] = frame.measure.measure(text, FontRole::Body, BADGE_FONT_PT);
+        let left = frame.area.left + BADGE_INSET_PT;
+        let top = bottom - h - BADGE_PAD_PT * 2.0;
+        let plate = [left, top, left + w + BADGE_PAD_PT * 2.0, bottom];
+        prims.push(ScenePrim::Rect(
+            plate,
+            BADGE_PAD_PT,
+            Ink::from(Token::TagBg),
+        ));
+        prims.push(ScenePrim::Text(TextRun {
+            at: [left + BADGE_PAD_PT, top + BADGE_PAD_PT],
+            text: text.clone(),
+            ink: Ink::from(Token::Warn),
+            align: Align::TopLeft,
+            font: FontRole::Body,
+            size: BADGE_FONT_PT,
+        }));
+        bottom = top - BADGE_GAP_PT;
+    }
+}
+
+#[cfg(test)]
+#[path = "objects/golden_tests.rs"]
+mod golden_tests;

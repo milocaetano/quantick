@@ -278,14 +278,14 @@ pub fn pane_scene(
     if let Some(lane) = &frame.lane {
         lane_plots(&mut prims, view, lane, &y_of);
     }
-    let bounds = (window.start, window.end);
-    prims.extend(super::objects_scene(
-        view.render_objects(),
+    let objects = super::ObjectFrame {
         x,
-        y_of,
-        bounds,
+        y_of: &y_of,
+        rows: (window.start, window.end),
+        area: band,
         measure,
-    ));
+    };
+    prims.extend(super::objects_scene([view], &objects));
     prims.extend(heading(frame, band, view, measure));
     layers.push(clipped(prims));
     layers
