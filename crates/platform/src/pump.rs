@@ -5,8 +5,31 @@
 //! messages for hidden windows. A UI-thread timer posts the missing paint;
 //! the ordinary eframe update still owns all processing and child painting.
 //! No extra worker, app callback, visibility change or window subclassing.
+//!
+//! A second timer guards the app's own schedule. winit posts each repaint
+//! request to the UI thread and ignores a refusal, so a full message queue
+//! loses one, and eframe then takes every later request for an outdated one:
+//! the app stops, shown or minimised. Windows makes `WM_TIMER` outside that
+//! queue, so the beat still comes and posts the paint nothing else will.
 
-/// One UI-thread timer that schedules the root's paint while it is hidden.
+#[cfg(windows)]
+thread_local! {
+    /// A tick ran since the last beat; the first beat finds the window new.
+    static TICKED: std::cell::Cell<bool> = const { std::cell::Cell::new(true) };
+    /// The lost wake-up is logged once a run.
+    static REPORTED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The private ID of the beat, beside the pump's own on the root HWND.
+#[cfg(windows)]
+const BEAT_ID: usize = 0x514E_4254;
+/// Twice a minimised window's own tick, so a healthy app is never forced; a
+/// stopped one ticks on every other beat.
+#[cfg(windows)]
+const BEAT_MS: u32 = 250;
+
+/// The UI-thread timers that schedule the root's paint while it is hidden,
+/// and whenever the app's own schedule stopped.
 #[derive(Default)]
 pub struct HiddenRootPump {
     #[cfg(windows)]
@@ -21,6 +44,7 @@ impl HiddenRootPump {
         #[cfg(windows)]
         {
             self.set_active(false);
+            self.set_beat(false);
             self.hwnd = _handle
                 .window_handle()
                 .ok()
@@ -28,7 +52,33 @@ impl HiddenRootPump {
                     raw_window_handle::RawWindowHandle::Win32(handle) => handle.hwnd.get(),
                     _ => 0,
                 });
+            self.set_beat(true);
             crate::dpi::attach_root(self.hwnd);
+        }
+    }
+
+    /// The app ticked: the next beat has nothing to force.
+    pub fn ticked(&self) {
+        #[cfg(windows)]
+        TICKED.set(true);
+    }
+
+    // Win32 SetTimer/KillTimer FFI to start or stop the beat.
+    #[allow(unsafe_code)]
+    #[cfg(windows)]
+    fn set_beat(&self, active: bool) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
+        if self.hwnd == 0 {
+            return;
+        }
+        // SAFETY: as in `set_active`: this owner's HWND and private ID, on its
+        // UI thread, and a callback that keeps no app reference.
+        unsafe {
+            if !active {
+                KillTimer(self.hwnd as _, BEAT_ID);
+            } else if SetTimer(self.hwnd as _, BEAT_ID, BEAT_MS, Some(beat)) == 0 {
+                tracing::error!("could not schedule the lost wake-up guard");
+            }
         }
     }
 
@@ -71,6 +121,8 @@ impl HiddenRootPump {
 impl Drop for HiddenRootPump {
     fn drop(&mut self) {
         self.set_active(false);
+        #[cfg(windows)]
+        self.set_beat(false);
     }
 }
 
@@ -91,6 +143,29 @@ unsafe extern "system" fn wake_hidden_root(
         if IsWindowVisible(hwnd) == 0 {
             PostMessageW(hwnd, WM_PAINT, 0, 0);
         }
+    }
+}
+
+// Win32 timer callback posting WM_PAINT when no tick ran since the last beat.
+#[allow(unsafe_code)]
+#[cfg(windows)]
+unsafe extern "system" fn beat(
+    hwnd: windows_sys::Win32::Foundation::HWND,
+    _message: u32,
+    _timer: usize,
+    _time: u32,
+) {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_PAINT};
+    if TICKED.replace(false) {
+        return;
+    }
+    if !REPORTED.replace(true) {
+        tracing::warn!(target: "quantick::app", schema_version = 1_u8, event_code = "UI_WAKEUP_LOST", beat_ms = BEAT_MS, action = "force_tick", "no tick ran between two beats");
+    }
+    // SAFETY: as in `wake_hidden_root`. A refused post is made again by the
+    // next beat, which finds no tick either.
+    unsafe {
+        PostMessageW(hwnd, WM_PAINT, 0, 0);
     }
 }
 
