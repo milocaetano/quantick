@@ -156,8 +156,9 @@ pub(super) const PAPER_FLATTEN_SHORTCUT: egui::KeyboardShortcut =
 pub(super) const PAPER_CANCEL_SHORTCUT: egui::KeyboardShortcut =
     egui::KeyboardShortcut::new(egui::Modifiers::SHIFT, egui::Key::X);
 /// Trip the kill switch. Not Shift alone, so no trading hotkey slips into it;
-/// clearing it has no key (`trade.kill.clear`).
-pub(super) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
+/// clearing it has no key (`trade.kill.clear`). It fires while the script
+/// source is typed in.
+pub(crate) const PAPER_KILL_SHORTCUT: egui::KeyboardShortcut = egui::KeyboardShortcut::new(
     egui::Modifiers::CTRL.plus(egui::Modifiers::SHIFT),
     egui::Key::K,
 );
