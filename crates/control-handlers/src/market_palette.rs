@@ -19,6 +19,7 @@ use quantick_control::registry::RegistryError;
 use quantick_control::wire::WireU64;
 use quantick_control_host::actions::{ActionRegistry, ReplayTrace};
 use quantick_control_wire::command::{CommandId, Invoke};
+use quantick_control_wire::home_tab::{HOME_LEAVE_CAPABILITY_ID, HomeLeaveInput, HomeLeaveResult};
 use quantick_control_wire::market_palette::{
     CATALOG_ADD, CATALOG_ADD_COMMAND, CATALOG_REMOVE, CATALOG_REMOVE_COMMAND,
     CATALOG_WRITE_FAILED_CODE, CATALOG_WRITES_REFUSED_CODE, CatalogAddInput, CatalogAddResult,
@@ -166,8 +167,10 @@ fn named_bar(asked: &OpenChoice) -> Result<Option<BarConfiguration>, MarketError
     })
 }
 
-/// `layout.market_tab.select` on tab `tab_id`, in the window that holds it
-/// now; answers the toast.
+/// `home.leave` in the palette's own window, then `layout.market_tab.select`
+/// on tab `tab_id` in the window that holds it; answers the toast. A tab its
+/// window already shows is not selected again: the select would take that
+/// window off its Home, which this click leaves alone.
 fn focus_by_hand<H: Lend<MarketPalette> + NativeWindowHost + ?Sized>(
     app: &mut H,
     tab_id: u64,
@@ -181,11 +184,16 @@ fn focus_by_hand<H: Lend<MarketPalette> + NativeWindowHost + ?Sized>(
     let tab = listed.open.iter().find(|tab| tab.tab_id == tab_id);
     let position = tab.ok_or_else(closed)?.position;
     let tab_id = WireU64::new(tab_id);
-    let (window, ..) = app.market_windows().tab_location(tab_id);
+    let (window, _, shown) = app.market_windows().tab_location(tab_id);
     let window_id = window.ok_or_else(closed)?;
-    let asked = SelectInput { tab_id, window_id };
-    let select = CommandId::new(SELECT_CAPABILITY_ID);
-    let _: TabOperationResult = by_hand(app, run, select, &asked)?;
+    // First, while the palette's window is still the one on screen.
+    let leave = CommandId::new(HOME_LEAVE_CAPABILITY_ID);
+    let _: HomeLeaveResult = by_hand(app, run, leave, &HomeLeaveInput {})?;
+    if !shown {
+        let asked = SelectInput { tab_id, window_id };
+        let select = CommandId::new(SELECT_CAPABILITY_ID);
+        let _: TabOperationResult = by_hand(app, run, select, &asked)?;
+    }
     Ok(focus_toast(symbol, position))
 }
 
@@ -544,7 +552,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
             Source::Authored,
             "palette rows are drawn from the headless market list, not an action enum",
         )],
-        mapping: Mapping::Capabilities(&["market.open", "layout.market_tab.select"]),
+        mapping: Mapping::Capabilities(&["market.open", "home.leave", "layout.market_tab.select"]),
     },
     UiBehaviour {
         id: "market.palette.add",

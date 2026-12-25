@@ -145,6 +145,10 @@ declare function alert(message: string, options: { side: Side }): void;
  * numbers, and a `NaN` input gives `NaN` and keeps the value. So call each on
  * every bar, outside any `if`, in the same order: a bar that calls them
  * otherwise stops the script. Their `source` is a series or a number.
+ *
+ * An armed alarm or strategy first runs every closed bar the chart shows, so
+ * these values and `cvd` read as the chart's copy does. Older history loaded
+ * after the arm reaches only the chart's copy.
  */
 declare const ta: {
   sma(source: Series, length: number): number;

@@ -39,6 +39,7 @@ pub mod plugins;
 #[path = "scratch_tests.rs"]
 mod scratch;
 pub mod script_editor_host;
+pub mod script_problems;
 pub mod script_reload;
 pub mod source_colours;
 pub mod store_home;

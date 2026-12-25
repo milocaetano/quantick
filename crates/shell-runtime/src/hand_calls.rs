@@ -8,7 +8,6 @@
 //! Owner: `quantick-shell-runtime`.
 
 use quantick_control::error::ControlError;
-use quantick_control::wire::WireU64;
 use quantick_control_handlers::OpenTabs;
 use quantick_control_handlers::desk;
 use quantick_control_handlers::lend::Lend;
@@ -22,8 +21,8 @@ use quantick_control_handlers::window_surface;
 use quantick_control_handlers::workspace::WorkspaceScopeTab;
 use quantick_control_handlers::workspace_book::Workspaces;
 use quantick_control_wire::appearance::APPEARANCE_CAPABILITY_ID;
-use quantick_control_wire::command::{CommandId, Invoke};
-use quantick_control_wire::layers::{SET_VISIBILITY, SetVisibilityInput};
+use quantick_control_wire::command::Invoke;
+use quantick_control_wire::layers::layer_call;
 use quantick_control_wire::settings_sections::DeskAct;
 use quantick_control_wire::workspace::fold_context;
 use quantick_layers::ChartLayer;
@@ -138,19 +137,6 @@ where
     let tab = host.open_tab(host.active_tab_index())?;
     let collapse = tab.workspace_reading().context_toggle?;
     host.invoke(fold_context(collapse)).err()
-}
-
-/// The `layers.visibility.set` call that switches `layer` of pane `pane_id` on
-/// tab `tab_id` to `visible`, for a caller that runs it later.
-#[must_use]
-pub fn layer_call((tab_id, pane_id): (u64, u64), layer: ChartLayer, visible: bool) -> Invoke {
-    let input = SetVisibilityInput {
-        tab_id: WireU64::new(tab_id),
-        pane_id: WireU64::new(pane_id),
-        layer_id: layer.id().to_owned(),
-        visible,
-    };
-    Invoke::new(CommandId::new(SET_VISIBILITY.id), &input)
 }
 
 /// The calls for the layer rows a pane's menu chose, drained from `choices`.

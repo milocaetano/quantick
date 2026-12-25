@@ -174,3 +174,31 @@ fn bisected_correlation_allocates_what_a_full_scan_did() {
         }
     }
 }
+
+/// Matching only the reductions a cluster can reach leaves each reduction and
+/// each cluster as matching all of them does.
+#[test]
+fn reductions_out_of_reach_change_no_match() {
+    for seed in 0..20 {
+        let mut random = Lcg(seed);
+        let clusters: Vec<_> = (0..60).map(|id| cluster(&mut random, id)).collect();
+        let transitions: Vec<_> = (0..1_200).map(|_| reduction(&mut random)).collect();
+        for correlation_ms in [0, 25, 250, 5_000] {
+            let (mut every, mut reached) = (clusters.clone(), clusters.clone());
+            let mut every_event = liquidity_events(&transitions);
+            let in_reach = matchable(&clusters, correlation_ms);
+            let mut reached_events = every_event.clone();
+            reached_events.retain(in_reach);
+            correlate_liquidity(&mut every_event, &mut every, correlation_ms);
+            correlate_liquidity(&mut reached_events, &mut reached, correlation_ms);
+            let name = format!("seed {seed} reach {correlation_ms}");
+            assert!(reached_events.len() < every_event.len(), "{name}");
+            assert_eq!(every, reached, "{name}");
+            let matched = |events: Vec<LiquidityEvent>| -> Vec<LiquidityEvent> {
+                let taken = |event: &LiquidityEvent| event.matched_quantity > Decimal::ZERO;
+                events.into_iter().filter(taken).collect()
+            };
+            assert_eq!(matched(every_event), matched(reached_events), "{name}");
+        }
+    }
+}

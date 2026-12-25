@@ -17,6 +17,7 @@ use quantick_control_handlers::layout::{
 };
 use quantick_control_wire::command::{CommandId, Invoke};
 use quantick_drawings::{DrawingTool, retarget_layout};
+use quantick_session::prompt::Prompt;
 use quantick_session::tab::Tab;
 use quantick_session::tab_shell::TabShell;
 use quantick_stores::indicator_state::SavedIndicator;
@@ -152,6 +153,16 @@ impl<S: TabShell + 'static, C: LayoutChrome<S>> LayoutAdapter<'_, S, C> {
     pub fn switch_layout(&mut self, id: LayoutId) -> Result<bool, LayoutError> {
         let at = self.focused_at();
         self.ops().switch(at, id)
+    }
+
+    /// What the confirmation of the delete waiting on `id` asks; a layout that
+    /// is gone answers it with no.
+    pub fn layout_delete_prompt(&mut self, id: LayoutId) -> Option<Prompt> {
+        let prompt = layout_ops::delete_prompt(self, id);
+        if prompt.is_none() {
+            self.answer_layout_delete(false);
+        }
+        prompt
     }
 
     /// The trader's answer to the delete confirmation.

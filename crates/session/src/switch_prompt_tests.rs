@@ -10,6 +10,7 @@ fn question(tab: u64, target: &str) -> SwitchQuestion {
         workspace: "Scalp".to_owned(),
         target: target.to_owned(),
         changes: vec!["RSI".to_owned()],
+        saving: SaveEffects::default(),
         followers: Vec::new(),
     }
 }
@@ -64,6 +65,7 @@ fn a_switch_question_up_is_asking() {
         workspace: "Scalp".to_owned(),
         target: "Swing".to_owned(),
         changes: Vec::new(),
+        saving: SaveEffects::default(),
         followers: Vec::new(),
     });
     assert!(state.asking());

@@ -72,6 +72,8 @@ pub struct PriceView {
     trades: TradeDisplay,
     fit: Option<Fit>,
     follow: PriceFollow,
+    /// The decimals this axis writes the shown symbol's prices in.
+    decimals: u32,
 }
 
 impl Default for PriceView {
@@ -84,6 +86,7 @@ impl Default for PriceView {
             trades: TradeDisplay::default(),
             fit: None,
             follow: PriceFollow::default(),
+            decimals: 0,
         }
     }
 }
@@ -242,6 +245,11 @@ impl PriceView {
         self.inverted = inverted;
     }
 
+    /// Write this axis's prices in the shown symbol's `decimals`.
+    pub fn set_decimals(&mut self, decimals: u32) {
+        self.decimals = decimals;
+    }
+
     /// The pane's "Show trades" choice.
     #[must_use]
     pub fn trades(&self) -> TradeDisplay {
@@ -285,12 +293,14 @@ impl PriceView {
     }
 
     /// The frame's price→pixel mapping in one call: the resolved range over
-    /// `[top, bottom]`, carrying this view's orientation — so no caller can
-    /// rebuild the scale and forget the chart is upside down.
+    /// `[top, bottom]`, carrying this view's orientation and decimals — so no
+    /// caller can rebuild the scale and forget either.
     #[must_use]
     pub fn scale(&self, auto: (f64, f64), top: f32, bottom: f32) -> PriceScale {
         let (lo, hi) = self.resolve(auto);
-        PriceScale::from_range(lo, hi, top, bottom).with_inverted(self.inverted)
+        PriceScale::from_range(lo, hi, top, bottom)
+            .with_inverted(self.inverted)
+            .with_decimals(self.decimals)
     }
 
     /// Return to auto-fitting the visible bars. Framing only: orientation is a

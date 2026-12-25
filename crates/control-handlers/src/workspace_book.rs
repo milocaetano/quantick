@@ -22,11 +22,13 @@ use quantick_session::close_queue::{
 };
 use quantick_session::prompt::Prompt;
 use quantick_session::workspace_menu::{NameDialogMode, WorkspaceCommand, WorkspaceMenuState};
+use quantick_stores::save_effects::SaveEffects;
 use quantick_stores::workspaces::{
     ColourOutcome, ColourTaken, CreateOutcome, DeleteOutcome, RenameOutcome, SaveOutcome,
     SetOutcome, UnsavedEdits, Unsynced, WorkspaceBook, WorkspaceBookStore, WorkspaceColour,
     WorkspaceRecipe, WorkspaceRefusal,
 };
+use quantick_workspace::workspace_book::DEFAULT_WORKSPACE;
 use serde_json::{Value, json};
 
 use crate::JournalAccess;
@@ -171,7 +173,7 @@ pub fn colour_rows(book: &WorkspaceBook) -> Vec<WorkspaceColourRow> {
 pub type Journal<'a, A> = Option<(&'a mut A, &'a ActorContext)>;
 
 fn save_prompt_label(workspace: &str) -> String {
-    if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    if workspace == DEFAULT_WORKSPACE {
         text::SAVE_AS_DIALOG_TITLE.to_owned()
     } else {
         text::save_to_short_label(workspace)
@@ -719,17 +721,18 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
     let CloseQuestion {
         workspace,
         changes,
+        saving,
         followers,
         ..
     } = asked;
-    let keep = if workspace == quantick_workspace::workspace_book::DEFAULT_WORKSPACE {
+    let keep = if workspace == DEFAULT_WORKSPACE {
         "Call workspace.save_as first to keep the edits".to_owned()
     } else {
         format!("Pass save true to save to {workspace}")
     };
     let mut error = ControlError::invalid_request(format!(
         "{} {keep}, or save false to close without saving.",
-        text::close_prompt_body(workspace, changes, followers),
+        text::close_prompt_body(workspace, changes, saving, followers),
     ));
     error.context.details = Some(json!({ "code": UNSAVED_EDITS_CODE,
         "workspace": workspace, "followers": followers, "changes": changes }));
@@ -741,23 +744,41 @@ fn unsaved(asked: &CloseQuestion) -> ControlError {
 /// refuses with this same question, so the call and the window's prompt
 /// cannot disagree on when to ask.
 pub fn close_question<H: WorkspaceOwner + ?Sized>(app: &mut H, tab: u64) -> Option<CloseQuestion> {
+    let book = app.workspace_book()?;
     let UnsavedEdits {
         workspace,
         followers,
         changes,
-    } = app.workspace_book()?.unsaved_edits(tab)?;
+    } = book.unsaved_edits(tab)?;
+    let saving = save_effects(book, tab);
     Some(CloseQuestion {
         tab,
         symbol: app.tab_symbols(&[tab]).pop().unwrap_or_default(),
         followers: app.tab_symbols(&followers),
         workspace,
         changes,
+        saving,
     })
+}
+
+/// What a save of `tab` does to its workspace: nothing on `Default`, whose
+/// save makes a workspace of its own.
+fn save_effects(book: &WorkspaceBook, tab: u64) -> SaveEffects {
+    book.layout_edit(tab)
+        .filter(|_| book.tab_workspace(tab) != DEFAULT_WORKSPACE)
+        .map(|(held, saved)| SaveEffects::of(&held, saved))
+        .unwrap_or_default()
+}
+
+/// Enter's button: the save, last in the row, unless it takes something out
+/// of the workspace. Then Enter answers nothing.
+fn enter_saves(saving: &SaveEffects, buttons: usize) -> Option<usize> {
+    buttons.checked_sub(1).filter(|_| !saving.removes())
 }
 
 /// The window's words for the question up: `Close WINZ26`, what changed and
 /// who follows, then Cancel / Close without saving / Save to Scalp, with
-/// Enter on the save and Esc on Cancel. An exit's question about the script
+/// Enter on the save ([`enter_saves`]) and Esc on Cancel. An exit's question about the script
 /// panel's edits answers the same three ways.
 #[must_use]
 pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
@@ -773,7 +794,7 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
             body: text::exit_script_body(&asked.name),
             note: (asked.refusal.as_deref()).map(text::exit_script_refused),
             buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
-            enter: CloseAnswer::BUTTONS.len() - 1,
+            enter: Some(CloseAnswer::BUTTONS.len() - 1),
             escape: 0,
         });
     }
@@ -786,10 +807,15 @@ pub fn close_prompt(queue: &CloseQueue) -> Option<Prompt> {
     Some(Prompt {
         id: format!("workspace_close_prompt_{}", asked.tab),
         title: text::close_prompt_title(&asked.symbol),
-        body: text::close_prompt_body(&asked.workspace, &asked.changes, &asked.followers),
+        body: text::close_prompt_body(
+            &asked.workspace,
+            &asked.changes,
+            &asked.saving,
+            &asked.followers,
+        ),
         note: None,
         buttons: CloseAnswer::BUTTONS.map(label).to_vec(),
-        enter: CloseAnswer::BUTTONS.len() - 1,
+        enter: enter_saves(&asked.saving, CloseAnswer::BUTTONS.len()),
         escape: 0,
     })
 }

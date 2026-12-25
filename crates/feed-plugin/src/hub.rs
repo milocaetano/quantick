@@ -636,13 +636,21 @@ impl HubActor {
                         generation: initial_generation,
                         status: DepthStatus::Connecting,
                     });
-                    let _ = self
-                        .writer
-                        .send(&HostToPluginMsg::SubscribeBook {
-                            symbol,
-                            depth: None,
-                        })
-                        .await;
+                    // The kept book is the snapshot this tab needs. The plugin
+                    // is asked only without one: a second subscribe would
+                    // reach every tab on the symbol.
+                    if let Some(cached) = self.cached_books.get(&symbol) {
+                        let price_step = self.symbol_tick_sizes.get(&symbol).copied();
+                        sub.try_publish_book_image(cached, price_step);
+                    } else {
+                        let _ = self
+                            .writer
+                            .send(&HostToPluginMsg::SubscribeBook {
+                                symbol,
+                                depth: None,
+                            })
+                            .await;
+                    }
                 }
             }
             SubscriberCommand::FetchOhlcv {

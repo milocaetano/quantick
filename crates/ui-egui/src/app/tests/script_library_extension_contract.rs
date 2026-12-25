@@ -225,6 +225,7 @@ fn script_library_extension_contract() {
             document,
             error: None,
             declared: Default::default(),
+            found: Default::default(),
         },
     );
     editor.script_editor(ScriptEditorAction::Close).unwrap();

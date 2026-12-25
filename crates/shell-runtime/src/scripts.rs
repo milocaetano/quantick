@@ -9,9 +9,9 @@
 //! answers `OutOfTime`, then and on every later call; the engine is told to
 //! stop at its next poll or large allocation, and the thread ends there.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -101,6 +101,25 @@ impl ScriptRuntime for Deadlined {
         };
         script.answer(Duration::ZERO, DEADLINE)?;
         Ok(Box::new(script))
+    }
+
+    /// On a thread of its own, so an armed script's warm-up never holds the
+    /// frame; in line when the OS starts no thread.
+    fn detach(&self, job: Box<dyn FnOnce() + Send>) {
+        let held = Arc::new(Mutex::new(Some(job)));
+        let on_thread = Arc::clone(&held);
+        let started = crate::threads::spawn_detached("script warm-up", move || {
+            let job = on_thread.lock().ok().and_then(|mut job| job.take());
+            if let Some(job) = job {
+                job();
+            }
+        });
+        if started.is_err() {
+            let job = held.lock().ok().and_then(|mut job| job.take());
+            if let Some(job) = job {
+                job();
+            }
+        }
     }
 }
 

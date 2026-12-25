@@ -6,6 +6,7 @@ fn question(tab: u64) -> CloseQuestion {
         symbol: format!("T{tab}"),
         workspace: "Scalp".to_owned(),
         changes: vec!["RSI".to_owned()],
+        saving: SaveEffects::default(),
         followers: Vec::new(),
     }
 }
