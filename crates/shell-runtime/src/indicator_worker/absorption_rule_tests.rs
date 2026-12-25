@@ -1,0 +1,462 @@
+//! The built-in `absorption.js` on the real chain: depth and prints through a
+//! running book worker, the closed bar through the indicator worker's book
+//! join, the drawing list the chart paints, and the badge past the limit.
+
+use std::sync::mpsc::channel;
+use std::time::Duration;
+
+use quantick_appearance::FontRole;
+use quantick_appearance::scene::{ScenePrim, TextMeasure};
+use quantick_chart::flow_geometry::FlowRect;
+use quantick_chart::indicator_scene::{ObjectFrame, PlotX, objects_scene};
+use quantick_chart::indicator_session::{
+    BookJoin, IndicatorCommand, IndicatorSource, IndicatorWorker,
+};
+use quantick_chart::indicator_views::IndicatorViews;
+use quantick_chart_interaction::viewport::Viewport;
+use quantick_engine::{
+    BarBuilder, DEFAULT_LEVEL_CAP, FootprintBuilder, Side, TickBarBuilder, Trade,
+};
+use quantick_feed::worker_threads::OsThreads;
+use quantick_indicators::{FootprintBar, MAX_DRAWINGS_PER_KIND, ObjectSnapshot, Shape};
+use quantick_orderbook::{
+    BookCoverage, BookDelta, BookLevel, BookSnapshot, DepthEvent, DepthStatus,
+};
+use quantick_orderflow::HeatmapConfig;
+use quantick_orderflow::book_worker::{BookCommand, BookWorker};
+use quantick_stores::script_library::EMBEDDED_SCRIPTS;
+use rust_decimal::Decimal;
+
+use super::spawn;
+
+const SYMBOL: &str = "BTCUSDT";
+const GOLDEN: &str = include_str!("../../tests/fixtures/absorption/golden.txt");
+
+/// Plots the bar's book state as an index into `STATES`.
+const PROBE: &str = r#"indicator("book probe", { data: ["book"] });
+plot(["observed", "held", "gap", "evicted", "unrecorded", "none", "pending"].indexOf(book.state), "state");
+"#;
+const GAP: f64 = 2.0;
+const NONE: f64 = 5.0;
+
+fn absorption() -> &'static str {
+    (EMBEDDED_SCRIPTS.iter())
+        .find(|(name, _)| *name == "absorption.js")
+        .expect("absorption.js is embedded")
+        .1
+}
+
+fn trade(agg_id: u64, timestamp_ms: i64, price: i64, quantity: i64, side: Side) -> Trade {
+    Trade {
+        agg_id,
+        timestamp_ms,
+        price: Decimal::from(price),
+        quantity: Decimal::from(quantity),
+        side,
+    }
+}
+
+/// One bar from 1,000 to 1,900: sellers hit bid 100 for 14 against a median
+/// row of 2, and price never trades below 99.
+fn bar_prints() -> Vec<Trade> {
+    vec![
+        trade(1, 1_000, 100, 3, Side::Sell),
+        trade(2, 1_100, 101, 1, Side::Buy),
+        trade(3, 1_200, 100, 4, Side::Sell),
+        trade(4, 1_300, 99, 1, Side::Sell),
+        trade(5, 1_400, 100, 5, Side::Sell),
+        trade(6, 1_500, 102, 1, Side::Buy),
+        trade(7, 1_600, 101, 1, Side::Buy),
+        trade(8, 1_900, 100, 2, Side::Sell),
+    ]
+}
+
+/// The bar of `prints`, with its one-point ladder.
+fn footprint_bar(prints: &[Trade]) -> FootprintBar {
+    let mut bars = TickBarBuilder::new(prints.len() as u64);
+    let mut ladders = FootprintBuilder::new(Decimal::ONE, DEFAULT_LEVEL_CAP);
+    let mut closed = None;
+    for print in prints {
+        ladders.push(print);
+        closed = closed.or(bars.push(print));
+    }
+    let bar = closed.expect("the last print closes the bar");
+    FootprintBar::new(bar, ladders.close().as_ref())
+}
+
+fn level(price: i64, quantity: i64) -> BookLevel {
+    BookLevel::new(Decimal::from(price), Decimal::from(quantity)).expect("a valid level")
+}
+
+fn snapshot(generation: u64, at_ms: i64, bid_100: i64) -> BookCommand {
+    BookCommand::Depth {
+        event: DepthEvent::Snapshot {
+            symbol: SYMBOL.into(),
+            generation,
+            observed_at_ms: at_ms,
+            effective_at_ms: at_ms,
+            price_step: Some(Decimal::ONE),
+            snapshot: BookSnapshot::new(
+                generation * 10,
+                vec![level(99, 6), level(100, bid_100)],
+                vec![level(101, 8), level(102, 6)],
+                BookCoverage::Full,
+            ),
+        },
+        received_at_ms: at_ms,
+    }
+}
+
+fn update(
+    generation: u64,
+    id: u64,
+    at_ms: i64,
+    bids: Vec<BookLevel>,
+    asks: Vec<BookLevel>,
+) -> BookCommand {
+    BookCommand::Depth {
+        event: DepthEvent::Update {
+            symbol: SYMBOL.into(),
+            generation,
+            event_time_ms: at_ms,
+            delta: BookDelta::new(id, id, bids, asks),
+        },
+        received_at_ms: at_ms,
+    }
+}
+
+/// The depth stream after the snapshot: bid 100 dips under each hit and
+/// refills, 10 at the open and 9 at the close; then two changes far from the
+/// bar carry the book's clock past it.
+fn depth() -> Vec<BookCommand> {
+    let bid = |id, at_ms, size| update(1, id, at_ms, vec![level(100, size)], vec![]);
+    let far = |id, at_ms, size| update(1, id, at_ms, vec![], vec![level(110, size)]);
+    vec![
+        bid(11, 1_010, 7),
+        bid(12, 1_050, 10),
+        bid(13, 1_210, 6),
+        bid(14, 1_250, 10),
+        bid(15, 1_410, 5),
+        bid(16, 1_450, 9),
+        far(17, 2_500, 1),
+        far(18, 3_100, 2),
+    ]
+}
+
+/// The bar's prints, then two far from it that carry the tape's clock.
+fn prints() -> Vec<BookCommand> {
+    let mut prints = bar_prints();
+    prints.push(trade(9, 2_500, 110, 1, Side::Buy));
+    prints.push(trade(10, 3_100, 110, 1, Side::Buy));
+    prints.into_iter().map(BookCommand::Trade).collect()
+}
+
+/// Both streams, each in its own order, merged by `pattern`: true takes the
+/// next depth change, false the next print, the rest after.
+fn interleave(pattern: &[bool]) -> Vec<BookCommand> {
+    let (mut depth, mut prints) = (depth().into_iter(), prints().into_iter());
+    let mut events: Vec<BookCommand> = (pattern.iter())
+        .filter_map(|take_depth| {
+            if *take_depth {
+                depth.next()
+            } else {
+                prints.next()
+            }
+        })
+        .collect();
+    events.extend(depth);
+    events.extend(prints);
+    events
+}
+
+/// A running book worker recording prints for a script, synced at 999.
+fn book_worker() -> BookWorker {
+    let worker = BookWorker::start_live::<OsThreads>(SYMBOL);
+    worker.send(BookCommand::SetEnabled {
+        enabled: true,
+        generation_floor: 1,
+    });
+    worker.send(BookCommand::ApplyVisualConfig(Box::new(HeatmapConfig {
+        script_demand: true,
+        ..HeatmapConfig::default()
+    })));
+    worker.send(snapshot(1, 999, 10));
+    worker
+}
+
+fn flush_book(book: &BookWorker) {
+    let (ack, acked) = channel();
+    book.send(BookCommand::Flush(ack));
+    acked
+        .recv_timeout(Duration::from_secs(30))
+        .expect("the book worker applied every command");
+}
+
+/// A pane's indicator worker running `scripts` under `join`, and the views
+/// the chart paints from.
+struct Chart {
+    worker: IndicatorWorker,
+    views: IndicatorViews,
+}
+
+impl Chart {
+    fn open(join: BookJoin, scripts: &[(&str, &str)]) -> Self {
+        let worker = spawn();
+        worker.set_book_join(join);
+        let mut views = IndicatorViews::new();
+        for (name, text) in scripts {
+            let slot = views.allocate_slot(format!("script.{name}"));
+            worker.send(IndicatorCommand::Add {
+                slot,
+                source: IndicatorSource::Script {
+                    name: (*name).to_owned(),
+                    text: (*text).to_owned(),
+                },
+            });
+        }
+        Self { worker, views }
+    }
+
+    /// Hand the worker's asks to `book`, wait for both workers, and apply
+    /// what the indicator worker published.
+    fn settle(&mut self, book: Option<&BookWorker>) {
+        if let Some(book) = book {
+            for ask in self.worker.take_book_asks() {
+                book.send(BookCommand::BarBook(ask));
+            }
+            flush_book(book);
+        }
+        for _ in 0..2 {
+            for event in self.worker.drain_events() {
+                self.views.apply(event);
+            }
+            self.worker.flush();
+        }
+        for event in self.worker.drain_events() {
+            self.views.apply(event);
+        }
+        assert_eq!(self.worker.held_for_books(), 0, "every bar was answered");
+        for view in self.views.all() {
+            assert!(view.error.is_none(), "{:?}", view.error);
+        }
+    }
+
+    fn objects(&self) -> &ObjectSnapshot {
+        self.views.all()[0].render_objects()
+    }
+
+    /// The probe's book state per bar, from the second slot.
+    fn states(&self) -> Vec<f64> {
+        self.views.all()[1].columns[0].clone()
+    }
+}
+
+/// One line per drawing, and the counts.
+fn describe(objects: &ObjectSnapshot) -> String {
+    let mut lines: Vec<String> = (objects.drawings())
+        .map(|drawing| {
+            let key = &drawing.key;
+            match &drawing.shape {
+                Shape::Circle {
+                    at,
+                    radius,
+                    color,
+                    filled,
+                } => format!(
+                    "circle {key} {:?} bar {} time {} price {} radius {radius} {color:?} filled {filled}",
+                    drawing.area, at.bar, at.time, at.price
+                ),
+                Shape::Text {
+                    at,
+                    text,
+                    size,
+                    anchor,
+                    ..
+                } => format!(
+                    "text {key} {:?} bar {} time {} price {} {text:?} {size:?} {anchor:?}",
+                    drawing.area, at.bar, at.time, at.price
+                ),
+                other => panic!("absorption draws circles and texts only: {other:?}"),
+            }
+        })
+        .collect();
+    let status = &objects.status;
+    lines.push(format!(
+        "kept {} refused {} replaced {}",
+        status.kept, status.refused, status.replaced
+    ));
+    lines.join("\n")
+}
+
+fn golden() -> String {
+    GOLDEN.replace("\r\n", "\n").trim_end().to_owned()
+}
+
+/// The circles' fills and the texts' words.
+fn marks(objects: &ObjectSnapshot) -> Vec<(bool, String)> {
+    let mut fills = Vec::new();
+    let mut words = Vec::new();
+    for drawing in objects.drawings() {
+        match &drawing.shape {
+            Shape::Circle { filled, .. } => fills.push(*filled),
+            Shape::Text { text, .. } => words.push(text.clone()),
+            _ => {}
+        }
+    }
+    assert_eq!(fills.len(), words.len(), "one text per circle");
+    fills.into_iter().zip(words).collect()
+}
+
+#[test]
+fn an_absorbed_bid_draws_its_golden_under_every_arrival_order() {
+    let orders: [&[bool]; 6] = [
+        &[true; 8],
+        &[false; 10],
+        &[true, false, true, false, true, false, true, false],
+        &[false, true, false, true, false, true, false, true],
+        &[false, false, false, true, true, false, true, false],
+        &[true, true, true, false, false, false, false, true],
+    ];
+    for order in orders {
+        for ask_first in [false, true] {
+            let book = book_worker();
+            let mut chart = Chart::open(BookJoin::Ask, &[("absorption.js", absorption())]);
+            let close = IndicatorCommand::BarClosed(footprint_bar(&bar_prints()));
+            if ask_first {
+                chart.worker.send(close);
+                for ask in chart.worker.take_book_asks() {
+                    book.send(BookCommand::BarBook(ask));
+                }
+                interleave(order)
+                    .into_iter()
+                    .for_each(|event| book.send(event));
+            } else {
+                interleave(order)
+                    .into_iter()
+                    .for_each(|event| book.send(event));
+                chart.worker.send(close);
+            }
+            chart.settle(Some(&book));
+            assert_eq!(
+                describe(chart.objects()),
+                golden(),
+                "{order:?}, ask first: {ask_first}"
+            );
+        }
+    }
+}
+
+#[test]
+fn the_same_trades_on_a_feed_with_no_book_draw_only_hollow_marks() {
+    let mut chart = Chart::open(
+        BookJoin::NoBook,
+        &[("absorption.js", absorption()), ("probe.js", PROBE)],
+    );
+    chart
+        .worker
+        .send(IndicatorCommand::BarClosed(footprint_bar(&bar_prints())));
+    chart.settle(None);
+    assert_eq!(chart.states(), [NONE]);
+    assert_eq!(
+        marks(chart.objects()),
+        [(false, "book not recorded".to_owned())],
+        "the same mark as the golden, never full and never dropped"
+    );
+}
+
+#[test]
+fn a_gap_inside_the_bar_reads_gap_and_draws_no_full_mark() {
+    let book = book_worker();
+    let mut chart = Chart::open(
+        BookJoin::Ask,
+        &[("absorption.js", absorption()), ("probe.js", PROBE)],
+    );
+    let mut events: Vec<BookCommand> = depth().into_iter().take(4).collect();
+    events.push(BookCommand::Depth {
+        event: DepthEvent::Status {
+            symbol: SYMBOL.into(),
+            generation: 1,
+            status: DepthStatus::Disconnected {
+                error_class: "test_disconnect",
+            },
+        },
+        received_at_ms: 1_300,
+    });
+    events.push(snapshot(2, 1_600, 9));
+    events.push(update(2, 21, 2_500, vec![], vec![level(110, 1)]));
+    events.push(update(2, 22, 3_100, vec![], vec![level(110, 2)]));
+    events.extend(prints());
+    events.into_iter().for_each(|event| book.send(event));
+    chart
+        .worker
+        .send(IndicatorCommand::BarClosed(footprint_bar(&bar_prints())));
+    chart.settle(Some(&book));
+    assert_eq!(chart.states(), [GAP]);
+    assert_eq!(
+        marks(chart.objects()),
+        [(false, "book not recorded".to_owned())]
+    );
+}
+
+/// Measures every text 6 points a character, 10 high.
+struct FixedWidth;
+
+impl TextMeasure for FixedWidth {
+    fn measure(&self, text: &str, _font: FontRole, _size: f32) -> [f32; 2] {
+        [text.chars().count() as f32 * 6.0, 10.0]
+    }
+}
+
+#[test]
+fn past_the_drawing_limit_refusals_are_counted_and_the_chart_wears_the_badge() {
+    let extra = 20;
+    let bars: Vec<FootprintBar> = (0..(MAX_DRAWINGS_PER_KIND + extra) as i64)
+        .map(|n| {
+            let at = 10_000 + n * 1_000;
+            let id = n as u64 * 3;
+            footprint_bar(&[
+                trade(id, at, 100, 9, Side::Sell),
+                trade(id + 1, at + 100, 101, 1, Side::Buy),
+                trade(id + 2, at + 200, 102, 1, Side::Buy),
+            ])
+        })
+        .collect();
+    let rows = bars.len();
+    let mut chart = Chart::open(BookJoin::NoBook, &[("absorption.js", absorption())]);
+    chart.worker.send(IndicatorCommand::Backfilled(bars));
+    chart.settle(None);
+    let status = &chart.objects().status;
+    let refused = 2 * extra as u64;
+    assert_eq!(
+        (status.kept, status.refused),
+        (2 * MAX_DRAWINGS_PER_KIND, refused),
+        "a circle and a text refused for each bar past the limit"
+    );
+    let viewport = Viewport::default();
+    let x = PlotX {
+        viewport: &viewport,
+        right: 400.0,
+        total: rows + 1,
+    };
+    let y_of = |price: f64| 200.0 - price as f32;
+    let frame = ObjectFrame {
+        x: &x,
+        y_of: &y_of,
+        rows: (0, rows),
+        area: FlowRect {
+            left: 0.0,
+            top: 0.0,
+            right: 400.0,
+            bottom: 200.0,
+        },
+        measure: &FixedWidth,
+    };
+    let badges: Vec<String> = objects_scene(chart.views.all(), &frame)
+        .into_iter()
+        .filter_map(|prim| match prim {
+            ScenePrim::Text(run) if run.text.contains("refused") => Some(run.text),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(badges, [format!("Absorption: {refused} drawings refused")]);
+}
