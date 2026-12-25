@@ -1,13 +1,13 @@
-//! The ratchet mechanism, once, for every guard that rations a measurable
-//! quantity per file.
+//! Recorded ceilings, once, for every guard that caps a measurable quantity.
 //!
-//! [`app_lines`](crate::app_lines) rations the UI crate's lines;
-//! [`extension_boundary`](crate::extension_boundary) the root types'. They measure different things over different trees, but
+//! [`app_lines`](crate::app_lines) and [`ui_test_lines`](crate::ui_test_lines)
+//! cap the UI crate's lines; [`docking`](crate::docking) counts the old ways
+//! a capability docks. They measure different things over different trees, but
 //! everything between the measurement and the finding is identical: a data
-//! file of recorded ceilings, a threshold below which a file needs no entry, a
-//! slack that asks for a ceiling to be tightened when a file shrinks, a
-//! `!budget` line capping the sum of every ceiling so growth is
-//! pay-as-you-go, and a `--tighten` that only ever moves numbers down.
+//! file of recorded ceilings, a threshold below which a file needs no entry,
+//! and a `!budget` line capping the sum of every ceiling. Going over a
+//! ceiling is the only finding: a number that fell asks for nothing, and
+//! `--tighten` lowers a ceiling for whoever wants it lowered.
 //!
 //! That shared half used to be one copy inside `size.rs`, back when size was
 //! a ratchet rather than a ban. Writing it a second time for another guard would have been the duplicated-constant defect
@@ -169,7 +169,7 @@ impl Baseline {
     /// files currently measure. Deliberately the ceilings rather than the
     /// counts — the budget rations *permission* to be large, so a file
     /// sitting under its ceiling still spends the whole entry until the entry
-    /// is tightened, and [`Policy::slack`] is what bounds that gap.
+    /// is tightened.
     pub fn recorded(&self) -> usize {
         self.entries.iter().map(|entry| entry.ceiling).sum()
     }
@@ -193,14 +193,15 @@ pub struct Policy {
     /// would turn every ordinary edit into a baseline update — the reliable
     /// way to get a guard disabled.
     pub threshold: usize,
-    /// How far below its ceiling a tracked file may sit before the entry must
-    /// be tightened.
+    /// Whether the raise files in [`Policy::raises_dir`] move this policy's
+    /// numbers. `false` for a cap that is never raised: a raise file named
+    /// for it, such as one an older branch still carries, is left unread.
+    pub raised: bool,
+    /// How far below its ceiling a tracked file may sit before `--tighten`
+    /// lowers the entry.
     pub slack: usize,
-    /// How far below the budget the recorded total may sit before the budget
-    /// itself has to come down. Wider than [`Policy::slack`] on purpose: this
-    /// number tracks every entry at once, so ordinary tightening moves it
-    /// constantly, and a budget needing a rewrite on every extraction is a
-    /// budget people delete.
+    /// How far below the budget the recorded total may sit before
+    /// `--tighten` lowers the budget too.
     pub budget_slack: usize,
     /// How far *over* the budget the total may go before it is a finding.
     ///
@@ -216,12 +217,6 @@ pub struct Policy {
     pub remedy: &'static str,
     /// What it asks for when the recorded total is over budget.
     pub budget_remedy: &'static str,
-    /// What it asks for when the recorded total has fallen *below* budget.
-    /// Good news, with the number already computed, so it is one command
-    /// rather than an argument — and deliberately not
-    /// [`Policy::budget_remedy`], which would tell an author to pay for a
-    /// raise they never made.
-    pub budget_slack_remedy: &'static str,
     /// What it asks for when the baseline itself cannot be read as data.
     /// Neither of the others applies: nothing docked in the trunk and no
     /// raise was made, so both would send an author to restructure code over
@@ -304,7 +299,11 @@ impl Policy {
                 line: Some(line),
             });
         }
-        let raise_files = self.apply_raises(root, &mut entries, &mut budget)?;
+        let raise_files = if self.raised {
+            self.apply_raises(root, &mut entries, &mut budget)?
+        } else {
+            Vec::new()
+        };
         // One entry written in the baseline is its own budget: a `!budget`
         // line would repeat its number, and every raise would edit both.
         // An entry only a raise file names does not count, so a fragment
@@ -376,37 +375,26 @@ impl Policy {
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
             Err(e) => return Err(GuardError::unreadable(&dir, e)),
         };
-        // Anything but a flat `.txt` file is refused rather than skipped: a
-        // raise saved under the wrong name, or under `fix/` because the
-        // branch name has a slash, would otherwise be a signed raise the
-        // guard silently does not apply.
+        // A file named for this policy must be a flat `.txt`: a raise saved
+        // under `fix/` because the branch name has a slash would otherwise
+        // be a signed raise the guard silently does not apply. Any other
+        // name is left unread, so a raise file an older branch still carries
+        // for a ceiling that no longer takes raises breaks nothing.
         let mut names = Vec::new();
         let prefix = self.raise_prefix();
         for item in listing {
             let item = item.map_err(|e| GuardError::unreadable(&dir, e))?;
             let name = item.file_name().to_string_lossy().into_owned();
-            if !item.path().is_file() || !name.ends_with(".txt") {
+            if !name.starts_with(&prefix) {
+                continue;
+            }
+            if !item.path().is_file() || !name.ends_with(".txt") || name.len() == prefix.len() + 4 {
                 return Err(GuardError::located(
                     format!("{dir}/{name}"),
                     "a raise file is a flat `<policy>--<branch>.txt`, with any `/` in the branch spelled `-`",
                 ));
             }
-            let stem = name.strip_suffix(".txt").unwrap_or(&name);
-            let Some((policy_name, branch)) = stem.split_once("--") else {
-                return Err(GuardError::located(
-                    format!("{dir}/{name}"),
-                    "a raise file must be named `<policy>--<branch>.txt`",
-                ));
-            };
-            if branch.is_empty() || !crate::ratchets().any(|r| r.policy.section == policy_name) {
-                return Err(GuardError::located(
-                    format!("{dir}/{name}"),
-                    format!("unknown ratchet policy `{policy_name}` in raise filename"),
-                ));
-            }
-            if name.starts_with(&prefix) {
-                names.push(name);
-            }
+            names.push(name);
         }
         names.sort();
         let mut applied = Vec::new();
@@ -480,13 +468,6 @@ impl Policy {
         Ok(applied)
     }
 
-    /// Whether a finding is one of this ratchet's cleanups, told apart by the
-    /// remedy it carries so a guard's two ratchets settle each on its own.
-    pub fn cleaned(&self, finding: &Finding) -> bool {
-        finding.cleanup
-            && (finding.remedy == self.remedy || finding.remedy == self.budget_slack_remedy)
-    }
-
     /// A baseline that would not parse, worded as the finding an author acts
     /// on. Kept here so both guards and both of their entry points say it the
     /// same way.
@@ -494,8 +475,9 @@ impl Policy {
         Finding::new(format!("  {problem}"), self.baseline_remedy)
     }
 
-    /// How one measured file stands against its recorded ceiling. The single
-    /// place the three verdicts are worded, so a whole-repo scan and the
+    /// How one measured file stands against its recorded ceiling: over it, or
+    /// untracked past the threshold. A file under its ceiling is no finding.
+    /// The single place the verdicts are worded, so a whole-repo scan and the
     /// single-file check the edit-time hook runs can never disagree about the
     /// same file.
     pub fn verdict(&self, entry: Option<&Entry>, path: &str, actual: usize) -> Option<Finding> {
@@ -509,17 +491,6 @@ impl Policy {
                 ),
                 self.remedy,
             )),
-            Some(entry) if entry.ceiling.saturating_sub(actual) > self.slack => Some(
-                Finding::new(
-                    format!(
-                        "  {path}: down to {actual} from {} — good news, tighten the entry to \
-                         {actual}",
-                        entry.ceiling
-                    ),
-                    self.remedy,
-                )
-                .cleanup(),
-            ),
             None if actual > self.threshold => Some(Finding::new(
                 format!(
                     "  {path}: {actual} {unit}, over the {} threshold and absent from the \
@@ -591,20 +562,6 @@ impl Policy {
                 self.budget_remedy,
             ));
         }
-        if budget.allowed.saturating_sub(total) > self.budget_slack {
-            return Some(
-                Finding::new(
-                    format!(
-                        "  {}: the tracked total is {total}, down from the \
-                     {BUDGET_DIRECTIVE} of {} — good news, tighten the budget to {total}",
-                        self.budget_source(recorded, budget),
-                        budget.allowed
-                    ),
-                    self.budget_slack_remedy,
-                )
-                .cleanup(),
-            );
-        }
         None
     }
 
@@ -664,20 +621,6 @@ impl Policy {
             Ok(actual) => self.against_one(&recorded, label, actual),
             Err(unmeasured) => vec![Finding::new(format!("  {unmeasured}"), unmeasured_remedy)],
         }
-    }
-
-    /// [`Policy::tighten`] for a ratchet of one entry, refused when the total
-    /// could not be taken: a partial walk would write a ceiling the real tree
-    /// is already over.
-    pub fn tighten_scalar(
-        &self,
-        root: &Path,
-        label: &str,
-        measured: Result<usize, Unmeasured>,
-    ) -> Result<Vec<String>, GuardError> {
-        let actual =
-            measured.map_err(|unmeasured| GuardError::unmeasured(self.section, unmeasured))?;
-        self.tighten(root, &[(label.to_owned(), actual)], 0)
     }
 
     /// Apply the one direction that never needs an argument: a file that
@@ -747,9 +690,8 @@ impl Policy {
         // the command the failure message recommends and have its raise
         // signed by a tool instead of by a person.
         //
-        // And only once the gap is wide enough to *be* a finding — the same
-        // test `budget_verdict` applies. Lowering on any gap at all would
-        // revoke headroom somebody deliberately signed for.
+        // And only once the gap passes the budget slack. Lowering on any gap
+        // at all would revoke headroom somebody deliberately signed for.
         // An entry that is its own budget follows its cut with no line of its own.
         if let Some(budget) = &recorded.budget
             && budget.line.is_some()

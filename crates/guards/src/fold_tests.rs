@@ -57,31 +57,15 @@ fn fold_preserves_effective_ceilings_and_retries_are_inert() {
 #[test]
 fn invalid_policy_prevents_any_fold_writes() {
     let root = tree();
+    let policy = &crate::docking::POLICY;
     crate::guard_manifest::write_section(
         root.path(),
-        crate::ui_test_lines::LINES_POLICY.baseline_file,
-        crate::ui_test_lines::LINES_POLICY.section,
+        policy.baseline_file,
+        policy.section,
         "corrupt\n",
     )
     .unwrap();
     assert!(run(root.path()).is_err());
-    let lines = crate::guard_manifest::read_section(
-        root.path(),
-        crate::app_lines::BASELINE_FILE,
-        crate::app_lines::POLICY.section,
-    )
-    .unwrap();
-    let body: String = lines.iter().map(|l| format!("{}\n", l.raw)).collect();
-    assert_eq!(
-        body,
-        format!("# Signed cap\n{CAP_WITH_SHAPE}!budget 100\nfixture 100\n")
-    );
-    assert_eq!(
-        crate::app_lines::POLICY
-            .baseline(root.path())
-            .unwrap()
-            .raise_files
-            .len(),
-        2
-    );
+    let raises = fs::read_dir(root.join(policy.raises_dir())).unwrap();
+    assert_eq!(raises.count(), 2, "no fragment was consumed");
 }
