@@ -338,7 +338,7 @@ fn bars_older_than_the_book_show_no_book_carried() {
     };
     let mut found_none = frame(&mut asset.engine(), asset, (start, book - 3));
     let slots = found_none.slot_count;
-    let grouping = found_none.projection.effective_grouping.clone();
+    let grouping = found_none.projection.effective_grouping;
     let mut empty = HeatmapProjection::empty(true, grouping);
     empty.price_window = found_none.projection.price_window;
     found_none.projection = Arc::new(empty);
