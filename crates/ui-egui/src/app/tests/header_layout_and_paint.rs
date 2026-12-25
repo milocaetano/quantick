@@ -515,6 +515,8 @@ fn the_scene_names_what_the_header_paints() {
     }
     let l2 = scene_control(&scene, &id("layer.heatmap"));
     assert_eq!(l2["availability"]["available"], true);
+    let strip = scene_control(&scene, &id("layer.live_strip"));
+    assert_eq!(strip["availability"]["available"], true);
     let at_rest = scene_control(&scene, &id("layer.tape_heatmap")).clone();
     let tape_heatmap = flow_control(h.state(), layer(LayerToggle::TapeHeatmap)).center();
     step_events(&mut h, vec![egui::Event::PointerMoved(tape_heatmap)]);
@@ -568,7 +570,7 @@ fn the_scene_names_what_the_header_paints() {
     assert!(scene_control(&scene, &id("layer.tape_bubbles"))["bounds"]["x_pt"].is_string());
     let ids = scene_control_ids(&scene);
     assert!(
-        !ids.contains(&id("layer.heatmap")),
+        !ids.contains(&id("layer.heatmap")) && !ids.contains(&id("layer.live_strip")),
         "the trail's glyphs go with the trail"
     );
     assert!(

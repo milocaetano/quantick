@@ -111,6 +111,7 @@ fn the_gear_opens_the_panel_the_chart_shrinks_for() {
     let looks = [
         (LayerToggle::Bubbles, PanelSection::Bubbles),
         (LayerToggle::Heatmap, PanelSection::L2),
+        (LayerToggle::LiveStrip, PanelSection::L2),
     ];
     for (toggle, section) in looks {
         let fold = json!({ "section": section.id(), "open": false });

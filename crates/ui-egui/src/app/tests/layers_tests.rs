@@ -704,7 +704,7 @@ fn a_layer_the_source_cannot_draw_says_why_in_a_code_not_a_sentence() {
     let ids = scene_control_ids(&scene);
     let caps = app.active_tab().capabilities(&app.config);
     let flow = &app.active_tab().flow_pane;
-    for id in ["layer.bubbles", "layer.heatmap"] {
+    for id in ["layer.bubbles", "layer.heatmap", "layer.live_strip"] {
         assert!(!ids.contains(&header_id(id)), "{id} is not painted");
     }
     // Wiring only: the source's capabilities reach the layer gate.
