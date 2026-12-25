@@ -112,7 +112,8 @@ def refuse_narrowing(command):
 
     `--lib`, a test filter, `--no-run` or `|| true` would leave the package
     claimed while some or all of its tests no longer run or count.
-    `--features` is allowed: the app's harness features add tests and hide none.
+    `--features` is allowed: the app's harness features hide no test, which
+    test_workflow_policy.py checks.
     """
     tokens = iter(command.split()[2:])
     for token in tokens:

@@ -224,6 +224,12 @@ class WorkflowPolicy(unittest.TestCase):
         windows = scalar(JOB_BODIES["windows-app-tests"], "run")
         self.assertIn(" -p quantick-ui-egui ", windows)
         self.assertNotIn("--features", windows)
+        # A test only a build without a feature has would run on no Linux job.
+        # `not(any(feature = ..., test))` is fine: no test build compiles it.
+        for crate in ("ui-egui", "drawings"):
+            for path in (ROOT / "crates" / crate).rglob("*.rs"):
+                with self.subTest(path=path.name):
+                    self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bnot\(\s*feature\b")
 
     def test_no_network_fetch_holds_the_rust_jobs(self):
         self.assertNotIn("pipx", JOB_BODIES["gate"])

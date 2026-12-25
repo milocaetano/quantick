@@ -268,8 +268,8 @@ jobs:
         run: cargo test --config tools/ci/test-profile.toml --workspace --exclude quantick-orderflow --exclude quantick-broker-mt5 --exclude quantick-ui-egui --exclude quantick-drawings
 
   # The app and drawings tests on Linux, built with every harness feature, then
-  # the capture binary and a check of each set. The features add tests and hide
-  # none; windows-app-tests runs the app's with default features. It writes the
+  # the capture binary and a check of each set. The features hide no
+  # test; windows-app-tests runs the app's with default features. It writes the
   # Linux cache because its checks need the type-check of each library as well
   # as the built one.
   harness:
