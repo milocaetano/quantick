@@ -5,7 +5,7 @@
 //! span and grouping, never off the book, and the same merge serves the forming
 //! bar, the bars ahead of the book and the sealed ones. So a bar's rows are
 //! the same before and after it closes, and none is ever left empty: a merged
-//! row shows the band with the largest level, the brightest.
+//! row shows the band with the largest level.
 use std::collections::BTreeMap;
 use std::collections::btree_map::Entry;
 

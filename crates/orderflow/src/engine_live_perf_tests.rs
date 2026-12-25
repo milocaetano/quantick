@@ -805,6 +805,34 @@ fn rows_through_the_seals(zoom_slots: usize) -> usize {
     fullest
 }
 
+/// Past the bound rows merge, and a price pan that reads its rows again after
+/// a zoom too small to regroup them keeps the merged rows' height.
+#[test]
+fn a_pan_after_a_small_zoom_keeps_the_merged_rows_height() {
+    let mut session = session(5, false, 15_000);
+    let mut look = |half_span: i64, up: i64| {
+        let mut request = short_bar_request(&session, 200, half_span);
+        request.zoom_slots = 2_048;
+        let axis = (MID + up - half_span, MID + up + half_span);
+        request.price_range = (axis.0 as f64, axis.1 as f64);
+        let frame = (session.engine.project(&request, SettledAge::Due)).expect("a frame");
+        let read = frame.projection.price_window.expect("rows read");
+        let span = (read.high - read.low).to_f64().expect("a span");
+        let bands = frame.projection.tiles.iter().flat_map(|tile| &*tile.cells);
+        let tallest = bands
+            .map(|cell| (cell.y1 - cell.y0) * span)
+            .fold(0.0, f64::max);
+        (read, tallest.round())
+    };
+    let (opened, height) = look(640, 0);
+    let (zoomed, _) = look(768, 0);
+    let (panned, after) = look(768, 1_500);
+    assert_eq!(opened, zoomed, "a small zoom holds the rows");
+    assert_ne!(opened, panned, "the pan reads them again");
+    assert!(height > 0.0, "the bars drew");
+    assert_eq!(after, height, "the height of a merged row, in price");
+}
+
 /// Short bars sealing about once a second, zoomed out over a few hundred of
 /// them and a wide price axis, as a BTCUSDT Tick·50 pane: the settled half's
 /// cost per build and the tiles it built, while the worker's cadence runs.

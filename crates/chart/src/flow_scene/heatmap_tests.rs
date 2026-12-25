@@ -905,7 +905,7 @@ fn skipped_bands_never_show() {
         ("at rest", false, (100.0, 200.0), 0.5),
         ("zoomed in", false, (120.3, 151.7), 0.5),
         (
-            "zoomed in, the tallest least row",
+            "rows taller than the pane's half",
             false,
             (120.3, 121.9),
             12.0,
