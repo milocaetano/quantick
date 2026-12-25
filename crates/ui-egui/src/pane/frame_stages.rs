@@ -485,6 +485,7 @@ impl<'a, 'f> HistoryStage<'a, 'f> {
         let history = frame.history_rect;
         let layer = LayerFrame {
             chart_rect: flow_rect(history),
+            legend_inset: crate::layout_strip::label_width(frame.painter, chrome),
             scale: &frame.scale,
             footprints: state.bar_footprints(),
             first_state_slot: frame.prefix.len(),
