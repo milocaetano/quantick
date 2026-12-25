@@ -682,9 +682,6 @@ pub fn hook_acts(value: &str) -> Vec<CanvasCommand> {
     value.split(';').filter_map(one).collect()
 }
 
-/// What a drag on a floating chart's grip is keyed by.
-const GRIP: &str = "a drag whose drop the canvas model's `drop_target` decides";
-
 /// UI behaviours this module performs; joined into the matrix by the manifest's `ui: BEHAVIOURS`.
 pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
@@ -696,25 +693,25 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.minimize",
         title: "Fold a chart to a strip at its edge",
-        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.minimize"]),
     },
     UiBehaviour {
         id: "canvas.pane.maximize",
         title: "Fill the canvas with one chart",
-        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.maximize"]),
     },
     UiBehaviour {
         id: "canvas.pane.restore",
         title: "Bring a folded or maximized chart back to its place",
-        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.restore"]),
     },
     UiBehaviour {
         id: "canvas.pane.remove",
         title: "Remove a chart from the canvas, asking first when the save holds it",
-        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.remove"]),
     },
     UiBehaviour {
@@ -726,49 +723,43 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "canvas.pane.float",
         title: "Float a docked chart, or move or resize a floating one over the canvas",
-        keys: &[(Source::Authored, GRIP)],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.float"]),
     },
     UiBehaviour {
         id: "canvas.pane.dock",
         title: "Dock a floating chart into the layout at a canvas edge, beside a docked chart, or in a docked chart's place",
-        keys: &[(Source::Authored, GRIP)],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.dock"]),
     },
     UiBehaviour {
         id: "canvas.pane.park",
         title: "Park a floating chart in a canvas corner",
-        keys: &[(Source::Authored, GRIP)],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.park"]),
     },
     UiBehaviour {
         id: "canvas.pane.pop_out",
         title: "Open a chart in its own OS window",
-        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.pop_out"]),
     },
     UiBehaviour {
         id: "canvas.pane.return",
         title: "Bring a chart from its own window back over the canvas",
-        keys: &[(Source::Authored, "a `PaneMenuItem` row, not an action enum")],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.return"]),
     },
     UiBehaviour {
         id: "canvas.pane.resize",
         title: "Resize docked charts of a canvas layout",
-        keys: &[(
-            Source::Authored,
-            "a drag on a seam the canvas model's `tree_seams` lists",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.pane.resize"]),
     },
     UiBehaviour {
         id: "canvas.seam.drag",
         title: "Fold a docked chart to its rail, or reopen it, by its seam",
-        keys: &[(
-            Source::Authored,
-            "a drag on a seam or rail, as workspace.summary lists each tab's canvas.seams",
-        )],
+        keys: &[],
         mapping: Mapping::Capabilities(&["canvas.seam.drag"]),
     },
 ];

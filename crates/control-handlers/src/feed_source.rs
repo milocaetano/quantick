@@ -939,10 +939,7 @@ pub const BEHAVIOURS: &[UiBehaviour] = &[
     UiBehaviour {
         id: "feed.connection_state",
         title: "Read what the chart says about its feed, book, trades and current job",
-        keys: &[(
-            Source::Authored,
-            "a readout painted from one state, with no control of its own",
-        )],
+        keys: &[],
         mapping: Mapping::Excluded {
             class: quantick_operability::ExclusionClass::UiOnlyByDecision,
             reason: "nothing to perform: the state is readable as `connection` on the `feed.status` \
