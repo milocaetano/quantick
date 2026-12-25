@@ -5,10 +5,13 @@
 //! a bar without one reads `na`. [`BarFootprint::approximated`] is never a
 //! source: an inferred spread is not a point of control that traded.
 
+use std::sync::Arc;
+
 use quantick_engine::{Bar, BarFootprint};
 use rust_decimal::Decimal;
 
 use crate::bar::{IndicatorBar, to_f64};
+use crate::script_flow::{BarFlow, Footprint, FootprintMissing, FootprintRows};
 
 /// An engine bar with its footprint summary.
 #[derive(Debug, Clone, PartialEq)]
@@ -18,6 +21,8 @@ pub struct FootprintBar {
     /// edge of its heaviest row, at the ladder's row width. `None` when the
     /// bar has no footprint or its ladder holds no volume.
     pub poc: Option<Decimal>,
+    /// The order-flow data a script may name in `data`.
+    pub flow: BarFlow,
 }
 
 impl FootprintBar {
@@ -25,14 +30,44 @@ impl FootprintBar {
     #[must_use]
     pub fn new(bar: Bar, footprint: Option<&BarFootprint>) -> Self {
         let poc = footprint.and_then(|ladder| ladder.poc().map(|row| ladder.bucket_price(row)));
-        Self { bar, poc }
+        let footprint = footprint.map_or_else(Footprint::default, |ladder| {
+            Footprint::Rows(Arc::new(FootprintRows::of(ladder)))
+        });
+        Self {
+            bar,
+            poc,
+            flow: BarFlow { footprint },
+        }
+    }
+
+    /// A bar whose only ladder is spread from its own summary, as a venue's
+    /// candle: `poc` reads `na` and `footprint` reads `null`, `approximated`.
+    #[must_use]
+    pub fn approximated(bar: Bar) -> Self {
+        Self {
+            bar,
+            poc: None,
+            flow: BarFlow {
+                footprint: Footprint::Missing(FootprintMissing::Approximated),
+            },
+        }
+    }
+
+    /// A bar with a point of control `poc` and no ladder.
+    #[must_use]
+    pub fn with_poc(bar: Bar, poc: Option<Decimal>) -> Self {
+        Self {
+            bar,
+            poc,
+            flow: BarFlow::default(),
+        }
     }
 }
 
 impl From<Bar> for FootprintBar {
     /// A bar with no footprint: every summary field reads `na`.
     fn from(bar: Bar) -> Self {
-        Self { bar, poc: None }
+        Self::with_poc(bar, None)
     }
 }
 
@@ -40,6 +75,7 @@ impl From<&FootprintBar> for IndicatorBar {
     fn from(bar: &FootprintBar) -> Self {
         Self {
             poc: bar.poc.map(to_f64),
+            flow: bar.flow.clone(),
             ..Self::from(&bar.bar)
         }
     }

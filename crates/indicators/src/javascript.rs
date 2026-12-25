@@ -18,6 +18,10 @@
 //!   in batches of [`BATCH_BARS`], and a batch that faults is run again one
 //!   bar per call on a fresh load, so a heavy script still gets each bar's
 //!   whole budget and the shell's deadline.
+//! - **Order-flow data on request.** A script that names kinds in `data`
+//!   reads them for the bar being run only ([`script_flow`](crate::script_flow));
+//!   a call carries at most [`MAX_CALL_BYTES`] of it, so a heavy ladder
+//!   means fewer bars per call, never less data.
 //! - **Faults name the trader's line** when the engine knows it: [`JsError`]
 //!   reads `CODE line N: ...`. A runaway names none.
 //!
@@ -39,12 +43,15 @@ use crate::output::{
     MarkerLocation, MarkerShape, MarkerSpec, PlotBuffer, PlotId, PlotSpec, PlotStyle, PreviewFrame,
     Rgba8,
 };
+use crate::script_flow::{self, Kind, MAX_CALL_BYTES};
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
 #[cfg(any(test, feature = "test-support"))]
 pub mod fake;
 
 mod detached;
+#[cfg(test)]
+mod flow_tests;
 mod warm_up;
 pub use detached::{Detached, Progress};
 pub use warm_up::{WarmingUp, Warmth};
@@ -101,6 +108,8 @@ pub struct Declaration {
     pub inputs: Vec<InputSpec>,
     /// Each `plot` and `plotshape`, in call order, with the look it asked for.
     pub plots: Vec<PlotSpec>,
+    /// The order-flow data it named in `data`, in the order named.
+    pub data: Vec<&'static str>,
 }
 
 /// One `alert(message, { side })`.
@@ -187,6 +196,8 @@ pub struct JsScript {
     batch: usize,
     /// The running sum of every committed bar's delta: the `cvd` series.
     cvd: f64,
+    /// The kinds of order-flow data the script named.
+    flow: Vec<&'static Kind>,
 }
 
 impl JsScript {
@@ -202,6 +213,9 @@ impl JsScript {
         let lines = source.lines().count().max(1);
         let (loaded, declared) = start(runtime, &wrapped).map_err(|fault| error(&fault, lines))?;
         let declaration = declaration(&declared)?;
+        let flow = (declaration.data.iter())
+            .filter_map(|name| script_flow::kind(name))
+            .collect();
         let mut script = Self {
             runtime,
             source: wrapped,
@@ -214,6 +228,7 @@ impl JsScript {
             state: None,
             batch: BATCH_BARS,
             cvd: 0.0,
+            flow,
         };
         let defaults: Vec<_> = (script.declaration.inputs.iter())
             .map(InputSpec::default_value)
@@ -253,7 +268,7 @@ impl JsScript {
         let later = json!({ "position": account.get("position") });
         let mut done = 0;
         while done < bars.len() {
-            let take = self.batch.min(bars.len() - done);
+            let (take, flow) = self.flow_for(&bars[done..]);
             let mut cvd = self.cvd;
             let rows: Vec<Value> = (bars[done..done + take].iter())
                 .map(|bar| {
@@ -263,7 +278,7 @@ impl JsScript {
                 .collect();
             // Only the call that runs the first bar reads the account's fills.
             let account = if done == 0 { account } else { &later };
-            let (outputs, state) = match self.call(&rows, account, false) {
+            let (outputs, state) = match self.call(&rows, flow, account, false) {
                 Ok(ran) => ran,
                 Err(_) if take > 1 => {
                     self.batch = 1;
@@ -292,7 +307,9 @@ impl JsScript {
     /// Why the body did not run.
     pub fn preview(&mut self, bar: &IndicatorBar) -> Result<BarOutput, JsError> {
         let staged = row(bar, self.cvd + bar.delta());
-        let (outputs, _) = self.call(&[staged], &Value::Null, true)?;
+        let flow =
+            (!self.flow.is_empty()).then(|| vec![script_flow::bar_json(&self.flow, &bar.flow)]);
+        let (outputs, _) = self.call(&[staged], flow, &Value::Null, true)?;
         outputs.into_iter().next().ok_or_else(|| JsError {
             code: "JS_BAD_VALUE",
             line: None,
@@ -309,11 +326,33 @@ impl JsScript {
         self.cvd = 0.0;
     }
 
-    /// One call over `rows` from the committed state; a fresh load first
-    /// when the last call faulted.
+    /// How many of `bars` the next call commits, and the order-flow data of
+    /// each when the script named any: at most the batch, and no more data
+    /// than [`MAX_CALL_BYTES`] unless one bar alone holds more.
+    fn flow_for(&self, bars: &[IndicatorBar]) -> (usize, Option<Vec<Value>>) {
+        let most = self.batch.min(bars.len());
+        if self.flow.is_empty() {
+            return (most, None);
+        }
+        let mut flow = Vec::new();
+        let mut bytes = 0;
+        for bar in &bars[..most] {
+            let globals = script_flow::bar_json(&self.flow, &bar.flow);
+            bytes += script_flow::json_bytes(&globals);
+            if !flow.is_empty() && bytes > MAX_CALL_BYTES {
+                break;
+            }
+            flow.push(globals);
+        }
+        (flow.len(), Some(flow))
+    }
+
+    /// One call over `rows`, with each row's order-flow data `flow`, from
+    /// the committed state; a fresh load first when the last call faulted.
     fn call(
         &mut self,
         rows: &[Value],
+        flow: Option<Vec<Value>>,
         account: &Value,
         preview: bool,
     ) -> Result<(Vec<BarOutput>, String), JsError> {
@@ -337,6 +376,9 @@ impl JsScript {
         if self.resend {
             input["window"] = Value::Array(self.window.iter().cloned().collect());
         }
+        if let Some(flow) = flow {
+            input["flow"] = Value::Array(flow);
+        }
         let bars = u64::try_from(rows.len()).unwrap_or(u64::MAX);
         let fuel = BAR_FUEL.saturating_mul(bars + u64::from(self.resend));
         let output = loaded
@@ -359,7 +401,8 @@ fn start(
     source: &str,
 ) -> Result<(Box<dyn Script>, Value), ScriptFault> {
     let mut loaded = runtime.load(source, LIMITS)?;
-    let declared = loaded.call(DECLARE, &Value::Null, BAR_FUEL)?;
+    let kinds = json!({ "data": script_flow::catalogue() });
+    let declared = loaded.call(DECLARE, &kinds, BAR_FUEL)?;
     Ok((loaded, declared))
 }
 
@@ -458,6 +501,13 @@ fn declaration(declared: &Value) -> Result<Declaration, JsError> {
             .map(|(index, plot)| plot_spec(index, plot))
             .collect::<Option<_>>()
             .ok_or_else(unread)?,
+        data: match opened.get("data") {
+            None | Some(Value::Null) => Vec::new(),
+            Some(data) => (data.as_array().ok_or_else(unread)?.iter())
+                .map(|name| Some(script_flow::kind(name.as_str()?)?.name))
+                .collect::<Option<_>>()
+                .ok_or_else(unread)?,
+        },
     })
 }
 

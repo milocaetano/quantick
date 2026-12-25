@@ -11,6 +11,7 @@ use crate::bar::IndicatorBar;
 use crate::footprint_bar::FootprintBar;
 use crate::javascript::JsScript;
 use crate::javascript::fake::{BREAKS, FAKE_RUNTIME, POC_FLIP};
+use crate::script_flow::BarFlow;
 use crate::script_runtime::{Script, ScriptFault, ScriptLimits, ScriptRuntime};
 
 fn bar(index: i64, open: i64, close: i64, poc: Option<&str>) -> FootprintBar {
@@ -28,6 +29,7 @@ fn bar(index: i64, open: i64, close: i64, poc: Option<&str>) -> FootprintBar {
             trade_count: 2,
         },
         poc: poc.map(|text| text.parse().unwrap()),
+        flow: BarFlow::default(),
     }
 }
 
