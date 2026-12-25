@@ -564,6 +564,7 @@ impl BookEngine {
             volume_dots: dots
                 .as_ref()
                 .map(|dots| dots.scale(&self.config, request.price_range)),
+            book_from_ms: (self.history.coverage_segments().next()).map(|first| first.start_ms),
             tape_overlay: None,
         });
         self.draw_past(
