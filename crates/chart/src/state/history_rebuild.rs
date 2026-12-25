@@ -27,6 +27,7 @@ impl ChartState {
         state.tape_reference_price = self.tape_reference_price;
         state.footprint_enabled = self.footprint_enabled;
         state.footprints = FootprintSeries::for_chart(self.footprints.base_group(), &self.spec);
+        state.note_feed_gaps(self.print_ranges().gaps());
         state.timeline_revision = self.timeline_revision;
         state.series_revision = self.series_revision;
         state.venue_lead = self.venue_lead.carried();

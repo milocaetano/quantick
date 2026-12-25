@@ -25,7 +25,7 @@ type Side = "buy" | "sell";
 type Decimal = string;
 
 /** Order-flow data a script reads only once it names it in `data`. */
-type DataKind = "footprint";
+type DataKind = "footprint" | "prints";
 
 /** What a new drawing does when its kind already holds 500: see `draw`. */
 type AtLimit = "refuse" | "replace_oldest";
@@ -102,6 +102,41 @@ declare const footprint: null | {
  *   strategy.
  */
 declare const footprintMissing: null | "no_ladder" | "approximated" | "not_given";
+
+/**
+ * The current bar's trades, with `data: ["prints"]`, in time order (a tie in
+ * arrival order), as parallel arrays: `time` in epoch milliseconds, `price`,
+ * `size` and the aggressor's `side`. A bar sends at most 2,048 prints, the
+ * first by time; past that, `truncated` is true. `total` always counts every
+ * print in the bar. Past bars are not kept: keep what the script needs in
+ * `state`. Reading it without naming it in `data` stops the script.
+ *
+ * `null` when the bar has no prints to give; `printsMissing` says why.
+ */
+declare const prints: null | {
+  readonly time: readonly number[];
+  readonly price: readonly number[];
+  readonly size: readonly number[];
+  readonly side: readonly Side[];
+  readonly total: number;
+  readonly truncated: boolean;
+};
+
+/**
+ * Why `prints` is `null`, else `null`:
+ * - `"candle"`: the bar is a venue's history candle, with no prints of its own;
+ * - `"not_given"`: the bar's prints did not reach this run, as in the steps a
+ *   preview walks through the forming bar and in an armed alarm or strategy.
+ */
+declare const printsMissing: null | "candle" | "not_given";
+
+/**
+ * With `data: ["prints"]`: `true` when the feed lost data inside the bar,
+ * from its first print to the next bar's first, so its prints and volume
+ * are incomplete. `null` where that is not known, together with `prints`;
+ * never `false` for an unknown bar.
+ */
+declare const gap: boolean | null;
 
 /** A colour, `"#RRGGBB"` or `"#RRGGBBAA"`. */
 type Color = string;

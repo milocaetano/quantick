@@ -134,6 +134,8 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
     // Venue candles landing before the first print meet it at the seam.
     let printless = oldest_print_ms(owners).is_none();
     while let Some(event) = owners.next_event() {
+        // A gap marked by the last event reaches the bars this one closes.
+        share_gaps(owners);
         match event {
             FeedEvent::Backfilled(trades) => {
                 owners.hydration_reset(DrainReset::Hydration);
@@ -272,6 +274,7 @@ fn receive_available<O: DrainOwners>(owners: &mut O, tab_id: u64, now_ms: i64) -
             }
         }
     }
+    share_gaps(owners);
     if printless
         && oldest_print_ms(owners).is_some()
         && owners.parts().core.session.holds_venue_candles()
@@ -374,7 +377,20 @@ fn prepend_history<O: DrainOwners>(owners: &mut O, trades: Vec<Trade>, defer: bo
 fn ingest_resumed<O: DrainOwners>(owners: &mut O, trades: &[Trade]) -> bool {
     let DrainParts { core, seams, .. } = owners.parts();
     let fresh = seams.resume(trades, &core.feed_id, &core.symbol);
+    share_gaps(owners);
     ingest_unheard(owners, fresh, true)
+}
+
+/// Hand every pane's chart the gaps the seams remember, so the bars it cuts
+/// for scripts say whether a gap touches them.
+fn share_gaps<O: DrainOwners>(owners: &mut O) {
+    let DrainParts { seams, stack, .. } = owners.parts();
+    let gaps: Vec<(i64, i64)> = (seams.gaps().iter())
+        .map(|gap| (gap.from_ms, gap.to_ms))
+        .collect();
+    for pane in stack.panes_mut() {
+        pane.core_mut().series.state.note_feed_gaps(&gaps);
+    }
 }
 
 /// Prints made while nobody listened, a resumed window or a refilled hole:

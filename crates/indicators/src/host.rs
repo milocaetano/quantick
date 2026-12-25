@@ -7,7 +7,8 @@
 //! thread-free; chart worker, backtester and bot drive this same type.
 //!
 //! It retains the projected history (100k bars ≈ 10.4 MB, plus each bar's
-//! ladder as compact rows while footprints are on, for scripts that read them) so
+//! ladder as compact rows while footprints are on and its first 2,048 prints
+//! at about 25 bytes each, for scripts that read them) so
 //! [`add`](IndicatorHost::add) and [`replace`](IndicatorHost::replace) can
 //! replay it into a newcomer; an input change is a replace, never a mutation.
 

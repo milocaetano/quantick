@@ -3,6 +3,9 @@ use crate::state::{ChartState, SpecSelector};
 use crate::viewport::Viewport;
 use quantick_chart_interaction::drawing_model::ChartPoint;
 use quantick_indicators::FootprintBar;
+use quantick_indicators::script_flow::{BarPrints, Prints, PrintsMissing, touches_gap};
+use std::ops::Range;
+use std::sync::Arc;
 
 /// How many of the newest bars a tick, volume or renko chart averages, open
 /// to next open, to project a time for an anchor dropped past its newest bar.
@@ -84,29 +87,64 @@ impl<'a> PaneSeriesRead<'a> {
         bars.extend_from_slice(self.state.bars());
         bars
     }
-    /// [`Self::closed_bars`] with footprint summaries, for the indicators.
-    /// Venue candles carry no footprint, so their `poc` reads `na`.
+    /// [`Self::closed_bars`] with footprint summaries and prints, for the
+    /// indicators. Venue candles carry neither, so their `poc` reads `na`.
     pub fn closed_footprint_bars(&self) -> Vec<FootprintBar> {
         let mut bars = Vec::with_capacity(self.closed_slots());
-        bars.extend(self.history_prefix.iter().cloned().map(Into::into));
+        bars.extend(self.history_prefix.iter().map(|candle| {
+            let mut bar = FootprintBar::from(candle.clone());
+            bar.flow.prints = Prints::Missing(PrintsMissing::Candle);
+            bar
+        }));
         bars.extend((0..self.state.bars().len()).map(|index| self.footprint_bar(index)));
         bars
     }
-    /// The engine's closed bar `index` with its footprint summary. While
-    /// footprints are off there is no ladder and `poc` reads `na`.
+    /// The engine's closed bar `index` with its footprint summary, its
+    /// prints and whether a feed gap touches it. While footprints are off
+    /// there is no ladder and `poc` reads `na`.
     ///
     /// # Panics
     ///
     /// If `index` is not one of the engine's closed bars.
     pub fn footprint_bar(&self, index: usize) -> FootprintBar {
         let ladder = self.state.bar_footprints().get(index);
-        FootprintBar::new(self.state.bars()[index].clone(), ladder)
+        let bars = self.state.bars();
+        let mut bar = FootprintBar::new(bars[index].clone(), ladder);
+        if let Some(prints) = self.state.print_ranges().closed(index) {
+            // Up to the next bar's first print: a silence between two bars
+            // interrupted the older one.
+            let next = bars.get(index + 1).or(self.state.partial());
+            let end = next.map_or(bar.bar.close_time, |next| next.open_time);
+            self.attach_prints(&mut bar, prints, end);
+        }
+        bar
     }
     pub fn partial_footprint_bar(&self) -> Option<FootprintBar> {
         let ladder = self.state.partial_footprint();
-        self.state
-            .partial()
-            .map(|bar| FootprintBar::new(bar.clone(), ladder))
+        let partial = self.state.partial()?;
+        let mut bar = FootprintBar::new(partial.clone(), ladder);
+        let prints = self.state.print_ranges().forming(self.state.trades().len());
+        self.attach_prints(&mut bar, prints, partial.close_time);
+        Some(bar)
+    }
+    /// Give `bar` the tape's prints at `positions` and whether a feed gap
+    /// touches it between its open and `end_ms`.
+    fn attach_prints(
+        &self,
+        bar: &mut FootprintBar,
+        positions: (Range<usize>, &[usize]),
+        end_ms: i64,
+    ) {
+        let (span, skipped) = positions;
+        let tape = self.state.trades();
+        let span = span.start.min(tape.len())..span.end.min(tape.len());
+        let first = span.start;
+        let trades = (tape.range(span).enumerate())
+            .filter(|(at, _)| skipped.binary_search(&(first + at)).is_err())
+            .map(|(_, trade)| trade);
+        bar.flow.prints = Prints::Given(Arc::new(BarPrints::of(trades)));
+        let (open, close) = (bar.bar.open_time, bar.bar.close_time.max(end_ms));
+        bar.flow.gap = Some(touches_gap(open, close, self.state.print_ranges().gaps()));
     }
     pub fn history_view_anchor(
         &self,

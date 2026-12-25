@@ -1,0 +1,122 @@
+#![allow(clippy::unwrap_used, clippy::expect_used)]
+
+use quantick_engine::test_support::dec;
+use serde_json::json;
+
+use super::*;
+use crate::script_flow::bar_json;
+
+fn trade(id: u64, ms: i64, price: &str, qty: &str, side: Side) -> Trade {
+    Trade {
+        agg_id: id,
+        timestamp_ms: ms,
+        price: dec(price),
+        quantity: dec(qty),
+        side,
+    }
+}
+
+fn given(trades: &[Trade], gap: Option<bool>) -> BarFlow {
+    BarFlow {
+        prints: Prints::Given(Arc::new(BarPrints::of(trades))),
+        gap,
+        ..BarFlow::default()
+    }
+}
+
+#[test]
+fn the_script_reads_the_bars_prints_in_time_order() {
+    // The third print arrived late, stamped before the second; the last two
+    // share a millisecond and keep their arrival order.
+    let trades = [
+        trade(1, 1_000, "100.0", "1", Side::Buy),
+        trade(2, 1_005, "100.5", "2", Side::Sell),
+        trade(3, 1_002, "100.25", "0.5", Side::Buy),
+        trade(4, 1_009, "101.0", "3", Side::Sell),
+        trade(5, 1_009, "100.75", "4", Side::Buy),
+    ];
+    assert_eq!(
+        bar_json(&[&KIND], &given(&trades, Some(false))),
+        json!({
+            "prints": {
+                "time": [1_000.0, 1_002.0, 1_005.0, 1_009.0, 1_009.0],
+                "price": [100.0, 100.25, 100.5, 101.0, 100.75],
+                "size": [1.0, 0.5, 2.0, 3.0, 4.0],
+                "side": ["buy", "buy", "sell", "sell", "buy"],
+                "total": 5,
+                "truncated": false,
+            },
+            "printsMissing": null,
+            "gap": false,
+        })
+    );
+}
+
+fn many(count: usize) -> Vec<Trade> {
+    // Newest first, so the kept prints must be picked after sorting.
+    (0..count)
+        .rev()
+        .map(|i| trade(i as u64, i as i64, "10", "1", Side::Buy))
+        .collect()
+}
+
+#[test]
+fn past_the_limit_the_first_prints_by_time_are_kept_and_total_counts_all() {
+    let prints = BarPrints::of(&many(MAX_PRINTS + 2));
+    assert_eq!(prints.time.len(), MAX_PRINTS);
+    assert_eq!(prints.total, MAX_PRINTS + 2);
+    assert!(prints.truncated());
+    assert_eq!(prints.time[0], 0.0);
+    assert_eq!(prints.time[MAX_PRINTS - 1], (MAX_PRINTS - 1) as f64);
+    let globals = bar_json(&[&KIND], &given(&many(MAX_PRINTS + 2), None));
+    assert_eq!(globals["prints"]["total"], json!(MAX_PRINTS + 2));
+    assert_eq!(globals["prints"]["truncated"], json!(true));
+}
+
+#[test]
+fn a_bar_at_the_limit_is_whole() {
+    let prints = BarPrints::of(&many(MAX_PRINTS));
+    assert_eq!(prints.time.len(), MAX_PRINTS);
+    assert_eq!(prints.total, MAX_PRINTS);
+    assert!(!prints.truncated());
+}
+
+#[test]
+fn a_gap_bar_reads_true_and_an_unknown_timeline_reads_null_never_false() {
+    let trades = [trade(1, 1_000, "100", "1", Side::Buy)];
+    assert_eq!(
+        bar_json(&[&KIND], &given(&trades, Some(true)))["gap"],
+        json!(true)
+    );
+    let unknown = bar_json(&[&KIND], &BarFlow::default());
+    assert_eq!(
+        unknown,
+        json!({ "prints": null, "printsMissing": "not_given", "gap": null })
+    );
+}
+
+#[test]
+fn a_venue_candle_reads_null_prints_and_says_why() {
+    let candle = BarFlow {
+        prints: Prints::Missing(PrintsMissing::Candle),
+        ..BarFlow::default()
+    };
+    assert_eq!(
+        bar_json(&[&KIND], &candle),
+        json!({ "prints": null, "printsMissing": "candle", "gap": null })
+    );
+}
+
+#[test]
+fn a_gap_touches_a_bar_at_either_edge_and_never_beside_it() {
+    let gaps = [(2_000, 8_000)];
+    assert!(
+        touches_gap(1_000, 2_000, &gaps),
+        "the bar the silence began in"
+    );
+    assert!(touches_gap(8_000, 9_000, &gaps), "the bar that resumed it");
+    assert!(touches_gap(3_000, 4_000, &gaps), "a bar inside the silence");
+    assert!(!touches_gap(0, 1_999, &gaps));
+    assert!(!touches_gap(8_001, 9_000, &gaps));
+    assert!(!touches_gap(0, 9_000, &[]));
+}

@@ -489,6 +489,17 @@ impl ChartState {
             .refold(self.spec, &self.trades, &self.deal_samples);
     }
 
+    /// Which of [`Self::trades`] each bar holds, and the feed gaps in them.
+    #[must_use]
+    pub fn print_ranges(&self) -> &crate::print_ranges::PrintRanges {
+        &self.footprints.print_ranges
+    }
+
+    /// Hold the feed gaps the tab remembers ([`PrintRanges::note_gaps`](crate::print_ranges::PrintRanges::note_gaps)).
+    pub fn note_feed_gaps(&mut self, gaps: &[(i64, i64)]) {
+        self.footprints.print_ranges.note_gaps(gaps);
+    }
+
     /// Every trade this chart still holds, oldest first — what a rebuild
     /// replays, and what a second view of the same market is seeded from.
     #[must_use]

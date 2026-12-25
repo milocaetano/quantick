@@ -53,6 +53,7 @@ pub mod pane_split;
 pub mod paper_scene;
 pub mod price_axis_fit;
 mod price_follow;
+pub mod print_ranges;
 pub mod price_grid;
 pub mod price_tag;
 pub mod price_view;

@@ -689,3 +689,36 @@ fn a_markets_decimals_count_backfilled_prints_and_candles() {
         assert_eq!(written, decimals, "{row}");
     }
 }
+
+/// The gaps the seams remember reach the pane's chart, a marked one before
+/// the print after it, so the bars it cuts say a gap touches them.
+#[test]
+fn the_panes_chart_holds_the_gaps_the_seams_mark() {
+    use quantick_sources::feed_event::FeedContinuity;
+    let mut owners = Owners::holding(&charted());
+    let gap = FeedGap {
+        from_ms: FLOOR,
+        to_ms: FLOOR + 2_000,
+    };
+    let loss = FeedContinuity {
+        gap: Some(gap),
+        missing_messages: Some(1),
+        non_monotonic: false,
+    };
+    owners.receive([FeedEvent::Continuity(loss)]);
+    let held = |owners: &Owners| owners.flow.series.state.print_ranges().gaps().to_vec();
+    assert_eq!(held(&owners), [(FLOOR, FLOOR + 2_000)]);
+
+    let mut owners = Owners::holding(&charted());
+    owners.seams.arm(Some(FLOOR));
+    let fresh = FLOOR + MIN_MARKED_GAP_MS;
+    owners.receive([FeedEvent::Backfilled(prints(&[fresh]))]);
+    assert_eq!(held(&owners), [(FLOOR, fresh)]);
+    let last = owners.flow.series.state.bars().len().checked_sub(1);
+    let partial = owners.flow.series_read().partial_footprint_bar();
+    let touched = (last.map(|index| owners.flow.series_read().footprint_bar(index)))
+        .into_iter()
+        .chain(partial)
+        .any(|bar| bar.flow.gap == Some(true));
+    assert!(touched, "the bar the fresh print lands in reads the gap");
+}
