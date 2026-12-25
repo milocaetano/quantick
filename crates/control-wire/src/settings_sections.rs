@@ -3,9 +3,9 @@
 //! The app paints this
 //! table and carries out what a row asks; nothing here knows a pixel.
 //!
-//! An on/off switch is one row of `setting_switches!` and nothing else: the
-//! page, `settings.set`, its answer, the saved desk and the behaviour matrix
-//! all go over the rows. The owner that acts on a switch reads it from
+//! An on/off switch is one row of `setting_switches!`: the page,
+//! `settings.set`, its answer, the saved desk and the behaviour matrix all go
+//! over the rows. The owner that acts on a switch reads it from
 //! [`SwitchValues`].
 
 use quantick_engine::civil::TzOffset;
@@ -34,8 +34,8 @@ pub struct SwitchRow {
     /// Its name in `settings.set`, its answer and the saved desk.
     pub id: &'static str,
     pub section: SettingsSection,
-    /// The value a new desk opens with, and what a saved desk that does not
-    /// name the switch restores.
+    /// What a saved desk that does not name the switch restores, and what a new
+    /// desk opens with; the history switches open with `HistorySettings`' own.
     pub default: bool,
     pub label: &'static str,
     pub description: &'static str,

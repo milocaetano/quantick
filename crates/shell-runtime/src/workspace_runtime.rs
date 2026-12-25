@@ -60,8 +60,8 @@ pub struct WorkspaceRuntime<S: TabShell> {
     pub style: quantick_chart::style::ChartStyle,
     pub style_revision: u64,
     pub history: quantick_session::HistorySettings,
-    /// The Settings switches the window owns; `shown_switches` lays the history
-    /// ones over them.
+    /// The Settings switches the window owns. The history two are read from
+    /// `history`, never here: `shown_switches` answers for all of them.
     pub switches: quantick_control_wire::settings_sections::SwitchValues,
     pub tz: quantick_engine::civil::TzOffset,
     pub workspace: WorkspaceStore,
