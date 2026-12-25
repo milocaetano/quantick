@@ -97,6 +97,7 @@ fn ask(time: std::ops::Range<i64>, settle: bool) -> (BookCommand, Receiver<Vec<B
     }];
     let command = BookCommand::BarBook(BarBookAsk {
         spans,
+        events: AskEvents::No,
         settle,
         reply,
     });
@@ -262,6 +263,40 @@ fn stopping_print_recording_opens_a_prints_off_gap_until_a_print_is_recorded_aga
         (1_401, Some(2_000)),
         "past the last print kept, to the first again"
     );
+}
+
+#[test]
+fn an_ask_reads_the_events_it_names_and_no_others() {
+    let (worker, run) = worker(dark(true));
+    std::thread::spawn(run);
+    hit_bid(&worker);
+    let read = |events| {
+        let (command, answer) = ask(1_000..2_000, false);
+        let BookCommand::BarBook(ask) = command else {
+            panic!("an ask for a bar's book");
+        };
+        worker.send(BookCommand::BarBook(BarBookAsk { events, ..ask }));
+        worker.flush();
+        let book = book(&answer).expect("answered at once");
+        (book.state, book.events.map(|events| events.entries.len()))
+    };
+    let cases = [
+        (AskEvents::No, BookState::Observed, None),
+        (AskEvents::Whole, BookState::Observed, Some(2)),
+        (
+            AskEvents::Forming { from_ms: 1_000 },
+            BookState::Pending,
+            Some(2),
+        ),
+        (
+            AskEvents::Forming { from_ms: 1_501 },
+            BookState::Pending,
+            Some(0),
+        ),
+    ];
+    for (events, state, listed) in cases {
+        assert_eq!(read(events), (state, listed), "{events:?}");
+    }
 }
 
 #[test]

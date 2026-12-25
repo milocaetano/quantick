@@ -9,7 +9,7 @@ use quantick_orderflow::bar_book::{BarBook, BarGap, BookLevels, RestingLevel};
 use quantick_orderflow::book_worker::{BookCommand, BookWorker};
 
 /// A bar from `open_ms` through `close_ms`, trading 99 to 102.
-fn bar(open_ms: i64, close_ms: i64) -> FootprintBar {
+pub(super) fn bar(open_ms: i64, close_ms: i64) -> FootprintBar {
     FootprintBar::from(Bar {
         low: dec("99"),
         high: dec("102"),
@@ -17,7 +17,7 @@ fn bar(open_ms: i64, close_ms: i64) -> FootprintBar {
     })
 }
 
-fn closed(open_ms: i64) -> IndicatorCommand {
+pub(super) fn closed(open_ms: i64) -> IndicatorCommand {
     IndicatorCommand::BarClosed(bar(open_ms, open_ms + 999))
 }
 
@@ -41,7 +41,7 @@ fn state_of(command: &IndicatorCommand) -> BookState {
     }
 }
 
-fn observed() -> BarBookAnswer {
+pub(super) fn observed() -> BarBookAnswer {
     let levels = BookLevels {
         bids: vec![RestingLevel {
             price: dec("100"),
@@ -59,12 +59,30 @@ fn observed() -> BarBookAnswer {
             open: Some(levels.clone()),
             close: Some(levels),
             drops: Some(Vec::new()),
+            events: None,
             gaps: Vec::new(),
             levels_truncated: false,
             drops_truncated: false,
         },
         bucket: dec("1"),
         book_clock_ms: Some(5_000),
+    }
+}
+
+#[test]
+fn a_pane_replays_its_bars_when_a_slot_starts_reading_more_of_the_book() {
+    use BookJoin::{Ask, AskEvents, NoBook, Off};
+    let replays = [
+        (Off, NoBook),
+        (Off, Ask),
+        (Off, AskEvents),
+        (Ask, AskEvents),
+    ];
+    for was in [Off, NoBook, Ask, AskEvents] {
+        for mode in [Off, NoBook, Ask, AskEvents] {
+            let expected = replays.contains(&(was, mode));
+            assert_eq!(mode.replays_after(was), expected, "{was:?} to {mode:?}");
+        }
     }
 }
 
@@ -99,6 +117,7 @@ fn the_pane_holds_its_closed_bar_and_whatever_follows_until_answered() {
     let asks = join.take_asks();
     assert_eq!(asks.len(), 1);
     assert!(asks[0].settle, "a live closing bar waits for final facts");
+    assert_eq!(asks[0].events, AskEvents::No, "no slot reads them");
     assert_eq!(asks[0].spans[0].time, 1_000..2_000);
     assert!(join.release().is_none(), "not answered yet");
     asks[0].reply.send(vec![observed()]).unwrap();
@@ -231,7 +250,7 @@ fn the_levels_answer_for_the_bars_buckets_and_no_further_than_a_cut_side_kept() 
 }
 
 /// A real book worker, its book synced at 999: bid 100 x 3.
-fn book_worker() -> (BookWorker, impl FnOnce() + Send + 'static) {
+pub(super) fn book_worker() -> (BookWorker, impl FnOnce() + Send + 'static) {
     let (worker, run) = BookWorker::prepared_for_test("BTCUSDT", monotonic());
     worker.send(BookCommand::SetEnabled {
         enabled: true,

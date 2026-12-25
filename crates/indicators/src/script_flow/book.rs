@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use serde_json::{Map, Value, json};
 
-use super::{BarFlow, Kind};
+use super::{BarFlow, BookEvents, Kind};
 
 /// The most book facts a host keeps for the bars it replays into a script
 /// added later. Past it the oldest read `evicted` until a rebuild reads them
@@ -176,6 +176,9 @@ pub struct ScriptBook {
     pub open: Option<BookSnapshot>,
     pub close: Option<BookSnapshot>,
     pub drops: Option<Vec<BookDrop>>,
+    /// The bar's events; `None` where they are not known, or no script on
+    /// the pane names `events`.
+    pub events: Option<BookEvents>,
     pub gaps: Vec<BookGap>,
     pub levels_truncated: bool,
     pub drops_truncated: bool,
@@ -194,6 +197,7 @@ impl ScriptBook {
             open: None,
             close: None,
             drops: None,
+            events: None,
             gaps: Vec::new(),
             levels_truncated: false,
             drops_truncated: false,
@@ -215,7 +219,7 @@ impl ScriptBook {
     }
 
     /// About how many bytes the host keeps for it.
-    fn bytes(&self) -> usize {
+    pub(super) fn bytes(&self) -> usize {
         let levels = |snapshot: &Option<BookSnapshot>| {
             snapshot
                 .as_ref()
@@ -225,6 +229,7 @@ impl ScriptBook {
         std::mem::size_of::<Self>()
             + (levels(&self.open) + levels(&self.close)) * std::mem::size_of::<BookLevel>()
             + drops * std::mem::size_of::<BookDrop>()
+            + self.events.as_ref().map_or(0, BookEvents::bytes)
             + self.gaps.len() * std::mem::size_of::<BookGap>()
     }
 
@@ -271,6 +276,7 @@ impl ScriptBook {
             "gaps": gaps,
             "levelsTruncated": self.levels_truncated,
             "dropsTruncated": self.drops_truncated,
+            // `events` fills it for a script that names that kind.
             "events": Value::Null,
         })
     }

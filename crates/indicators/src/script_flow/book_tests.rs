@@ -32,6 +32,7 @@ fn observed(drops: usize) -> ScriptBook {
         open: Some(levels.clone()),
         close: Some(levels),
         drops: Some(vec![drop; drops]),
+        events: None,
         gaps: vec![BookGap {
             from_ms: 1_900,
             to_ms: None,

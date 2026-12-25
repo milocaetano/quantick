@@ -13,7 +13,8 @@
 //! - A feed with no book ([`BookJoin::NoBook`]) reads `none` at once,
 //!   without asking. A channel that closes unanswered, as when the book
 //!   worker is gone, releases its bars at once as a `worker_down` gap.
-//! - The forming bar never waits: it reads `pending`.
+//! - The forming bar never waits: it reads `pending`, with the newest events
+//!   known where a slot reads them ([`FormingEvents`]).
 
 use std::collections::VecDeque;
 use std::ops::RangeInclusive;
@@ -22,16 +23,19 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 
 use quantick_indicators::FootprintBar;
 use quantick_indicators::script_flow::{
-    Book, BookDrop, BookGap, BookLevel, BookSnapshot, BookState, DropEvidence, GapReason,
-    ScriptBook,
+    Book, BookDrop, BookEvent, BookEventKind, BookEvents, BookGap, BookLevel, BookSnapshot,
+    BookState, DropEvidence, GapReason, ScriptBook,
 };
 use quantick_orderflow::bar_book::{self as core, GapStream, MAX_BAR_LEVELS};
-use quantick_orderflow::book_worker::{BarBookAnswer, BarBookAsk, BarSpan};
+use quantick_orderflow::book_worker::{AskEvents, BarBookAnswer, BarBookAsk, BarSpan};
 use quantick_orderflow::history::RestingSide;
 use rust_decimal::Decimal;
 use rust_decimal::prelude::ToPrimitive as _;
 
 use super::{IndicatorCommand, fold_parked};
+use forming_events::FormingEvents;
+
+mod forming_events;
 
 /// Whether a pane's closed bars wait for their book facts.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -43,6 +47,21 @@ pub enum BookJoin {
     NoBook,
     /// Ask the book worker and hold the pane until it answers.
     Ask,
+    /// As [`Self::Ask`], and for the bars' events, which some slot reads.
+    AskEvents,
+}
+
+impl BookJoin {
+    fn asks(self) -> bool {
+        matches!(self, Self::Ask | Self::AskEvents)
+    }
+
+    /// Whether a pane that joined under `was` must replay its bars: they
+    /// were run without data a slot now reads.
+    #[must_use]
+    pub fn replays_after(self, was: Self) -> bool {
+        (was == Self::Off && self != Self::Off) || (was == Self::Ask && self == Self::AskEvents)
+    }
 }
 
 /// A command and, when it carries closed bars, their answer to come.
@@ -61,6 +80,7 @@ pub struct FlowJoin {
     /// are answered now, not final.
     settle: bool,
     none: Arc<ScriptBook>,
+    forming: FormingEvents,
 }
 
 impl Default for FlowJoin {
@@ -71,6 +91,7 @@ impl Default for FlowJoin {
             asks: Vec::new(),
             settle: false,
             none: Arc::new(ScriptBook::state_only(BookState::None, true)),
+            forming: FormingEvents::default(),
         }
     }
 }
@@ -114,13 +135,19 @@ impl FlowJoin {
                     .iter_mut()
                     .for_each(|bar| bar.flow.book = Book::Given(Arc::clone(none)));
             }
-            BookJoin::Ask => {
+            BookJoin::Ask | BookJoin::AskEvents => {
                 let spans: Vec<BarSpan> = closed_bars(&mut command).iter().map(span).collect();
                 if !spans.is_empty() {
+                    // The next forming bar is another one, whatever its time.
+                    self.forming = FormingEvents::default();
                     let (reply, answer) = channel();
                     let settle = matches!(command, IndicatorCommand::BarClosed(_));
                     self.asks.push(BarBookAsk {
                         spans,
+                        events: match self.mode {
+                            BookJoin::AskEvents => AskEvents::Whole,
+                            _ => AskEvents::No,
+                        },
                         settle,
                         reply,
                     });
@@ -133,6 +160,7 @@ impl FlowJoin {
             }
         }
         if self.held.is_empty() {
+            self.give_forming(&mut command);
             return Some(command);
         }
         self.settle |= !matches!(
@@ -163,7 +191,7 @@ impl FlowJoin {
             Some(answer) => match answer.try_recv() {
                 Ok(answers) => Answered::Facts(answers),
                 Err(TryRecvError::Disconnected) => Answered::Gone,
-                Err(TryRecvError::Empty) if self.mode == BookJoin::Ask => return None,
+                Err(TryRecvError::Empty) if self.mode.asks() => return None,
                 Err(TryRecvError::Empty) => Answered::Unasked,
             },
         };
@@ -188,7 +216,18 @@ impl FlowJoin {
             // Asked of a book the feed no longer has: not known, never `none`.
             Answered::Unasked => {}
         }
+        self.give_forming(&mut command);
         Some(command)
+    }
+
+    /// Give a forming bar about to go the newest events known, and ask for
+    /// those since; only where a slot reads them.
+    fn give_forming(&mut self, command: &mut IndicatorCommand) {
+        if self.mode == BookJoin::AskEvents
+            && let IndicatorCommand::PartialUpdated { partial: Some(bar) } = command
+        {
+            self.asks.extend(self.forming.give(bar));
+        }
     }
 }
 
@@ -276,9 +315,38 @@ pub(crate) fn script_book(answer: &BarBookAnswer, span: &BarSpan) -> ScriptBook 
         open: snapshot(&book.open).filter(|_| open_known),
         close: snapshot(&book.close).filter(|_| close_known),
         drops,
+        events: (book.events.as_ref())
+            .map(|events| script_events(events, answer.bucket, book.precision)),
         gaps: (book.gaps.iter()).map(gap).collect(),
         levels_truncated: book.levels_truncated,
         drops_truncated: book.drops_truncated,
+    }
+}
+
+fn script_events(events: &core::BarEvents, bucket: Decimal, precision: Decimal) -> BookEvents {
+    let list = (events.entries.iter())
+        .map(|event| BookEvent {
+            time_ms: event.time_ms,
+            price: to_f64(event.price),
+            tied: event.tied,
+            kind: match &event.kind {
+                core::BarEventKind::Trade { id, quantity, side } => BookEventKind::Trade {
+                    id: *id,
+                    size: to_f64(*quantity),
+                    side: *side,
+                },
+                core::BarEventKind::Depth { side, total } => BookEventKind::Depth {
+                    bid: *side == RestingSide::Bid,
+                    size: total.map(to_f64),
+                },
+            },
+        })
+        .collect();
+    BookEvents {
+        truncated: events.truncated,
+        bucket: to_f64(bucket),
+        precision: to_f64(precision),
+        list,
     }
 }
 

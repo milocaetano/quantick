@@ -17,7 +17,9 @@
 use std::ops::{Range, RangeInclusive};
 use std::sync::mpsc::Sender;
 
-use quantick_orderflow_core::bar_book::{BarBook, BarBookCaps, bar_book};
+use quantick_orderflow_core::bar_book::{
+    BarBook, BarBookCaps, MAX_BAR_EVENTS, bar_book, forming_book,
+};
 use rust_decimal::Decimal;
 
 use crate::engine::BookEngine;
@@ -46,9 +48,22 @@ pub struct BarBookAnswer {
     pub book_clock_ms: Option<i64>,
 }
 
+/// Which of a bar's events ([`BarBook::events`]) an ask reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AskEvents {
+    /// None: the ask costs no more than its book facts.
+    No,
+    /// Every one, beside the closed bars' book facts.
+    Whole,
+    /// Those of a forming bar from `from_ms` on, and nothing else
+    /// ([`forming_book`]).
+    Forming { from_ms: i64 },
+}
+
 /// Bars to read, answered on `reply` in span order.
 pub struct BarBookAsk {
     pub spans: Vec<BarSpan>,
+    pub events: AskEvents,
     /// A live closing bar: answer once final, within [`SETTLE_CAP_MS`].
     pub settle: bool,
     pub reply: Sender<Vec<BarBookAnswer>>,
@@ -100,7 +115,18 @@ fn answer(engine: &BookEngine, ask: BarBookAsk) {
     let book_clock_ms = engine.book_clock_ms();
     let answers = (ask.spans.into_iter())
         .map(|span| BarBookAnswer {
-            book: bar_book(read, span.time, span.prices, BarBookCaps::default()),
+            book: match ask.events {
+                AskEvents::Forming { from_ms } => {
+                    forming_book(read, span.time, from_ms, &span.prices, MAX_BAR_EVENTS)
+                }
+                events => {
+                    let caps = BarBookCaps {
+                        events: (events == AskEvents::Whole).then_some(MAX_BAR_EVENTS),
+                        ..BarBookCaps::default()
+                    };
+                    bar_book(read, span.time, span.prices, caps)
+                }
+            },
             bucket,
             book_clock_ms,
         })

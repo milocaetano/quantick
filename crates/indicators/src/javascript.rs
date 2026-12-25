@@ -17,7 +17,8 @@
 //! - **Bounded work.** Each bar of a call gets [`BAR_FUEL`]; history commits
 //!   in batches of [`BATCH_BARS`], and a batch that faults is run again one
 //!   bar per call on a fresh load, so a heavy script still gets each bar's
-//!   whole budget and the shell's deadline.
+//!   whole budget and the shell's deadline. A bar's `book.events` earn it
+//!   more, by their number.
 //! - **Order-flow data on request.** A script that names kinds in `data`
 //!   reads them for the bar being run only ([`script_flow`](crate::script_flow));
 //!   a call carries at most [`MAX_CALL_BYTES`] of it, so a heavy ladder
@@ -114,7 +115,8 @@ pub struct Declaration {
     pub inputs: Vec<InputSpec>,
     /// Each `plot` and `plotshape`, in call order, with the look it asked for.
     pub plots: Vec<PlotSpec>,
-    /// The order-flow data it named in `data`, in the order named.
+    /// The order-flow data it named in `data`, in the order named, and what
+    /// that implies.
     pub data: Vec<&'static str>,
     /// What a new drawing does when its kind is full (`drawings`).
     pub at_limit: AtLimit,
@@ -229,8 +231,8 @@ impl JsScript {
         let lines = source.lines().count().max(1);
         let (loaded, declared) = start(runtime, &wrapped).map_err(|fault| error(&fault, lines))?;
         let declaration = declaration(&declared)?;
-        let flow = (declaration.data.iter())
-            .filter_map(|name| script_flow::kind(name))
+        let flow = (script_flow::KINDS.into_iter())
+            .filter(|kind| declaration.data.contains(&kind.name))
             .collect();
         let drawings = ObjectStore::new(declaration.at_limit);
         let mut script = Self {
@@ -420,11 +422,12 @@ impl JsScript {
             input["window"] = Value::Array(self.window.iter().cloned().collect());
             input["drawn"] = script_drawings::mirror(&self.drawings);
         }
+        let earned = flow.as_deref().map_or(0, script_flow::budget);
         if let Some(flow) = flow {
             input["flow"] = Value::Array(flow);
         }
         let bars = u64::try_from(rows.len()).unwrap_or(u64::MAX);
-        let fuel = BAR_FUEL.saturating_mul(bars + u64::from(self.resend));
+        let fuel = BAR_FUEL.saturating_mul(bars + u64::from(self.resend) + earned);
         let output = loaded
             .call(RUN, &input, fuel)
             .map_err(|fault| error(&fault, self.lines))?;
