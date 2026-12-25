@@ -32,10 +32,10 @@ Production files, tests aside; paths are under `crates/`, here and in the next s
 | Addition | Edits | Where to check |
 | --- | --- | --- |
 | A call on an owner that already has the operation | 2 files, 4 edits: the wire block (input, answer, id, spec) and the readback row in `control-wire`; `impl Call` and the `dock_call` line in `control-handlers`. A `BEHAVIOURS` row too when the hand reaches it | `chart.price_axis.open.set`, in the `price_axis.rs` of both crates |
-| A Settings switch on state the window owns, on the existing `settings.set` call | 8 files in 5 crates: `control-wire` (`settings_sections.rs`), `control-handlers` (`settings.rs`, `desk.rs`), `shell-runtime` (the field, `workspace_owners.rs`, `workspace_owners/desk.rs`), `ui-model` (`settings_window.rs`), `ui-egui` (`app.rs`). Saving it adds 3 files | `git grep -nE 'show_perf\|perf_readings\|PerfReadings' -- 'crates/*.rs'`; the other files it lists read the value or test it |
+| A Settings switch on state the window owns, on the existing `settings.set` call | 8 files in 5 crates: `control-wire` (`settings_sections.rs`), `control-handlers` (`settings.rs`, `desk.rs`), `shell-runtime` (the field, `workspace_owners.rs`, `workspace_owners/desk.rs`), `ui-model` (`settings_window.rs`), `ui-egui` (`app.rs`). Saving it adds 3 files: `arrangement_adapter.rs`, `tab_record.rs`, `arrangement_document.rs` | `git grep -nE 'show_perf\|perf_readings\|PerfReadings' -- 'crates/*.rs'`; the status bar files it lists read the value |
 | A new call on state the window owns | the first row, plus a method on the owner port, its impl under `shell-runtime/src/workspace_owners/`, the field lent in `workspace_owners.rs` and in `ui-egui/src/app.rs` | the same grep |
 | A pane header control whose call exists | 9 files in 6 crates | `git show --stat b3f32fbba`, the lamp |
-| A toolbar button whose call exists | 2 files: a `ToolbarAction` variant and its `invoke` arm in `ui-model/src/chrome/toolbar.rs`, the button under `ui-egui/src/toolbar` | `git grep -n LockNow -- crates` |
+| A toolbar button whose call exists | 3 files: a `ToolbarAction` variant and its `invoke` arm in `ui-model/src/chrome/toolbar.rs`, the button in `ui-egui/src/toolbar.rs` or under `toolbar/`, its key in the call's `BEHAVIOURS` row in `control-handlers` | `git grep -n LockNow -- crates` |
 | A pane setting on the price view or footprint | 1 file, `stores/src/pane_setting.rs`: the setting and its entry in `PANE_SETTINGS` (and `SETTABLE_SETTINGS`), plus the behaviour it sets | `PRICE_AXIS` |
 | A bar type | a definition file and one `register!` line in `engine/src/bar_registry/definitions/`; a new `BarBuilder` is its own file, exported in `lib.rs` | `definitions/renko.rs`, `renko.rs` |
 
@@ -57,7 +57,7 @@ One layer switch from a pane's menu, line numbers at `d951514d0`:
 
 The hand, MCP and a replay share it from `invoke_local_action` on: an agent's request enters at `gateway.rs:335`, after its permission check, and a replayed trace at `local_action.rs:55`.
 
-**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`; other headers name it as a bound: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Of the traits declared in production code, 172 have one production impl, and tests implement 126 of those; in `control-handlers`, 72 and 64. To count them again, from the repository root:
+**Traits.** `Lend` has one production impl, the blanket in `lend.rs:33`, the only line this prints: `git grep -nE '^ *impl.*Lend<\w+> for ' -- 'crates/*.rs' ':!*test*'`. Other `impl` headers name `Lend` only as a bound. Of the traits declared in production code, 172 have one production impl, and tests implement 126 of those; in `control-handlers`, 72 and 64. A file counts as test code by its path, so an inline `#[cfg(test)]` item counts as production. To count them again, from the repository root:
 
 ```sh
 git ls-files 'crates/*.rs' | perl -ne '
@@ -72,7 +72,7 @@ END { for $c ("", "control-handlers/") {
   printf "%s %d, in tests too %d\n", $c, scalar @one, scalar grep { $n{$_}[1] } @one } }'
 ```
 
-**Launch hooks.** 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Four act as the hand: `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW` and `QUANTICK_STRATEGY_DESCRIBE`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. The rest set a path, a fault, a budget, scripted input or what the first frames show; [hook-prose.md](../ui-harness/hook-prose.md) describes each.
+**Launch hooks.** 165 `QUANTICK_*` names are declared with `declare_hooks!`. The 14 in `ui-egui/src/launch.rs` are operator settings that every build reads; the other 151 exist only in harness builds, for scripted captures. 14 of the 151 run a registered call as an agent, through `run_hook_action`: 12 as `Op::Call` in `ui-model/src/launch_scenario.rs`, and `QUANTICK_CONTROL_ANNOTATE` and `QUANTICK_CONTROL_NOTIFY`. Others act as the hand, among them `QUANTICK_CONTROL_MARK`, `QUANTICK_CANVAS_ACTS`, `QUANTICK_WINDOW`, `QUANTICK_DISCIPLINE=window`, `QUANTICK_STRATEGY_DESCRIBE` and a row picked by `QUANTICK_PANE_MENU`. `QUANTICK_CONTROL_EVIDENCE` runs a registered read. Most others set a path, a fault, a budget, scripted input or what the first frames show; [hook-prose.md](../ui-harness/hook-prose.md) describes each.
 
 ## One path from the hand
 
@@ -89,7 +89,7 @@ The other names a reader meets are not second paths:
 
 - `HostEffect::Hand` carries an `Invoke` from a surface that is still painting; the frame hands it to `run_all` once painting ends.
 - `window_act`, `strategy_desk` and `market_palette` pick the call for an act and send it through `Hand::invoke`, or hand the act to its owner when no call expresses it. `desk_act` always has a call, and so does every row Settings draws but the Agent access ones, which only the window carries out.
-- An agent's request and a replayed trace are not the hand; nor is a launch hook, except the four named under [launch hooks](#why-a-command-travels-this-path). Hooks that run a call as an agent go through `run_hook_action` to `control_action`; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
+- An agent's request and a replayed trace are not the hand; nor is a launch hook, except those that act as the hand, listed under [launch hooks](#why-a-command-travels-this-path). Hooks that run a call as an agent go through `run_hook_action` to `control_action`; requests and traces already hold the gateway and call its `invoke_local_action`, where every origin meets.
 
 Adding an indicator shows the route. The picker's choice reaches `apply_toolbar_action` through the frame's late effects, `indicator_ops::toolbar_act` names the call for the focused pane, and `Hand::invoke` runs it. A refusal is toasted; an add that lands unfolds the legend.
 

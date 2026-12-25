@@ -20,7 +20,7 @@ A feature docks at a port, and [the files it touches](architecture/docking-shape
 
 | To change | Go to |
 | --- | --- |
-| A toolbar button | a `ToolbarAction` and the call it sends in `crates/ui-model/src/chrome/toolbar.rs` ([how it runs](architecture/docking-shape.md)), the button in `crates/ui-egui/src/toolbar.rs` |
+| A toolbar button | a `ToolbarAction` and the call it sends in `crates/ui-model/src/chrome/toolbar.rs` ([how it runs](architecture/docking-shape.md)), the button in `crates/ui-egui/src/toolbar.rs`, its key in the call's `BEHAVIOURS` row in `crates/control-handlers` |
 | A trading-lock rule | `crates/paper/src/trading_lock.rs` and its numbers in `trading_lock/rule_fields.rs` |
 | Painting | a headless scene in `crates/chart/src/*_scene.rs` emitting `appearance::scene::ScenePrim`; `crates/ui-egui/src/scene_painter.rs` blits it; colours in `crates/appearance/themes/dark.toml` |
 
